@@ -17,7 +17,7 @@ export function Connections({
   const selected =
     repositories || search.tab === "repositories" ? "repositories" : "agents";
   return (
-    <div className="space-y-6">
+    <div className="min-w-0">
       <div className="page-title">
         <div>
           <h1>Connections</h1>
@@ -44,13 +44,13 @@ export function Connections({
         </Tabs.List>
         <Tabs.Content
           value="agents"
-          className="pt-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <AgentSubscriptions />
         </Tabs.Content>
         <Tabs.Content
           value="repositories"
-          className="space-y-6 pt-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="space-y-6 pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <p className="form-note">
             Repository connections are shared across the platform.

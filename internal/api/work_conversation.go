@@ -178,6 +178,9 @@ func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration
 		moving := targetID != item.WorkspaceID
 		var handoff []byte
 		if moving {
+			if !s.allowHandoffDestination(w, r, ws) {
+				return
+			}
 			// Catch up the source if it is already running. A move never starts it.
 			if source, err := s.Store.Workspace(ctx, item.WorkspaceID); err == nil && s.workspaceInProject(source, in.ProjectID) && s.refresh(ctx, &source) == nil && source.Ready {
 				s.syncHistory(ctx, source, 16, 4*time.Second)
@@ -209,6 +212,9 @@ func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration
 		}
 		contextPath := ""
 		if moving {
+			if !s.allowHandoffDestination(w, r, ws) {
+				return
+			}
 			digest := sha256.Sum256(handoff)
 			contextPath = "work-requests/context-" + hex.EncodeToString(digest[:]) + ".md"
 			if err := s.publishConversationFile(r.Context(), ws.ID, contextPath, handoff); err != nil {

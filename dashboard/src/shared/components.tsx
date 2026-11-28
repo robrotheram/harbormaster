@@ -48,7 +48,7 @@ export function Empty({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed bg-background px-6 py-12 text-center">
+    <div className="dashboard-panel flex min-h-64 flex-col items-center justify-center border-dashed px-6 py-12 text-center">
       <span className="mb-5 flex size-12 items-center justify-center rounded-xl border bg-muted/50 text-muted-foreground">
         <Inbox className="size-5" />
       </span>
@@ -62,50 +62,70 @@ export function Empty({
 }
 export function ErrorNotice({
   error,
+  title,
   message,
   onRetry,
+  onDismiss,
   retrying = false,
 }: {
   error: unknown;
+  title?: string;
   message?: string;
   onRetry?: () => void;
+  onDismiss?: () => void;
   retrying?: boolean;
 }) {
   return (
     <div
-      className="mb-4 flex items-start gap-2.5 rounded-lg border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive"
+      className="mb-4 flex min-w-0 flex-wrap items-start gap-x-4 gap-y-3 rounded-lg border border-destructive/25 bg-destructive/5 p-3 text-sm text-foreground sm:p-4"
       role="alert"
     >
-      <AlertCircle className="mt-0.5 size-4 shrink-0" />
-      <div className="min-w-0 flex-1 break-words">
-        <p>
-          {message ??
-            (error instanceof Error
-              ? error.message
-              : "This operation is unavailable. Check its current state before trying again.")}
-        </p>
-        {error instanceof APIError && (
-          <details className="mt-2 text-xs text-muted-foreground">
-            <summary className="cursor-pointer">Support details</summary>
-            {message && <p className="mt-2">{error.message}</p>}
-            <p className="mt-2 font-mono">
-              Code: {error.code}
-              {error.status > 0 ? ` · HTTP ${error.status}` : ""}
-            </p>
-          </details>
-        )}
-        {onRetry && (
-          <Button
-            type="button"
-            className="mt-3"
-            variant="outline"
-            disabled={retrying}
-            onClick={onRetry}
-          >
-            {retrying ? "Retrying…" : "Try again"}
-          </Button>
-        )}
+      <div className="flex min-w-0 flex-[1_1_18rem] items-start gap-2.5">
+        <AlertCircle
+          aria-hidden="true"
+          className="error-notice-icon mt-0.5 size-4 shrink-0 text-destructive"
+        />
+        <div className="min-w-0 wrap-anywhere whitespace-normal">
+          {title && <h2 className="mb-1 text-sm font-semibold">{title}</h2>}
+          <p>
+            {message ??
+              (error instanceof Error
+                ? error.message
+                : "This operation is unavailable. Check its current state before trying again.")}
+          </p>
+          {error instanceof APIError && (
+            <details className="mt-2 text-xs text-muted-foreground">
+              <summary className="w-fit cursor-pointer">
+                Support details
+              </summary>
+              {message && <p className="mt-2">{error.message}</p>}
+              <p className="mt-2 font-mono">
+                Code: {error.code}
+                {error.status > 0 ? ` · HTTP ${error.status}` : ""}
+              </p>
+            </details>
+          )}
+        </div>
       </div>
+      {(onRetry || onDismiss) && (
+        <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
+          {onRetry && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={retrying}
+              onClick={onRetry}
+            >
+              {retrying ? "Retrying…" : "Try again"}
+            </Button>
+          )}
+          {onDismiss && (
+            <Button type="button" variant="ghost" onClick={onDismiss}>
+              Dismiss
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

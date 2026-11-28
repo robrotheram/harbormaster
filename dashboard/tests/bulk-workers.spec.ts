@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function setup(page: Page) {
+async function setup(page: Page, runningWorker?: string) {
   const projects = [
     { id: "A", name: "Atlas", created_at: "2026-11-11T12:00:00Z" },
     { id: "B", name: "Beacon", created_at: "2026-11-11T12:00:00Z" },
@@ -9,8 +9,9 @@ async function setup(page: Page) {
     id: `ws_${name}`,
     name: `Worker ${name}`,
     project_id: index < 2 ? "A" : "B",
-    state: "STOPPED",
-    ready: false,
+    state: name === runningWorker ? "READY" : "STOPPED",
+    ready: name === runningWorker,
+    idle_stop_at: name === runningWorker ? "2026-11-28T23:16:00Z" : null,
     active_runs: 0,
     background_jobs: 0,
     cpu_limit: 1,
@@ -73,7 +74,7 @@ async function setup(page: Page) {
   });
   await page.goto("/app/infrastructure");
   await expect(
-    page.getByRole("button", { name: "Worker four", exact: true }),
+    page.getByRole("link", { name: "Worker four", exact: true }),
   ).toBeVisible();
   return { posts, maxActive: () => maxActive };
 }
@@ -82,9 +83,6 @@ test("bulk lifecycle actions report partial failures and retry only failed worke
   page,
 }) => {
   const { posts, maxActive } = await setup(page);
-  await page
-    .getByRole("button", { name: "Bulk operations", exact: true })
-    .click();
   await page.getByLabel("Select all visible workers", { exact: true }).check();
   await page
     .getByRole("button", { name: "Start selected workers", exact: true })
@@ -132,16 +130,48 @@ test("bulk lifecycle actions report partial failures and retry only failed worke
     .click();
   await expect(
     page.getByRole("button", { name: "Stop selected workers", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
+});
+
+test("confirmed bulk starts continue after closing the dialog and leaving the list", async ({
+  page,
+}) => {
+  const { posts } = await setup(page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let inFlight = 0;
+  await page.route("**/ui-api/workspaces/*/start", async (route) => {
+    inFlight++;
+    await gate;
+    await route.fallback();
+  });
+  await page.getByLabel("Select all visible workers").check();
+  await page.getByRole("button", { name: "Start selected workers" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Start 4 workers" }).click();
+  await expect.poll(() => inFlight).toBe(3);
+  await dialog
+    .getByRole("button", { name: "Close", exact: true })
+    .last()
+    .click();
+  await page
+    .getByRole("navigation", { name: "Factory navigation" })
+    .getByRole("link", { name: "Projects", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Projects", level: 1 }),
+  ).toBeVisible();
+  release();
+  await expect.poll(() => posts.length).toBe(4);
+  expect(new Set(posts.map((p) => p.id)).size).toBe(4);
 });
 
 test("bulk deletion confirms exact targets, cancellation makes no requests", async ({
   page,
 }) => {
   const { posts } = await setup(page);
-  await page
-    .getByRole("button", { name: "Bulk operations", exact: true })
-    .click();
   await page.getByLabel("Select worker Worker one", { exact: true }).check();
   await page.getByLabel("Select worker Worker three", { exact: true }).check();
   await page
@@ -169,13 +199,13 @@ test("bulk deletion confirms exact targets, cancellation makes no requests", asy
     .first()
     .click();
   await expect(
-    page.getByRole("button", { name: "Worker one", exact: true }),
+    page.getByRole("link", { name: "Worker one", exact: true }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Worker three", exact: true }),
+    page.getByRole("link", { name: "Worker three", exact: true }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Worker two", exact: true }),
+    page.getByRole("link", { name: "Worker two", exact: true }),
   ).toBeVisible();
 });
 
@@ -183,14 +213,11 @@ test("filter changes clear selection and select-all affects only visible workers
   page,
 }) => {
   const { posts } = await setup(page);
-  await page
-    .getByRole("button", { name: "Bulk operations", exact: true })
-    .click();
   await page.getByLabel("Select all visible workers", { exact: true }).check();
   await page.getByLabel("Filter workers by project").selectOption("A");
   await expect(
     page.getByRole("button", { name: "Start selected workers", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await page.getByLabel("Select worker Worker one", { exact: true }).check();
   await expect(
     page.getByLabel("Select all visible workers", { exact: true }),
@@ -208,7 +235,7 @@ test("filter changes clear selection and select-all affects only visible workers
   ).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Delete selected workers", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await page
     .getByRole("button", { name: "Clear filters", exact: true })
     .click();
@@ -218,57 +245,63 @@ test("filter changes clear selection and select-all affects only visible workers
   expect(posts).toHaveLength(0);
 });
 
-test("bulk mode is optional, keeps selection separate, and clears it on exit", async ({
+test("row selection reveals actions on desktop and mobile in both inventories", async ({
   page,
 }) => {
-  const { posts } = await setup(page);
-  for (const width of [1440, 390, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(page.getByRole("checkbox")).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Start selected workers" }),
-    ).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Bulk operations", exact: true })
-      .click();
-    await expect(page.getByRole("checkbox")).toHaveCount(5);
-    const checkbox = page.getByLabel("Select worker Worker one", {
-      exact: true,
-    });
-    await checkbox.focus();
-    await page.keyboard.press("Space");
-    await expect(checkbox).toBeChecked();
-    await expect(
-      page.getByRole("button", { name: "Start selected workers" }),
-    ).toBeEnabled();
-    const selection = await checkbox.boundingBox();
-    const name = await page
-      .getByRole("button", { name: "Worker one", exact: true })
-      .boundingBox();
-    expect(selection!.x + selection!.width).toBeLessThan(name!.x);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
-    await page.screenshot({
-      path: `artifacts/bulk-mode-${width}.png`,
-      fullPage: true,
-    });
-    await page
-      .getByRole("button", { name: "Done with bulk operations", exact: true })
-      .click();
-    await expect(page.getByRole("checkbox")).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Bulk operations", exact: true })
-      .click();
-    await expect(checkbox).not.toBeChecked();
-    await expect(
-      page.getByRole("button", { name: "Start selected workers" }),
-    ).toBeDisabled();
-    await page
-      .getByRole("button", { name: "Done with bulk operations", exact: true })
-      .click();
+  const { posts } = await setup(page, "two");
+  for (const [inventory, path] of [
+    ["global", "/app/infrastructure"],
+    ["project", "/app/projects/A/workspaces"],
+  ]) {
+    await page.goto(path);
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const checkbox = page.getByRole("checkbox", {
+        name: "Select worker Worker one",
+        exact: true,
+      });
+      const actions = page.getByRole("group", {
+        name: "Selected worker actions",
+      });
+      await expect(
+        page.getByRole("button", { name: /Bulk operations|Project actions/ }),
+      ).toHaveCount(0);
+      await expect(actions).toHaveCount(0);
+      await checkbox.focus();
+      await page.keyboard.press("Space");
+      await expect(checkbox).toBeChecked();
+      await expect(
+        actions.getByRole("button", { name: "Start selected workers" }),
+      ).toBeEnabled();
+      const selection = await checkbox.boundingBox();
+      const name = await page
+        .getByRole("link", { name: /^(Open worker )?Worker one$/ })
+        .boundingBox();
+      expect(selection!.x + selection!.width).toBeLessThan(name!.x);
+      if (width < 768) {
+        await actions
+          .getByRole("button", { name: "Select all", exact: true })
+          .click();
+        await expect(actions).toContainText(
+          inventory === "global" ? "4 selected" : "2 selected",
+        );
+      }
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await actions
+        .getByRole("button", { name: "Clear worker selection" })
+        .click();
+      await expect(checkbox).not.toBeChecked();
+      await expect(actions).toHaveCount(0);
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: `artifacts/${inventory}-workers-${width}.png`,
+        fullPage: true,
+      });
+    }
   }
   expect(posts).toHaveLength(0);
 });

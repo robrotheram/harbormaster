@@ -39,6 +39,8 @@ The endpoint checks the worker state, runtime capabilities, resources, network p
 
 The dashboard proxies same-origin `GET /dashboard-api/v1/snapshot` to the control plane read listener on port 8081. Local mode derives a snapshot bearer from the control token. Hosted deployments supply a separate `DASHBOARD_READ_TOKEN` or `DASHBOARD_READ_TOKEN_FILE` to dashboard and control plane. Default host publication is `127.0.0.1:8080`.
 
+The header reads `GET /dashboard-api/v1/health` through the same authenticated listener. It returns a single `status` field. A failed storage check or observed service failure produces `degraded`. Missing probe results produce `unknown` until all monitored services report `healthy`.
+
 The snapshot reports schema version 1, the release version, generation time, and workspace, task, usage, and service observations. Observation groups report `ok`, `partial`, or `unavailable`. Service states are `healthy`, `degraded`, `unavailable`, `unknown`, or `not_configured`. The [snapshot workspace type](../../../../internal/api/snapshot.go) limits which workspace fields the response exposes.
 
 The dashboard app at `/app/` exposes worker controls in the project's **Workers** section. Local mode requires the operator password. Hosted mode uses signed human claims for project operations. Its `/ui-api/` adapter permits profile/workspace listing, creation, start/stop, desktop pairing and bounded file handoffs. Browser mutations require JSON, a custom request header and matching Origin. The dashboard forwards authorized operations to the control plane.
@@ -48,6 +50,18 @@ Open T3 mints a one-use, one-minute connection ticket after workspace start. The
 `POST /ui-api/workspaces/{id}/desktop-pair` accepts a lifecycle idempotency key, starts the workspace, then requests a fresh native T3 pairing credential. Each call mints a fresh credential even when the start key repeats. The response is `{pairing_url,expires_at}` with a fragment-only token and `Cache-Control: no-store`. Links are issued by T3 and expire according to its policy. Native `desktop-ws-<id>.localhost` requests follow a separate authenticated management path to `/v1/t3-desktop/{path...}`. The ingress overwrites `X-Workbench-Native-Authorization` with the original client Authorization header. The supervisor removes that header, restores native client authority, and never injects its browser token. T3 verifies pairing/token exchange, client credentials, DPoP and WebSocket tickets. Only matching HTTP Origins or the exact installed native renderer Origins are accepted. These routes remain loopback-only.
 
 `POST /v1/file-handoffs` (also available through `/ui-api/file-handoffs`) takes `{source_id,source_path,destination_id,destination_path}`. Both workspaces are authorized before observation or content access, must be running/ready/idle, and remain separate volumes. The source file is read through confined `POST /v1/files/read`; the destination uses `POST /v1/files/write-new`. Content is base64-encoded JSON internally, bounded to 1 MiB, and never persisted by platform services. Writes stage a complete file and publish it with an exclusive hard link; existing paths return `DESTINATION_EXISTS`. Paths are project-relative, excluding Git metadata and named credential/configuration paths. A successful handoff returns HTTP 201 `{copied:true,bytes}`. Handoffs do not have exactly-once retry semantics; a lost response requires checking the destination before retrying.
+
+## Project files
+
+Project files use an indexed folder catalog in PostgreSQL and immutable objects in RustFS. Human project members and the trusted operator can access these routes through the dashboard. Project tokens, worker credentials, and the operational snapshot credential have no access.
+
+| Route | Contract |
+| --- | --- |
+| `GET /v1/projects/{id}/files` | List direct children with optional `folder` and `after` parameters. Returns up to 100 entries and a `next` cursor for the same folder. |
+| `POST /v1/projects/{id}/files` | Accept `path`, `idempotency_key`, and either base64 `content` or `worker_id` plus `source_path`. Reads from a running, idle worker without starting it. Omit `base_version` to create a file. Set `base_version` to replace that exact version. A stale version or path collision returns 409. |
+| `GET /v1/projects/{id}/file-versions/{version}/content` | Verify length and digest, then return the immutable version as an attachment. Reads use project storage and require no worker. |
+
+The limit is 1 MiB per file, 10,000 retained versions per project, and 1 GiB of retained file contents per project. Project files remain human-only. The existing direct file and conversation handoffs reject internet-open destinations. These checks do not establish a project-wide data-flow policy across agents, scheduling, and connectors.
 
 ## Workspace and runtime controller
 

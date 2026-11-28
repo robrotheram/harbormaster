@@ -72,8 +72,8 @@ test("empty projects expose only Projects navigation and retry sample creation s
       0,
     );
   await expect(
-    sidebar.getByRole("button", { name: "Platform", exact: true }),
-  ).toHaveCount(0);
+    sidebar.getByRole("link", { name: "Platform", exact: true }),
+  ).toBeVisible();
   const add = page.getByRole("button", {
     name: "Add sample project",
     exact: true,

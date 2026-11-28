@@ -81,7 +81,7 @@ test("unknown pages provide an accessible recovery action on phones", async ({
 for (const scenario of [
   {
     name: "network profiles",
-    path: "/app/connection-profiles",
+    path: "/app/platform?tab=network-profiles",
     endpoint: "/ui-api/connection-profiles",
     misleading: "No profiles match your search.",
     recovered:
@@ -118,7 +118,7 @@ for (const scenario of [
     await expect(
       page.getByText(scenario.recovered, { exact: true }),
     ).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(scenario.path + "$"));
+    await expect(page).toHaveURL(scenario.path);
   });
 }
 
@@ -236,13 +236,20 @@ test("a project-list outage preserves an open work draft and recovers without su
     window.dispatchEvent(new Event("visibilitychange")),
   );
   const status = page.getByRole("region", { name: "Project list status" });
-  await expect(status).toContainText(
-    "Previously loaded projects remain available",
-  );
+  await expect(
+    status.getByRole("heading", { name: "Couldn’t refresh projects" }),
+  ).toBeVisible();
   expect(projectReads).toBeGreaterThan(1);
   expect((await status.boundingBox())!.height).toBeLessThanOrEqual(280);
   const retry = status.getByRole("button", { name: "Try again" });
   const retryBox = (await retry.boundingBox())!;
+  const dismiss = status.getByRole("button", { name: "Dismiss" });
+  const dismissBox = (await dismiss.boundingBox())!;
+  const bannerBox = (await status.getByRole("alert").boundingBox())!;
+  expect(
+    Math.abs(bannerBox.x + bannerBox.width - dismissBox.x - dismissBox.width),
+  ).toBeLessThan(18);
+  expect(dismissBox.x).toBeGreaterThanOrEqual(retryBox.x + retryBox.width);
   const statusBox = (await status.boundingBox())!;
   expect(retryBox.y + retryBox.height).toBeLessThanOrEqual(
     statusBox.y + statusBox.height,
@@ -256,6 +263,23 @@ test("a project-list outage preserves an open work draft and recovers without su
     "Keep this draft while project navigation recovers.",
   );
   await expect(page).toHaveTitle("Project work · Workbench");
+  await dismiss.click();
+  await expect(status).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(draft).toHaveValue(
+    "Keep this draft while project navigation recovers.",
+  );
+  unavailable = false;
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/ui-api/projects") && r.ok()),
+    page.evaluate(() => window.dispatchEvent(new Event("visibilitychange"))),
+  ]);
+  await page.clock.fastForward(16000);
+  unavailable = true;
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(status).toBeVisible();
   unavailable = false;
   await retry.click();
   await expect(status).toHaveCount(0);
@@ -267,6 +291,7 @@ test("a project-list outage preserves an open work draft and recovers without su
 test("help remains available and can retry failed project navigation", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   let unavailable = true;
   await page.route("**/ui-api/projects", (route) =>
     route.fulfill(
@@ -281,10 +306,22 @@ test("help remains available and can retry failed project navigation", async ({
   ).toBeVisible();
   const status = page.getByRole("region", { name: "Project list status" });
   await expect(status).toContainText("You can continue using this page");
+  const title = status.getByRole("heading", { name: "Couldn’t load projects" });
+  const retry = status.getByRole("button", { name: "Try again" });
+  const titleBox = (await title.boundingBox())!;
+  const retryBox = (await retry.boundingBox())!;
+  expect(retryBox.x).toBeGreaterThan(titleBox.x + titleBox.width);
+  expect(Math.abs(retryBox.y - titleBox.y)).toBeLessThan(4);
+  await status.screenshot({
+    path: "artifacts/project-list-outage-desktop.png",
+  });
   await expect(page).toHaveTitle("Getting started · Workbench");
-  await page.getByRole("button", { name: "Platform", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Health" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("link", { name: "Platform", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Platform health" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "New project", exact: true }),
   ).toHaveCount(0);

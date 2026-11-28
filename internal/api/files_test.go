@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"agent-workbench/internal/runtime/protocol"
+	"agent-workbench/internal/shared"
 )
 
 func TestFileHandoffIsBoundedAuthorizedAndDoesNotOverwrite(t *testing.T) {
@@ -63,5 +64,20 @@ func TestFileHandoffIsBoundedAuthorizedAndDoesNotOverwrite(t *testing.T) {
 	metadata, _ := json.Marshal(rows)
 	if bytes.Contains(metadata, content) || bytes.Contains(metadata, []byte("report.bin")) {
 		t.Fatal("content leaked into metadata")
+	}
+}
+
+func TestFileHandoffRejectsOpenDestination(t *testing.T) {
+	s, _ := setup(t)
+	source, dest := create(t, s, "source"), create(t, s, "destination")
+	dest.Connections = &shared.ConnectionPolicy{Mode: "open"}
+	if err := s.Store.Save(t.Context(), dest); err != nil {
+		t.Fatal(err)
+	}
+	s.Runtime = projectFilesNoRuntime{}
+	body, _ := json.Marshal(map[string]string{"source_id": source.ID, "source_path": "report.txt", "destination_id": dest.ID, "destination_path": "report.txt"})
+	w := request(t, s, "POST", "/v1/file-handoffs", string(body))
+	if w.Code != 403 || !bytes.Contains(w.Body.Bytes(), []byte("OPEN_WORKER_TRANSFER_DENIED")) {
+		t.Fatalf("open transfer: %d %s", w.Code, w.Body)
 	}
 }

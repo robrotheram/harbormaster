@@ -8,24 +8,25 @@ import {
   RefreshCw,
   Cpu,
   MemoryStick,
-  ShieldCheck,
-  ListChecks,
-  Check,
 } from "lucide-react";
 import { snapshotOptions } from "./api";
 import {
   BulkWorkerAction,
   WorkerSelection,
+  SelectAllWorkers,
   WorkerCheckbox,
   type WorkerBatch,
 } from "./worker-actions";
+import { WorkerPower } from "@/features/workspaces/worker-power";
+import { openWorkerRow } from "@/features/workspaces/row-navigation";
+import { runtimeName } from "@/features/workspaces/worker-runtime-details";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ErrorNotice, Modal, State } from "@/shared/components";
-import { bytes, date } from "@/shared/format";
-import type { Project, Workspace } from "@/shared/types";
+import { ErrorNotice, State } from "@/shared/components";
+import { bytes } from "@/shared/format";
+import type { Project } from "@/shared/types";
 
 export function Infrastructure({ projects }: { projects: Project[] }) {
   const snapshot = useQuery(snapshotOptions());
@@ -35,8 +36,6 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
   const [project, setProject] = useState("");
   const [runtime, setRuntime] = useState("");
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<string>();
-  const [bulkMode, setBulkMode] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [batch, setBatch] = useState<WorkerBatch>();
   const workers = [
@@ -59,7 +58,16 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
         v?.toLowerCase().includes(search.toLowerCase()),
       ),
   );
-  const inspected = workers.find((w) => w.id === selected);
+  function owningProject(worker: (typeof workers)[number]) {
+    if (!worker.shared) return worker.project_id;
+    return (
+      project ||
+      projects.find((p) => p.id === worker.project_id)?.id ||
+      projects.find((_, i) => queries[i].data?.some((w) => w.id === worker.id))
+        ?.id ||
+      worker.project_id
+    );
+  }
   const usage = snapshot.isError ? undefined : snapshot.data?.usage;
   const refresh = () => {
     snapshot.refetch();
@@ -68,22 +76,6 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
   const refreshing = snapshot.isFetching || queries.some((q) => q.isFetching);
   return (
     <>
-      <div className="page-title">
-        <div>
-          <h1>Workers</h1>
-          <p>Monitor workers across your projects.</p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8"
-          onClick={refresh}
-          disabled={refreshing}
-        >
-          <RefreshCw className={refreshing ? "loading-refresh" : ""} />
-          Refresh
-        </Button>
-      </div>
       {snapshot.data?.scope !== "services" && (
         <div className="infra-resources">
           <span>
@@ -139,11 +131,23 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
               {failures.length ? "+" : ""}
             </span>
           </h2>
-          <span className="text-[11px] text-muted-foreground">
-            {failures.length || pending
-              ? "Partial inventory"
-              : `Across ${projects.length} projects`}
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-[11px] text-muted-foreground">
+              {failures.length || pending
+                ? "Partial inventory"
+                : `Across ${projects.length} projects`}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8"
+              onClick={refresh}
+              disabled={refreshing}
+            >
+              <RefreshCw className={refreshing ? "loading-refresh" : ""} />
+              Refresh
+            </Button>
+          </div>
         </div>
         <div className="infra-filters">
           <div className="compact-search">
@@ -209,81 +213,69 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
               Clear filters
             </Button>
           )}
-          <Button
-            className="bulk-mode-toggle h-8"
-            variant="outline"
-            size="sm"
-            aria-label={
-              bulkMode ? "Done with bulk operations" : "Bulk operations"
-            }
-            aria-expanded={bulkMode}
-            aria-controls={bulkMode ? "worker-selection-controls" : undefined}
-            disabled={!bulkMode && !visible.length}
-            onClick={() => {
-              setBulkMode(!bulkMode);
-              setChecked(new Set());
-            }}
-          >
-            {bulkMode ? <Check /> : <ListChecks />}
-            {bulkMode ? "Done" : "Bulk operations"}
-          </Button>
         </div>
-        {bulkMode && (
-          <WorkerSelection
-            visible={visible}
-            checked={checked}
-            onChange={setChecked}
-            onAction={setBatch}
-          />
-        )}
+        <WorkerSelection
+          visible={visible}
+          checked={checked}
+          onChange={setChecked}
+          onAction={setBatch}
+        />
         <div className="work-table-wrap">
-          <table className="work-table infra-table" data-bulk={bulkMode}>
+          <table className="work-table infra-table">
             <thead>
               <tr>
-                {bulkMode && (
-                  <th className="worker-select-cell">
-                    <span className="sr-only">Select worker</span>
-                  </th>
-                )}
+                <th className="worker-select-cell">
+                  <SelectAllWorkers
+                    visible={visible}
+                    checked={checked}
+                    onChange={setChecked}
+                  />
+                </th>
                 <th className="infra-worker-cell">Worker</th>
                 <th>Project</th>
                 <th>Runtime</th>
                 <th>Status</th>
                 <th>Activity</th>
                 <th>Allocation</th>
-                <th>
-                  <span className="sr-only">Inspect</span>
-                </th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {visible.map((w) => (
-                <tr key={w.id} data-selected={bulkMode && checked.has(w.id)}>
-                  {bulkMode && (
-                    <td className="worker-select-cell">
-                      <WorkerCheckbox
-                        label={`Select worker ${w.name || w.id}`}
-                        checked={checked.has(w.id)}
-                        onChange={() =>
-                          setChecked((current) => {
-                            const next = new Set(current);
-                            if (next.has(w.id)) next.delete(w.id);
-                            else next.add(w.id);
-                            return next;
-                          })
-                        }
-                      />
-                    </td>
-                  )}
+                <tr
+                  key={w.id}
+                  className="worker-link-row"
+                  onClick={openWorkerRow}
+                  data-selected={checked.has(w.id)}
+                >
+                  <td className="worker-select-cell">
+                    <WorkerCheckbox
+                      label={`Select worker ${w.name || w.id}`}
+                      checked={checked.has(w.id)}
+                      onChange={() =>
+                        setChecked((current) => {
+                          const next = new Set(current);
+                          if (next.has(w.id)) next.delete(w.id);
+                          else next.add(w.id);
+                          return next;
+                        })
+                      }
+                    />
+                  </td>
                   <td className="infra-worker-cell">
                     <div className="work-name">
                       <div className="min-w-0">
-                        <button
-                          onClick={() => setSelected(w.id)}
+                        <Link
+                          data-worker-link=""
+                          to="/projects/$projectId/workspaces/$workerId"
+                          params={{
+                            projectId: owningProject(w),
+                            workerId: w.id,
+                          }}
                           title={w.name || w.id}
                         >
                           {w.name || w.id}
-                        </button>
+                        </Link>
                         <span>
                           {w.agent_kind || "Agent"}
                           {w.branch && ` / ${w.branch}`}
@@ -294,11 +286,11 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
                   <td className="infra-project-cell">
                     <Link
                       to="/projects/$projectId/$section"
-                      params={{ projectId: w.project_id, section: "work" }}
+                      params={{ projectId: owningProject(w), section: "work" }}
                       className="worker-project-link"
                     >
-                      {projects.find((p) => p.id === w.project_id)?.name ||
-                        w.project_id}
+                      {projects.find((p) => p.id === owningProject(w))?.name ||
+                        owningProject(w)}
                     </Link>
                   </td>
                   <td className="infra-runtime-cell">
@@ -318,13 +310,11 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
                     {w.cpu_limit} CPU / {bytes(w.memory_limit_bytes)}
                   </td>
                   <td className="infra-inspect-cell">
-                    <button
-                      className="icon-link"
-                      aria-label={`Inspect worker ${w.name || w.id}`}
-                      onClick={() => setSelected(w.id)}
-                    >
-                      <ArrowUpRight size={14} />
-                    </button>
+                    <WorkerPower
+                      compact
+                      worker={w}
+                      project={owningProject(w)}
+                    />
                   </td>
                 </tr>
               ))}
@@ -382,76 +372,6 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
           }
         />
       )}
-      {selected && (
-        <Modal title="Worker details" onClose={() => setSelected(undefined)}>
-          {inspected ? (
-            <WorkerDetails
-              worker={inspected}
-              project={projects.find((p) => p.id === inspected.project_id)}
-            />
-          ) : (
-            <p>Worker unavailable. Refresh the inventory to check its state.</p>
-          )}
-        </Modal>
-      )}
     </>
-  );
-}
-function runtimeName(runtime?: string) {
-  if (runtime === "kata") return "Kata Containers";
-  if (runtime === "firecracker") return "Firecracker";
-  if (runtime === "docker") return "Docker";
-  return runtime || "Unknown";
-}
-function WorkerDetails({
-  worker: w,
-  project,
-}: {
-  worker: Workspace;
-  project?: Project;
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-medium break-all">{w.name || w.id}</h2>
-        <State value={w.state} />
-      </div>
-      <dl className="worker-detail-facts">
-        {[
-          ["Project", project?.name || w.project_id],
-          ["Worker ID", w.id],
-          ["Agent", w.agent_kind || "Unknown"],
-          ["Runtime", runtimeName(w.runtime_type)],
-          ["Isolation", w.isolation_status || "Unknown"],
-          ["Network", w.network_status || "Unknown"],
-          ["CPU allocation", `${w.cpu_limit} cores`],
-          ["Memory allocation", bytes(w.memory_limit_bytes)],
-          [
-            "Observed CPU",
-            w.cpu_cores == null ? "Unknown" : `${w.cpu_cores} cores`,
-          ],
-          ["Observed memory", bytes(w.memory_bytes)],
-          ["Updated", date(w.updated_at)],
-        ].map(([name, value]) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
-        <ShieldCheck size={14} className="shrink-0 mt-0.5" />
-        Isolation and networking reflect runtime observations. The runtime name
-        alone does not verify either.
-      </p>
-      <Link
-        to="/projects/$projectId/workspaces/$workerId"
-        params={{ projectId: w.project_id, workerId: w.id }}
-        className="factory-action-link"
-      >
-        Open worker controls
-        <ArrowUpRight size={14} />
-      </Link>
-    </div>
   );
 }

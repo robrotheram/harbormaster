@@ -32,10 +32,7 @@ export function WorkerDatasets({
   const [status, setStatus] = useState("");
   useEffect(() => () => upload.current?.abort(), []);
   return (
-    <section
-      aria-label="Worker datasets"
-      className="min-w-0 space-y-4 rounded-md border bg-card p-4 sm:p-5"
-    >
+    <section aria-label="Worker datasets" className="settings-panel">
       {worker.ready ? (
         <>
           <form

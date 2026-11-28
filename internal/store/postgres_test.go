@@ -55,8 +55,8 @@ func TestPostgresMetadataContract(t *testing.T) {
 		}
 	}()
 	var count, version int
-	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != 6 || version != 6 {
-		t.Fatal("expected PostgreSQL schema version 6", count, version, err)
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != 8 || version != 8 {
+		t.Fatal("expected PostgreSQL schema version 8", count, version, err)
 	}
 	t.Run("task observations", func(t *testing.T) { testObservedTasks(t, s) })
 

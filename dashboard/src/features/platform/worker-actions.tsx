@@ -6,6 +6,7 @@ import { Modal } from "@/shared/components";
 import { keys } from "@/shared/query-keys";
 import type { Project, Workspace } from "@/shared/types";
 import { workspacesApi } from "@/features/workspaces/api";
+import { useWorkerPowerRequest } from "@/features/workspaces/worker-power-request";
 import { snapshotOptions } from "./api";
 
 export type WorkerAction = "start" | "stop" | "delete";
@@ -44,44 +45,68 @@ export function WorkerCheckbox({
   );
 }
 
+type SelectionProps = {
+  visible: Workspace[];
+  checked: Set<string>;
+  onChange: (ids: Set<string>) => void;
+};
+
+export function SelectAllWorkers({
+  visible,
+  checked,
+  onChange,
+}: SelectionProps) {
+  const count = visible.filter((worker) => checked.has(worker.id)).length;
+  const all = count > 0 && count === visible.length;
+  return (
+    <WorkerCheckbox
+      label="Select all visible workers"
+      checked={all}
+      disabled={!visible.length}
+      indeterminate={count > 0 && !all}
+      onChange={() =>
+        onChange(new Set(all ? [] : visible.map((worker) => worker.id)))
+      }
+    />
+  );
+}
+
 export function WorkerSelection({
   visible,
   checked,
   onChange,
   onAction,
-}: {
-  visible: Workspace[];
-  checked: Set<string>;
-  onChange: (ids: Set<string>) => void;
-  onAction: (batch: WorkerBatch) => void;
-}) {
-  const chosen = visible.filter((w) => checked.has(w.id));
-  const all = visible.length > 0 && chosen.length === visible.length;
+}: SelectionProps & { onAction: (batch: WorkerBatch) => void }) {
+  const chosen = visible.filter((worker) => checked.has(worker.id));
+  if (!chosen.length) return null;
   return (
-    <div id="worker-selection-controls" className="worker-selection">
+    <div
+      className="worker-selection"
+      role="group"
+      aria-label="Selected worker actions"
+    >
       <div className="worker-selection-summary">
-        <WorkerCheckbox
-          label="Select all visible workers"
-          checked={all}
-          disabled={!visible.length}
-          indeterminate={chosen.length > 0 && !all}
-          onChange={() =>
-            onChange(new Set(all ? [] : visible.map((w) => w.id)))
-          }
-        />
-        <span>
-          {chosen.length ? `${chosen.length} selected` : "Select workers"}
-        </span>
-        {!!chosen.length && (
+        <span>{chosen.length} selected</span>
+        {chosen.length < visible.length && (
           <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Clear worker selection"
-            onClick={() => onChange(new Set())}
+            size="sm"
+            variant="link"
+            className="md:hidden"
+            onClick={() =>
+              onChange(new Set(visible.map((worker) => worker.id)))
+            }
           >
-            <X />
+            Select all
           </Button>
         )}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Clear worker selection"
+          onClick={() => onChange(new Set())}
+        >
+          <X />
+        </Button>
       </div>
       <div className="worker-selection-actions">
         {(["start", "stop", "delete"] as const).map((action) => {
@@ -92,7 +117,6 @@ export function WorkerSelection({
               key={action}
               size="sm"
               variant={action === "delete" ? "destructive" : "outline"}
-              disabled={!chosen.length}
               aria-label={`${actionLabels[action]} selected workers`}
               onClick={() => onAction({ action, workers: chosen })}
             >
@@ -122,6 +146,7 @@ export function BulkWorkerAction({
   onClose: () => void;
 }) {
   const client = useQueryClient();
+  const requestPower = useWorkerPowerRequest();
   const [results, setResults] = useState<Record<string, Result>>({});
   const [running, setRunning] = useState(false);
   const inFlight = useRef(false);
@@ -154,23 +179,35 @@ export function BulkWorkerAction({
         targets.map((w) => [w.id, { status: "queued" as const }]),
       ),
     }));
+    // Queued starts may continue across navigation within this signed-in session.
+    const projectList = client
+      .getQueryCache()
+      .find({ queryKey: keys.projects, exact: true });
     let next = 0;
     async function consume() {
-      while (mounted.current && next < targets.length) {
+      while (
+        next < targets.length &&
+        (mounted.current ||
+          (action === "start" &&
+            projectList &&
+            client
+              .getQueryCache()
+              .find({ queryKey: keys.projects, exact: true }) === projectList))
+      ) {
         const worker = targets[next++];
-        setResults((current) => ({
-          ...current,
-          [worker.id]: { status: "running" },
-        }));
+        if (mounted.current)
+          setResults((current) => ({
+            ...current,
+            [worker.id]: { status: "running" },
+          }));
         let key = deliveryKeys.current.get(worker.id);
         if (!key) {
           key = crypto.randomUUID();
           deliveryKeys.current.set(worker.id, key);
         }
         try {
-          if (action === "start") await workspacesApi.start(worker.id, key);
-          else if (action === "stop") await workspacesApi.stop(worker.id, key);
-          else await workspacesApi.delete(worker.id);
+          if (action === "delete") await workspacesApi.delete(worker.id);
+          else await requestPower(worker, worker.project_id, action, key);
           if (mounted.current) {
             setResults((current) => ({
               ...current,
@@ -178,9 +215,10 @@ export function BulkWorkerAction({
             }));
             onSucceeded(worker.id);
           }
-          void client.invalidateQueries({
-            queryKey: keys.project(worker.project_id),
-          });
+          if (action === "delete")
+            void client.invalidateQueries({
+              queryKey: keys.project(worker.project_id),
+            });
         } catch (error) {
           if (mounted.current)
             setResults((current) => ({
@@ -208,7 +246,7 @@ export function BulkWorkerAction({
     }
   }
   const close = () => {
-    if (!inFlight.current) onClose();
+    if (!inFlight.current || action === "start") onClose();
   };
   return (
     <Modal
@@ -273,11 +311,17 @@ export function BulkWorkerAction({
       )}
       {running && (
         <p className="form-note">
-          Keep this dialog open until the requests finish.
+          {action === "start"
+            ? "You can close this dialog while the workers start."
+            : "Keep this dialog open until the requests finish."}
         </p>
       )}
       <div className="form-actions">
-        <Button variant="outline" disabled={running} onClick={close}>
+        <Button
+          variant="outline"
+          disabled={running && action !== "start"}
+          onClick={close}
+        >
           {attempted ? "Close" : "Cancel"}
         </Button>
         {(!attempted || failed > 0 || running) && (

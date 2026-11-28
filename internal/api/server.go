@@ -15,6 +15,7 @@ import (
 
 	"agent-workbench/internal/coordination"
 	"agent-workbench/internal/orchestration"
+	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
@@ -22,6 +23,7 @@ import (
 )
 
 type Config struct {
+	ProjectFiles                projectfiles.Blobs
 	RequireScopedCredentials    bool
 	Version                     string
 	DashboardReadToken          string
@@ -198,6 +200,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerWorkspaceSettings(secured)
 	s.registerConsoleUpgrade(secured)
 	s.registerDomains(secured)
+	s.registerProjectFiles(secured)
+	s.registerProjectRepositories(secured)
 	s.registerProjectNamespaces(secured)
 	s.registerHermes(secured)
 	s.registerEvents(secured)
@@ -614,8 +618,43 @@ func (s *Server) probeServices(ctx context.Context) {
 	}
 	wg.Wait()
 }
+
+// dashboardServices reads cached probes. Callers check storage availability first.
+func (s *Server) dashboardServices(now time.Time) ([]map[string]any, string) {
+	services := []map[string]any{{"name": "Control plane", "status": "healthy", "observed_at": now}, {"name": "Platform metadata", "status": "healthy", "observed_at": now}}
+	summary := "healthy"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, name := range []string{"Runtime controller", "Inference gateway", "Credential broker", "MCP"} {
+		h, ok := s.health[name]
+		if !ok {
+			h = map[string]any{"name": name, "status": "unknown", "reason_code": "NOT_PROBED", "observed_at": now}
+		}
+		services = append(services, h)
+		switch h["status"] {
+		case "healthy":
+		case "degraded", "unavailable", "unhealthy", "failed", "down":
+			summary = "degraded"
+		default:
+			if summary == "healthy" {
+				summary = "unknown"
+			}
+		}
+	}
+	return services, summary
+}
+
 func (s *Server) DashboardHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /dashboard-api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		status := "degraded"
+		if s.Store.DB.PingContext(ctx) == nil {
+			_, status = s.dashboardServices(s.now())
+		}
+		shared.JSON(w, 200, map[string]string{"status": status})
+	})
 	mux.HandleFunc("GET /dashboard-api/v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		items, e := s.Store.Workspaces(r.Context())
 		if e != nil {
@@ -664,20 +703,10 @@ func (s *Server) DashboardHandler() http.Handler {
 		usage := s.usage(items)
 		usage["observed_at"] = observed
 		usage["status"] = status
-		services := []map[string]any{{"name": "Control plane", "status": "healthy", "observed_at": now}, {"name": "Platform metadata", "status": "healthy", "observed_at": now}}
+		services, summary := s.dashboardServices(now)
 		serviceStatus := "ok"
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		for _, name := range []string{"Runtime controller", "Inference gateway", "Credential broker", "MCP"} {
-			if h, ok := s.health[name]; ok {
-				services = append(services, h)
-				if h["status"] != "healthy" {
-					serviceStatus = "partial"
-				}
-			} else {
-				services = append(services, map[string]any{"name": name, "status": "unknown", "reason_code": "NOT_PROBED", "observed_at": now})
-				serviceStatus = "partial"
-			}
+		if summary != "healthy" {
+			serviceStatus = "partial"
 		}
 		safeItems := snapshotWorkspaces(items)
 		shared.JSON(w, 200, map[string]any{"schema_version": 1, "version": s.cfg.Version, "generated_at": now, "mode": "development", "workspaces": map[string]any{"observed_at": observed, "status": status, "items": safeItems}, "active_tasks": map[string]any{"observed_at": observed, "status": status, "items": active}, "usage": usage, "services": map[string]any{"observed_at": now, "status": serviceStatus, "items": services}})

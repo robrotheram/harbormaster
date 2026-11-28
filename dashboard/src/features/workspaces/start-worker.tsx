@@ -1,24 +1,24 @@
-import { useState } from "react";
+import { usePlatformAdmin } from "@/features/auth/session";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, CircleAlert, Loader2, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice, Modal } from "@/shared/components";
-import { APIError } from "@/shared/http";
 import type { Workspace } from "@/shared/types";
 import { workspacesApi } from "./api";
 
 export function StartWorker({
   workspace,
   onClose,
-  onStartRequested,
+  onStart,
   onSettings,
 }: {
   workspace: Workspace;
   onClose: () => void;
-  onStartRequested: (ready: boolean) => Promise<void>;
+  onStart: () => void;
   onSettings: () => void;
 }) {
+  const isAdmin = usePlatformAdmin();
   const query = useQuery({
     queryKey: ["start-readiness", workspace.project_id, workspace.id],
     queryFn: ({ signal }) => workspacesApi.readiness(workspace, signal),
@@ -27,9 +27,6 @@ export function StartWorker({
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<unknown>();
-  const [key] = useState(() => crypto.randomUUID());
   const ready = !query.isFetching && !query.isError && query.data?.can_start;
   const checks = query.data?.checks || [];
   const settings = checks.some((c) =>
@@ -39,32 +36,8 @@ export function StartWorker({
   );
   const capacity = checks.some((c) => c.code === "QUOTA_EXCEEDED");
   const hermes = checks.some((c) => c.code === "HERMES_SETUP_REQUIRED");
-  async function start() {
-    if (!ready || starting) return;
-    setStarting(true);
-    setError(undefined);
-    try {
-      const result = await workspacesApi.start(workspace.id, key);
-      await onStartRequested(result.ready);
-    } catch (err) {
-      if (err instanceof APIError && err.code === "NOT_READY") {
-        await onStartRequested(false);
-      } else {
-        setError(err);
-        await query.refetch();
-      }
-    } finally {
-      setStarting(false);
-    }
-  }
   return (
-    <Modal
-      title="Start worker"
-      closeDisabled={starting}
-      onClose={() => {
-        if (!starting) onClose();
-      }}
-    >
+    <Modal title="Start worker" onClose={onClose}>
       <div className="min-w-0">
         <p
           className="truncate font-medium"
@@ -80,25 +53,22 @@ export function StartWorker({
         role="status"
         className="flex items-center gap-2 border-y py-3 text-sm font-medium"
       >
-        {query.isFetching || starting ? (
+        {query.isFetching ? (
           <Loader2 className="size-4 loading-spinner" />
         ) : ready ? (
           <Check className="size-4 text-teal-600 dark:text-teal-400" />
         ) : (
           <CircleAlert className="size-4 text-amber-600 dark:text-amber-400" />
         )}
-        {starting
-          ? "Starting worker…"
-          : query.isFetching
-            ? "Checking startup…"
-            : query.isError
-              ? "Startup check unavailable"
-              : ready
-                ? "Startup checks passed"
-                : "Action needed before starting"}
+        {query.isFetching
+          ? "Checking startup…"
+          : query.isError
+            ? "Startup check unavailable"
+            : ready
+              ? "Startup checks passed"
+              : "Action needed before starting"}
       </div>
       {query.isError && <ErrorNotice error={query.error} />}
-      {error != null && <ErrorNotice error={error} />}
       {!query.isFetching && !query.isError && (
         <ul className="space-y-4" aria-label="Startup checks">
           {checks.map((check) => (
@@ -129,12 +99,7 @@ export function StartWorker({
       {!query.isFetching && !ready && (
         <div className="flex flex-wrap gap-2">
           {settings && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={starting}
-              onClick={onSettings}
-            >
+            <Button variant="outline" size="sm" onClick={onSettings}>
               Worker settings
             </Button>
           )}
@@ -152,35 +117,39 @@ export function StartWorker({
               </Link>
             </Button>
           )}
-          <Button variant="outline" size="sm" asChild>
-            <Link to={capacity ? "/infrastructure" : "/platform-services"}>
-              {capacity ? "Infrastructure" : "Platform services"}
-            </Link>
-          </Button>
+          {isAdmin && (
+            <Button variant="outline" size="sm" asChild>
+              <Link
+                to="/platform"
+                search={{ tab: capacity ? undefined : "services" }}
+              >
+                {capacity ? "Platform workers" : "Platform services"}
+              </Link>
+            </Button>
+          )}
         </div>
       )}
       <p className="text-xs leading-5 text-muted-foreground">
-        Checking does not start the worker or reserve capacity. Starting checks
-        capacity again; runtime startup can still fail.
+        Capacity is checked again at startup. You can continue working while the
+        worker starts.
       </p>
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
-        <Button variant="ghost" disabled={starting} onClick={onClose}>
+        <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>
         <Button
           variant="outline"
-          disabled={query.isFetching || starting}
+          disabled={query.isFetching}
           onClick={() => {
-            setError(undefined);
             void query.refetch();
           }}
         >
           <RefreshCw />
           Check again
         </Button>
-        <Button disabled={!ready || starting} onClick={start}>
+        <Button disabled={!ready} onClick={onStart}>
           <Play />
-          {starting ? "Starting…" : "Start worker"}
+          Start worker
         </Button>
       </div>
     </Modal>

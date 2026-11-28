@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, KeyRound } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Modal, ErrorNotice } from "@/shared/components";
+import { Empty, Modal, ErrorNotice } from "@/shared/components";
 import { request } from "@/shared/http";
 
 export type AgentSubscription = {
@@ -114,23 +114,21 @@ export function AgentSubscriptions() {
         </p>
       )}
       {query.data?.items.length === 0 && (
-        <div className="rounded-md border border-dashed p-8 text-center space-y-2">
-          <KeyRound className="mx-auto size-6 text-muted-foreground" />
-          <h3 className="font-medium">No subscriptions saved</h3>
-          <p className="text-sm text-muted-foreground">
-            Add your first ChatGPT or Claude account to use it in a worker.
-          </p>
-        </div>
+        <Empty title="No subscriptions saved">
+          Add your first ChatGPT or Claude account to use it in a worker.
+        </Empty>
       )}
       <div className="grid gap-3">
         {query.data?.items.map((item) => (
           <article
             key={item.id}
             aria-label={item.name}
-            className="rounded-md border bg-card p-4 flex flex-wrap items-center justify-between gap-4"
+            className="dashboard-panel flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5"
           >
             <div className="min-w-0 space-y-1">
-              <h3 className="font-medium break-words">{item.name}</h3>
+              <h3 className="settings-panel-title wrap-anywhere">
+                {item.name}
+              </h3>
               <p className="text-sm text-muted-foreground">
                 {providerNames[item.provider]}
                 {item.account_id ? ` · ${item.account_id}` : ""}

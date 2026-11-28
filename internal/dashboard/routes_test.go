@@ -16,6 +16,16 @@ func TestUIRouteBoundary(t *testing.T) {
 		allowed      bool
 	}{
 		{"GET", "/projects/project_one/capabilities", true},
+		{"GET", "/projects/project_one/files", true},
+		{"GET", "/projects/project_one/repositories", true},
+		{"POST", "/projects/project_one/repositories", true},
+		{"GET", "/projects/project_one/repositories/forge_one/tree", true},
+		{"GET", "/projects/project_one/repositories/forge_one/file", true},
+		{"POST", "/projects/project_one/repositories/forge_one/file", false},
+		{"POST", "/projects/project_one/files", true},
+		{"GET", "/projects/project_one/file-versions/pf_one/content", true},
+		{"GET", "/projects/project_one/file-versions/pf.one/content", false},
+		{"POST", "/projects/project_one/file-versions/pf_one/content", false},
 		{"POST", "/projects/project_one/capabilities", false},
 		{"GET", "/projects/project_one/capabilities/extra", false},
 		{"POST", "/board/work_one/start", true},

@@ -25,8 +25,11 @@ Everything you do with an agent belongs to a project. The project name in the si
 | --- | --- |
 | **Overview** | Add tasks to the project plan, check progress, or open an existing task. |
 | **Workspace** | Start a thread, give an agent instructions, and review its reply and files. |
+| **Project files** | Save and view files when workers are stopped. |
 | **Workers** | See where agents run. Start or stop a worker and inspect its activity. |
 | **Settings** | Change project settings and, if you have permission, manage members. |
+
+The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
 
 A **thread** keeps the messages and revisions for a piece of work. An **agent** executes your instructions. A **worker** is the environment where the agent runs and where its files live. The APIs also call this environment a workspace.
 
@@ -39,17 +42,31 @@ A **thread** keeps the messages and revisions for a piece of work. An **agent** 
 
 Use the [task board guide](issue-board.md) to import existing repository issues or organise dependent tasks.
 
+## Save a project file
+
+Open **Project files**, then **Save to project**. Upload a file from your device or select a running, idle worker and enter the file path relative to its workspace. Enter the destination path in the project.
+
+The saved version stays available after the worker stops. Select a file to preview UTF-8 text or download its saved bytes. To replace a file, select its current version and choose **New version** in the preview. If someone saves a new version first, refresh before retrying. The file size limit is 1 MiB.
+
+## Browse committed Git files
+
+Open **Project files → Git repositories**. A platform operator can use **Manage linked repositories** to link an existing GitHub or GitLab connection with repository read access. Select the repository, then browse its default branch or enter a branch name. Select a file to preview UTF-8 text or download files up to 1 MiB. The browser shows the commit used for the listing. If the branch moves, select **Browse branch** again.
+
+Git browsing reads from the linked forge without starting a worker. Publish worker-local edits to an authorized Git remote before browsing them here.
+
 ## Manage a worker
 
 Use an existing worker when you need its files or its configured agent. Use **Workers**, then **Create worker**, when you need a separate environment and have permission to create one.
 
-1. Open **Workers** and select **Open worker**.
-2. If the worker is stopped, select **Check & start**. Read the readiness checks, resolve any reported blocker, then select **Start worker**.
+1. Open **Workers**. Select a worker row to open its terminal, settings, or activity.
+2. To start a stopped worker, select **Start** in the list or **Check & start** on the worker page. Resolve any failed readiness checks. Select **Start worker**. You can leave the page while the worker starts.
 3. When the worker is ready, return to the task in **Workspace**. For interactive work, use [Open T3 or connect the desktop app](interactive-workspaces.md).
 
 ![A worker startup check that passed, with the Start worker button available.](../../static/screenshots/worker-start.png)
 
-To release capacity, finish or cancel active work and stop any running preview apps. Return to the worker and select **Stop worker**. The worker keeps its files and recorded history.
+To release capacity, finish or cancel active work and stop any running preview apps. Select **Stop** in the worker list or **Stop worker** on the worker page. The worker keeps its files and recorded history.
+
+To act on several workers, select their checkboxes in the worker list. Choose **Start**, **Stop**, or **Delete** in the bar above the selected rows and review the workers before confirming.
 
 ## Change a worker's network access
 
@@ -57,7 +74,7 @@ If the task needs a repository or another external service, ask your project adm
 
 ## Invite someone to your project
 
-If you can manage membership, open **Settings**, then **General**. Under **Project members**, enter the person’s sign-in email, choose **Member** or **Administrator**, and select **Invite member**. Ask them to sign in with that address and select **Accept invitation** in **Projects**.
+If you can manage membership, open **Settings**, then **General**. Under **Project members**, select **Invite member**. Enter the person’s sign-in email and choose **Member** or **Administrator**. Select **Invite member** to save the invitation. Ask them to sign in with that address and select **Accept invitation** in **Projects**.
 
 ## Choose your next task
 

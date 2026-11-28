@@ -216,6 +216,11 @@ func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
 		return ws
 	}
 	target := createWorker(project.ID, "target")
+	openWorker := createWorker(project.ID, "internet-open")
+	openWorker.Connections = &shared.ConnectionPolicy{Mode: "open"}
+	if err := s.Store.Save(t.Context(), openWorker); err != nil {
+		t.Fatal(err)
+	}
 	foreignWorker := createWorker(foreign.ID, "foreign")
 	created := request(t, s, "POST", "/v1/work-items", fmt.Sprintf(`{"project_id":%q,"instruction":"Original message for handoff","kind":"research","idempotency_key":"handoff"}`, project.ID))
 	var item shared.WorkItem
@@ -256,6 +261,10 @@ func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
 	}
 	if res := request(t, s, "POST", path+"/continue", moveBody(foreignWorker.ID, "foreign")); res.Code != 404 {
 		t.Fatal("cross-project move accepted", res.Code, res.Body.String())
+	}
+	if res := request(t, s, "POST", path+"/continue", moveBody(openWorker.ID, "move-open")); res.Code != 403 ||
+		!strings.Contains(res.Body.String(), "OPEN_WORKER_TRANSFER_DENIED") || rt.starts != initialStarts {
+		t.Fatal("internet-open move accepted or started the target", res.Code, res.Body.String(), rt.starts)
 	}
 	var next shared.WorkAttempt
 	for _, status := range []int{202, 200} {

@@ -191,7 +191,7 @@ export function WorkerTerminal({
   return (
     <section
       aria-label="Worker terminal"
-      className="min-w-0 overflow-hidden rounded-md border bg-card"
+      className="dashboard-panel min-w-0 overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

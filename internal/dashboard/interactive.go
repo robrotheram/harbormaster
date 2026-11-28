@@ -223,6 +223,14 @@ func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.H
 			upload := r.Method == http.MethodPost && len(parts) == 5 && parts[0] == "workspaces" && parts[2] == "analysis" && parts[3] == "datasets" && parts[4] == "upload"
 			validQuery := true
 			for key, values := range query {
+				if r.Method == http.MethodGet && len(parts) == 5 && parts[0] == "projects" &&
+					parts[2] == "repositories" && (parts[4] == "tree" || parts[4] == "file") &&
+					len(values) == 1 && (key == "folder" || key == "branch" || key == "commit" || key == "page" || key == "name") {
+					continue
+				}
+				if key == "folder" && r.Method == http.MethodGet && len(parts) == 3 && parts[0] == "projects" && parts[2] == "files" && len(values) == 1 {
+					continue
+				}
 				if upload && key == "name" && len(values) == 1 && shared.AnalysisFilename(values[0]) {
 					continue
 				}

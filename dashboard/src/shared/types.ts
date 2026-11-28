@@ -93,6 +93,7 @@ export type Section =
   | "team"
   | "board"
   | "work"
+  | "files"
   | "workspaces"
   | "settings"
   | "assistant"

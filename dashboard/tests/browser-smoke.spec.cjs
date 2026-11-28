@@ -261,16 +261,7 @@ test("project workflows preserve boundaries and UI behavior", async ({
     ),
   );
   await page.keyboard.press("Escape");
-  await page
-    .getByRole("navigation", { name: "Project navigation" })
-    .getByRole("link", { name: "Workers", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Project actions", exact: true })
-    .click();
-  await page
-    .getByRole("menuitem", { name: "Copy a file", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Copy a file", exact: true }).click();
   await page
     .getByLabel("From worker", { exact: true })
     .selectOption(workspaces.p_a[0].id);
@@ -328,12 +319,12 @@ test("project workflows preserve boundaries and UI behavior", async ({
     .getByRole("button", { name: "Save settings", exact: true })
     .click();
   await page.getByText("Worker settings saved.", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Platform", exact: true }).click();
+  await page.getByRole("link", { name: "Platform", exact: true }).click();
   await page
-    .getByRole("menuitem", { name: "Network profiles", exact: true })
+    .getByRole("tab", { name: "Network profiles", exact: true })
     .click();
   await page
-    .getByRole("heading", { name: "Network profiles", exact: true })
+    .getByRole("tabpanel", { name: "Network profiles", exact: true })
     .waitFor();
   await page.getByRole("button", { name: "Edit profile", exact: true }).click();
   await page

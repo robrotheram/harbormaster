@@ -102,17 +102,23 @@ test("worker startup is read-only until checks pass and the user starts it", asy
     0,
   );
   await expect(page.getByText("Unknown /", { exact: false })).toHaveCount(0);
-  const firstCell = page.locator('[data-workspace="ws_readiness"] td').first();
-  expect(
-    await firstCell.evaluate((el) =>
-      parseFloat(getComputedStyle(el).paddingLeft),
-    ),
-  ).toBe(20);
+  const list = page.getByRole("table", { name: "Workers", exact: true });
+  const headerMark = await list
+    .locator("thead .worker-checkbox-mark")
+    .boundingBox();
+  const rowMark = await list
+    .locator("tbody .worker-checkbox-mark")
+    .first()
+    .boundingBox();
+  expect(rowMark!.x).toBe(headerMark!.x);
   const action = page.getByRole("link", {
     name: /^Open worker /,
     exact: true,
   });
-  expect((await action.boundingBox())!.width).toBeLessThan(150);
+  await expect(action).toHaveAttribute(
+    "href",
+    "/app/projects/factory/workspaces/ws_readiness",
+  );
   await action.click();
   await page
     .getByRole("button", { name: "Check & start", exact: true })
@@ -122,7 +128,7 @@ test("worker startup is read-only until checks pass and the user starts it", asy
   await expect(dialog).toContainText("Update the host controller");
   await expect(
     dialog.getByRole("link", { name: "Platform services" }),
-  ).toHaveAttribute("href", "/app/platform-services");
+  ).toHaveAttribute("href", "/app/platform?tab=services");
   await expect(
     dialog.getByRole("button", { name: "Start worker", exact: true }),
   ).toBeDisabled();
@@ -183,6 +189,62 @@ test("a slow start follows worker readiness without another start or a reload", 
   expect(state.checks).toBe(1);
 });
 
+test("a submitted start survives navigation and both lists expose the correct action", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  state.canStart = true;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/ui-api/workspaces/ws_readiness/start", async (route) => {
+    await waiting;
+    await route.fallback();
+  });
+  let stops = 0;
+  await page.route("**/ui-api/workspaces/ws_readiness/stop", (route) => {
+    stops++;
+    state.worker.ready = false;
+    state.worker.state = "STOPPED";
+    return route.fulfill({ json: state.worker });
+  });
+  const row = page.locator('[data-workspace="ws_readiness"]');
+  await row.getByRole("button", { name: "Start", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Start worker", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Starting…" })).toBeDisabled();
+  await row.getByText("1 CPU", { exact: false }).click();
+  await expect(page).toHaveURL(/workspaces\/ws_readiness$/);
+  await expect(page.getByRole("button", { name: "Starting…" })).toBeDisabled();
+  await page
+    .getByRole("navigation", { name: "Project navigation" })
+    .getByRole("link", { name: "Settings", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Project settings" }),
+  ).toBeVisible();
+  release();
+  await expect.poll(() => state.starts.length).toBe(1);
+  await page
+    .getByRole("navigation", { name: "Factory navigation" })
+    .getByRole("link", { name: "Platform", exact: true })
+    .click();
+  await page
+    .getByRole("row")
+    .filter({ hasText: state.worker.name })
+    .getByRole("button", { name: "Stop", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Start", exact: true }),
+  ).toBeEnabled();
+  expect(stops).toBe(1);
+  await expect(page).toHaveURL(/\/app\/platform$/);
+});
+
 test("unavailable checks fail closed and failed starts can be retried safely", async ({
   page,
 }) => {
@@ -208,13 +270,14 @@ test("unavailable checks fail closed and failed starts can be retried safely", a
   await dialog
     .getByRole("button", { name: "Start worker", exact: true })
     .click();
-  await expect(dialog.getByRole("alert")).toContainText(
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText(
     "runtime could not complete",
   );
-  await expect(
-    dialog.getByRole("button", { name: "Start worker", exact: true }),
-  ).toBeEnabled();
   state.failStart = false;
+  await page
+    .getByRole("button", { name: "Check & start", exact: true })
+    .click();
   await dialog
     .getByRole("button", { name: "Start worker", exact: true })
     .click();

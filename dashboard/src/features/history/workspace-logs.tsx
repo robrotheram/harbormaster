@@ -153,7 +153,7 @@ export function WorkspaceLogs({
         />
       )}
       <div
-        className="max-h-[60dvh] overflow-auto rounded-md border focus-visible:outline-2 focus-visible:outline-ring"
+        className="dashboard-panel max-h-[60dvh] overflow-auto focus-visible:outline-2 focus-visible:outline-ring"
         role="log"
         aria-label="Worker activity events"
         aria-live="off"

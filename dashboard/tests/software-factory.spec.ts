@@ -131,6 +131,9 @@ async function fixture(page: Page, failedProject?: string) {
       },
     }),
   );
+  await page.route("**/dashboard-api/v1/health", (route) =>
+    route.fulfill({ json: { status: "degraded" } }),
+  );
   await page.route("**/ui-api/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname,
@@ -268,38 +271,42 @@ test("global infrastructure reports actual runtimes and filters across projects"
   const errors = await fixture(page);
   await page.goto("/app/infrastructure");
   await expect(
-    page.getByRole("button", { name: "atlas / implementation", exact: true }),
+    page.getByRole("link", { name: "atlas / implementation", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "sdk / implementation", exact: true }),
+    page.getByRole("link", { name: "sdk / implementation", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("cell", { name: "Kata Containers", exact: true }).first(),
   ).toBeVisible();
   await page.getByLabel("Filter workers by project").selectOption("sdk");
   await expect(
-    page.getByRole("button", { name: "atlas / implementation", exact: true }),
+    page.getByRole("link", { name: "atlas / implementation", exact: true }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "sdk / implementation", exact: true }),
+    page.getByRole("link", { name: "sdk / implementation", exact: true }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Clear filters", exact: true })
     .click();
   await page.getByLabel("Filter workers by runtime").selectOption("docker");
   await expect(
-    page.getByRole("button", { name: "docs / maintenance", exact: true }),
+    page.getByRole("link", { name: "docs / maintenance", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "sdk / implementation", exact: true }),
+    page.getByRole("link", { name: "sdk / implementation", exact: true }),
   ).toHaveCount(0);
   await page
-    .getByRole("button", { name: "docs / maintenance", exact: true })
+    .getByRole("link", { name: "docs / maintenance", exact: true })
     .click();
-  await expect(page.getByRole("dialog")).toContainText("unverified");
-  await expect(page.getByRole("dialog")).toContainText("Docker");
-  await page.getByRole("link", { name: "Open worker controls" }).click();
   await expect(page).toHaveURL(/projects\/docs\/workspaces\/ws_docs$/);
+  await page
+    .getByRole("navigation", { name: "Worker sections" })
+    .getByRole("link", { name: "Settings" })
+    .click();
+  const details = page.getByRole("region", { name: "Runtime details" });
+  await expect(details).toContainText("unverified");
+  await expect(details).toContainText("Docker");
   expect(errors).toEqual([]);
 });
 
@@ -318,7 +325,7 @@ test("failed project observations remain explicitly partial", async ({
     page.getByRole("cell", { name: "Kata Containers", exact: true }).first(),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "sdk / implementation", exact: true }),
+    page.getByRole("link", { name: "sdk / implementation", exact: true }),
   ).toHaveCount(0);
 });
 
@@ -328,8 +335,8 @@ test("factory layout review at desktop and mobile widths", async ({ page }) => {
   for (const [name, path, ready] of [
     ["projects", "/app/", "Projects"],
     ["project-work", "/app/projects/atlas/work", "Project work"],
-    ["infrastructure", "/app/infrastructure", "Workers"],
-    ["services", "/app/platform-services", "Platform services"],
+    ["infrastructure", "/app/infrastructure", "Platform"],
+    ["services", "/app/platform-services", "Platform"],
   ]) {
     await page.goto(path);
     await expect(
@@ -508,10 +515,10 @@ test("headers align in both sidebar states and services have a separate page", a
   await page.setViewportSize({ width: 1440, height: 900 });
   await page
     .getByRole("navigation", { name: "Factory navigation" })
-    .getByRole("link", { name: "Workers", exact: true })
+    .getByRole("link", { name: "Platform", exact: true })
     .click();
   await expect(
-    page.getByRole("button", { name: "atlas / implementation", exact: true }),
+    page.getByRole("link", { name: "atlas / implementation", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByText("Execution architecture", { exact: true }),
@@ -522,11 +529,10 @@ test("headers align in both sidebar states and services have a separate page", a
   await expect(
     page.getByText("credential-broker", { exact: true }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Platform", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Health", exact: true }).click();
-  await expect(page).toHaveURL(/\/app\/platform-services$/);
+  await page.getByRole("tab", { name: "Services", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/platform\?tab=services$/);
   await expect(
-    page.getByRole("heading", { name: "Platform services", exact: true }),
+    page.getByRole("tabpanel", { name: "Services", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "credential-broker", exact: true }),
@@ -534,7 +540,11 @@ test("headers align in both sidebar states and services have a separate page", a
   await expect(
     page.getByText("Harbormaster v0.6.3", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Degraded", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "Services" })
+      .getByText("Degraded", { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("button", { name: "Expand sidebar", exact: true }),
@@ -545,10 +555,10 @@ test("headers align in both sidebar states and services have a separate page", a
     .click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Platform", exact: true })
+    .getByRole("link", { name: "Platform", exact: true })
     .click();
   await expect(
-    page.getByRole("menuitem", { name: "Health", exact: true }),
+    page.getByRole("tabpanel", { name: "Workers", exact: true }),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -671,15 +681,15 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
       exact: true,
     }),
   ).toBeVisible();
-  const platform = sidebar.getByRole("button", { name: "Platform" });
+  const platform = sidebar.getByRole("link", { name: "Platform" });
   await platform.hover();
   await expect(
     page.getByRole("tooltip", { name: "Platform", exact: true }),
   ).toBeVisible();
   await platform.click();
-  await expect(page.getByRole("menuitem", { name: "Health" })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "Workers" })).toBeVisible();
+  await page.mouse.move(0, 0);
   await expect(tooltip).toHaveCount(0);
-  await page.keyboard.press("Escape");
   const measure = () =>
     sidebar
       .locator(
@@ -705,45 +715,25 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
     }
     await expect(sidebar).toHaveCSS("width", collapsed ? "64px" : "228px");
     const before = await measure();
-    for (const [label, heading] of [
-      ["Workers", "Workers"],
-      ["Projects", "Projects"],
-      ["Platform services", "Platform services"],
-      ["Network profiles", "Network profiles"],
-    ]) {
-      if (label === "Projects" || label === "Workers") {
-        await sidebar
-          .getByRole("navigation", { name: "Factory navigation" })
-          .getByRole("link", { name: label, exact: true })
-          .click();
-      } else {
-        await sidebar
-          .getByRole("button", { name: "Platform", exact: true })
-          .click();
-        await page
-          .getByRole("menuitem", {
-            name: label === "Platform services" ? "Health" : label,
-            exact: true,
-          })
-          .click();
-      }
+    for (const label of ["Projects", "Connections", "Platform"]) {
+      const link = sidebar
+        .getByRole("navigation", { name: "Factory navigation" })
+        .getByRole("link", { name: label, exact: true });
+      await link.click();
       await expect(
-        page.getByRole("heading", { name: heading, exact: true }),
+        page.getByRole("heading", { name: label, exact: true, level: 1 }),
       ).toBeVisible();
+      await expect(link).toHaveClass(/is-active/);
       await expect(switcher).toBeVisible();
       expect(await measure()).toEqual(before);
       await expect(
         sidebar.locator('.project-section-list [aria-current="page"]'),
       ).toHaveCount(0);
       await expect(sidebar.locator("nav .is-active")).toHaveCount(1);
-      if (label !== "Projects" && label !== "Workers")
-        await expect(
-          sidebar.getByRole("button", { name: "Platform", exact: true }),
-        ).toHaveClass(/is-active/);
       await expect(
         sidebar.getByRole("link", { name: "Workspace", exact: true }),
       ).toHaveAttribute("href", /projects\/sdk\/work$/);
-      if (label === "Infrastructure")
+      if (label === "Platform")
         await page.screenshot({
           path: `artifacts/stable-sidebar-${collapsed ? "collapsed" : "expanded"}.png`,
         });
@@ -763,7 +753,7 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
   const drawer = page.getByRole("dialog", { name: "Factory navigation" });
   await drawer
     .getByRole("navigation", { name: "Factory navigation" })
-    .getByRole("link", { name: "Workers", exact: true })
+    .getByRole("link", { name: "Platform", exact: true })
     .click();
   await expect(drawer).toHaveCount(0);
   await page.getByRole("button", { name: "Open navigation" }).click();
@@ -802,7 +792,7 @@ test("sidebar recovers from a removed project and keeps its layout when none exi
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("system tools share one menu and Docs sits beside the theme switcher", async ({
+test("global links, platform tabs and header health are available on desktop and phones", async ({
   page,
 }) => {
   const errors = await fixture(page);
@@ -820,33 +810,39 @@ test("system tools share one menu and Docs sits beside the theme switcher", asyn
     sidebar.getByRole("link", { name: /Docs|Getting started/ }),
   ).toHaveCount(0);
   await expect(sidebar.locator(".rail-health")).toHaveCount(0);
-  const system = sidebar.getByRole("button", { name: "Platform", exact: true });
-  await system.focus();
+  const globalNav = sidebar.getByRole("navigation", {
+    name: "Factory navigation",
+  });
+  await expect(globalNav.getByRole("link")).toHaveText([
+    "Projects",
+    "Connections",
+    "Platform",
+  ]);
+  const platform = globalNav.getByRole("link", { name: "Platform" });
+  await platform.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menuitem")).toHaveCount(3);
+  const tabs = page.getByRole("tablist", { name: "Platform sections" });
+  await expect(tabs.getByRole("tab")).toHaveText([
+    "Workers",
+    "Services",
+    "Network profiles",
+  ]);
+  await expect(tabs.getByRole("tab", { name: "Workers" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(
-    page.getByRole("menuitem", { name: "Connections", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("menuitem", { name: "Infrastructure", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("menuitem", { name: "Network profiles", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("menuitem", { name: "Health", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("menuitem", { name: "Health", exact: true })
-      .locator(".system-health-badge"),
-  ).toHaveText("Degraded");
+    header.getByRole("group", { name: "Platform health" }),
+  ).toContainText("Degraded");
+  await tabs.getByRole("tab", { name: "Workers" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tabpanel", { name: "Services" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("tabpanel", { name: "Workers" })).toBeVisible();
   await page.screenshot({
-    path: "artifacts/system-menu-desktop.png",
+    path: "artifacts/platform-workers-desktop.png",
     animations: "disabled",
   });
-  await page.keyboard.press("Escape");
-  await expect(system).toBeFocused();
   await docs.click();
   await expect(page).toHaveURL(/\/app\/help$/);
   await expect(
@@ -854,6 +850,9 @@ test("system tools share one menu and Docs sits beside the theme switcher", asyn
   ).toBeVisible();
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    await expect(
+      header.getByRole("group", { name: "Platform health" }),
+    ).toBeInViewport();
     await expect(docs).toBeInViewport();
     const docBounds = (await docs.boundingBox())!;
     const themeBounds = (await theme.boundingBox())!;
@@ -890,43 +889,22 @@ test("health badge reports healthy and unknown observations without guessing", a
   await page.setViewportSize({ width: 1440, height: 900 });
   let response: { status: number; json: unknown } = {
     status: 200,
-    json: {
-      services: { items: [{ name: "Control plane", status: "healthy" }] },
-    },
+    json: { status: "healthy" },
   };
-  await page.route("**/dashboard-api/v1/snapshot", (route) =>
+  await page.route("**/dashboard-api/v1/health", (route) =>
     route.fulfill(response),
   );
   for (const [status, json, expected] of [
-    [
-      200,
-      { services: { items: [{ name: "Control plane", status: "healthy" }] } },
-      "Healthy",
-    ],
-    [
-      200,
-      {
-        services: {
-          items: [
-            { name: "Control plane", status: "healthy" },
-            { name: "Gateway", status: "unknown" },
-          ],
-        },
-      },
-      "Unknown",
-    ],
-    [200, { services: { items: [] } }, "Unknown"],
+    [200, { status: "healthy" }, "Healthy"],
+    [200, { status: "degraded" }, "Degraded"],
+    [200, { status: "unknown" }, "Unknown"],
     [503, { code: "UNAVAILABLE" }, "Unavailable"],
   ] as const) {
     response = { status, json };
     await page.goto("/app/projects/atlas/work");
-    await page.getByRole("button", { name: "Platform", exact: true }).click();
-    const health = page.getByRole("menuitem", { name: "Health", exact: true });
-    await expect(health.locator(".system-health-badge")).toHaveText(expected);
-    await expect(health).toHaveAttribute(
-      "aria-description",
-      `Service health: ${expected.toLowerCase()}`,
-    );
+    await expect(
+      page.getByRole("group", { name: "Platform health" }),
+    ).toContainText(expected);
   }
   expect(errors).toEqual([]);
 });

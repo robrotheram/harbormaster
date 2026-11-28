@@ -47,8 +47,8 @@ test("slow page navigation reveals a static skeleton with reduced motion", async
     });
   });
 
-  await page.getByRole("button", { name: "Platform" }).click();
-  await page.getByRole("menuitem", { name: "Network profiles" }).click();
+  await page.getByRole("link", { name: "Platform" }).click();
+  await page.getByRole("tab", { name: "Network profiles" }).click();
   const fallback = page.locator("main [data-slot=skeleton][role=status]");
   try {
     await expect(fallback).toHaveAttribute("data-initial-visibility", "hidden");
@@ -69,6 +69,8 @@ test("slow page navigation reveals a static skeleton with reduced motion", async
 
   await expect(page.getByText(/No network profiles yet/)).toBeVisible();
   await expect(skeleton).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("tabpanel", { name: "Workers" })).toBeVisible();
   await page.goBack();
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),

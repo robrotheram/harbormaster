@@ -14,8 +14,13 @@ test("restricted workers show one stable explanation while service health remain
       },
     }),
   );
-  await page.route("**/dashboard-api/v1/snapshot", (route) =>
-    route.fulfill({
+  await page.route("**/dashboard-api/v1/health", (route) =>
+    route.fulfill({ json: { status: "healthy" } }),
+  );
+  let snapshotReads = 0;
+  await page.route("**/dashboard-api/v1/snapshot", (route) => {
+    snapshotReads++;
+    return route.fulfill({
       json: {
         scope: "services",
         generated_at: "2026-11-17T10:00:00Z",
@@ -30,8 +35,8 @@ test("restricted workers show one stable explanation while service health remain
           ],
         },
       },
-    }),
-  );
+    });
+  });
   await page.route("**/ui-api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/ui-api/projects")
@@ -68,7 +73,31 @@ test("restricted workers show one stable explanation while service health remain
     .getByRole("button", { name: "Refresh workers", exact: true })
     .click();
   await expect.poll(() => workerReads).toBe(2);
-  await page.goto("/app/platform-services");
-  await expect(page.getByText("Responding to health checks.")).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  const globals = page.getByRole("navigation", { name: "Factory navigation" });
+  await expect(globals.getByRole("link")).toHaveCount(2);
+  await expect(
+    globals.getByRole("link", { name: "Connections" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: "Platform health" }),
+  ).toContainText("Healthy");
+  for (const path of [
+    "/platform",
+    "/workers",
+    "/infrastructure",
+    "/platform-services",
+    "/connection-profiles",
+    "/projects/A/overview",
+  ]) {
+    await page.goto("/app" + path);
+    await expect(
+      page.getByRole("heading", { name: "Platform access required" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("tablist", { name: "Platform sections" }),
+    ).toHaveCount(0);
+  }
+  expect(snapshotReads).toBe(0);
+  expect(workerReads).toBe(2);
+  expect(profileReads).toBe(0);
 });

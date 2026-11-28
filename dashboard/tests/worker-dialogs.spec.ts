@@ -19,6 +19,7 @@ async function fixture(page: Page) {
       connection_profile_revision: 1,
       connections: { mode: "blocked", destinations: [] },
       idle_timeout_minutes: 60,
+      idle_stop_at: "2026-11-28T23:16:00Z",
       created_at: "2026-11-14T12:00:00Z",
       updated_at: "2026-11-14T12:00:00Z",
     }),
@@ -176,19 +177,17 @@ test("copying a file clears a destination that becomes the source and locks pend
     await gate;
     await route.fallback();
   });
-  await page
-    .getByRole("button", { name: "Project actions", exact: true })
-    .click();
-  await page
-    .getByRole("menuitem", { name: "Copy a file", exact: true })
-    .click();
+  const row = page.getByRole("row", { name: /Open worker Source worker/ });
+  await expect(row).toBeVisible();
+  await expect(row.getByText(/^Idle(?:$| stop| timeout)/i)).toHaveCount(0);
+  await action(page, "Copy a file", "Source worker");
   const dialog = page.getByRole("dialog", {
     name: "Copy a project file",
     exact: true,
   });
-  await dialog
-    .getByRole("combobox", { name: "From worker", exact: true })
-    .selectOption("ws_1");
+  await expect(
+    dialog.getByRole("combobox", { name: "From worker", exact: true }),
+  ).toHaveValue("ws_1");
   await dialog
     .getByRole("combobox", { name: "To worker", exact: true })
     .selectOption("ws_2");
@@ -299,12 +298,7 @@ test("worker dialogs remain accessible on narrow screens in both themes", async 
     ]) {
       if (name === "Create worker")
         await page.getByRole("button", { name, exact: true }).click();
-      else if (name === "Copy a file") {
-        await page
-          .getByRole("button", { name: "Project actions", exact: true })
-          .click();
-        await page.getByRole("menuitem", { name, exact: true }).click();
-      } else await action(page, name);
+      else await action(page, name);
       const dialog =
         name === "Settings"
           ? page.getByRole("region", { name: "Worker settings" })
@@ -342,7 +336,7 @@ test("worker dialogs remain accessible on narrow screens in both themes", async 
         await page.keyboard.press("Escape");
         await expect(dialog).toHaveCount(0);
       }
-      if (name === "Settings" || name === "Delete worker")
+      if (name !== "Create worker")
         await page.goto("/app/projects/audit/workspaces");
     }
   }

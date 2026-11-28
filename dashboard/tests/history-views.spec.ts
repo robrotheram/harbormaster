@@ -529,4 +529,11 @@ test("project audit filters cached tool activity without contacting a worker", a
   await expect(audit.getByText(/No cached events/)).toBeVisible();
   expect(state.writes).toHaveLength(0);
   expect(state.historyReads).toHaveLength(0);
+
+  await audit.getByRole("button", { name: "Activity logs" }).click();
+  const logs = page.getByRole("dialog", { name: "Worker activity logs" });
+  await expect(logs.getByLabel("Worker log filter")).toHaveValue("");
+  await expect(logs.getByRole("row", { name: /Task started/ })).toBeVisible();
+  await logs.getByLabel("Worker log filter").selectOption("ws_0");
+  await expect(logs.getByRole("row", { name: /Task started/ })).toBeVisible();
 });

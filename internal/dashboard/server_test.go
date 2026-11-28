@@ -70,6 +70,20 @@ func TestSnapshotProxyAndAllowlist(t *testing.T) {
 	}
 }
 
+func TestHeaderHealthReturnsOnlyAggregate(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != healthPath {
+			t.Errorf("unexpected upstream path %s", r.URL.Path)
+		}
+		_, _ = io.WriteString(w, `{"status":"degraded","services":["private"],"usage":{"cpu":42}}`)
+	}))
+	defer upstream.Close()
+	w := request(handler(t, upstream.URL), "GET", healthPath)
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"degraded"}` {
+		t.Fatalf("health: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestUpstreamFailuresAreSanitized(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

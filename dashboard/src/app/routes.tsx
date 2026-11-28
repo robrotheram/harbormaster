@@ -6,6 +6,7 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { ProjectShell } from "./shell";
+import type { PlatformTab } from "@/features/platform/platform-page";
 import { PageAccessibility } from "./page-accessibility";
 import { RouteRecovery } from "./route-recovery";
 const rootRoute = createRootRoute({
@@ -64,6 +65,8 @@ const projectRoute = createRoute({
     worker: typeof search.worker === "string" ? search.worker : undefined,
   }),
   beforeLoad: ({ params, search }) => {
+    if (params.section === "overview")
+      throw redirect({ to: "/platform", replace: true });
     if (params.section === "reviews" || params.section === "factory")
       throw redirect({
         to: "/projects/$projectId/$section",
@@ -126,10 +129,32 @@ const workerRoute = createRoute({
     );
   },
 });
+const platformRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/platform",
+  validateSearch: (search: Record<string, unknown>): { tab?: PlatformTab } => ({
+    tab:
+      search.tab === "services" || search.tab === "network-profiles"
+        ? search.tab
+        : undefined,
+  }),
+  component: () => (
+    <ProjectShell
+      globalPage="platform"
+      platformTab={platformRoute.useSearch().tab ?? "workers"}
+    />
+  ),
+});
 const connectionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/connection-profiles",
-  component: () => <ProjectShell globalSettings />,
+  beforeLoad: () => {
+    throw redirect({
+      to: "/platform",
+      search: { tab: "network-profiles" },
+      replace: true,
+    });
+  },
 });
 const managementRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -149,17 +174,27 @@ const repositoriesRoute = createRoute({
 const infrastructureRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/infrastructure",
-  component: () => <ProjectShell globalPage="infrastructure" />,
+  beforeLoad: () => {
+    throw redirect({ to: "/platform", replace: true });
+  },
 });
 const workersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/workers",
-  component: () => <ProjectShell globalPage="infrastructure" />,
+  beforeLoad: () => {
+    throw redirect({ to: "/platform", replace: true });
+  },
 });
 const servicesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/platform-services",
-  component: () => <ProjectShell globalPage="services" />,
+  beforeLoad: () => {
+    throw redirect({
+      to: "/platform",
+      search: { tab: "services" },
+      replace: true,
+    });
+  },
 });
 const helpRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -169,6 +204,7 @@ const helpRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
+    platformRoute,
     projectRoute,
     workerRoute,
     connectionsRoute,

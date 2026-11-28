@@ -20,32 +20,35 @@ export function PlatformServices() {
   const services = query.data?.services?.items;
   return (
     <>
-      <div className="page-title">
-        <div>
-          <h1>Platform services</h1>
-          {query.data?.version && <p>Harbormaster {query.data.version}</p>}
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8"
-          onClick={() => query.refetch()}
-          disabled={query.isFetching}
-        >
-          <RefreshCw className={query.isFetching ? "loading-refresh" : ""} />
-          Refresh
-        </Button>
-      </div>
       <div className="list-toolbar">
-        <span>
-          {query.isError || query.isPending ? "—" : (services?.length ?? 0)}{" "}
-          {services?.length === 1 && !query.isError ? "service" : "services"}
-        </span>
-        <Observation
-          at={query.dataUpdatedAt}
-          fetching={query.isFetching}
-          error={query.isError}
-        />
+        <div>
+          <span className="font-medium">
+            {query.isError || query.isPending ? "—" : (services?.length ?? 0)}{" "}
+            {services?.length === 1 && !query.isError ? "service" : "services"}
+          </span>
+          {query.data?.version && (
+            <p className="text-xs text-muted-foreground">
+              Harbormaster {query.data.version}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Observation
+            at={query.dataUpdatedAt}
+            fetching={query.isFetching}
+            error={query.isError}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8"
+            onClick={() => query.refetch()}
+            disabled={query.isFetching}
+          >
+            <RefreshCw className={query.isFetching ? "loading-refresh" : ""} />
+            Refresh
+          </Button>
+        </div>
       </div>
       {query.isError ? (
         <ErrorNotice error={query.error} />

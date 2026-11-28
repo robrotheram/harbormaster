@@ -1,11 +1,12 @@
 import { WorkerCheckbox } from "@/features/platform/worker-actions";
 import { GitBranch, Globe, Network } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Button } from "@/components/ui/button";
+import { WorkerPower } from "./worker-power";
+import { openWorkerRow } from "./row-navigation";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { isGitHubOnly } from "@/features/connection-profiles/policy";
 import { WorkspaceActivity } from "@/features/history/workspace-activity";
-import { bytes, date } from "@/shared/format";
+import { bytes } from "@/shared/format";
 import type { Workspace, GlobalConnectionProfile } from "@/shared/types";
 
 export function WorkerRow({
@@ -16,7 +17,7 @@ export function WorkerRow({
 }: {
   workspace: Workspace;
   projectID: string;
-  selection?: { checked: boolean; toggle: () => void };
+  selection: { checked: boolean; toggle: () => void };
   profiles: GlobalConnectionProfile[];
 }) {
   const navigate = useNavigate();
@@ -30,25 +31,29 @@ export function WorkerRow({
     <TableRow
       key={workspace.id}
       data-workspace={workspace.id}
-      className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-2 max-md:p-4"
+      data-selected={selection.checked}
+      onClick={openWorkerRow}
+      className="worker-link-row project-worker-row"
     >
-      {selection && (
-        <TableCell>
-          <WorkerCheckbox
-            label={"Select worker " + (workspace.name || workspace.id)}
-            checked={selection.checked}
-            onChange={selection.toggle}
-          />
-        </TableCell>
-      )}
-      <TableCell className="py-3 pl-5 max-md:min-w-0 max-md:p-0">
+      <TableCell className="worker-select-cell pl-3 pr-1">
+        <WorkerCheckbox
+          label={"Select worker " + (workspace.name || workspace.id)}
+          checked={selection.checked}
+          onChange={selection.toggle}
+        />
+      </TableCell>
+      <TableCell className="worker-identity-cell py-3">
         <div className="min-w-0">
-          <div
-            className="truncate text-xs font-medium"
+          <Link
+            to="/projects/$projectId/workspaces/$workerId"
+            params={{ projectId: projectID, workerId: workspace.id }}
+            data-worker-link=""
+            aria-label={`Open worker ${workspace.name || workspace.id}`}
+            className="block w-fit max-w-full truncate text-sm font-medium hover:underline"
             title={`${workspace.name || "Untitled worker"} (${workspace.id})`}
           >
             {workspace.name || "Untitled worker"}
-          </div>
+          </Link>
           <div className="mt-1.5 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
             <span className="shrink-0">
               {kind === "hermes" ? "Hermes" : console ? "T3 / Codex" : "Codex"}
@@ -70,7 +75,7 @@ export function WorkerRow({
           </div>
         </div>
       </TableCell>
-      <TableCell className="max-md:p-0 max-md:text-right">
+      <TableCell className="worker-state-cell">
         <WorkspaceActivity
           workspace={workspace}
           onOpenActivity={() =>
@@ -82,7 +87,7 @@ export function WorkerRow({
           }
         />
       </TableCell>
-      <TableCell className="max-md:col-span-2 max-md:flex max-md:flex-wrap max-md:items-baseline max-md:gap-x-4 max-md:px-0 max-md:pt-3 max-md:pb-2">
+      <TableCell className="worker-allocation-cell">
         <div className="text-xs">
           {workspace.cpu_limit} CPU{" "}
           <span className="mx-1 text-muted-foreground">/</span>{" "}
@@ -97,7 +102,7 @@ export function WorkerRow({
           )}
         </div>
       </TableCell>
-      <TableCell className="max-md:col-span-2 max-md:px-0 max-md:py-2">
+      <TableCell className="worker-connections-cell">
         <div className="flex items-center gap-1.5 text-xs font-medium">
           {open ? (
             <Globe className="size-3.5 text-amber-600" />
@@ -122,29 +127,10 @@ export function WorkerRow({
           </div>
         )}
       </TableCell>
-      <TableCell className="pr-5 max-md:col-span-2 max-md:px-0 max-md:pt-3 max-md:pb-0">
-        <div className="flex flex-wrap items-center justify-end gap-1.5 max-md:justify-start">
-          <Button asChild variant="outline" size="sm">
-            <Link
-              to="/projects/$projectId/workspaces/$workerId"
-              params={{ projectId: projectID, workerId: workspace.id }}
-              aria-label={`Open worker ${workspace.name || workspace.id}`}
-            >
-              Open worker
-            </Link>
-          </Button>
+      <TableCell className="worker-power-cell pr-5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <WorkerPower worker={workspace} project={projectID} compact />
         </div>
-        {workspace.ready && (
-          <div className="mt-1.5 truncate text-right text-[10px] text-muted-foreground max-md:text-left">
-            {workspace.idle_timeout_minutes === 0
-              ? "Auto-stop off"
-              : workspace.idle_stop_at
-                ? "Idle stop " + date(workspace.idle_stop_at)
-                : "Idle timeout " +
-                  (workspace.idle_timeout_minutes ?? 60) +
-                  " min"}
-          </div>
-        )}
       </TableCell>
     </TableRow>
   );

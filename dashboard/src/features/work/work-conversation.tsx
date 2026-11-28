@@ -568,7 +568,6 @@ function ProjectConversations({ project }: { project: Project }) {
           />
         ) : (
           <div className="new-thread-surface">
-            <div className="new-thread-navigation">New thread</div>
             <NewConversation
               project={project}
               onCreated={(item) => {
@@ -646,12 +645,7 @@ function NewConversation({
     !tooManyOutputs;
   return (
     <section className="conversation-new" aria-label="New work conversation">
-      <div className="conversation-intro">
-        <div className="conversation-intro-heading">
-          <MessageSquare size={26} aria-hidden="true" />
-          <h2>New thread</h2>
-        </div>
-      </div>
+      <h2 className="conversation-intro">New thread</h2>
       <Form
         onSubmit={() => {
           if (canSend) mutation.mutate();

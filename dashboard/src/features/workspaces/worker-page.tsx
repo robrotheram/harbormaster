@@ -13,10 +13,13 @@ import { WorkerAgentActivity } from "./worker-agent-activity";
 import { WorkspaceLogs } from "@/features/history/workspace-logs";
 import { workspaceOptions, workspacesApi } from "./api";
 import { consoleURL, safePairing } from "./connections";
+import { bytes } from "@/shared/format";
+import { CopyForm } from "./file-handoff";
 import { DeleteWorker } from "./delete-worker";
 import { PairingPanel } from "./pairing-panel";
 import { WorkspaceSettings } from "./settings";
-import { StartWorker } from "./start-worker";
+import { WorkerPower } from "./worker-power";
+import { WorkerRuntimeDetails } from "./worker-runtime-details";
 import { WorkspaceForm } from "./workspace-form";
 import { WorkerSetup } from "./worker-setup";
 
@@ -47,9 +50,8 @@ export function WorkerPage({
   panel?: Panel;
 }) {
   const query = useQuery(workspaceOptions(project.id));
-  const worker = accessBlocked(query.error)
-    ? undefined
-    : query.data?.find((entry) => entry.id === workerID);
+  const workspaces = accessBlocked(query.error) ? [] : (query.data ?? []);
+  const worker = workspaces.find((entry) => entry.id === workerID);
   return (
     <>
       {query.isError && (
@@ -60,15 +62,38 @@ export function WorkerPage({
         />
       )}
       {worker ? (
-        <WorkerDetail project={project} worker={worker} panel={panel} />
+        <WorkerDetail
+          key={worker.id}
+          project={project}
+          worker={worker}
+          workspaces={workspaces}
+          panel={panel}
+        />
       ) : query.isPending ? (
         <p role="status" className="text-sm text-muted-foreground">
           Loading worker…
         </p>
       ) : !query.isError ? (
-        <Empty title="Worker unavailable">
-          This worker may have been removed or moved to another project.
-        </Empty>
+        <>
+          <header className="page-title">
+            <h1>Worker unavailable</h1>
+          </header>
+          <Empty
+            title="Choose another worker"
+            action={
+              <Button asChild>
+                <Link
+                  to={listRoute}
+                  params={{ projectId: project.id, section: "workspaces" }}
+                >
+                  Open Workers
+                </Link>
+              </Button>
+            }
+          >
+            This worker may have been removed or moved to another project.
+          </Empty>
+        </>
       ) : null}
     </>
   );
@@ -77,17 +102,19 @@ export function WorkerPage({
 function WorkerDetail({
   project,
   worker,
+  workspaces,
   panel,
 }: {
   project: Project;
   worker: Workspace;
+  workspaces: Workspace[];
   panel?: Panel;
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { tab } = useSearch({ strict: false });
   const params = { projectId: project.id, workerId: worker.id };
-  const [dialog, setDialog] = useState<"start" | "branch" | "delete">();
+  const [dialog, setDialog] = useState<"branch" | "delete" | "copy">();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pairing, setPairing] = useState<Pairing>();
   const [busy, setBusy] = useState(false);
@@ -107,7 +134,7 @@ function WorkerDetail({
   const transitioning = starting || worker.state === "STOPPING";
   const name = worker.name || worker.id;
 
-  async function operate(action: "stop" | "open" | "pair" | "enable") {
+  async function operate(action: "open" | "pair" | "enable") {
     if (busy) return;
     const tab = action === "open" ? window.open("about:blank", "_blank") : null;
     if (tab) tab.opener = null;
@@ -116,10 +143,6 @@ function WorkerDetail({
     setError(undefined);
     try {
       switch (action) {
-        case "stop":
-          await workspacesApi.stop(worker.id);
-          setMessage("Worker stopped.");
-          break;
         case "pair":
           setPairing(
             safePairing(
@@ -164,7 +187,7 @@ function WorkerDetail({
 
   return (
     <div className="min-w-0 space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-1">
+      <header className="page-title">
         <div className="flex min-w-0 items-start gap-2 sm:items-center sm:gap-3">
           <Button asChild size="icon-sm" variant="ghost" className="shrink-0">
             <Link
@@ -178,9 +201,7 @@ function WorkerDetail({
           </Button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="break-words text-xl font-semibold leading-tight [overflow-wrap:anywhere]">
-                {name}
-              </h1>
+              <h1>{name}</h1>
               <State value={schedulingBlocked ? "BLOCKED" : worker.state} />
             </div>
           </div>
@@ -195,26 +216,12 @@ function WorkerDetail({
               <ExternalLink aria-hidden="true" /> Open T3
             </Button>
           )}
-          {worker.ready ? (
-            <Button
-              variant="outline"
-              disabled={busy || worker.state !== "READY"}
-              onClick={() => void operate("stop")}
-            >
-              Stop worker
-            </Button>
-          ) : (
-            <Button
-              disabled={busy || transitioning}
-              onClick={() => setDialog("start")}
-            >
-              {starting
-                ? "Starting…"
-                : worker.state === "STOPPING"
-                  ? "Stopping…"
-                  : "Check & start"}
-            </Button>
-          )}
+          <WorkerPower
+            key={worker.id}
+            worker={worker}
+            project={project.id}
+            disabled={busy}
+          />
         </div>
       </header>
       <nav aria-label="Worker sections" className="settings-tabs">
@@ -255,7 +262,7 @@ function WorkerDetail({
         ) : (
           <section
             aria-label="Worker terminal"
-            className="rounded-md border bg-card p-5 text-sm text-muted-foreground"
+            className="settings-panel text-sm text-muted-foreground"
           >
             {starting ? (
               <p role="status">Waiting for the worker to become ready…</p>
@@ -318,6 +325,15 @@ function WorkerDetail({
                   Branch worker
                 </Button>
               )}
+              {workspaces.length > 1 && (
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => setDialog("copy")}
+                >
+                  Copy a file
+                </Button>
+              )}
               <Button
                 variant="outline"
                 onClick={() => {
@@ -330,6 +346,7 @@ function WorkerDetail({
               </Button>
             </div>
           </section>
+          <WorkerRuntimeDetails worker={worker} project={project} />
           {!worker.shared && (
             <section className="settings-panel" aria-labelledby="remove-worker">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -365,29 +382,25 @@ function WorkerDetail({
             worker={worker}
             watchingHistory={historyOpen}
           />
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-            <div
-              className="flex gap-1"
-              aria-label="Activity views"
-              role="group"
+          <div
+            className="settings-tabs"
+            aria-label="Activity views"
+            role="group"
+          >
+            <button
+              type="button"
+              aria-pressed={!historyOpen}
+              onClick={() => setHistoryOpen(false)}
             >
-              <Button
-                size="sm"
-                variant={historyOpen ? "ghost" : "secondary"}
-                aria-pressed={!historyOpen}
-                onClick={() => setHistoryOpen(false)}
-              >
-                Activity logs
-              </Button>
-              <Button
-                size="sm"
-                variant={historyOpen ? "secondary" : "ghost"}
-                aria-pressed={historyOpen}
-                onClick={() => setHistoryOpen(true)}
-              >
-                Message history
-              </Button>
-            </div>
+              Activity logs
+            </button>
+            <button
+              type="button"
+              aria-pressed={historyOpen}
+              onClick={() => setHistoryOpen(true)}
+            >
+              Message history
+            </button>
           </div>
           {historyOpen ? (
             <WorkspaceHistory
@@ -404,16 +417,16 @@ function WorkerDetail({
           )}
         </section>
       )}
-      {dialog === "start" && (
-        <StartWorker
-          workspace={worker}
+      {dialog === "copy" && (
+        <CopyForm
+          project={project}
+          workspaces={workspaces}
+          initialSource={worker.id}
           onClose={() => setDialog(undefined)}
-          onSettings={openSettings}
-          onStartRequested={async (ready) => {
-            setError(undefined);
-            setMessage(ready ? "Worker started." : "");
-            await refresh();
+          onCopied={(size) => {
             setDialog(undefined);
+            setMessage("File copied (" + bytes(size) + ").");
+            refresh();
           }}
         />
       )}

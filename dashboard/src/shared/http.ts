@@ -242,6 +242,18 @@ const messages: Record<string, string> = {
     "The source file is unavailable or exceeds the file-size limit.",
   FILE_HANDOFF_FAILED:
     "The file could not be copied. Check both workers and the destination path.",
+  GIT_BRANCH_CHANGED: "The branch moved. Select Browse branch to reload.",
+  GIT_EMPTY_REPOSITORY: "This repository has no commits yet.",
+  GIT_PATH_NOT_FOUND: "This path is unavailable in the selected commit.",
+  PROJECT_FILE_STORAGE_UNAVAILABLE:
+    "Project file storage is unavailable. Try again shortly.",
+  PROJECT_FILE_CONFLICT:
+    "The project file or folder already exists or changed. Refresh before replacing it.",
+  OPEN_WORKER_TRANSFER_DENIED:
+    "Choose a worker with restricted network access for this handoff.",
+  PROJECT_FILE_QUOTA: "This project has reached its saved file limit.",
+  WORKSPACE_NOT_IDLE:
+    "Wait for the worker to be ready and idle, then try again.",
   INVALID_PROJECT_FILE:
     "Use a relative project-file path. Credential and Git metadata paths cannot be shared.",
   PAIRING_UNAVAILABLE:

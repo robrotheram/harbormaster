@@ -3,15 +3,13 @@ import { useSearch } from "@tanstack/react-router";
 import {
   BulkWorkerAction,
   WorkerSelection,
+  SelectAllWorkers,
   type WorkerBatch,
 } from "@/features/platform/worker-actions";
 import { WorkerRow } from "./worker-row";
-import { CopyForm } from "./file-handoff";
 import { WorkspaceForm } from "./workspace-form";
 import { workspaceOptions } from "./api";
-import { WorkspaceHistory } from "@/features/history/workspace-history";
-import { WorkspaceLogs } from "@/features/history/workspace-logs";
-import { Plus, Search, RefreshCw, MoreHorizontal, Copy } from "lucide-react";
+import { Plus, Search, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -22,13 +20,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 import { Input } from "@/components/ui/input";
@@ -39,7 +30,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "@/shared/query-keys";
 
 import { useConnectionProfiles } from "@/features/connection-profiles/api";
-import { bytes } from "@/shared/format";
 import { Empty, ErrorNotice, Observation } from "@/shared/components";
 import type { Project } from "@/shared/types";
 
@@ -50,17 +40,12 @@ export function Workspaces({ project }: { project: Project }) {
   const globalProfiles = useConnectionProfiles(
     !blocked && !!query.data?.length,
   );
-  const [bulk, setBulk] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [batch, setBatch] = useState<WorkerBatch>();
   const routeSearch = useSearch({ strict: false });
   const [search, setSearch] = useState(routeSearch.worker || "");
   const [view, setView] = useState<"all" | "running" | "stopped">("all");
   const [create, setCreate] = useState(false);
-  const [copy, setCopy] = useState(false);
-  const [logs, setLogs] = useState(false);
-  const [history, setHistory] = useState(false);
-  const [message, setMessage] = useState("");
   const workspaces = blocked ? [] : query.data || [];
   const sharedWorkspace = workspaces.some((workspace) => workspace.shared);
   const visible = workspaces.filter(
@@ -93,43 +78,12 @@ export function Workspaces({ project }: { project: Project }) {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                aria-label="Project actions"
-                disabled={blocked}
-                className="max-sm:size-8 max-sm:p-0"
-              >
-                <MoreHorizontal />
-                <span className="hidden sm:inline">Project actions</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setLogs(true)}>
-                Activity logs
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setHistory(true)}>
-                Message history
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={workspaces.length < 2}
-                onSelect={() => setCopy(true)}
-              >
-                <Copy />
-                Copy a file
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {!sharedWorkspace && (
-            <Button disabled={blocked} onClick={() => setCreate(true)}>
-              <Plus className="size-4" />
-              Create worker
-            </Button>
-          )}
-        </div>
+        {!sharedWorkspace && (
+          <Button disabled={blocked} onClick={() => setCreate(true)}>
+            <Plus className="size-4" />
+            Create worker
+          </Button>
+        )}
       </div>
       {sharedWorkspace && (
         <p className="text-sm text-muted-foreground">
@@ -143,11 +97,6 @@ export function Workspaces({ project }: { project: Project }) {
           onRetry={() => void query.refetch()}
           retrying={query.isFetching}
         />
-      )}{" "}
-      {message && (
-        <div className="notice" role="status">
-          {message}
-        </div>
       )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex min-h-8 max-w-full flex-wrap items-center border bg-background p-0.5">
@@ -186,18 +135,8 @@ export function Workspaces({ project }: { project: Project }) {
             </Button>
           ))}
         </div>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            aria-expanded={bulk}
-            onClick={() => {
-              setBulk(!bulk);
-              setChecked(new Set());
-            }}
-          >
-            {bulk ? "Done" : "Bulk operations"}
-          </Button>
-          <div className="compact-search">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">
+          <div className="compact-search max-sm:w-auto max-sm:min-w-20 max-sm:flex-1">
             <Search size={14} />
             <Input
               aria-label="Search workers"
@@ -224,14 +163,6 @@ export function Workspaces({ project }: { project: Project }) {
           </Button>
         </div>
       </div>
-      {bulk && (
-        <WorkerSelection
-          visible={visible}
-          checked={checked}
-          onChange={setChecked}
-          onAction={setBatch}
-        />
-      )}
       {batch && (
         <BulkWorkerAction
           batch={batch}
@@ -266,22 +197,30 @@ export function Workspaces({ project }: { project: Project }) {
           this project when the worker stops.
         </Empty>
       ) : (
-        <div className="workspace-inventory overflow-hidden border bg-background">
+        <div className="dashboard-panel workspace-inventory overflow-hidden">
+          <WorkerSelection
+            visible={visible}
+            checked={checked}
+            onChange={setChecked}
+            onAction={setBatch}
+          />
           <Table
             aria-label="Workers"
-            className="w-full md:min-w-[960px] md:table-fixed"
+            className="w-full md:min-w-[660px] md:table-fixed"
           >
             <caption className="sr-only">
               Worker state, resources, network access and controls
             </caption>
             <TableHeader className="max-md:hidden">
               <TableRow className="bg-muted/15 hover:bg-muted/15">
-                {bulk && (
-                  <TableHead className="w-12">
-                    <span className="sr-only">Select worker</span>
-                  </TableHead>
-                )}
-                <TableHead className="w-[28%] pl-5">Worker</TableHead>
+                <TableHead className="w-12 pl-3 pr-1">
+                  <SelectAllWorkers
+                    visible={visible}
+                    checked={checked}
+                    onChange={setChecked}
+                  />
+                </TableHead>
+                <TableHead>Worker</TableHead>
                 <TableHead className="w-[14%]">Status</TableHead>
                 <TableHead className="w-[18%]">Allocation</TableHead>
                 <TableHead className="w-[20%]">Connections</TableHead>
@@ -295,21 +234,16 @@ export function Workspaces({ project }: { project: Project }) {
                 <WorkerRow
                   key={workspace.id}
                   workspace={workspace}
-                  selection={
-                    bulk
-                      ? {
-                          checked: checked.has(workspace.id),
-                          toggle: () =>
-                            setChecked((current) => {
-                              const next = new Set(current);
-                              if (next.has(workspace.id))
-                                next.delete(workspace.id);
-                              else next.add(workspace.id);
-                              return next;
-                            }),
-                        }
-                      : undefined
-                  }
+                  selection={{
+                    checked: checked.has(workspace.id),
+                    toggle: () =>
+                      setChecked((current) => {
+                        const next = new Set(current);
+                        if (next.has(workspace.id)) next.delete(workspace.id);
+                        else next.add(workspace.id);
+                        return next;
+                      }),
+                  }}
                   profiles={globalProfiles.data || []}
                   projectID={project.id}
                 />
@@ -317,7 +251,7 @@ export function Workspaces({ project }: { project: Project }) {
               {!visible.length && (
                 <TableRow>
                   <TableCell
-                    colSpan={bulk ? 6 : 5}
+                    colSpan={6}
                     className="h-32 text-center text-muted-foreground"
                   >
                     No workers match this filter.{" "}
@@ -354,34 +288,6 @@ export function Workspaces({ project }: { project: Project }) {
           project={project}
           onClose={() => setCreate(false)}
           onCreated={changed}
-        />
-      )}
-      {copy && (
-        <CopyForm
-          project={project}
-          workspaces={workspaces}
-          onClose={() => setCopy(false)}
-          onCopied={(size) => {
-            setCopy(false);
-            setMessage(
-              "File copied (" + bytes(size) + "). The source is unchanged.",
-            );
-            refresh();
-          }}
-        />
-      )}
-      {history && (
-        <WorkspaceHistory
-          project={project}
-          workspaces={workspaces}
-          onClose={() => setHistory(false)}
-        />
-      )}
-      {logs && (
-        <WorkspaceLogs
-          project={project}
-          workspaces={workspaces}
-          onClose={() => setLogs(false)}
         />
       )}
     </>

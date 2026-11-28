@@ -37,6 +37,12 @@ export function useUserSession() {
   return useContext(SessionContext);
 }
 
+// The control plane grants platform administration to the local operator.
+// Hosted identities, including project admins, use project-scoped permissions.
+export function usePlatformAdmin() {
+  return useUserSession().status === "local";
+}
+
 export function profileDetails(session: UserSession) {
   if (session.status === "authenticated") {
     const name =

@@ -70,7 +70,7 @@ export function WorkerSetup({
   return (
     <section aria-label="Worker environment" className="min-w-0 space-y-4">
       {!ready && (
-        <div className="rounded-md border p-4 text-sm">
+        <div className="settings-panel text-sm text-muted-foreground">
           <p>Start this worker to inspect and manage its environment.</p>
         </div>
       )}
@@ -232,7 +232,7 @@ function EnvironmentPanel({
   children: ReactNode;
 }) {
   return (
-    <Accordion.Item value={value} className="min-w-0 rounded-md border bg-card">
+    <Accordion.Item value={value} className="dashboard-panel min-w-0">
       <Accordion.Header>
         <Accordion.Trigger className="group flex min-h-14 w-full items-center gap-3 rounded-md px-4 py-3 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-5">
           <Icon
@@ -240,7 +240,7 @@ function EnvironmentPanel({
             className="size-4 shrink-0 text-muted-foreground"
           />
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="text-sm font-semibold">{title}</span>
+            <span className="settings-panel-title">{title}</span>
             <span className="text-xs text-muted-foreground">{summary}</span>
           </span>
           <ChevronDown

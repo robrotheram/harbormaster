@@ -324,15 +324,43 @@ func snapshotRequest(s *Server) *http.Request {
 	return r
 }
 
+func TestDashboardHealthSummary(t *testing.T) {
+	s, _ := setup(t)
+	h := s.DashboardHandler()
+	check := func(want string) {
+		t.Helper()
+		r := snapshotRequest(s)
+		r.URL.Path = "/dashboard-api/v1/health"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"`+want+`"}` {
+			t.Fatalf("health summary: %d %s", w.Code, w.Body)
+		}
+	}
+	check("unknown")
+	s.health["Runtime controller"] = map[string]any{"status": "unavailable"}
+	check("degraded")
+	for _, name := range []string{"Runtime controller", "Inference gateway", "Credential broker", "MCP"} {
+		s.health[name] = map[string]any{"status": "healthy"}
+	}
+	check("healthy")
+	if err := s.Store.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check("degraded")
+}
+
 func TestDashboardListenerRequiresScopedReadToken(t *testing.T) {
 	s, _ := setup(t)
-	for _, token := range []string{"", s.cfg.Token} {
-		r := httptest.NewRequest(http.MethodGet, "/dashboard-api/v1/snapshot", nil)
-		r.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		s.DashboardHandler().ServeHTTP(w, r)
-		if w.Code != http.StatusUnauthorized {
-			t.Fatalf("snapshot returned %d without the scoped credential", w.Code)
+	for _, path := range []string{"/dashboard-api/v1/snapshot", "/dashboard-api/v1/health"} {
+		for _, token := range []string{"", s.cfg.Token} {
+			r := httptest.NewRequest(http.MethodGet, path, nil)
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			s.DashboardHandler().ServeHTTP(w, r)
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("%s returned %d without the scoped credential", path, w.Code)
+			}
 		}
 	}
 }

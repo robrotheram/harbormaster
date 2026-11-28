@@ -56,6 +56,9 @@ test("project administrators invite and revoke with exact revision payloads", as
   });
   await page.goto("/app/projects/A/settings");
   await page
+    .getByRole("button", { name: "Invite member", exact: true })
+    .click();
+  await page
     .getByLabel("Email address", { exact: true })
     .fill("bob@example.com");
   await page

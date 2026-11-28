@@ -1,3 +1,4 @@
+import { usePlatformAdmin } from "@/features/auth/session";
 import { assistantApi, assistantKey, assistantOptions } from "./api";
 import {
   hermesRuntimeNotice,
@@ -66,6 +67,7 @@ function HermesForm({
   initial: HermesSnapshot;
   statusUnavailable: boolean;
 }) {
+  const isAdmin = usePlatformAdmin();
   const client = useQueryClient();
   const navigate = useNavigate(),
     key = useRequestKey();
@@ -457,12 +459,15 @@ function HermesForm({
                 )}
                 <p className="text-xs leading-5 text-muted-foreground">
                   Choose an allowlist for external services.{" "}
-                  <Link
-                    to="/connection-profiles"
-                    className="underline underline-offset-4"
-                  >
-                    Manage network profiles
-                  </Link>
+                  {isAdmin && (
+                    <Link
+                      to="/platform"
+                      search={{ tab: "network-profiles" }}
+                      className="underline underline-offset-4"
+                    >
+                      Manage network profiles
+                    </Link>
+                  )}
                 </p>
               </section>
             </fieldset>

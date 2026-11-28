@@ -38,7 +38,7 @@ const guides = [
   {
     icon: Files,
     title: "Share a project file",
-    body: "Open Workers → Project actions → Copy a file. Transfers stay within the project and preserve existing destination files. Private agent history is not copied.",
+    body: "Open the source worker, select Settings, then choose Copy a file. Transfers stay within the project and preserve existing destination files. Private agent history is not copied.",
   },
   {
     icon: TerminalSquare,
@@ -58,7 +58,7 @@ export function GettingStarted() {
         </Button>
       </div>
       <div className="grid min-w-0 gap-6 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0 rounded-xl border bg-background">
+        <div className="dashboard-panel min-w-0">
           {guides.map((item) => (
             <section
               key={item.title}
@@ -68,7 +68,7 @@ export function GettingStarted() {
                 <item.icon className="size-4" />
               </span>
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold">{item.title}</h2>
+                <h2 className="settings-panel-title">{item.title}</h2>
                 <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">
                   {item.body}
                 </p>
@@ -77,22 +77,22 @@ export function GettingStarted() {
           ))}
         </div>
         <aside className="min-w-0 space-y-5">
-          <section className="rounded-xl border bg-background p-5">
-            <h2 className="text-sm font-semibold">Operator troubleshooting</h2>
-            <p className="mt-3 text-xs leading-6 text-muted-foreground">
-              Open Platform → Connections → Agent subscriptions to save your
-              provider login. To load it onto a worker, open that worker’s
-              Settings → Subscriptions.
+          <section className="settings-panel">
+            <h2 className="settings-panel-title">Operator troubleshooting</h2>
+            <p className="text-sm leading-6 text-muted-foreground">
+              Open Connections → Agent subscriptions to save your provider
+              login. To load it onto a worker, open that worker’s Settings →
+              Subscriptions.
             </p>
-            <p className="mt-3 text-xs leading-6 text-muted-foreground">
+            <p className="text-sm leading-6 text-muted-foreground">
               If a login expires, refresh it in the provider’s CLI and import
               the updated login.
             </p>
           </section>
-          <section className="rounded-xl border bg-background p-5">
+          <section className="settings-panel">
             <ShieldCheck className="mb-3 size-5 text-muted-foreground" />
-            <h2 className="text-sm font-semibold">Workspace storage</h2>
-            <p className="mt-3 text-xs leading-6 text-muted-foreground">
+            <h2 className="settings-panel-title">Workspace storage</h2>
+            <p className="text-sm leading-6 text-muted-foreground">
               Private workspaces keep project files and agent state separate. In
               shared-workspace mode, all projects use the same files,
               conversations and connection settings.

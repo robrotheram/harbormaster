@@ -40,6 +40,14 @@ Before a release:
 
 After the checks pass, follow [container publishing](../container-publishing.md#releasing-and-deploying) to tag the release and update deployment overlays.
 
+## Operate project file storage
+
+Docker Compose runs RustFS on a private network shared with the control plane. `make bootstrap` generates its credentials for new and existing checkouts. RustFS listens on the internal S3 endpoint and stores objects on the `project-files` volume.
+
+For other deployments, provision a private RustFS bucket. Configure `PROJECT_FILES_ENDPOINT`, `PROJECT_FILES_BUCKET`, `PROJECT_FILES_ACCESS_KEY_FILE`, and `PROJECT_FILES_SECRET_KEY_FILE` on the control plane. Use TLS and a bucket-scoped account with object read, write, and delete permissions. Keep RustFS off worker networks. With the endpoint unset, project file storage is unavailable.
+
+Back up PostgreSQL together with the RustFS bucket. Retain every object referenced by any supported database recovery point. Verify a restored project file’s digest with all workers stopped.
+
 ## Upgrade and recovery
 
 Before changing versions, stop accepting new work and stop workspaces through

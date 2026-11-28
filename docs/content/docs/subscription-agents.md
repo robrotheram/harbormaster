@@ -4,7 +4,7 @@ title = "Subscription credentials"
 
 ## Personal agent subscriptions
 
-Open **Connections** from the Platform or user profile menu. This page combines
+Open **Connections** at the bottom of the sidebar. This page combines
 **Agent subscriptions** (private to the signed-in user) with **Repository
 connections** (shared across the platform). Existing `/app/repositories` links
 open the repository section of this page.

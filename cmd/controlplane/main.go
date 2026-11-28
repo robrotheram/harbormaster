@@ -3,6 +3,7 @@ package main
 import (
 	"agent-workbench/internal/api"
 	"agent-workbench/internal/gateway"
+	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 func main() {
@@ -157,7 +159,12 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), MaxRunningPerUser: int(shared.IntEnv("MAX_RUNNING_WORKSPACES_PER_USER", 2)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", SharedWorkspaceID: os.Getenv("SHARED_WORKSPACE_ID"), WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), MemoryQuota: shared.IntEnv("MEMORY_QUOTA_BYTES", 4<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
+	files, err := configureProjectFiles(ctx)
+	if err != nil {
+		slog.Error("project file storage configuration failed")
+		os.Exit(1)
+	}
+	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), MaxRunningPerUser: int(shared.IntEnv("MAX_RUNNING_WORKSPACES_PER_USER", 2)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", SharedWorkspaceID: os.Getenv("SHARED_WORKSPACE_ID"), WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), MemoryQuota: shared.IntEnv("MEMORY_QUOTA_BYTES", 4<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
 	if os.Getenv("SHARED_WORKSPACE_ID") != "" {
 		if _, err := server.EnsureSharedWorkspace(ctx); err != nil {
 			slog.Error("shared workspace provisioning failed")
@@ -188,4 +195,44 @@ func main() {
 	})
 	<-ctx.Done()
 	workers.Wait()
+}
+
+func configureProjectFiles(ctx context.Context) (projectfiles.Blobs, error) {
+	endpoint := os.Getenv("PROJECT_FILES_ENDPOINT")
+	if endpoint == "" {
+		return nil, nil
+	}
+	createBucket := os.Getenv("PROJECT_FILES_CREATE_BUCKET") == "true"
+	if endpoint != "http://rustfs:9000" && !strings.HasPrefix(endpoint, "https://") {
+		return nil, errors.New("project file storage requires HTTPS outside the local RustFS network")
+	}
+	accessKey, err := shared.Secret("PROJECT_FILES_ACCESS_KEY")
+	if err != nil {
+		return nil, err
+	}
+	secretKey, err := shared.Secret("PROJECT_FILES_SECRET_KEY")
+	if err != nil {
+		return nil, err
+	}
+	backend, err := projectfiles.NewRustFS(endpoint, os.Getenv("PROJECT_FILES_BUCKET"), accessKey, secretKey)
+	if err != nil {
+		return nil, err
+	}
+	if createBucket {
+		initCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			if err := backend.EnsureBucket(initCtx); err == nil {
+				break
+			}
+			select {
+			case <-initCtx.Done():
+				return nil, initCtx.Err()
+			case <-ticker.C:
+			}
+		}
+	}
+	return backend, nil
 }

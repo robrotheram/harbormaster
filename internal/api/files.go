@@ -39,11 +39,18 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		project = ws.ProjectID
+		if id == input.DestinationID && !s.allowHandoffDestination(w, r, ws) {
+			return
+		}
 	}
 	for _, id := range []string{input.SourceID, input.DestinationID} {
 		o, err := s.Runtime.Inspect(r.Context(), id)
 		if err != nil || !o.Running || !o.Ready {
 			shared.Error(w, 409, "WORKSPACES_NOT_READY")
+			return
+		}
+		if id == input.DestinationID && o.ConnectionMode == "open" {
+			shared.Error(w, 403, "OPEN_WORKER_TRANSFER_DENIED")
 			return
 		}
 		if !o.Activity.Known || o.Activity.ActiveRuns > 0 || o.Activity.BackgroundJobs > 0 {
@@ -80,4 +87,15 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 	}
 	// Content and paths are forwarded in memory, never persisted as platform metadata.
 	shared.JSON(w, 201, map[string]any{"copied": true, "bytes": len(file.Content)})
+}
+
+// Resolve the latest profile as well as checking its applied snapshot. A stopped
+// worker can pick up a profile revision at startup.
+func (s *Server) allowHandoffDestination(w http.ResponseWriter, r *http.Request, ws shared.Workspace) bool {
+	if ws.ConnectionMode == "open" || ws.EffectiveConnections().Mode == "open" ||
+		s.resolveConnectionProfile(r.Context(), &ws) != nil || ws.EffectiveConnections().Mode == "open" {
+		shared.Error(w, 403, "OPEN_WORKER_TRANSFER_DENIED")
+		return false
+	}
+	return true
 }

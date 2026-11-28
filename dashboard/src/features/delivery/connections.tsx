@@ -90,7 +90,7 @@ export function RepositoryConnections({
     !!hosts.data?.items.some((account) => account.name === host);
 
   const heading = embedded ? (
-    <h2 className="text-lg font-semibold">Repository connections</h2>
+    <h2 className="settings-panel-title">Repository connections</h2>
   ) : (
     <h1>Repository connections</h1>
   );
@@ -114,9 +114,7 @@ export function RepositoryConnections({
 
   return (
     <div className="space-y-5">
-      <div className="page-title">
-        <div>{heading}</div>
-      </div>
+      {embedded ? heading : <header className="page-title">{heading}</header>}
       {save.isError && <ErrorNotice error={save.error} />}
       {hosts.isPending && <p role="status">Loading configured accounts…</p>}
       {accountSaved && (

@@ -238,7 +238,7 @@ function Board({ project }: { project: Project }) {
   const busy = change.isPending || sync.isPending || start.isPending;
   return (
     <div className="issue-board-page overview-page">
-      <header className="board-heading">
+      <header className="page-title">
         <div>
           <h1>Overview</h1>
           <p>Tasks, owners, and the next step.</p>
@@ -275,12 +275,14 @@ function Board({ project }: { project: Project }) {
           <Search size={16} />
           <Input
             aria-label="Find work"
+            className="h-8 shadow-none"
             placeholder="Search tasks, # or assignee…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         <NativeSelect
+          size="sm"
           aria-label="Filter by owner"
           value={owner}
           onChange={(e) => setOwner(e.target.value)}
@@ -310,6 +312,7 @@ function Board({ project }: { project: Project }) {
         <div className="overview-sort">
           <SlidersHorizontal size={14} />
           <NativeSelect
+            size="sm"
             aria-label="Sort tasks"
             value={sort}
             onChange={(e) => setSort(e.target.value)}
@@ -404,7 +407,7 @@ function Board({ project }: { project: Project }) {
               {visible.length} {visible.length === 1 ? "task" : "tasks"}
             </span>
           </div>
-          <div className="team-table-scroll">
+          <div className="dashboard-panel team-table-scroll">
             <table className="team-table">
               <thead>
                 <tr>

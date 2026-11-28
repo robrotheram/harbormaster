@@ -46,18 +46,6 @@ export function ConnectionProfiles() {
     ) || [];
   return (
     <>
-      <div className="page-title">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1>Network profiles</h1>
-            <Badge variant="outline">Global</Badge>
-          </div>
-        </div>
-        <Button onClick={() => setEdit(null)}>
-          <Plus />
-          Create profile
-        </Button>
-      </div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="compact-search">
           <Search size={14} />
@@ -69,6 +57,10 @@ export function ConnectionProfiles() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <Button onClick={() => setEdit(null)}>
+          <Plus />
+          Create profile
+        </Button>
       </div>
       {query.isError && (
         <ErrorNotice
@@ -80,13 +72,13 @@ export function ConnectionProfiles() {
       {query.isPending ? (
         <Skeleton className="h-72 w-full" />
       ) : query.data ? (
-        <div className="overflow-hidden rounded-xl border bg-background">
+        <div className="dashboard-panel overflow-hidden">
           <Table
             aria-label="Global network profiles"
             className="w-full md:min-w-[800px]"
           >
             <TableHeader className="max-md:hidden">
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
+              <TableRow className="bg-muted/20 text-xs hover:bg-muted/20 [&>th]:h-9 [&>th]:text-muted-foreground">
                 <TableHead className="w-[30%] pl-5">Profile</TableHead>
                 <TableHead>Access</TableHead>
                 <TableHead>Destinations</TableHead>

@@ -13,15 +13,17 @@ import type { Project, Workspace } from "@/shared/types";
 export function CopyForm({
   project,
   workspaces,
+  initialSource,
   onClose,
   onCopied,
 }: {
   project: Project;
   workspaces: Workspace[];
+  initialSource: string;
   onClose: () => void;
   onCopied: (size: number) => void;
 }) {
-  const [source, setSource] = useState(""),
+  const [source, setSource] = useState(initialSource),
     [destination, setDestination] = useState("");
   const [sourcePath, setSourcePath] = useState(""),
     [destinationPath, setDestinationPath] = useState("");

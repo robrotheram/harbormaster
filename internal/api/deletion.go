@@ -40,6 +40,8 @@ func (s *Server) registerDeletion(mux *http.ServeMux) {
 					return
 				}
 				project = id
+				unlockFiles := s.operations.Lock("project-files:" + project)
+				defer unlockFiles()
 				all, err := s.Store.Workspaces(r.Context())
 				if err != nil {
 					shared.Error(w, 503, "STORAGE_UNAVAILABLE")

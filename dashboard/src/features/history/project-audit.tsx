@@ -3,8 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ErrorNotice } from "@/shared/components";
+import { accessBlocked } from "@/shared/query-policy";
 import { APIError, request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
+import { WorkspaceLogs } from "./workspace-logs";
 import { workspaceOptions } from "@/features/workspaces/api";
 import type { Project } from "@/shared/types";
 import type { HistoryRecord } from "./history-api";
@@ -30,7 +32,10 @@ const eventTypes: Record<string, string> = {
 };
 
 export function ProjectAudit({ project }: { project: Project }) {
-  const { data: workers = [] } = useQuery(workspaceOptions(project.id));
+  const inventory = useQuery(workspaceOptions(project.id));
+  const blocked = accessBlocked(inventory.error);
+  const workers = blocked ? [] : (inventory.data ?? []);
+  const [showLogs, setShowLogs] = useState(false);
   const [worker, setWorker] = useState("");
   const [kind, setKind] = useState("");
   const [before, setBefore] = useState(0);
@@ -61,9 +66,19 @@ export function ProjectAudit({ project }: { project: Project }) {
   const next = query.data?.next_before;
   return (
     <section aria-labelledby="project-audit-history" className="settings-panel">
-      <h2 id="project-audit-history" className="settings-panel-title">
-        Audit history
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="project-audit-history" className="settings-panel-title">
+          Audit history
+        </h2>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={blocked}
+          onClick={() => setShowLogs(true)}
+        >
+          Activity logs
+        </Button>
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <NativeSelect
           aria-label="Audit worker"
@@ -211,6 +226,13 @@ export function ProjectAudit({ project }: { project: Project }) {
           );
         })}
       </ol>
+      {showLogs && !blocked && (
+        <WorkspaceLogs
+          project={project}
+          workspaces={workers}
+          onClose={() => setShowLogs(false)}
+        />
+      )}
     </section>
   );
 }

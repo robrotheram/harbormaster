@@ -37,11 +37,8 @@ export function WorkerAgentActivity({
 
   const observed = activity.isError ? undefined : activity.data;
   return (
-    <section
-      aria-labelledby="agent-activity-title"
-      className="space-y-3 rounded-md border bg-card p-4"
-    >
-      <h2 id="agent-activity-title" className="text-sm font-semibold">
+    <section aria-labelledby="agent-activity-title" className="settings-panel">
+      <h2 id="agent-activity-title" className="settings-panel-title">
         Agent activity
       </h2>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm md:grid-cols-4">

@@ -103,14 +103,15 @@ test("repository connections are platform-wide and imports choose a project", as
   await expect(
     page.locator(".project-section-nav").filter({ hasText: "Repositories" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Platform", exact: true }).click();
+  const navigation = page.getByRole("navigation", {
+    name: "Factory navigation",
+  });
   await expect(
-    page.getByRole("menuitem", { name: "Connections" }),
-  ).toBeVisible();
+    navigation.getByRole("link", { name: "Connections" }),
+  ).toHaveClass(/is-active/);
   await expect(
-    page.getByRole("menuitem", { name: "Network profiles" }),
+    navigation.getByRole("link", { name: "Platform" }),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Browse team/repo tickets" }).click();
   const importButton = page.getByRole("button", { name: "Import to factory" });
   await expect(importButton).toBeDisabled();

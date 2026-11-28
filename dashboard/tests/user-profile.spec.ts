@@ -10,9 +10,17 @@ test("local profile remains accessible in expanded, collapsed, and mobile naviga
     name: /User profile: .*Local operator/,
   });
   await expect(profile).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Factory navigation" })
+      .getByRole("link", { name: "Connections", exact: true }),
+  ).toBeVisible();
   await profile.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu", { name: "User profile" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Connections" })).toHaveCount(
+    0,
+  );
   await expect(
     page.getByText("Sign-in is not configured.", { exact: false }),
   ).toBeVisible();

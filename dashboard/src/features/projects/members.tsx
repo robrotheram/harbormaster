@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "@/shared/http";
-import { ErrorNotice, Form } from "@/shared/components";
+import { ErrorNotice, Form, Modal } from "@/shared/components";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { UserPlus } from "lucide-react";
 import { keys } from "@/shared/query-keys";
 import { useUserSession } from "@/features/auth/session";
 
@@ -26,6 +27,7 @@ export function ProjectMembers({ project }: { project: string }) {
         `/projects/${encodeURIComponent(project)}/members`,
       ),
   });
+  const [inviting, setInviting] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("member");
   const save = useMutation({
@@ -36,85 +38,71 @@ export function ProjectMembers({ project }: { project: string }) {
       action: string;
     }) => request(`/projects/${encodeURIComponent(project)}/members`, value),
     onError: () => client.invalidateQueries({ queryKey }),
-    onSuccess: async () => {
-      setEmail("");
+    onSuccess: async (_, input) => {
+      if (input.action === "invite") {
+        setInviting(false);
+        setEmail("");
+        setRole("member");
+      }
       await client.invalidateQueries({ queryKey });
     },
   });
+  const members =
+    roster.data?.items.filter((m) => m.status !== "revoked") ?? [];
+  const canManage = roster.data?.can_manage && !roster.isError;
   return (
     <section className="settings-panel" aria-labelledby="members-title">
-      <h2 id="members-title" className="settings-panel-title">
-        Project members
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        Only explicitly invited members can access this project. Invitations
-        appear after signing in with the invited email address; no email is
-        sent.
-      </p>
+      <div className="section-heading">
+        <h2 id="members-title" className="settings-panel-title">
+          Project members
+        </h2>
+        {canManage && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              save.reset();
+              setInviting(true);
+            }}
+          >
+            <UserPlus /> Invite member
+          </Button>
+        )}
+      </div>
       {roster.isError && (
         <ErrorNotice
           error={roster.error}
           onRetry={() => void roster.refetch()}
         />
       )}
-      {save.isError && <ErrorNotice error={save.error} />}
+      {save.isError && !inviting && <ErrorNotice error={save.error} />}
       {roster.isPending && <p role="status">Loading members…</p>}
-      {roster.data?.can_manage && (
-        <Form
-          onSubmit={() => {
-            const existing = roster.data.items.find(
-              (m) => m.email === email.trim().toLowerCase(),
-            );
-            save.mutate({
-              email: email.trim(),
-              role,
-              revision: existing?.revision || 0,
-              action: "invite",
-            });
-          }}
-        >
-          <label>
-            Email address
-            <Input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <label>
-            Project role
-            <NativeSelect
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-            >
-              <option value="member">Member</option>
-              <option value="admin">Administrator</option>
-            </NativeSelect>
-          </label>
-          <Button disabled={save.isPending || roster.isError}>
-            Invite member
-          </Button>
-        </Form>
-      )}
-      <ul className="divide-y">
-        {roster.data?.items
-          .filter((m) => m.status !== "revoked")
-          .map((m) => (
-            <li
-              key={m.email}
-              className="flex flex-wrap items-center justify-between gap-3 py-3"
-            >
-              <div>
-                {m.email}
-                <p className="text-sm text-muted-foreground">
-                  {m.role} · {m.status}
-                </p>
+      {members.length > 0 && (
+        <ul className="member-roster" aria-label="Project members">
+          {members.map((m) => (
+            <li key={m.email}>
+              <span className="member-avatar" aria-hidden="true">
+                {m.email[0]?.toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium" title={m.email}>
+                  {m.email}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {m.role === "admin" ? "Administrator" : "Member"}
+                  <span className="capitalize sm:hidden"> · {m.status}</span>
+                </div>
               </div>
-              {roster.data.can_manage && (
+              <span className="member-status hidden capitalize sm:inline">
+                {m.status}
+              </span>
+              {canManage && (
                 <Button
-                  variant="outline"
-                  disabled={save.isPending || roster.isError}
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Revoke access for ${m.email}`}
+                  className="member-revoke text-muted-foreground hover:text-destructive"
+                  disabled={save.isPending}
                   onClick={() =>
                     save.mutate({
                       email: m.email,
@@ -124,14 +112,80 @@ export function ProjectMembers({ project }: { project: string }) {
                     })
                   }
                 >
-                  Revoke access for {m.email}
+                  Revoke
                 </Button>
               )}
             </li>
           ))}
-      </ul>
-      {roster.data && !roster.data.items.length && (
-        <p>No members yet. Invite the first project administrator.</p>
+        </ul>
+      )}
+      {roster.isSuccess && !members.length && (
+        <p className="text-sm text-muted-foreground">
+          {canManage
+            ? "No members yet. Invite the first project administrator."
+            : "No members yet."}
+        </p>
+      )}
+      {inviting && canManage && (
+        <Modal
+          title="Invite member"
+          onClose={() => setInviting(false)}
+          closeDisabled={save.isPending}
+          closeOnEscape={!save.isPending}
+        >
+          <p className="text-sm leading-6 text-muted-foreground">
+            The invitation appears in Workbench when the person signs in with
+            this email address. Workbench does not send an email.
+          </p>
+          <Form
+            onSubmit={() => {
+              if (!roster.data?.can_manage || save.isPending) return;
+              const existing = roster.data.items.find(
+                (m) => m.email === email.trim().toLowerCase(),
+              );
+              save.mutate({
+                email: email.trim(),
+                role,
+                revision: existing?.revision || 0,
+                action: "invite",
+              });
+            }}
+          >
+            <label>
+              Email address
+              <Input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+            <label>
+              Project role
+              <NativeSelect
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+              >
+                <option value="member">Member</option>
+                <option value="admin">Administrator</option>
+              </NativeSelect>
+            </label>
+            {save.isError && <ErrorNotice error={save.error} />}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setInviting(false)}
+                disabled={save.isPending}
+              >
+                Cancel
+              </Button>
+              <Button disabled={save.isPending || roster.isError}>
+                Invite member
+              </Button>
+            </div>
+          </Form>
+        </Modal>
       )}
     </section>
   );

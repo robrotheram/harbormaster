@@ -6,7 +6,7 @@ import {
   Boxes,
   Plus,
   Server,
-  HeartPulse,
+  Cable,
   BookOpen,
   Menu,
   PanelLeftClose,
@@ -17,6 +17,7 @@ import {
   Sun,
   Moon,
   FolderGit2,
+  Files,
   Factory as FactoryIcon,
   Settings2,
   Layers3,
@@ -48,14 +49,20 @@ import {
   Form,
   Modal,
   useRequestKey,
-  State,
 } from "@/shared/components";
 import { keys } from "@/shared/query-keys";
 import { projectsApi } from "@/features/projects/api";
-import { snapshotOptions } from "@/features/platform/api";
+import { HealthSummary } from "@/features/platform/health-summary";
+import { usePlatformAdmin } from "@/features/auth/session";
+import type { PlatformTab } from "@/features/platform/platform-page";
 import { cn } from "@/lib/utils";
 import { UserProfileMenu } from "@/features/auth/user-profile";
 import type { Project, Section } from "@/shared/types";
+const ProjectFiles = lazy(() =>
+  import("@/features/project-files/project-files").then((m) => ({
+    default: m.ProjectFiles,
+  })),
+);
 const ProjectSettings = lazy(() =>
   import("@/features/projects/settings").then((m) => ({
     default: m.ProjectSettings,
@@ -71,19 +78,9 @@ const Workspaces = lazy(() =>
     default: m.Workspaces,
   })),
 );
-const ConnectionProfiles = lazy(() =>
-  import("@/features/connection-profiles/connection-profiles").then((m) => ({
-    default: m.ConnectionProfiles,
-  })),
-);
-const Infrastructure = lazy(() =>
-  import("@/features/platform/infrastructure").then((m) => ({
-    default: m.Infrastructure,
-  })),
-);
-const PlatformServices = lazy(() =>
-  import("@/features/platform/services").then((m) => ({
-    default: m.PlatformServices,
+const PlatformPage = lazy(() =>
+  import("@/features/platform/platform-page").then((m) => ({
+    default: m.PlatformPage,
   })),
 );
 const Projects = lazy(() =>
@@ -113,6 +110,7 @@ const Connections = lazy(() =>
 const sections = [
   { id: "team", label: "Overview", icon: Layers3 },
   { id: "work", label: "Workspace", icon: ListChecks },
+  { id: "files", label: "Project files", icon: Files },
   { id: "workspaces", label: "Workers", icon: Boxes },
   { id: "settings", label: "Settings", icon: Settings2 },
   { id: "assistant", label: "Project assistant", icon: Bot },
@@ -120,7 +118,7 @@ const sections = [
 
 export function ProjectShell({
   projectID,
-  globalSettings = false,
+  platformTab = "workers",
   section = "work",
   globalPage,
   workerID,
@@ -129,10 +127,9 @@ export function ProjectShell({
   projectID?: string;
   workerID?: string;
   workerPanel?: "environment" | "datasets" | "settings" | "activity";
-  globalSettings?: boolean;
+  platformTab?: PlatformTab;
   section?: string;
-  globalPage?:
-    "infrastructure" | "services" | "help" | "repositories" | "connections";
+  globalPage?: "platform" | "help" | "repositories" | "connections";
 }) {
   const projects = useQuery({
     queryKey: keys.projects,
@@ -145,25 +142,7 @@ export function ProjectShell({
   const mobileTrigger = useRef<HTMLButtonElement>(null);
   const pathname = useLocation({ select: (location) => location.pathname });
   const mobileOpenedAt = useRef(pathname);
-  const [systemOpen, setSystemOpen] = useState(false);
-  const healthQuery = useQuery({ ...snapshotOptions(), enabled: systemOpen });
-  const observedServices = healthQuery.data?.services?.items;
-  const healthStatus = healthQuery.isError
-    ? "unavailable"
-    : healthQuery.isPending
-      ? "checking"
-      : observedServices?.some((service) =>
-            ["degraded", "unavailable", "unhealthy", "failed", "down"].includes(
-              service.status.toLowerCase(),
-            ),
-          )
-        ? "degraded"
-        : observedServices?.length &&
-            observedServices.every(
-              (service) => service.status.toLowerCase() === "healthy",
-            )
-          ? "healthy"
-          : "unknown";
+  const isAdmin = usePlatformAdmin();
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem("workbench.sidebar-collapsed") !== "false";
@@ -190,22 +169,13 @@ export function ProjectShell({
     } catch {}
   }, [dark]);
   const project = projects.data?.find((p) => p.id === projectID);
-  // Old bookmarked runtime/help routes remain global views.
-  const infrastructure =
-    globalPage === "infrastructure" || section === "overview";
+  const platform = globalPage === "platform";
   const help = globalPage === "help" || section === "help";
-  const services = globalPage === "services";
   const repositories =
     globalPage === "connections" ||
     globalPage === "repositories" ||
     section === "repositories";
-  const isGlobal =
-    globalSettings ||
-    infrastructure ||
-    services ||
-    repositories ||
-    help ||
-    !projectID;
+  const isGlobal = platform || repositories || help || !projectID;
   const selected = sections.find(
     (s) =>
       s.id ===
@@ -215,23 +185,19 @@ export function ProjectShell({
           ? "team"
           : section),
   );
-  const heading = globalSettings
-    ? "Network profiles"
+  const heading = platform
+    ? "Platform"
     : repositories
       ? "Connections"
-      : services
-        ? "Platform services"
-        : infrastructure
-          ? "Workers"
-          : help
-            ? "Docs"
-            : !projectID
-              ? "Projects"
-              : project?.name || "Project";
+      : help
+        ? "Docs"
+        : !projectID
+          ? "Projects"
+          : project?.name || "Project";
   const inProject = !isGlobal && !!project;
   const projectsBlocked =
     projects.isError && (!projects.data || (!isGlobal && !project));
-  const independentPage = globalSettings || services || help || repositories;
+  const independentPage = platform || help || repositories;
   const [lastProjectID, setLastProjectID] = useState(() => {
     try {
       return localStorage.getItem("workbench.last-project") || "";
@@ -259,109 +225,47 @@ export function ProjectShell({
       aria-label="Factory navigation"
       className="shrink-0 px-2.5 pt-3 space-y-1"
     >
-      <SidebarTooltip label="Projects" enabled={sidebarTooltips}>
-        <Link
-          to="/"
-          aria-label="Projects"
-          aria-current={
-            !projectID && !globalSettings && !globalPage ? "page" : undefined
-          }
-          className={cn(
-            "factory-nav",
-            !projectID && !globalSettings && !globalPage && "is-active",
-          )}
-          onClick={() => setMobile(false)}
-        >
-          <FolderGit2 />
-          <span className="rail-label">Projects</span>
-        </Link>
-      </SidebarTooltip>
-      {(navigationProject || projects.isError) && (
-        <>
-          <SidebarTooltip label="Workers" enabled={sidebarTooltips}>
+      {(
+        [
+          {
+            to: "/",
+            label: "Projects",
+            icon: FolderGit2,
+            active: !projectID && !globalPage,
+          },
+          {
+            to: "/connections",
+            label: "Connections",
+            icon: Cable,
+            active: repositories,
+          },
+          {
+            to: "/platform",
+            label: "Platform",
+            icon: Server,
+            active: platform,
+          },
+        ] as const
+      )
+        .filter((item) => item.to !== "/platform" || isAdmin)
+        .map((item) => (
+          <SidebarTooltip
+            key={item.to}
+            label={item.label}
+            enabled={sidebarTooltips}
+          >
             <Link
-              to="/workers"
-              aria-label="Workers"
-              aria-current={infrastructure ? "page" : undefined}
-              className={cn("factory-nav", infrastructure && "is-active")}
+              to={item.to}
+              aria-label={item.label}
+              aria-current={item.active ? "page" : undefined}
+              className={cn("factory-nav", item.active && "is-active")}
               onClick={() => setMobile(false)}
             >
-              <Boxes />
-              <span className="rail-label">Workers</span>
+              <item.icon />
+              <span className="rail-label">{item.label}</span>
             </Link>
           </SidebarTooltip>
-          <DropdownMenu open={systemOpen} onOpenChange={setSystemOpen}>
-            <SidebarTooltip label="Platform" enabled={sidebarTooltips}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className={cn(
-                    "factory-nav system-menu-trigger",
-                    (globalSettings || services || repositories) && "is-active",
-                  )}
-                  aria-label="Platform"
-                >
-                  <Server />
-                  <span className="rail-label">Platform</span>
-                  <ChevronDown className="rail-label ml-auto" />
-                </button>
-              </DropdownMenuTrigger>
-            </SidebarTooltip>
-            <DropdownMenuContent
-              side="top"
-              align="start"
-              className="system-menu w-60"
-            >
-              <DropdownMenuLabel>Platform</DropdownMenuLabel>
-              {(
-                [
-                  {
-                    to: "/connections",
-                    label: "Connections",
-                    icon: FolderGit2,
-                    active: repositories,
-                  },
-                  {
-                    to: "/connection-profiles",
-                    label: "Network profiles",
-                    icon: Settings2,
-                    active: globalSettings,
-                  },
-                  {
-                    to: "/platform-services",
-                    label: "Health",
-                    icon: HeartPulse,
-                    active: services,
-                  },
-                ] as const
-              ).map((item) => (
-                <DropdownMenuItem key={item.to} asChild>
-                  <Link
-                    to={item.to}
-                    aria-label={item.label}
-                    aria-description={
-                      item.to === "/platform-services"
-                        ? `Service health: ${healthStatus}`
-                        : undefined
-                    }
-                    aria-current={item.active ? "page" : undefined}
-                    onClick={() => setMobile(false)}
-                  >
-                    <item.icon size={16} />
-                    <span className="flex-1">{item.label}</span>
-                    {item.to === "/platform-services" && (
-                      <span className="system-health-badge">
-                        <State value={healthStatus} />
-                      </span>
-                    )}
-                    {item.active && <Check size={14} />}
-                  </Link>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </>
-      )}
+        ))}
     </nav>
   );
   const navigation = (
@@ -549,7 +453,8 @@ export function ProjectShell({
             )}
           </div>
 
-          <div className="shell-utilities flex shrink-0 items-center gap-2">
+          <div className="shell-utilities flex shrink-0 items-center gap-1 sm:gap-2">
+            <HealthSummary />
             <Button
               asChild
               variant="ghost"
@@ -588,30 +493,34 @@ export function ProjectShell({
             }
           >
             {projects.isError && (independentPage || !projectsBlocked) && (
-              <section
-                aria-label="Project list status"
-                tabIndex={0}
-                className="project-list-status mb-5"
-              >
-                <h2 className="mb-2 text-sm font-medium">
-                  Project list unavailable
-                </h2>
-                <ErrorNotice
-                  error={projects.error}
-                  message={
-                    projects.data
-                      ? "Previously loaded projects remain available. Your current page and edits are preserved."
-                      : "Project navigation is unavailable. You can continue using this page while the project list recovers."
-                  }
-                  onRetry={() => void projects.refetch()}
-                  retrying={projects.isFetching}
-                />
-              </section>
+              <ProjectListNotice
+                key={projects.error.message}
+                error={projects.error}
+                hasCachedList={!!projects.data}
+                onRetry={() => void projects.refetch()}
+                retrying={projects.isFetching}
+              />
             )}
-            {globalSettings ? (
-              <ConnectionProfiles />
-            ) : services ? (
-              <PlatformServices />
+            {platform ? (
+              isAdmin ? (
+                <PlatformPage
+                  tab={platformTab}
+                  projects={projects.data}
+                  loadingProjects={projects.isPending}
+                />
+              ) : (
+                <section>
+                  <div className="page-title">
+                    <h1>Platform access required</h1>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Platform administration is available to platform operators.
+                  </p>
+                  <Button asChild variant="outline" className="mt-4">
+                    <Link to="/">Open Projects</Link>
+                  </Button>
+                </section>
+              )
             ) : help ? (
               <GettingStarted />
             ) : repositories ? (
@@ -652,8 +561,6 @@ export function ProjectShell({
                   <Link to="/help">Open help</Link>
                 </Button>
               </section>
-            ) : infrastructure ? (
-              <Infrastructure projects={projects.data || []} />
             ) : !projectID ? (
               <Projects
                 projects={projects.data || []}
@@ -734,6 +641,45 @@ export function ProjectShell({
     </div>
   );
 }
+function ProjectListNotice({
+  error,
+  hasCachedList,
+  onRetry,
+  retrying,
+}: {
+  error: Error;
+  hasCachedList: boolean;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <section
+      aria-label="Project list status"
+      tabIndex={0}
+      className="project-list-status mb-5 [&>[role=alert]]:mb-0"
+    >
+      <ErrorNotice
+        title={
+          hasCachedList ? "Couldn’t refresh projects" : "Couldn’t load projects"
+        }
+        message={
+          hasCachedList
+            ? "Your edits are still here. You can keep using the last loaded project list."
+            : "You can continue using this page while project navigation is unavailable."
+        }
+        error={error}
+        onRetry={onRetry}
+        retrying={retrying}
+        onDismiss={() => {
+          setDismissed(true);
+          document.getElementById("main")?.focus({ preventScroll: true });
+        }}
+      />
+    </section>
+  );
+}
 function ProjectView({
   project,
   section,
@@ -744,6 +690,8 @@ function ProjectView({
   if (section === "team") return <Delivery project={project} />;
   if (section === "settings") return <ProjectSettings project={project} />;
   if (section === "work") return <Work project={project} />;
+  if (section === "files")
+    return <ProjectFiles key={project.id} project={project.id} />;
   if (section === "assistant") return <ProjectCompanion project={project} />;
   return <Workspaces project={project} />;
 }

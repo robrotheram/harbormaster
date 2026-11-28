@@ -4,7 +4,7 @@ import { ProjectAudit } from "@/features/history/project-audit";
 import { ProjectMembers } from "./members";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { Tabs } from "radix-ui";
-import { ClipboardList, Settings2 } from "lucide-react";
+import { Check, ClipboardList, Copy, Settings2 } from "lucide-react";
 import { projectsApi } from "./api";
 import { keys } from "@/shared/query-keys";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -15,13 +15,50 @@ import { ErrorNotice, Modal, Form } from "@/shared/components";
 import { request } from "@/shared/http";
 import type { Project } from "@/shared/types";
 
+function ProjectIdentifier({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState(false);
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <span className="shrink-0">Project ID</span>
+      <code className="min-w-0 select-all truncate" title={id}>
+        {id}
+      </code>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Copy project ID"
+        title="Copy project ID"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(id);
+            setCopied(true);
+            setError(false);
+          } catch {
+            setError(true);
+          }
+        }}
+      >
+        {copied ? <Check /> : <Copy />}
+      </Button>
+      {copied && !error && (
+        <span role="status" className="sr-only">
+          Project ID copied.
+        </span>
+      )}
+      {error && <span role="alert">Select the ID to copy it.</span>}
+    </div>
+  );
+}
+
 export function ProjectSettings({ project }: { project: Project }) {
   const search = useSearch({ from: "/projects/$projectId/$section" });
   const navigate = useNavigate();
   return (
-    <div className="space-y-6">
+    <div className="min-w-0">
       <div className="page-title">
         <h1>Project settings</h1>
+        <ProjectIdentifier key={project.id} id={project.id} />
       </div>
       <Tabs.Root
         value={search.tab === "audit" ? "audit" : "general"}
@@ -47,13 +84,13 @@ export function ProjectSettings({ project }: { project: Project }) {
         </Tabs.List>
         <Tabs.Content
           value="general"
-          className="pt-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <GeneralSettings key={project.id} project={project} />
         </Tabs.Content>
         <Tabs.Content
           value="audit"
-          className="pt-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ProjectAudit key={project.id} project={project} />
         </Tabs.Content>
@@ -124,8 +161,10 @@ function GeneralSettings({ project }: { project: Project }) {
         <h2 id="project-details" className="settings-panel-title">
           Project details
         </h2>
-        <Form
-          onSubmit={() => {
+        <form
+          className="project-name-form"
+          onSubmit={(event) => {
+            event.preventDefault();
             if (
               canManage &&
               validName &&
@@ -148,6 +187,16 @@ function GeneralSettings({ project }: { project: Project }) {
               aria-describedby="project-name-help"
             />
           </label>
+          <Button
+            disabled={
+              !canManage ||
+              !validName ||
+              name.trim() === project.name ||
+              rename.isPending
+            }
+          >
+            {rename.isPending ? "Saving…" : "Save name"}
+          </Button>
           <p id="project-name-help" className="form-note">
             Choose a short, descriptive name. Renaming keeps your workers and
             history.
@@ -159,23 +208,9 @@ function GeneralSettings({ project }: { project: Project }) {
           )}
           {rename.isError && <ErrorNotice error={rename.error} />}
           {saved && <p role="status">Project renamed.</p>}
-          <Button
-            disabled={
-              !canManage ||
-              !validName ||
-              name.trim() === project.name ||
-              rename.isPending
-            }
-          >
-            {rename.isPending ? "Saving…" : "Save name"}
-          </Button>
-        </Form>
-        <dl className="project-setting-facts">
-          <div>
-            <dt className="text-muted-foreground">Project ID</dt>
-            <dd className="identifier">{project.id}</dd>
-          </div>
-          {project.deployment_namespace && (
+        </form>
+        {project.deployment_namespace && (
+          <dl className="project-setting-facts">
             <div>
               <dt className="text-muted-foreground">Application namespace</dt>
               <dd className="identifier">{project.deployment_namespace}</dd>
@@ -196,8 +231,8 @@ function GeneralSettings({ project }: { project: Project }) {
               )}
               {namespace.isError && <ErrorNotice error={namespace.error} />}
             </div>
-          )}
-        </dl>
+          </dl>
+        )}
       </section>
       <ProjectMembers project={project.id} />
       <section aria-labelledby="delete-project" className="settings-panel">

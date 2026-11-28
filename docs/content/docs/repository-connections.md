@@ -6,7 +6,7 @@ Repository connections are shared across the platform. Use the local operator co
 
 ## Add an account in the UI
 
-From the local operator console, open **Platform → Connections → Repositories → Add account**. Give the account a name, choose
+From the local operator console, open **Connections → Repositories → Add account**. Give the account a name, choose
 GitHub, GitLab.com or GitLab self-hosted, and enter its access token. For a private
 GitLab installation, enter its HTTPS address (including any installation subpath).
 Select **Test & save account** to verify the credential with the provider before
@@ -84,7 +84,7 @@ require the local administrator, not project-scoped agent credentials.
 
 ## Tickets and factory work
 
-Open **Platform → Connections → Repositories**. Select an account, enter `owner/repository` (GitHub) or `group/subgroup/project`
+Open **Connections → Repositories**. Select an account, enter `owner/repository` (GitHub) or `group/subgroup/project`
 (GitLab), and choose **Connect repository**. Access is checked before saving.
 Select the connection to browse paginated tickets, view descriptions, labels and
 milestones, create a ticket, or close/reopen one. GitHub pull requests are excluded.

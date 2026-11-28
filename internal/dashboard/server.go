@@ -10,17 +10,17 @@ import (
 	"time"
 )
 
+const healthPath = "/dashboard-api/v1/health"
 const snapshotPath = "/dashboard-api/v1/snapshot"
 const maxSnapshotBytes = 4 << 20
 
-// NewHandler fixes the upstream origin at startup. Incoming headers, queries and
-// paths never influence the upstream request; redirects are never followed.
+// NewHandler forwards allowlisted read routes to a fixed origin without caller
+// credentials or query strings. The upstream client does not follow redirects.
 func NewHandler(controlplaneReadURL, readToken string) (http.Handler, error) {
 	u, err := url.Parse(controlplaneReadURL)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return nil, errors.New("CONTROLPLANE_READ_URL must be an HTTP origin without credentials, query or path")
 	}
-	u.Path = snapshotPath
 	client := &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
@@ -42,8 +42,10 @@ func NewHandler(controlplaneReadURL, readToken string) (http.Handler, error) {
 		case "/healthz":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"status":"ok"}`)
-		case snapshotPath:
-			req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
+		case snapshotPath, healthPath:
+			upstream := *u
+			upstream.Path = r.URL.Path
+			req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, upstream.String(), nil)
 			if err != nil {
 				writeError(w, 503, "SNAPSHOT_UNAVAILABLE")
 				return
@@ -67,6 +69,16 @@ func NewHandler(controlplaneReadURL, readToken string) (http.Handler, error) {
 			var object map[string]json.RawMessage
 			if err != nil || len(body) > maxSnapshotBytes || json.Unmarshal(body, &object) != nil || object == nil {
 				writeError(w, 503, "SNAPSHOT_UNAVAILABLE")
+				return
+			}
+			if r.URL.Path == healthPath {
+				var status string
+				if err := json.Unmarshal(object["status"], &status); err != nil || (status != "healthy" && status != "degraded" && status != "unknown") {
+					writeError(w, 503, "SNAPSHOT_UNAVAILABLE")
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 				return
 			}
 			if r.Context().Value(humanIdentityKey{}) != nil {

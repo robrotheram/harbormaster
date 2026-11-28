@@ -122,11 +122,17 @@ async function fixture(page: Page) {
   });
   const pages = [
     ["projects", "/app/", "Projects"],
-    ["workers", "/app/workers", "Workers"],
-    ["services", "/app/platform-services", "Platform services"],
-    ["connections", "/app/connection-profiles", "Network profiles"],
+    ["infrastructure", "/app/platform", "Platform"],
+    ["services", "/app/platform?tab=services", "Platform"],
+    ["network-profiles", "/app/platform?tab=network-profiles", "Platform"],
+    ["connections", "/app/connections", "Connections"],
     ["help", "/app/help", "Getting started"],
     ["repositories", "/app/repositories", "Connections"],
+    [
+      "worker-detail",
+      "/app/projects/audit/workspaces/ws_audit?panel=settings",
+      worker.name,
+    ],
     [
       "assistant",
       "/app/projects/audit/assistant?tab=hermes",
@@ -135,6 +141,7 @@ async function fixture(page: Page) {
     ...[
       ["board", "Overview"],
       ["work", "Project work"],
+      ["files", "Project files"],
       ["workspaces", "Workers"],
       ["settings", "Project settings"],
     ].map(([key, title]) => [key, `/app/projects/audit/${key}`, title]),
@@ -169,6 +176,17 @@ test("all application pages preserve readable controls and fit narrow screens", 
         overflow.width,
       );
       await expect(page.locator("main h1")).toHaveCount(1);
+      if (key !== "work") {
+        const heading = page.locator("main .page-title h1");
+        await expect(heading).toHaveCSS("font-family", /Geist Variable/);
+        await expect(heading).toHaveCSS("font-size", "22px");
+        if (key !== "worker-detail") {
+          const gutter = width === 1440 ? 24 : 16;
+          expect((await heading.boundingBox())!.x).toBe(
+            (await page.locator("main").boundingBox())!.x + gutter,
+          );
+        }
+      }
       for (const theme of ["dark", "light"]) {
         const toggle = page.getByRole("button", {
           name: `Switch to ${theme} theme`,
@@ -211,6 +229,11 @@ test("all application pages preserve readable controls and fit narrow screens", 
       );
       for (const input of await searches.all())
         expect((await input.boundingBox())!.height).toBe(32);
+      if (key === "board") {
+        const assignee = await page.getByLabel("Filter by owner").boundingBox();
+        expect(assignee!.height).toBe(32);
+        expect(assignee!.width).toBeGreaterThanOrEqual(144);
+      }
       if (key === "infrastructure") {
         const controls = page.locator(
           ".infra-filters input, .infra-filters select",
@@ -226,7 +249,7 @@ test("all application pages preserve readable controls and fit narrow screens", 
           expect(new Set(boxes.map((box) => box.y)).size).toBe(1);
         const table = await page.locator(".infra-table").boundingBox();
         const name = await page
-          .getByRole("button", { name: worker.name, exact: true })
+          .getByRole("link", { name: worker.name, exact: true })
           .boundingBox();
         expect(name!.x - table!.x).toBeGreaterThanOrEqual(20);
       }
