@@ -76,6 +76,16 @@ func (r Repository) WorkItems(ctx context.Context, project string) ([]shared.Wor
 	return jsonmetadata.Query[shared.WorkItem](ctx, r.DB, `SELECT metadata FROM work_items WHERE project_id=$1 ORDER BY id LIMIT 200`, project)
 }
 
+// SetWorkArchived changes thread visibility using the authorized snapshot.
+func (r Repository) SetWorkArchived(ctx context.Context, item shared.WorkItem, archived bool) (shared.WorkItem, error) {
+	if item.Archived == archived {
+		return item, nil
+	}
+	updated := item
+	updated.Archived = archived
+	return updated, r.replaceWork(ctx, item, updated)
+}
+
 // CancelDraft uses compare-and-swap so a stale cancellation cannot overwrite
 // a newer state. Repeated cancellation returns the existing cancelled record.
 func (r Repository) CancelDraft(ctx context.Context, project, id string, now time.Time) (shared.WorkItem, error) {
@@ -89,19 +99,30 @@ func (r Repository) CancelDraft(ctx context.Context, project, id string, now tim
 	if item.State != "draft" {
 		return item, ErrConflict
 	}
-	old, _ := json.Marshal(item)
-	item.State = "cancelled"
-	item.UpdatedAt = now.UTC()
-	body, _ := json.Marshal(item)
-	result, err := r.DB.ExecContext(ctx, `UPDATE work_items SET metadata=$1 WHERE project_id=$2 AND id=$3 AND metadata=$4`, string(body), project, id, string(old))
+	updated := item
+	updated.State = "cancelled"
+	updated.UpdatedAt = now.UTC()
+	return updated, r.replaceWork(ctx, item, updated)
+}
+
+func (r Repository) replaceWork(ctx context.Context, previous, updated shared.WorkItem) error {
+	old, err := json.Marshal(previous)
 	if err != nil {
-		return item, err
+		return err
+	}
+	body, err := json.Marshal(updated)
+	if err != nil {
+		return err
+	}
+	result, err := r.DB.ExecContext(ctx, `UPDATE work_items SET metadata=$1 WHERE project_id=$2 AND id=$3 AND metadata=$4`, string(body), previous.ProjectID, previous.ID, string(old))
+	if err != nil {
+		return err
 	}
 	n, err := result.RowsAffected()
 	if err == nil && n != 1 {
-		err = ErrConflict
+		return ErrConflict
 	}
-	return item, err
+	return err
 }
 
 // ClaimWorkRequest retains only a fingerprint, allowing partial provisioning to

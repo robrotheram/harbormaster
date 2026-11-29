@@ -52,6 +52,8 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   ArrowUp,
   RotateCcw,
@@ -127,6 +129,7 @@ export function WorkConversation({
   title,
   message,
   setMessage,
+  onArchiveChange,
   owner,
 }: {
   project: Project;
@@ -134,6 +137,7 @@ export function WorkConversation({
   title?: string;
   owner?: string;
   message: string;
+  onArchiveChange: (archived: boolean) => void;
   setMessage: Dispatch<SetStateAction<string>>;
 }) {
   const client = useQueryClient();
@@ -294,6 +298,20 @@ export function WorkConversation({
   });
   const workers = useQuery(workspaceOptions(project.id));
   const item = itemQuery.isError ? undefined : itemQuery.data;
+  const archive = useMutation({
+    mutationFn: (archived: boolean) =>
+      workApi.setArchived(project.id, id, archived),
+    onSuccess: (updated) => {
+      client.setQueryData(workKeys.detail(project.id, id), updated);
+      client.setQueryData<WorkItem[]>(workKeys.list(project.id), (items) =>
+        items?.map((entry) => (entry.id === id ? updated : entry)),
+      );
+      void client.invalidateQueries({
+        queryKey: workKeys.list(project.id),
+        exact: true,
+      });
+    },
+  });
   const dataScience = item?.kind === "data-science";
   const desktop = item?.kind === "desktop";
   const datasetsOpen =
@@ -873,6 +891,26 @@ export function WorkConversation({
           </div>
           <div className="thread-header-controls">
             {viewSwitch}
+            {controlsAgent && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={item.archived ? "Restore thread" : "Archive thread"}
+                title={item.archived ? "Restore thread" : "Archive thread"}
+                disabled={archive.isPending}
+                onClick={() =>
+                  archive.mutate(!item.archived, {
+                    onSuccess: (updated) => onArchiveChange(!!updated.archived),
+                  })
+                }
+              >
+                {item.archived ? (
+                  <ArchiveRestore size={16} />
+                ) : (
+                  <Archive size={16} />
+                )}
+              </Button>
+            )}
             <Responsibility
               item={item}
               running={running}
@@ -1021,6 +1059,7 @@ export function WorkConversation({
             </Responsibility>
           </div>
         </header>
+        {archive.isError && <ErrorNotice error={archive.error} />}
         {workspaceOpen && (
           <div
             className="thread-workspace-tools"

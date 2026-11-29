@@ -97,3 +97,40 @@ func TestWorkExecutionRoutesProjectFencing(t *testing.T) {
 		t.Fatal(response.Code, response.Body.String())
 	}
 }
+
+func TestArchiveThread(t *testing.T) {
+	s, _ := setup(t)
+	a, b := domainProject(t, s, "archive-a"), domainProject(t, s, "archive-b")
+	s.cfg.ProjectTokens = map[string]string{"a": a.ID, "b": b.ID}
+	ws := domainWorkspace(t, s, "a", a.ID, "workspace")
+	response := domainRequest(t, s, "a", "POST", "/v1/work-items", `{"project_id":"`+a.ID+`","workspace_id":"`+ws.ID+`","empty_thread":true,"kind":"software","idempotency_key":"thread"}`)
+	var item shared.WorkItem
+	if response.Code != 201 || json.Unmarshal(response.Body.Bytes(), &item) != nil {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	path := "/v1/work-items/" + item.ID + "/archive"
+	if got := domainRequest(t, s, "b", "POST", path, `{"project_id":"`+b.ID+`","archived":true}`); got.Code != 404 {
+		t.Fatal(got.Code, got.Body.String())
+	}
+	if got := domainRequest(t, s, "a", "POST", path, `{"project_id":"`+a.ID+`"}`); got.Code != 400 {
+		t.Fatal(got.Code, got.Body.String())
+	}
+	for _, archived := range []bool{true, true, false, false} {
+		body, _ := json.Marshal(map[string]any{"project_id": a.ID, "archived": archived})
+		got := domainRequest(t, s, "a", "POST", path, string(body))
+		if got.Code != 200 {
+			t.Fatal(got.Code, got.Body.String())
+		}
+		list := domainRequest(t, s, "a", "GET", "/v1/work-items?project_id="+a.ID, "")
+		var result struct {
+			Items []shared.WorkItem `json:"items"`
+		}
+		if list.Code != 200 || json.Unmarshal(list.Body.Bytes(), &result) != nil || len(result.Items) != 1 {
+			t.Fatal(list.Code, list.Body.String())
+		}
+		stored := result.Items[0]
+		if stored.Archived != archived || stored.State != "draft" || stored.ID != item.ID || stored.WorkspaceID != ws.ID {
+			t.Fatalf("unexpected item: %+v", stored)
+		}
+	}
+}

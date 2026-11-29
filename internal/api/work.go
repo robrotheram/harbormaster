@@ -54,6 +54,36 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, item)
 	})
+	mux.HandleFunc("POST /v1/work-items/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			ProjectID string `json:"project_id"`
+			Archived  *bool  `json:"archived"`
+		}
+		if !decodeRouteBody(w, r, &input) || !s.AuthorizeProject(w, r, input.ProjectID) {
+			return
+		}
+		id := r.PathValue("id")
+		if !shared.ValidID(id) || input.Archived == nil {
+			shared.Error(w, 400, "INVALID_REQUEST")
+			return
+		}
+		unlock := s.operations.Lock("work:" + id)
+		defer unlock()
+		item, err := repo.Work(r.Context(), input.ProjectID, id)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		if !s.checkWorkController(w, r, item) {
+			return
+		}
+		item, err = repo.SetWorkArchived(r.Context(), item, *input.Archived)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		shared.JSON(w, 200, item)
+	})
 	mux.HandleFunc("POST /v1/work-items/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			ProjectID string `json:"project_id"`

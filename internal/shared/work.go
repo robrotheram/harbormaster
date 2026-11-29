@@ -26,6 +26,7 @@ func ValidWorkKind(kind string) bool {
 }
 
 type WorkItem struct {
+	Archived            bool             `json:"archived,omitempty"`
 	ControllerID        string           `json:"controller_id,omitempty"`
 	ReviewerID          string           `json:"reviewer_id,omitempty"`
 	ControlHistory      []ControlHandoff `json:"control_history,omitempty"`

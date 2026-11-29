@@ -26,6 +26,7 @@ async function conversationFixture(page: Page) {
     specification_digest: "a".repeat(64),
     kind: "research",
     state: "draft",
+    archived: false,
     created_at: now,
     updated_at: now,
     latest_attempt_id: "",
@@ -146,6 +147,10 @@ async function conversationFixture(page: Page) {
           item.specification_digest = "";
         }
         return route.fulfill({ status: 201, json: item });
+      }
+      if (path.endsWith("/archive")) {
+        item.archived = body.archived;
+        return route.fulfill({ json: item });
       }
       if (path.endsWith("/run"))
         return route.fulfill({ status: 202, json: addRun() });
@@ -302,6 +307,42 @@ async function conversationFixture(page: Page) {
   });
   return { item, attempts, posts, state, addRun, finish, errors, apps, ports };
 }
+
+test("archives a thread and restores it after reloading", async ({ page }) => {
+  await page.setViewportSize({ width: 2000, height: 1000 });
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  await page.goto("/app/projects/A/work?work=work_one");
+  await page
+    .getByRole("button", { name: "Archive thread", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Create thread" }),
+  ).toBeVisible();
+  await page.reload();
+  const filters = page.getByRole("button", {
+    name: /Filter threads by status/,
+  });
+  await expect(filters).toHaveText("All threads (0)");
+  await filters.click();
+  await page.getByRole("menuitemradio", { name: "Archived (1)" }).click();
+  await page
+    .getByRole("button", { name: /Investigate the experiment/ })
+    .click();
+  await page.getByRole("button", { name: "Restore thread" }).click();
+  await expect(filters).toHaveText("All threads (1)");
+  await expect(
+    page.getByRole("button", { name: "Archive thread", exact: true }),
+  ).toBeVisible();
+  expect(
+    f.posts
+      .filter((post) => post.path.endsWith("/archive"))
+      .map((post) => post.body),
+  ).toEqual([
+    { project_id: "A", archived: true },
+    { project_id: "A", archived: false },
+  ]);
+});
 
 test("starts work, shows live tools, inspects files, accepts, and sends changes in one conversation", async ({
   page,

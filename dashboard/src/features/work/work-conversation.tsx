@@ -61,6 +61,12 @@ const threadTypes = {
   digest: { label: "Digest", Icon: Newspaper },
 } satisfies Record<WorkItem["kind"], typeof webThread>;
 
+const threadFilters = [
+  ...stages,
+  { id: "archived", label: "Archived" },
+] as const;
+type ThreadFilter = WorkStage | "archived";
+
 const minRailWidth = 200;
 const maxRailWidth = 280;
 const clampRailWidth = (width: number) =>
@@ -113,7 +119,7 @@ function ProjectConversations({ project }: { project: Project }) {
   const query = useQuery(workOptions(project.id));
   const [filter, setFilter] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(20);
-  const [stage, setStage] = useState<WorkStage>("all");
+  const [stage, setStage] = useState<ThreadFilter>("all");
   const [worklist, setWorklist] = useState(false);
   const { drafts, setDrafts } = personal;
   const setThreadDraft = useCallback(
@@ -147,9 +153,11 @@ function ProjectConversations({ project }: { project: Project }) {
     (a, b) => order.current.indexOf(a.id) - order.current.indexOf(b.id),
   );
   const term = filter.trim().toLowerCase();
-  const eligible = items.filter(
-    (item) => stage === "all" || workStage(item.state) === stage,
-  );
+  const matchesStage = (item: WorkItem, filter: ThreadFilter) =>
+    item.archived
+      ? filter === "archived"
+      : filter === "all" || workStage(item.state) === filter;
+  const eligible = items.filter((item) => matchesStage(item, stage));
   const selectedItem = items.find((item) => item.id === selected);
   const titleItems = [
     ...new Map(
@@ -173,17 +181,15 @@ function ProjectConversations({ project }: { project: Project }) {
     ].some((v) => v.toLowerCase().includes(term)),
   );
   const visible = matches.slice(0, visibleLimit);
-  const stageLabel = (id: WorkStage) => {
+  const stageLabel = (id: ThreadFilter) => {
     const label =
       id === "all"
         ? "All threads"
-        : stages.find((entry) => entry.id === id)!.label;
+        : threadFilters.find((entry) => entry.id === id)!.label;
     const count =
       query.isPending || query.isError
         ? "—"
-        : id === "all"
-          ? items.length
-          : items.filter((item) => workStage(item.state) === id).length;
+        : items.filter((item) => matchesStage(item, id)).length;
     return `${label} (${count})`;
   };
   const togglePanel = () => {
@@ -341,11 +347,11 @@ function ProjectConversations({ project }: { project: Project }) {
           <DropdownMenuRadioGroup
             value={stage}
             onValueChange={(value) => {
-              setStage(value as WorkStage);
+              setStage(value as ThreadFilter);
               setVisibleLimit(20);
             }}
           >
-            {stages.map((entry) => (
+            {threadFilters.map((entry) => (
               <DropdownMenuRadioItem key={entry.id} value={entry.id}>
                 {stageLabel(entry.id)}
               </DropdownMenuRadioItem>
@@ -563,6 +569,10 @@ function ProjectConversations({ project }: { project: Project }) {
             id={selected}
             title={titles.get(selected)}
             owner={titleState.owners.get(selected)}
+            onArchiveChange={(archived) => {
+              if (archived) select("");
+              else setStage("all");
+            }}
             message={drafts[selected] || ""}
             setMessage={setThreadDraft}
           />
@@ -572,6 +582,7 @@ function ProjectConversations({ project }: { project: Project }) {
               project={project}
               onCreated={(item) => {
                 personal.focusComposer.current = item.id;
+                if (stage === "archived") setStage("all");
                 select(item.id, startsInWorkspace(item.kind));
               }}
             />

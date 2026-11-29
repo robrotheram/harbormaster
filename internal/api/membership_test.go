@@ -130,6 +130,9 @@ func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
 	if got := humanRequest(t, s, "bob@example.com", "POST", root+"/run", `{"project_id":"default","idempotency_key":"forbidden"}`); got.Code != 403 {
 		t.Fatal("noncontroller ran", got.Code, got.Body)
 	}
+	if got := humanRequest(t, s, "bob@example.com", "POST", root+"/archive", `{"project_id":"default","archived":true}`); got.Code != 403 {
+		t.Fatal("noncontroller archived thread", got.Code, got.Body)
+	}
 	handoff := `{"project_id":"default","controller_id":"user_bob_example_com","reviewer_id":"user_alice_example_com","expected_controller_id":"user_alice_example_com","expected_reviewer_id":"user_alice_example_com","expected_attempt_id":""}`
 	if got := humanRequest(t, s, "alice@example.com", "POST", root+"/responsibility", handoff); got.Code != 200 {
 		t.Fatal(got.Code, got.Body)

@@ -13,6 +13,10 @@ func (s *Server) authorizeWorkController(w http.ResponseWriter, r *http.Request,
 		workError(w, err)
 		return false
 	}
+	return s.checkWorkController(w, r, item)
+}
+
+func (s *Server) checkWorkController(w http.ResponseWriter, r *http.Request, item shared.WorkItem) bool {
 	p, _ := r.Context().Value(principalKey{}).(principal)
 	if p.admin || (p.human.ID != "" && item.ControllerID == p.human.ID) || (p.human.ID == "" && item.ControllerID == "") {
 		return true

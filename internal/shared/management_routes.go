@@ -80,6 +80,7 @@ var managementRoutes = []managementRoute{
 	{http.MethodGet, "/v1/work-items/{id}/artifacts/{artifact}/content", 4096, 0, noSharedHuman},
 	{http.MethodPost, "/v1/work-items/{id}/responsibility", 4096, 4096, noSharedHuman},
 	{http.MethodPost, "/v1/work-items/{id}/run", 4096, 2048, noSharedHuman},
+	{http.MethodPost, "/v1/work-items/{id}/archive", 4096, 1024, noSharedHuman},
 	{http.MethodPost, "/v1/work-items/{id}/cancel", 4096, 1024, noSharedHuman},
 	{http.MethodPost, "/v1/work-items/{id}/review", 8192, 1024, noSharedHuman},
 	{http.MethodPost, "/v1/work-items/{id}/continue", 6 << 20, 6 << 20, noSharedHuman},

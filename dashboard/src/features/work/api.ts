@@ -10,6 +10,7 @@ export type Artifact = {
   content_url?: string;
 };
 export type WorkItem = {
+  archived?: boolean;
   controller_id?: string;
   reviewer_id?: string;
   control_history?: { from: string; to: string; actor: string; at: string }[];
@@ -198,6 +199,8 @@ export const workApi = {
       idempotency_key,
       selection,
     }),
+  setArchived: (project: string, id: string, archived: boolean) =>
+    request<WorkItem>(path(id) + "/archive", { project_id: project, archived }),
   cancel: (project: string, id: string) =>
     request(path(id) + "/cancel", { project_id: project }),
   review: (
