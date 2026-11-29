@@ -35,6 +35,7 @@ func NewOAuthProxyHandler(next http.Handler, cfg OAuthProxyConfig) (http.Handler
 	if err != nil || (auth.Scheme != "https" && auth.Scheme != "http") || auth.Host == "" || auth.User != nil || auth.Path != "/oauth2/auth" || auth.RawQuery != "" || auth.Fragment != "" || auth.ForceQuery {
 		return nil, errors.New("OAuth2 Proxy auth URL must end in /oauth2/auth")
 	}
+	admins := shared.PlatformAdminEmails()
 	allowedEmails := make(map[string]bool)
 	for _, email := range cfg.AllowedEmails {
 		email = strings.TrimSpace(email)
@@ -155,7 +156,7 @@ func NewOAuthProxyHandler(next http.Handler, cfg OAuthProxyConfig) (http.Handler
 			if name == "" {
 				name = id
 			}
-			shared.JSON(w, 200, map[string]any{"status": "authenticated", "user": map[string]string{"id": id, "name": name, "email": email}})
+			shared.JSON(w, 200, map[string]any{"status": "authenticated", "platform_admin": admins[strings.ToLower(email)], "user": map[string]string{"id": id, "name": name, "email": email}})
 			return
 		}
 		if r.URL.Path == "/auth/logout" {

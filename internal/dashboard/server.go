@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"agent-workbench/internal/shared"
 )
 
 const healthPath = "/dashboard-api/v1/health"
@@ -21,6 +23,7 @@ func NewHandler(controlplaneReadURL, readToken string) (http.Handler, error) {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return nil, errors.New("CONTROLPLANE_READ_URL must be an HTTP origin without credentials, query or path")
 	}
+	admins := shared.PlatformAdminEmails()
 	client := &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
@@ -81,7 +84,7 @@ func NewHandler(controlplaneReadURL, readToken string) (http.Handler, error) {
 				_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 				return
 			}
-			if r.Context().Value(humanIdentityKey{}) != nil {
+			if h, ok := r.Context().Value(humanIdentityKey{}).(shared.HumanIdentity); ok && !admins[h.Email] {
 				body, err = serviceHealthSummary(body)
 				if err != nil {
 					writeError(w, 503, "SNAPSHOT_UNAVAILABLE")

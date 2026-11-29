@@ -78,6 +78,12 @@ For native subscriptions, set the same `subscription_gateway_token` in
 
 For provider policy and worker setup, see [subscription credentials](../subscription-agents.md).
 
+## Configure hosted platform administrators
+
+Set `PLATFORM_ADMIN_EMAILS` on both the dashboard and control plane. Use the same comma-separated list of verified sign-in email addresses on both deployments. Each administrator also needs access through the configured sign-in provider. The default list is empty.
+
+Platform administrators can manage projects, workers, connection profiles and forge connections across the installation. Personal subscriptions and saved views keep their signed-in owner. Remove an address and roll out both deployments to revoke the role.
+
 ## Configure hosted dashboard access
 
 1. Provision `dashboard_read_token` and `dashboard_human_signing_key` as separate random values of at least 32 characters. Use identical values in `controlplane-secrets` and `dashboard-secrets`. Keep the control token and credential encryption key in the control-plane Secret.

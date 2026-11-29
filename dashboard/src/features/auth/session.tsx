@@ -13,6 +13,7 @@ export type UserSession =
   | { status: "anonymous"; signIn: () => Promise<void> }
   | {
       status: "authenticated";
+      platform_admin?: boolean;
       user: UserProfile;
       signOut: () => Promise<void>;
     };
@@ -37,10 +38,12 @@ export function useUserSession() {
   return useContext(SessionContext);
 }
 
-// The control plane grants platform administration to the local operator.
-// Hosted identities, including project admins, use project-scoped permissions.
 export function usePlatformAdmin() {
-  return useUserSession().status === "local";
+  const session = useUserSession();
+  return (
+    session.status === "local" ||
+    (session.status === "authenticated" && session.platform_admin === true)
+  );
 }
 
 export function profileDetails(session: UserSession) {

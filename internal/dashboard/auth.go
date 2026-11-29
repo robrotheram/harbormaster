@@ -56,6 +56,7 @@ type operatorSession struct {
 	revoked           bool
 }
 type authHandler struct {
+	admins                 map[string]bool
 	next                   http.Handler
 	client                 *workos.Client
 	cfg                    AuthConfig
@@ -115,7 +116,7 @@ func NewAuthKitHandler(next http.Handler, cfg AuthConfig) (http.Handler, error) 
 	if err != nil {
 		return nil, err
 	}
-	handler := &authHandler{next: next, client: client, cfg: cfg, origin: u.Scheme + "://" + u.Host, host: u.Host, secure: u.Scheme == "https", password: password, allowed: allowed, attemptCipher: attemptCipher, sessions: map[string]*operatorSession{}}
+	handler := &authHandler{admins: shared.PlatformAdminEmails(), next: next, client: client, cfg: cfg, origin: u.Scheme + "://" + u.Host, host: u.Host, secure: u.Scheme == "https", password: password, allowed: allowed, attemptCipher: attemptCipher, sessions: map[string]*operatorSession{}}
 	for i := range handler.loginLimits {
 		handler.loginLimits[i] = rate.NewLimiter(8, 32)
 	}
@@ -231,7 +232,7 @@ func (a *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = user.Email
 		}
-		shared.JSON(w, 200, map[string]any{"status": "authenticated", "user": map[string]string{"id": user.ID, "name": name, "email": user.Email}})
+		shared.JSON(w, 200, map[string]any{"status": "authenticated", "platform_admin": a.admins[strings.ToLower(user.Email)], "user": map[string]string{"id": user.ID, "name": name, "email": user.Email}})
 		return
 	}
 	if result == nil {

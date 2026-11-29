@@ -11,7 +11,7 @@ import { SessionProvider, type UserProfile, type UserSession } from "./session";
 
 type ServerSession =
   | { status: "local" | "anonymous" }
-  | { status: "authenticated"; user: UserProfile };
+  | { status: "authenticated"; platform_admin?: boolean; user: UserProfile };
 
 function parseSession(value: unknown): ServerSession {
   const data = value as Partial<ServerSession> | null;
@@ -119,7 +119,9 @@ export function AuthKitProvider({ children }: { children: ReactNode }) {
         )
           return;
         const nextIdentity =
-          data.status === "authenticated" ? data.user.id : data.status;
+          data.status === "authenticated"
+            ? JSON.stringify([data.user.id, data.platform_admin === true])
+            : data.status;
         if (identity.current && nextIdentity !== identity.current) {
           setSession({ status: "loading" });
           await clearPrivateState();

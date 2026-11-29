@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/mail"
+	"os"
 	"strings"
 	"time"
 )
@@ -14,6 +15,19 @@ type HumanIdentity struct {
 	ID    string `json:"id"`
 	Email string `json:"email"`
 }
+
+// PlatformAdminEmails contains exact hosted identity addresses configured by the operator.
+func PlatformAdminEmails() map[string]bool {
+	emails := make(map[string]bool)
+	for _, value := range strings.FieldsFunc(os.Getenv("PLATFORM_ADMIN_EMAILS"), func(r rune) bool { return r == ',' || r == '\n' }) {
+		email := strings.ToLower(strings.TrimSpace(value))
+		if address, err := mail.ParseAddress(email); err == nil && address.Address == email {
+			emails[email] = true
+		}
+	}
+	return emails
+}
+
 type humanAccess struct {
 	HumanIdentity
 	Audience string `json:"aud"`

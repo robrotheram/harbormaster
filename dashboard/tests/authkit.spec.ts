@@ -180,3 +180,23 @@ test("private deep links show sign-in without mounting project views", async ({
   ).toBeVisible();
   expect(privateRequests).toBe(0);
 });
+
+test("a hosted platform admin can open Platform and loses access on role revocation", async ({
+  page,
+}) => {
+  let admin = true;
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: { status: "authenticated", user, platform_admin: admin },
+    }),
+  );
+  await page.goto("/app/platform");
+  await expect(
+    page.getByRole("tablist", { name: "Platform sections" }),
+  ).toBeVisible();
+  admin = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(
+    page.getByRole("heading", { name: "Platform access required" }),
+  ).toBeVisible();
+});

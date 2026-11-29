@@ -216,3 +216,31 @@ func TestSharedWorkerMembersManageOnlyTheirOwnSubscriptions(t *testing.T) {
 		}
 	}
 }
+
+func TestHostedPlatformAdmin(t *testing.T) {
+	s, _ := setup(t)
+	const admin = "operator@example.com"
+	s.cfg.PlatformAdminEmails = map[string]bool{admin: true}
+	project := domainProject(t, s, "outside-membership")
+	for _, tc := range []struct {
+		email   string
+		allowed bool
+	}{{admin, true}, {"member@example.com", false}} {
+		projects := humanRequest(t, s, tc.email, "GET", "/v1/projects", "")
+		if projects.Code != 200 || strings.Contains(projects.Body.String(), project.ID) != tc.allowed {
+			t.Fatalf("project visibility for %s: %s", tc.email, projects.Body)
+		}
+		members := humanRequest(t, s, tc.email, "GET", "/v1/projects/"+project.ID+"/members", "")
+		if (members.Code == 200) != tc.allowed {
+			t.Fatalf("member list for %s: %d", tc.email, members.Code)
+		}
+		profile := humanRequest(t, s, tc.email, "POST", "/v1/connection-profiles", `{"name":"Hosted profile","policy":{"mode":"blocked"}}`)
+		if tc.allowed && profile.Code != 201 || !tc.allowed && profile.Code != 403 {
+			t.Fatalf("profile creation for %s: %d %s", tc.email, profile.Code, profile.Body)
+		}
+	}
+	// A hosted browser operator cannot mint long-lived project credentials.
+	if got := humanRequest(t, s, admin, "POST", "/v1/projects/"+project.ID+"/agent-access", `{}`); got.Code != 403 {
+		t.Fatalf("agent access: %d", got.Code)
+	}
+}

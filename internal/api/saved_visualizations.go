@@ -44,11 +44,11 @@ func (s *Server) visualizationDetails(w http.ResponseWriter, r *http.Request) {
 }
 
 func visualizationOwner(p principal) string {
-	if p.admin {
-		return "local-operator"
-	}
 	if p.human.ID != "" {
 		return "user:" + p.human.ID
+	}
+	if p.admin {
+		return "local-operator"
 	}
 	return ""
 }

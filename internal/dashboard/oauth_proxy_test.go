@@ -66,6 +66,7 @@ func TestOAuthProxyValidatesSessionRatherThanForwardedIdentity(t *testing.T) {
 }
 
 func TestOAuthProxySessionOriginAndLogout(t *testing.T) {
+	t.Setenv("PLATFORM_ADMIN_EMAILS", "other@example.test, Operator@Example.Test")
 	authenticated := true
 	identity := true
 	calls := 0
@@ -98,12 +99,13 @@ func TestOAuthProxySessionOriginAndLogout(t *testing.T) {
 	}
 	w := request("GET", "/auth/session", "")
 	var data struct {
+		Admin  bool   `json:"platform_admin"`
 		Status string `json:"status"`
 		User   struct {
 			ID string `json:"id"`
 		} `json:"user"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil || data.Status != "authenticated" || data.User.ID != "operator" {
+	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil || data.Status != "authenticated" || data.User.ID != "operator" || !data.Admin {
 		t.Fatalf("invalid session %s", w.Body.String())
 	}
 	before := calls

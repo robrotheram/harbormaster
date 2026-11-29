@@ -31,6 +31,7 @@ type Config struct {
 	HumanSigningKey             string
 	ProjectSigningKey           string
 	ProjectCreatorEmails        map[string]bool
+	PlatformAdminEmails         map[string]bool
 	MaxProjectsPerUser          int
 	CredentialKeys              CredentialKeys
 	SubscriptionGatewayToken    string

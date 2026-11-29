@@ -40,6 +40,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			valid = true
 		} else if human, err := shared.VerifyHumanAccess(s.cfg.HumanSigningKey, got, s.now()); err == nil {
 			p.human = human
+			p.admin = s.cfg.PlatformAdminEmails[human.Email] && shared.LocalDashboardRouteAllowed(r.Method, r.URL.Path)
 			valid = true
 		} else if project, err := shared.VerifyProjectAccess(s.cfg.ProjectSigningKey, got, s.now()); err == nil {
 			p.projectID = project
@@ -66,7 +67,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		if p.human.ID != "" {
 			ctx = shared.WithWorkspaceQuotaUser(ctx, p.human.ID)
 		}
-		if !p.admin {
+		if p.human.ID != "" || !p.admin {
 			actor := p.human.ID
 			if actor == "" {
 				actor = "project-credential"
@@ -78,7 +79,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 }
 
 // ProjectForRequest resolves a list filter against verified transport identity.
-// Empty project means all memberships only for the local human operator.
+// An operator can list resources across projects.
 func (s *Server) ProjectForRequest(w http.ResponseWriter, r *http.Request, requested string) (string, bool) {
 	p, ok := r.Context().Value(principalKey{}).(principal)
 	if !ok {
@@ -100,7 +101,7 @@ func (s *Server) projectForPrincipal(ctx context.Context, p principal, requested
 	if requested == "" && p.admin {
 		return "", nil
 	}
-	if p.human.ID != "" {
+	if p.human.ID != "" && !p.admin {
 		if !shared.ValidID(requested) {
 			return "", shared.CodedError{Status: http.StatusBadRequest, Code: "PROJECT_REQUIRED"}
 		}
@@ -193,7 +194,7 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
 			return
 		}
-		if project != "" || p.human.ID != "" {
+		if project != "" || (p.human.ID != "" && !p.admin) {
 			filtered := []shared.Project{}
 			for _, item := range items {
 				role, _ := s.Store.MemberRole(r.Context(), item.ID, p.human.ID)
@@ -224,7 +225,7 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 			return
 		}
 		if p.human.ID != "" {
-			if s.cfg.ProjectCreatorEmails != nil && !s.cfg.ProjectCreatorEmails[p.human.Email] {
+			if !p.admin && s.cfg.ProjectCreatorEmails != nil && !s.cfg.ProjectCreatorEmails[p.human.Email] {
 				shared.Error(w, 403, "PROJECT_CREATION_NOT_APPROVED")
 				return
 			}

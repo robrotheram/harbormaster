@@ -2,7 +2,7 @@
 title = "Connect a repository and import issues"
 +++
 
-Repository connections are shared across the platform. Use the local operator console to manage provider accounts and connections. Use the project's **Overview** to manage imported tasks.
+Repository connections are shared across the platform. Sign in as a platform administrator or use the local operator console to manage provider accounts and connections. Use the project's **Overview** to manage imported tasks.
 
 ## Add an account in the UI
 

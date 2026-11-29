@@ -34,10 +34,10 @@ func (s *Server) projectHumanActor(w http.ResponseWriter, r *http.Request) (stri
 		return "", false
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	if p.admin {
-		return "operator", true
+	if p.human.ID != "" {
+		return p.human.ID, true
 	}
-	return p.human.ID, true
+	return "operator", true
 }
 
 func (s *Server) projectFileActor(w http.ResponseWriter, r *http.Request) (string, bool) {
