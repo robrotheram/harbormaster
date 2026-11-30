@@ -339,7 +339,8 @@ func TestProjectAllowlistPolicyPersistenceAndOwnership(t *testing.T) {
 	k, f := kubeProvider(t)
 	ctx := context.Background()
 	k.cfg.ProjectAllowlists = map[string][]string{"proj_one": {"github.com:443"}}
-	if _, err := k.StartConfigured(ctx, "ws_test", protocol.WorkspaceSpec{ProjectID: "proj_one", HomeID: "home_one", AgentKind: "t3"}); err != nil {
+	spec := protocol.WorkspaceSpec{ProjectID: "proj_one", HomeID: "home_one", AgentKind: "t3"}
+	if _, err := k.StartConfigured(ctx, "ws_test", spec); err != nil {
 		t.Fatal(err)
 	}
 	if err := k.ApplyNetwork(ctx, "ws_test", shared.ConnectionPolicy{Mode: "allowlist", Destinations: []string{"evil.invalid:443"}}); err == nil {
@@ -352,17 +353,36 @@ func TestProjectAllowlistPolicyPersistenceAndOwnership(t *testing.T) {
 	if err := k.ApplyNetwork(ctx, "ws_test", p); err != nil {
 		t.Fatal(err)
 	}
+	// The first resume adds a grant generation. The next rotates an existing one.
+	for range 2 {
+		if err := k.Stop(ctx, "ws_test"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.StartConfigured(ctx, "ws_test", spec); err != nil {
+			t.Fatal(err)
+		}
+		r, err := k.find(ctx, "ws_test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := k.readPolicy(ctx, r)
+		if err != nil || !got.Allows("github.com:443") {
+			t.Fatalf("policy lost on resume: %+v %v", got, err)
+		}
+		if err := k.ApplyNetwork(ctx, "ws_test", p); err != nil {
+			t.Fatalf("reapply policy after resume: %v", err)
+		}
+	}
 	r, err := k.find(ctx, "ws_test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := k.readPolicy(ctx, r)
-	if err != nil || !got.Allows("github.com:443") {
-		t.Fatalf("policy lost: %+v %v", got, err)
-	}
 	f.secrets["project-one/test-ws-test-network"]["metadata"].(map[string]any)["labels"].(map[string]any)["workbench.home"] = "home_other"
 	if _, err = k.readPolicy(ctx, r); err == nil {
 		t.Fatal("foreign policy accepted")
+	}
+	if err := k.ApplyNetwork(ctx, "ws_test", p); err == nil {
+		t.Fatal("foreign policy overwritten")
 	}
 }
 

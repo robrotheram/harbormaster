@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -88,6 +89,14 @@ func (k *Kubernetes) workspacePolicies(project string) map[string]map[string]any
 func (k *Kubernetes) policyPath(r kubeResource) string {
 	return "/api/v1/namespaces/" + r.Metadata.Namespace + "/secrets/" + r.Metadata.Name + "-network"
 }
+
+// A network policy belongs to the sandbox across workspace grant rotations.
+func policyOwnerLabels(labels map[string]string) map[string]string {
+	owner := maps.Clone(labels)
+	delete(owner, "workbench.grant-generation")
+	return owner
+}
+
 func (k *Kubernetes) readPolicy(ctx context.Context, r kubeResource) (shared.ConnectionPolicy, error) {
 	var s struct {
 		Metadata struct {
@@ -99,7 +108,7 @@ func (k *Kubernetes) readPolicy(ctx context.Context, r kubeResource) (shared.Con
 	if err := k.call(ctx, "GET", k.policyPath(r), nil, &s); err != nil {
 		return p, err
 	}
-	if !reflect.DeepEqual(s.Metadata.Labels, r.Metadata.Labels) {
+	if !maps.Equal(policyOwnerLabels(s.Metadata.Labels), policyOwnerLabels(r.Metadata.Labels)) {
 		return p, errors.New("network policy ownership drift")
 	}
 	if json.Unmarshal(s.Data["policy"], &p) != nil || !k.allowedPolicy(r.Metadata.Labels["workbench.project"], p) {
@@ -134,13 +143,15 @@ func (k *Kubernetes) ApplyNetwork(ctx context.Context, id string, p shared.Conne
 	}
 	// A failed update leaves the last acknowledged policy intact. Never report success.
 	b, _ := json.Marshal(p)
-	body := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": r.Metadata.Name + "-network", "namespace": r.Metadata.Namespace, "labels": r.Metadata.Labels}, "type": "Opaque", "data": map[string][]byte{"policy": b}}
+	metadata := map[string]any{"name": r.Metadata.Name + "-network", "namespace": r.Metadata.Namespace, "labels": r.Metadata.Labels}
+	body := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": metadata, "type": "Opaque", "data": map[string][]byte{"policy": b}}
 	var existing kubeResource
 	err = k.call(ctx, "GET", k.policyPath(r), nil, &existing)
 	if err == nil {
-		if !reflect.DeepEqual(existing.Metadata.Labels, r.Metadata.Labels) {
+		if !maps.Equal(policyOwnerLabels(existing.Metadata.Labels), policyOwnerLabels(r.Metadata.Labels)) {
 			return errors.New("network ownership mismatch")
 		}
+		metadata["resourceVersion"] = existing.Metadata.ResourceVersion
 		return k.call(ctx, "PATCH", k.policyPath(r), body, nil)
 	}
 	// Only NotFound allows creation.
