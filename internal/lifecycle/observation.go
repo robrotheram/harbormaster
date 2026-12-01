@@ -8,6 +8,7 @@ import (
 
 // ApplyObservation updates the operational projection. Unknown activity never enables idle stopping.
 func ApplyObservation(w *shared.Workspace, o shared.Observation, now time.Time, idleTimeout time.Duration) {
+	w.WorkerImage = o.WorkerImage
 	w.RuntimeType = o.RuntimeType
 	w.IsolationStatus = o.IsolationStatus
 	w.NetworkStatus = o.NetworkStatus

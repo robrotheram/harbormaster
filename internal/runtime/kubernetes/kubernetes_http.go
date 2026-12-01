@@ -52,7 +52,7 @@ func (k *Kubernetes) startWorkspace(ctx context.Context, id string, spec protoco
 	o, err := k.StartConfigured(ctx, id, spec)
 	if err != nil {
 		var failure shared.CodedError
-		if errors.As(err, &failure) && (failure.Code == workspaceUnschedulable || failure.Code == "NOT_READY") {
+		if errors.As(err, &failure) && (failure.Code == workspaceUnschedulable || failure.Code == "WORKER_UPDATE_REQUIRED" || failure.Code == "NOT_READY") {
 			return shared.Observation{}, protocol.Failure(http.StatusServiceUnavailable, failure.Code)
 		}
 		return shared.Observation{}, protocol.Failure(http.StatusServiceUnavailable, "RUNTIME_UNAVAILABLE")

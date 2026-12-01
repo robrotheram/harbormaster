@@ -147,6 +147,8 @@ var managementRoutes = []managementRoute{
 	{http.MethodPost, "/v1/workspaces/{id}/history/feedback", 4096, 2048, noSharedHuman},
 	{http.MethodPost, "/v1/workspaces/{id}/history/purpose", 4096, 2048, noSharedHuman},
 	{http.MethodPost, "/v1/workspaces/{id}/delete", 4096, 1024, noSharedHuman},
+	{http.MethodPost, "/v1/workspaces/{id}/update", 4096, 1024, noSharedHuman},
+	{http.MethodPost, "/v1/workspaces/{id}/update-preference", 4096, 1024, noSharedHuman},
 	{http.MethodPost, "/v1/workspaces/{id}/start", 4096, 1024, noSharedHuman},
 	{http.MethodPost, "/v1/workspaces/{id}/stop", 4096, 1024, noSharedHuman},
 	{http.MethodPost, "/v1/workspaces/{id}/force-stop", 0, 1024, noSharedHuman},

@@ -6,6 +6,54 @@ import (
 )
 
 func (s *Server) registerWorkspaceSettings(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/workspaces/{id}/update", func(w http.ResponseWriter, r *http.Request) {
+		if !mutationKey(w, r) {
+			return
+		}
+		unlock := s.operations.Lock(r.PathValue("id"))
+		defer unlock()
+		ws, ok := s.workspace(w, r)
+		if !ok {
+			return
+		}
+		if err := s.lifecycle().Update(r.Context(), &ws); err != nil {
+			apiError(w, err)
+			return
+		}
+		shared.JSON(w, 200, ws)
+	})
+	mux.HandleFunc("POST /v1/workspaces/{id}/update-preference", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if !decodeRouteBody(w, r, &input) {
+			return
+		}
+		if input.Enabled == nil {
+			shared.Error(w, 400, "INVALID_REQUEST")
+			return
+		}
+		unlock := s.operations.Lock(r.PathValue("id"))
+		defer unlock()
+		ws, ok := s.workspace(w, r)
+		if !ok {
+			return
+		}
+		if err := s.refresh(r.Context(), &ws); err != nil {
+			apiError(w, err)
+			return
+		}
+		if ws.Shared || ws.WorkerImage == nil {
+			shared.Error(w, 409, "WORKER_UPDATE_UNAVAILABLE")
+			return
+		}
+		ws.AutoUpdateImage = *input.Enabled
+		if err := s.Store.Save(r.Context(), ws); err != nil {
+			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			return
+		}
+		shared.JSON(w, 200, ws)
+	})
 	mux.HandleFunc("POST /v1/workspaces/{id}/settings", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			IdleTimeoutMinutes  *int                     `json:"idle_timeout_minutes"`

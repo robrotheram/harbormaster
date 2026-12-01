@@ -284,20 +284,27 @@ func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.H
 				writeError(w, 403, "OPERATOR_ACCESS_REQUIRED")
 				return
 			}
-			if len(parts) == 3 && parts[0] == "workspaces" && (parts[2] == "start" || parts[2] == "desktop-pair") {
+			if len(parts) == 3 && parts[0] == "workspaces" && (parts[2] == "start" || parts[2] == "update" || parts[2] == "desktop-pair") {
 				payload, e := io.ReadAll(r.Body)
 				if e != nil {
 					writeError(w, 400, "INVALID_REQUEST")
 					return
 				}
-				request, e := http.NewRequestWithContext(r.Context(), "POST", controlURL+"/v1/workspaces/"+parts[1]+"/start", bytes.NewReader(payload))
+				action := "start"
+				lifecycleClient := *client
+				if parts[2] == "update" {
+					action = "update"
+					// A running worker must finish a guarded stop before the start deadline begins.
+					lifecycleClient.Timeout = 90 * time.Second
+				}
+				request, e := http.NewRequestWithContext(r.Context(), "POST", controlURL+"/v1/workspaces/"+parts[1]+"/"+action, bytes.NewReader(payload))
 				if e != nil {
 					writeError(w, 503, "CONSOLE_UNAVAILABLE")
 					return
 				}
 				request.Header.Set("Authorization", "Bearer "+requestToken)
 				request.Header.Set("Content-Type", "application/json")
-				response, e := client.Do(request)
+				response, e := lifecycleClient.Do(request)
 				if e != nil {
 					writeError(w, 503, "CONSOLE_UNAVAILABLE")
 					return
@@ -313,7 +320,7 @@ func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.H
 					writeError(w, 503, "CONSOLE_UNAVAILABLE")
 					return
 				}
-				if response.StatusCode == 200 {
+				if response.StatusCode == 200 && action == "start" {
 					if parts[2] == "desktop-pair" {
 						issueDesktopPair(w, r, client, controlURL, token, parts[1])
 						return

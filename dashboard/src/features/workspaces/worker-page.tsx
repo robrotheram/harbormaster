@@ -4,8 +4,9 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Empty, ErrorNotice, State } from "@/shared/components";
+import { Empty, ErrorNotice, Modal, State } from "@/shared/components";
 import { keys } from "@/shared/query-keys";
+import { APIError } from "@/shared/http";
 import { accessBlocked } from "@/shared/query-policy";
 import type { Pairing, Project, Workspace } from "@/shared/types";
 import { WorkspaceHistory } from "@/features/history/workspace-history";
@@ -114,7 +115,9 @@ function WorkerDetail({
   const navigate = useNavigate();
   const { tab } = useSearch({ strict: false });
   const params = { projectId: project.id, workerId: worker.id };
-  const [dialog, setDialog] = useState<"branch" | "delete" | "copy">();
+  const [dialog, setDialog] = useState<
+    "branch" | "delete" | "copy" | "update"
+  >();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pairing, setPairing] = useState<Pairing>();
   const [busy, setBusy] = useState(false);
@@ -134,7 +137,9 @@ function WorkerDetail({
   const transitioning = starting || worker.state === "STOPPING";
   const name = worker.name || worker.id;
 
-  async function operate(action: "open" | "pair" | "enable") {
+  async function operate(
+    action: "open" | "pair" | "enable" | "update" | "toggle-updates",
+  ) {
     if (busy) return;
     const tab = action === "open" ? window.open("about:blank", "_blank") : null;
     if (tab) tab.opener = null;
@@ -143,6 +148,18 @@ function WorkerDetail({
     setError(undefined);
     try {
       switch (action) {
+        case "update":
+          setDialog(undefined);
+          setMessage("Updating worker…");
+          await workspacesApi.update(worker.id);
+          setMessage("Worker image is up to date.");
+          break;
+        case "toggle-updates":
+          await workspacesApi.updatePreference(
+            worker.id,
+            !worker.auto_update_image,
+          );
+          break;
         case "pair":
           setPairing(
             safePairing(
@@ -178,10 +195,17 @@ function WorkerDetail({
       }
     } catch (reason) {
       tab?.close();
-      setError(reason);
+      setMessage("");
+      if (
+        action === "update" &&
+        reason instanceof APIError &&
+        reason.code === "NOT_READY"
+      )
+        setMessage("The worker is starting. Its status will refresh here.");
+      else setError(reason);
     } finally {
+      await refresh();
       setBusy(false);
-      refresh();
     }
   }
 
@@ -207,6 +231,17 @@ function WorkerDetail({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!worker.shared &&
+            worker.worker_image &&
+            worker.worker_image.current !== worker.worker_image.target && (
+              <Button
+                variant="outline"
+                disabled={busy || transitioning}
+                onClick={() => setDialog("update")}
+              >
+                Update worker
+              </Button>
+            )}
           {worker.ready && consoleEnabled && (
             <Button
               variant="outline"
@@ -347,6 +382,17 @@ function WorkerDetail({
             </div>
           </section>
           <WorkerRuntimeDetails worker={worker} project={project} />
+          {!worker.shared && worker.worker_image && (
+            <label className="settings-panel flex items-center gap-3">
+              <input
+                type="checkbox"
+                checked={!!worker.auto_update_image}
+                disabled={busy}
+                onChange={() => void operate("toggle-updates")}
+              />
+              Update this worker’s image automatically when it starts
+            </label>
+          )}
           {!worker.shared && (
             <section className="settings-panel" aria-labelledby="remove-worker">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -416,6 +462,37 @@ function WorkerDetail({
             />
           )}
         </section>
+      )}
+      {dialog === "update" && worker.worker_image && (
+        <Modal title="Update worker" onClose={() => setDialog(undefined)}>
+          <p>
+            {worker.ready
+              ? "This worker will stop and restart on the new image. Finish active work and close its terminals first."
+              : "This worker will start on the new image."}{" "}
+            Files in its retained volume stay with the worker.
+          </p>
+          <dl className="space-y-2 text-sm">
+            <dt>Current image</dt>
+            <dd className="break-all font-mono text-xs">
+              {worker.worker_image.current}
+            </dd>
+            <dt>Available image</dt>
+            <dd className="break-all font-mono text-xs">
+              {worker.worker_image.target}
+            </dd>
+          </dl>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDialog(undefined)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={busy || !["READY", "STOPPED"].includes(worker.state)}
+              onClick={() => void operate("update")}
+            >
+              {worker.ready ? "Update and restart" : "Update and start"}
+            </Button>
+          </div>
+        </Modal>
       )}
       {dialog === "copy" && (
         <CopyForm

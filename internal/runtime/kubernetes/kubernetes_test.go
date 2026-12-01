@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/runtime/protocol"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -468,5 +470,66 @@ func TestForceStopDoesNotCallGuest(t *testing.T) {
 	resource, err := k.find(t.Context(), "ws_force")
 	if err != nil || !sandboxSuspended(resource) || sandboxReady(resource) {
 		t.Fatalf("sandbox suspension not confirmed: %v", err)
+	}
+}
+
+func TestWorkerImageUpdateRequiresSuspensionAndPreservesTemplate(t *testing.T) {
+	k, fake := kubeProvider(t)
+	server := httptest.NewServer(k.Handler())
+	defer server.Close()
+	client := controllerclient.NewClient(server.URL, k.cfg.Token)
+	spec := protocol.WorkspaceSpec{ProjectID: "proj_one", HomeID: "home_one", AgentKind: "codex"}
+	ctx := t.Context()
+	if _, err := client.StartConfigured(ctx, "ws_test", spec); err != nil {
+		t.Fatal(err)
+	}
+	old := k.cfg.Image
+	k.cfg.Image = "nexus.invalid/workspace@sha256:" + strings.Repeat("b", 64)
+	o, err := client.Inspect(ctx, "ws_test")
+	if err != nil || o.WorkerImage == nil || o.WorkerImage.Current != old || o.WorkerImage.Target != k.cfg.Image {
+		t.Fatal("missing available image", o, err)
+	}
+	spec.UpdateImage = true
+	if _, err = client.StartConfigured(ctx, "ws_test", spec); err == nil {
+		t.Fatal("changed image of running Sandbox")
+	}
+	if err = client.Stop(ctx, "ws_test"); err != nil {
+		t.Fatal(err)
+	}
+	spec.UpdateImage = false
+	if _, err = client.StartConfigured(ctx, "ws_test", spec); err == nil {
+		t.Fatal("changed image without consent")
+	}
+	spec.UpdateImage = true
+	// Capture the final Sandbox patch. The API double handles grant staging and
+	// all preflight reads, and deliberately refuses the image write.
+	var patch jsonPatch
+	transport := k.apiHTTP.Transport
+	k.apiHTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("Content-Type") == "application/json-patch+json" {
+			if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+				return nil, err
+			}
+			return &http.Response{StatusCode: 409, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		return transport.RoundTrip(r)
+	})
+	if _, err = client.StartConfigured(ctx, "ws_test", spec); err == nil {
+		t.Fatal("reported success after a version conflict")
+	}
+	staged := fake.secrets["project-one/test-ws-test-grant"]["metadata"].(map[string]any)["labels"].(map[string]any)["workbench.grant-generation"]
+	want := jsonPatch{
+		{"op": "test", "path": "/metadata/resourceVersion", "value": "1"},
+		{"op": "replace", "path": "/spec/podTemplate/spec/containers/0/image", "value": k.cfg.Image},
+		{"op": "add", "path": "/metadata/labels/workbench.grant-generation", "value": staged},
+		{"op": "add", "path": "/spec/podTemplate/metadata/labels/workbench.grant-generation", "value": staged},
+		{"op": "replace", "path": "/spec/operatingMode", "value": "Running"},
+	}
+	if staged == nil || !reflect.DeepEqual(patch, want) {
+		t.Fatalf("unexpected update: %+v", patch)
+	}
+	o, err = client.Inspect(ctx, "ws_test")
+	if err != nil || o.Running || o.WorkerImage.Current != old || fake.creates != 1 {
+		t.Fatalf("failed update changed worker: %+v %v", o, err)
 	}
 }

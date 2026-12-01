@@ -27,6 +27,7 @@ type Runtime interface {
 }
 
 type WorkspaceSpec struct {
+	UpdateImage    bool                 `json:"update_image,omitempty"`
 	ConsoleEnabled bool                 `json:"console_enabled,omitempty"`
 	Resources      *ResourceLimits      `json:"resources,omitempty"`
 	HermesMatrix   *shared.HermesMatrix `json:"hermes_matrix,omitempty"`

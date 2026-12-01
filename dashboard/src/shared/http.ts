@@ -215,6 +215,9 @@ const messages: Record<string, string> = {
   SETUP_STORAGE_FAILED:
     "The worker couldn’t save the setup change. Check available disk space and try again.",
   SETUP_INTERRUPTED: "Setup preparation was interrupted. Try the change again.",
+  WORKER_UPDATE_REQUIRED:
+    "Open the worker and select Update worker to start it on the available image.",
+  WORKER_UPDATE_UNAVAILABLE: "This worker does not support image updates.",
   WORKSPACE_BUSY:
     "This worker has active work or terminal processes. Wait for them to finish before retrying, or choose another worker if available.",
   WORKER_SELECTION_REQUIRED:
@@ -344,6 +347,7 @@ export async function request<T>(
   path: string,
   body?: unknown,
   signal?: AbortSignal,
+  timeoutMs = body === undefined ? 15000 : 45000,
 ): Promise<T> {
   return send<T>(
     path,
@@ -357,7 +361,7 @@ export async function request<T>(
           },
           body: JSON.stringify(body),
         },
-    body === undefined ? 15000 : 45000,
+    timeoutMs,
     signal,
   );
 }

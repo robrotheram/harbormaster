@@ -57,6 +57,9 @@ func (s *Service) StartReadiness(ctx context.Context, w shared.Workspace) StartR
 	} else {
 		add("state", "Worker state", "passed", "", "Stopped and available to start.")
 	}
+	if w.State == "STOPPED" && w.WorkerImage != nil && w.WorkerImage.Current != w.WorkerImage.Target && !w.AutoUpdateImage {
+		add("image", "Worker image", "blocked", "WORKER_UPDATE_REQUIRED", "Open this worker and select Update worker to start it on the available image.")
+	}
 	profileOK := true
 	if err := s.ResolveConnectionProfile(ctx, &w); err != nil {
 		profileOK = false

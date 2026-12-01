@@ -158,6 +158,8 @@ func NewKubernetes(c KubernetesConfig) (*Kubernetes, error) {
 	return k, nil
 }
 
+type jsonPatch []map[string]any
+
 type kubeResource struct {
 	Metadata struct {
 		Name, Namespace string
@@ -171,6 +173,7 @@ type kubeResource struct {
 			Spec struct {
 				RuntimeClassName string `json:"runtimeClassName"`
 				Containers       []struct {
+					Name  string `json:"name"`
 					Image string `json:"image"`
 				} `json:"containers"`
 			} `json:"spec"`
@@ -206,7 +209,9 @@ func (k *Kubernetes) call(ctx context.Context, method, path string, body any, ou
 	}
 	r.Header.Set("Authorization", "Bearer "+k.cfg.APIToken)
 	r.Header.Set("Content-Type", "application/json")
-	if method == "PATCH" {
+	if _, ok := body.(jsonPatch); ok {
+		r.Header.Set("Content-Type", "application/json-patch+json")
+	} else if method == "PATCH" {
 		r.Header.Set("Content-Type", "application/merge-patch+json")
 	}
 	res, err := k.apiHTTP.Do(r)
@@ -307,8 +312,22 @@ func sandboxUnschedulable(r kubeResource) bool {
 	return false
 }
 
+// workerImage reports the approved target only for retained worker templates
+// this controller can update in place.
+func (k *Kubernetes) workerImage(r kubeResource) *shared.WorkerImageVersion {
+	labels := r.Metadata.Labels
+	pod := r.Spec.PodTemplate.Spec
+	if k.cfg.RequireVerified || labels["workbench.template"] != protocol.DevelopmentTemplate || labels["workbench.generation"] == "" || pod.RuntimeClassName != k.cfg.RuntimeClass {
+		return nil
+	}
+	if len(pod.Containers) != 1 || pod.Containers[0].Name != "workspace" || (labels["workbench.agent"] == "hermes" && !k.hermesEnabled()) {
+		return nil
+	}
+	return &shared.WorkerImageVersion{Current: pod.Containers[0].Image, Target: k.cfg.Image}
+}
+
 func (k *Kubernetes) observe(ctx context.Context, r kubeResource) (shared.Observation, error) {
-	o := shared.Observation{RuntimeType: "kata", IsolationStatus: "unverified", NetworkStatus: "unverified", Running: true}
+	o := shared.Observation{RuntimeType: "kata", IsolationStatus: "unverified", NetworkStatus: "unverified", Running: true, WorkerImage: k.workerImage(r)}
 	if r.Spec.OperatingMode == "Suspended" {
 		o.Running = !sandboxSuspended(r)
 		return o, nil
@@ -375,14 +394,21 @@ func (k *Kubernetes) StartConfigured(ctx context.Context, id string, spec protoc
 		if err := k.storageEvidence(ctx, resource); err != nil {
 			return shared.Observation{}, err
 		}
-		if protocol.CheckOwnership(resource.Metadata.Labels, spec) != nil || resource.Metadata.Labels["workbench.agent"] != spec.AgentKind || resource.Spec.PodTemplate.Spec.RuntimeClassName != k.cfg.RuntimeClass || len(resource.Spec.PodTemplate.Spec.Containers) != 1 || resource.Spec.PodTemplate.Spec.Containers[0].Image != k.cfg.Image {
+		if protocol.CheckOwnership(resource.Metadata.Labels, spec) != nil || resource.Metadata.Labels["workbench.agent"] != spec.AgentKind || resource.Spec.PodTemplate.Spec.RuntimeClassName != k.cfg.RuntimeClass || len(resource.Spec.PodTemplate.Spec.Containers) != 1 {
 			return shared.Observation{}, errors.New("sandbox ownership or policy drift")
+		}
+		imageChanged := resource.Spec.PodTemplate.Spec.Containers[0].Image != k.cfg.Image
+		if imageChanged && k.workerImage(resource) == nil {
+			return shared.Observation{}, errors.New("sandbox update ownership or template drift")
+		}
+		if imageChanged && (!spec.UpdateImage || resource.Spec.OperatingMode != "Suspended") {
+			return shared.Observation{}, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "WORKER_UPDATE_REQUIRED"}
 		}
 		if resource.Spec.OperatingMode == "Suspended" {
 			if !sandboxSuspended(resource) {
 				return shared.Observation{}, shared.CodedError{Status: http.StatusConflict, Code: "STOP_UNCONFIRMED"}
 			}
-			if err := k.resumeSandbox(ctx, resource); err != nil {
+			if err := k.resumeSandbox(ctx, resource, imageChanged); err != nil {
 				return shared.Observation{}, err
 			}
 		}

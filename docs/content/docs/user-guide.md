@@ -62,6 +62,10 @@ Use an existing worker when you need its files or its configured agent. Use **Wo
 2. To start a stopped worker, select **Start** in the list or **Check & start** on the worker page. Resolve any failed readiness checks. Select **Start worker**. You can leave the page while the worker starts.
 3. When the worker is ready, return to the task in **Workspace**. For interactive work, use [Open T3 or connect the desktop app](interactive-workspaces.md).
 
+When a Kubernetes worker has a newer image available, select **Update available** in the worker list. Open **Update worker** to compare the installed and available images. Select **Update and start** for a stopped worker or **Update and restart** for a running worker. Finish active tasks and close worker terminals before restarting. The worker keeps its ID, files on its retained volume, and connection policy.
+
+To apply future image updates on startup, open the worker’s **Settings** and select **Update this worker’s image automatically when it starts**. You can change this preference for each worker in your project.
+
 ![A worker startup check that passed, with the Start worker button available.](../../static/screenshots/worker-start.png)
 
 To release capacity, finish or cancel active work and stop any running preview apps. Select **Stop** in the worker list or **Stop worker** on the worker page. The worker keeps its files and recorded history.

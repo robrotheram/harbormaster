@@ -54,6 +54,18 @@ export function WorkerRow({
             >
               {workspace.name || "Untitled worker"}
             </Link>
+            {!workspace.shared &&
+              workspace.worker_image &&
+              workspace.worker_image.current !==
+                workspace.worker_image.target && (
+                <Link
+                  to="/projects/$projectId/workspaces/$workerId"
+                  params={{ projectId: projectID, workerId: workspace.id }}
+                  className="text-xs underline"
+                >
+                  Update available
+                </Link>
+              )}
             <div className="mt-1.5 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
               <span className="shrink-0">
                 {kind === "hermes"

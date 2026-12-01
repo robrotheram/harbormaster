@@ -46,6 +46,18 @@ export const workspacesApi = {
       );
     return result;
   },
+  update: (id: string) =>
+    request<Workspace>(
+      `/workspaces/${encodeURIComponent(id)}/update`,
+      { idempotency_key: crypto.randomUUID() },
+      undefined,
+      95000,
+    ),
+  updatePreference: (id: string, enabled: boolean) =>
+    request<Workspace>(
+      `/workspaces/${encodeURIComponent(id)}/update-preference`,
+      { enabled },
+    ),
   delete: (id: string) =>
     request(`/workspaces/${encodeURIComponent(id)}/delete`, { confirm_id: id }),
   create: (payload: WorkspaceCreate, idempotency_key: string) =>

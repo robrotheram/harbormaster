@@ -12,7 +12,7 @@ import (
 
 // Stage the Secret while the Sandbox is confirmed suspended. A retry can
 // finish the same staged rotation if updating the Sandbox failed.
-func (k *Kubernetes) resumeSandbox(ctx context.Context, sandbox kubeResource) error {
+func (k *Kubernetes) resumeSandbox(ctx context.Context, sandbox kubeResource, updateImage bool) error {
 	meta := sandbox.Metadata
 	labels := meta.Labels
 	id := labels["workbench.workspace"]
@@ -43,6 +43,18 @@ func (k *Kubernetes) resumeSandbox(ctx context.Context, sandbox kubeResource) er
 		if err := k.call(ctx, http.MethodPatch, secretPath, patch, nil); err != nil {
 			return err
 		}
+	}
+	if updateImage {
+		// Replace only the image. Keep every other pod field, retained claim, and
+		// ownership label. The version test fences concurrent edits to the Sandbox.
+		patch := jsonPatch{
+			{"op": "test", "path": "/metadata/resourceVersion", "value": meta.ResourceVersion},
+			{"op": "replace", "path": "/spec/podTemplate/spec/containers/0/image", "value": k.cfg.Image},
+			{"op": "add", "path": "/metadata/labels/workbench.grant-generation", "value": generation},
+			{"op": "add", "path": "/spec/podTemplate/metadata/labels/workbench.grant-generation", "value": generation},
+			{"op": "replace", "path": "/spec/operatingMode", "value": "Running"},
+		}
+		return k.call(ctx, http.MethodPatch, k.collection(meta.Namespace)+"/"+meta.Name, patch, nil)
 	}
 	generationLabels := map[string]string{"workbench.grant-generation": generation}
 	patch := map[string]any{

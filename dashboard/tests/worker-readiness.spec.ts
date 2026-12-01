@@ -1,8 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function fixture(page: Page, ready = false) {
+async function fixture(
+  page: Page,
+  ready = false,
+  image?: { current: string; target: string },
+) {
   const worker = {
     id: "ws_readiness",
+    worker_image: image,
+    auto_update_image: false,
     project_id: "factory",
     name: "Implementation worker",
     agent_kind: "codex",
@@ -93,6 +99,49 @@ async function fixture(page: Page, ready = false) {
   await expect(page.getByText(worker.name, { exact: true })).toBeVisible();
   return state;
 }
+
+test("a project member reviews a worker image update and controls future updates", async ({
+  page,
+}) => {
+  const { worker } = await fixture(page, true, {
+    current: "image@old",
+    target: "image@new",
+  });
+  let updates = 0;
+  await page.route("**/ui-api/workspaces/ws_readiness/update", (route) => {
+    updates++;
+    worker.worker_image!.current = worker.worker_image!.target;
+    return route.fulfill({ json: worker });
+  });
+  await page.route(
+    "**/ui-api/workspaces/ws_readiness/update-preference",
+    (route) => {
+      worker.auto_update_image = route.request().postDataJSON().enabled;
+      return route.fulfill({ json: worker });
+    },
+  );
+  await page.getByRole("link", { name: "Update available" }).click();
+  await page.getByRole("button", { name: "Update worker" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("image@new");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(updates).toBe(0);
+  await page.getByRole("button", { name: "Update worker" }).click();
+  await dialog.getByRole("button", { name: "Update and restart" }).click();
+  await expect(page.getByRole("button", { name: "Update worker" })).toHaveCount(
+    0,
+  );
+  await page
+    .getByRole("navigation", { name: "Worker sections" })
+    .getByRole("link", { name: "Settings" })
+    .click();
+  const preference = page.getByRole("checkbox", {
+    name: /update this worker/i,
+  });
+  await preference.click();
+  await expect(preference).toBeChecked();
+  expect(updates).toBe(1);
+});
 
 test("a failed stop appears below the worker and support details stay on the list", async ({
   page,

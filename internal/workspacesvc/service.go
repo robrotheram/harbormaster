@@ -93,6 +93,7 @@ func Reserved(w shared.Workspace) bool { return w.State != "STOPPED" }
 func (s *Service) Refresh(ctx context.Context, w *shared.Workspace) error {
 	o, err := s.Runtime.Inspect(ctx, w.ID)
 	if err != nil {
+		w.WorkerImage = nil
 		w.State = "UNKNOWN"
 		w.StartupReason = ""
 		w.Ready = false
@@ -110,7 +111,7 @@ func (s *Service) ObserveTask(ctx context.Context, w *shared.Workspace) error {
 		return err
 	}
 	if !w.Ready {
-		return s.start(ctx, w, false)
+		return s.start(ctx, w, false, false)
 	}
 	return nil
 }
@@ -119,8 +120,10 @@ func (s *Service) report(stage string, w shared.Workspace, err error) {
 		slog.Error("workspace persistence failed", "stage", stage, "workspace_id", w.ID, "code", "STORAGE_UNAVAILABLE")
 	}
 }
-func (s *Service) Start(ctx context.Context, w *shared.Workspace) error { return s.start(ctx, w, true) }
-func (s *Service) start(ctx context.Context, w *shared.Workspace, opened bool) error {
+func (s *Service) Start(ctx context.Context, w *shared.Workspace) error {
+	return s.start(ctx, w, true, false)
+}
+func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, updateImage bool) error {
 	if s.Config.SharedWorkspaceID != "" && w.ID != s.Config.SharedWorkspaceID {
 		return shared.CodedError{Status: shared.StatusConflict, Code: "SHARED_WORKSPACE_ONLY"}
 	}
@@ -186,8 +189,29 @@ func (s *Service) start(ctx context.Context, w *shared.Workspace, opened bool) e
 	if e != nil {
 		return e
 	}
-	return s.startReserved(ctx, w, hermesModel, hermesMatrix)
+	return s.startReserved(ctx, w, hermesModel, hermesMatrix, updateImage || (w.AutoUpdateImage && w.WorkerImage != nil))
 }
+
+// Update starts a retained worker on the controller-approved image. The caller
+// holds the worker operation lock across the idle check, stop and restart.
+func (s *Service) Update(ctx context.Context, w *shared.Workspace) error {
+	if err := s.Refresh(ctx, w); err != nil {
+		return err
+	}
+	if w.WorkerImage == nil || w.Shared {
+		return shared.CodedError{Status: 409, Code: "WORKER_UPDATE_UNAVAILABLE"}
+	}
+	if w.WorkerImage.Current == w.WorkerImage.Target {
+		return nil
+	}
+	if w.State != "STOPPED" {
+		if err := s.Stop(ctx, w); err != nil {
+			return err
+		}
+	}
+	return s.start(ctx, w, true, true)
+}
+
 func (s *Service) checkQuota(ctx context.Context, w *shared.Workspace) error {
 	all, e := s.Store.Workspaces(ctx)
 	if e != nil {
@@ -233,8 +257,9 @@ func (s *Service) reserve(ctx context.Context, w *shared.Workspace) error {
 	w.UpdatedAt = s.Now()
 	return s.Store.Save(ctx, *w)
 }
-func (s *Service) startReserved(ctx context.Context, w *shared.Workspace, hermesModel string, hermesMatrix *shared.HermesMatrix) error {
+func (s *Service) startReserved(ctx context.Context, w *shared.Workspace, hermesModel string, hermesMatrix *shared.HermesMatrix, updateImage bool) error {
 	_, e := s.Runtime.StartConfigured(ctx, w.ID, protocol.WorkspaceSpec{
+		UpdateImage:    updateImage,
 		Resources:      &protocol.ResourceLimits{CPUCores: w.CPULimit, MemoryBytes: w.MemoryLimitBytes},
 		HermesMatrix:   hermesMatrix,
 		HermesModel:    hermesModel,

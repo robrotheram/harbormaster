@@ -122,7 +122,7 @@ func (c *Client) StartConfigured(ctx context.Context, id string, spec protocol.W
 		var failure shared.APIError
 		if s == http.StatusServiceUnavailable && json.Unmarshal(b, &failure) == nil {
 			switch failure.Code {
-			case protocol.DockerAddressPoolExhausted, "WORKSPACE_UNSCHEDULABLE", "NOT_READY":
+			case protocol.DockerAddressPoolExhausted, "WORKER_UPDATE_REQUIRED", "WORKSPACE_UNSCHEDULABLE", "NOT_READY":
 				return o, shared.CodedError{Status: s, Code: failure.Code}
 			}
 		}
