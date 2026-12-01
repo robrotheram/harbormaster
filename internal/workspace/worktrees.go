@@ -14,6 +14,20 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+var errCloneRequiresWorker = errors.New("remote clone requires a worker with egress")
+var errCloneFailed = errors.New("could not clone the project repository")
+
+func writeCheckoutError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errCloneRequiresWorker):
+		shared.Error(w, 409, "REPOSITORY_CLONE_REQUIRES_WORKER")
+	case errors.Is(err, errCloneFailed):
+		shared.Error(w, 409, "REPOSITORY_CLONE_FAILED")
+	default:
+		shared.Error(w, 404, "WORKTREE_UNAVAILABLE")
+	}
+}
+
 type checkoutKey struct{}
 type checkout struct {
 	id   string
@@ -29,7 +43,7 @@ func (m *Manager) checkout(ctx context.Context) checkout {
 
 // Every worker mounts the same project at the same absolute path. Git records
 // both sides of that path in the linked checkout and the common repository.
-func openProject(ctx context.Context, dir string) (*os.Root, error) {
+func openProject(ctx context.Context, dir string, repositories ...shared.ProjectRepository) (*os.Root, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("project mount must be absolute")
 	}
@@ -38,7 +52,11 @@ func openProject(ctx context.Context, dir string) (*os.Root, error) {
 		return nil, err
 	}
 	err = withProjectLock(ctx, root, func() error {
-		for _, name := range []string{"main", "worktrees"} {
+		names := []string{"worktrees"}
+		if len(repositories) != 1 {
+			names = append(names, "main")
+		}
+		for _, name := range names {
 			if err := root.Mkdir(name, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 				return err
 			}
@@ -46,6 +64,9 @@ func openProject(ctx context.Context, dir string) (*os.Root, error) {
 			if err != nil || !info.IsDir() {
 				return errors.New("invalid project directory")
 			}
+		}
+		if len(repositories) == 1 {
+			return nil
 		}
 		main := filepath.Join(dir, "main")
 		if _, err := root.Lstat("main/.git"); os.IsNotExist(err) {
@@ -57,25 +78,7 @@ func openProject(ctx context.Context, dir string) (*os.Root, error) {
 		if err != nil || !info.IsDir() {
 			return errors.New("invalid project repository")
 		}
-		if _, err := workspaceGit(ctx, main, nil, 0, "rev-parse", "--verify", "HEAD^{commit}"); err == nil {
-			return nil
-		}
-		// Only seed an unborn branch. Never replace a damaged or detached HEAD.
-		ref, err := workspaceGit(ctx, main, nil, 256, "symbolic-ref", "HEAD")
-		if err != nil || ref.Overflow {
-			return errors.New("invalid project HEAD")
-		}
-		branch := strings.TrimSpace(string(ref.Data))
-		empty, err := workspaceGit(ctx, main, nil, 128, "mktree")
-		if err != nil {
-			return err
-		}
-		commit, err := workspaceGit(ctx, main, nil, 128, "-c", "user.name=Harbormaster", "-c", "user.email=workspace@localhost", "commit-tree", strings.TrimSpace(string(empty.Data)), "-m", "Initialize project")
-		if err != nil {
-			return err
-		}
-		_, err = workspaceGit(ctx, main, nil, 0, "update-ref", branch, strings.TrimSpace(string(commit.Data)), "")
-		return err
+		return seedRepository(ctx, main)
 	})
 	if err != nil {
 		root.Close()
@@ -114,6 +117,11 @@ func (m *Manager) taskCheckout(ctx context.Context, id string, create bool) (*os
 	if m.project == nil || !shared.ValidID(id) {
 		return nil, errors.New("project checkout unavailable")
 	}
+	if len(m.cfg.Repositories) > 0 {
+		if err := withProjectLock(ctx, m.project, func() error { return m.ensureRepositories(ctx) }); err != nil {
+			return nil, err
+		}
+	}
 	if id == "main" && !create {
 		return openCheckoutDirectory(m.project, "main")
 	}
@@ -123,20 +131,18 @@ func (m *Manager) taskCheckout(ctx context.Context, id string, create bool) (*os
 	name := filepath.Join("worktrees", id)
 	if create {
 		err := withProjectLock(ctx, m.project, func() error {
-			main := filepath.Join(m.project.Name(), "main")
-			dest := filepath.Join(m.project.Name(), name)
-			info, err := m.project.Lstat(name)
-			if err == nil {
-				if !info.IsDir() {
-					return errors.New("invalid checkout directory")
-				}
-				return validateLinkedCheckout(m.project, name)
-			}
-			if !os.IsNotExist(err) {
+			if err := ensureLinkedCheckout(ctx, m.project, "main", name, id); err != nil {
 				return err
 			}
-			_, err = workspaceGit(ctx, main, nil, 0, "worktree", "add", "--quiet", "-b", "task/"+id, dest, "HEAD")
-			return err
+			if len(m.cfg.Repositories) == 1 {
+				return nil
+			}
+			for _, repository := range m.cfg.Repositories {
+				if err := ensureLinkedCheckout(ctx, m.project, filepath.Join("main", repository.Name), filepath.Join(name, repository.Name), id); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 		if err != nil {
 			return nil, err
@@ -150,7 +156,7 @@ func (m *Manager) checkoutHandler(fn http.HandlerFunc) http.HandlerFunc {
 		id := r.PathValue("work")
 		root, err := m.taskCheckout(r.Context(), id, false)
 		if err != nil {
-			shared.Error(w, 404, "WORKTREE_UNAVAILABLE")
+			writeCheckoutError(w, err)
 			return
 		}
 		defer root.Close()
@@ -188,7 +194,7 @@ func openCheckoutDirectory(project *os.Root, name string) (*os.Root, error) {
 
 // Git stores a pointer in each linked checkout and a reverse pointer in the
 // common repository. Verify both before resuming an existing working tree.
-func validateLinkedCheckout(project *os.Root, name string) error {
+func validateLinkedCheckout(project *os.Root, main, name string) error {
 	read := func(path string) (string, error) {
 		f, err := openReviewFile(project, path)
 		if err != nil {
@@ -216,7 +222,7 @@ func validateLinkedCheckout(project *os.Root, name string) error {
 		return err
 	}
 	ref, ok := strings.CutPrefix(pointer, "gitdir: ")
-	registry := filepath.Join("main", ".git", "worktrees")
+	registry := filepath.Join(main, ".git", "worktrees")
 	target := resolve(name, ref)
 	if !ok || filepath.Dir(target) != filepath.Join(project.Name(), registry) {
 		return errors.New("worktree belongs to a different repository")
@@ -227,8 +233,108 @@ func validateLinkedCheckout(project *os.Root, name string) error {
 		return errors.New("worktree registration mismatch")
 	}
 	common, err := read(filepath.Join(entry, "commondir"))
-	if err != nil || resolve(entry, common) != filepath.Join(project.Name(), "main", ".git") {
+	if err != nil || resolve(entry, common) != filepath.Join(project.Name(), main, ".git") {
 		return errors.New("invalid common repository")
 	}
 	return nil
+}
+
+func seedRepository(ctx context.Context, main string) error {
+	if _, err := workspaceGit(ctx, main, nil, 0, "rev-parse", "--verify", "HEAD^{commit}"); err == nil {
+		return nil
+	}
+	// Only seed an unborn branch. Never replace a damaged or detached HEAD.
+	ref, err := workspaceGit(ctx, main, nil, 256, "symbolic-ref", "HEAD")
+	if err != nil || ref.Overflow {
+		return errors.New("invalid project HEAD")
+	}
+	branch := strings.TrimSpace(string(ref.Data))
+	empty, err := workspaceGit(ctx, main, nil, 128, "mktree")
+	if err != nil {
+		return err
+	}
+	commit, err := workspaceGit(ctx, main, nil, 128, "-c", "user.name=Harbormaster", "-c", "user.email=workspace@localhost", "commit-tree", strings.TrimSpace(string(empty.Data)), "-m", "Initialize project")
+	if err != nil {
+		return err
+	}
+	_, err = workspaceGit(ctx, main, nil, 0, "update-ref", branch, strings.TrimSpace(string(commit.Data)), "")
+	return err
+}
+
+func ensureLinkedCheckout(ctx context.Context, project *os.Root, main, dest, id string) error {
+	if info, err := project.Lstat(dest); err == nil {
+		if !info.IsDir() {
+			return errors.New("invalid checkout directory")
+		}
+		return validateLinkedCheckout(project, main, dest)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	dir := filepath.Join(project.Name(), main)
+	branch := "task/" + id
+	args := []string{"worktree", "add", "--quiet"}
+	if _, err := workspaceGit(ctx, dir, nil, 0, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		args = append(args, filepath.Join(project.Name(), dest), branch)
+	} else {
+		args = append(args, "-b", branch, filepath.Join(project.Name(), dest), "HEAD")
+	}
+	_, err := workspaceGit(ctx, dir, nil, 0, args...)
+	return err
+}
+
+// Publish a complete repository under the volume lock. Workers resuming a
+// partial set keep the repositories and task branches already created.
+func (m *Manager) ensureRepositories(ctx context.Context) error {
+	if !shared.ValidProjectRepositories(m.cfg.Repositories) {
+		return errors.New("invalid project repositories")
+	}
+	for _, repo := range m.cfg.Repositories {
+		dest := filepath.Join("main", m.repositoryDirectory(repo.Name))
+		if info, err := m.project.Lstat(dest); err == nil {
+			git, err := m.project.Lstat(filepath.Join(dest, ".git"))
+			if !info.IsDir() || err != nil || !git.IsDir() {
+				return errors.New("project repository directory conflict")
+			}
+			continue
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		if err := m.initializeRepository(ctx, repo, dest); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) initializeRepository(ctx context.Context, repo shared.ProjectRepository, dest string) error {
+	temp, err := os.MkdirTemp(m.project.Name(), ".repository-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(temp)
+	if repo.Remote != "" {
+		if m.cfg.EgressURL == "" {
+			return errCloneRequiresWorker
+		}
+		_, err = workspaceGit(ctx, temp, nil, 0, "-c", "http.proxy=http://127.0.0.1:8099", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "clone", "--template=", "--", repo.Remote, ".")
+		if err != nil {
+			return errCloneFailed
+		}
+	} else {
+		_, err = workspaceGit(ctx, temp, nil, 0, "init", "--quiet", "--initial-branch=main", "--template=")
+	}
+	if err != nil {
+		return err
+	}
+	if err = seedRepository(ctx, temp); err != nil {
+		return err
+	}
+	return m.project.Rename(filepath.Base(temp), dest)
+}
+
+func (m *Manager) repositoryDirectory(name string) string {
+	if len(m.cfg.Repositories) == 1 {
+		return ""
+	}
+	return name
 }

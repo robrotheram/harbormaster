@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -212,15 +213,16 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 			return
 		}
 		var input struct {
-			Name   string `json:"name"`
-			Key    string `json:"idempotency_key"`
-			Sample bool   `json:"sample,omitempty"`
+			Repositories []shared.ProjectRepository `json:"repositories,omitempty"`
+			Name         string                     `json:"name"`
+			Key          string                     `json:"idempotency_key"`
+			Sample       bool                       `json:"sample,omitempty"`
 		}
 		if !decodeRouteBody(w, r, &input) {
 			return
 		}
 		input.Name = strings.TrimSpace(input.Name)
-		if input.Name == "" || len(input.Name) > 80 || strings.ContainsAny(input.Name, "\r\n\x00") || !shared.ValidKey(input.Key) {
+		if !shared.ValidProjectRepositories(input.Repositories) || input.Name == "" || len(input.Name) > 80 || strings.ContainsAny(input.Name, "\r\n\x00") || !shared.ValidKey(input.Key) {
 			shared.Error(w, 400, "INVALID_REQUEST")
 			return
 		}
@@ -235,7 +237,7 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 		defer s.createMu.Unlock()
 		old, err := s.Store.ProjectByKey(r.Context(), input.Key)
 		if err == nil {
-			if old.Name != input.Name || old.Sample != input.Sample {
+			if old.Name != input.Name || old.Sample != input.Sample || !slices.Equal(old.Repositories, input.Repositories) {
 				shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
 				return
 			}
@@ -272,7 +274,7 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 			shared.Error(w, 429, "QUOTA_EXCEEDED")
 			return
 		}
-		project := shared.Project{ID: shared.NewID("prj_"), Name: input.Name, Sample: input.Sample, CreatedAt: s.now()}
+		project := shared.Project{ID: shared.NewID("prj_"), Name: input.Name, Sample: input.Sample, Repositories: input.Repositories, CreatedAt: s.now()}
 		if s.cfg.ProvisionProjectNamespaces {
 			project.DeploymentNamespace = shared.ProjectNamespace(project.ID)
 		}

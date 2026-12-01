@@ -85,6 +85,9 @@ func (c Client) path(repo string) string {
 	return "/projects/" + url.PathEscape(repo) + "/issues"
 }
 func (c Client) call(ctx context.Context, method, path string, input, output any) error {
+	return c.callWithLimit(ctx, method, path, input, output, 4<<20)
+}
+func (c Client) callWithLimit(ctx context.Context, method, path string, input, output any, limit int64) error {
 	var body io.Reader
 	if input != nil {
 		b, err := json.Marshal(input)
@@ -118,8 +121,8 @@ func (c Client) call(ctx context.Context, method, path string, input, output any
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return shared.CodedError{Status: http.StatusBadGateway, Code: fmt.Sprintf("FORGE_HTTP_%d", resp.StatusCode)}
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
-	if err != nil || len(b) > 4<<20 {
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || int64(len(b)) > limit {
 		return shared.CodedError{Status: http.StatusBadGateway, Code: "FORGE_RESPONSE_TOO_LARGE"}
 	}
 	if output != nil && json.Unmarshal(b, output) != nil {

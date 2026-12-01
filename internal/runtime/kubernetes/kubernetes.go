@@ -388,6 +388,9 @@ func (k *Kubernetes) StartConfigured(ctx context.Context, id string, spec protoc
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	claim, err := k.projectClaim(ctx, spec.ProjectID, namespace)
+	if err == nil && len(spec.Repositories) > 0 && claim == "" {
+		return shared.Observation{}, errors.New("project repositories require shared project storage")
+	}
 	if err != nil {
 		return shared.Observation{}, err
 	}
@@ -499,6 +502,10 @@ func (k *Kubernetes) sandbox(id string, spec protocol.WorkspaceSpec, namespace s
 		pod["volumes"] = append(pod["volumes"].([]any), projectVolume())
 		container["volumeMounts"] = append(container["volumeMounts"].([]any), projectMount())
 		container["env"] = append(env, projectEnv())
+		if len(spec.Repositories) > 0 {
+			repos, _ := json.Marshal(spec.Repositories)
+			container["env"] = append(container["env"].([]map[string]any), map[string]any{"name": "PROJECT_REPOSITORIES", "value": string(repos)})
+		}
 	}
 	if spec.AgentKind == "hermes" && k.cfg.HermesMCPIP != "" {
 		pod["hostAliases"] = []map[string]any{{"ip": k.cfg.HermesMCPIP, "hostnames": []string{"hermes-mcp.harbormaster.svc"}}}

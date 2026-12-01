@@ -1,3 +1,4 @@
+import "./work-files.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   canUseWASM,
@@ -7,11 +8,65 @@ import {
 import { File, FileDiff } from "@pierre/diffs/react";
 import { ChevronDown, ChevronUp, MessageSquare, WrapText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { sourceSectionEnds } from "@/shared/file-content";
 
 type Side = "before" | "after";
 export type LineReference = { side: Side; start: number; end: number };
 
 const displayLimit = 10000;
+
+export function FileSource({
+  path,
+  content,
+  wrapLines,
+}: {
+  path: string;
+  content: string;
+  wrapLines?: boolean;
+}) {
+  const ends = useMemo(() => sourceSectionEnds(content), [content]);
+  const [section, setSection] = useState(0);
+  const index = Math.min(section, Math.max(0, ends.length - 1));
+  const paged = ends.length > 1;
+  return (
+    <>
+      <FileCode
+        key={index}
+        path={path}
+        content={content.slice(ends[index - 1] ?? 0, ends[index])}
+        patch={false}
+        hideLineNumbers={paged}
+        wrapLines={wrapLines}
+      />
+      {paged && (
+        <nav
+          aria-label="Source sections"
+          className="flex shrink-0 items-center justify-between gap-2 border-t px-3 py-1.5 text-xs"
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={index === 0}
+            onClick={() => setSection(index - 1)}
+          >
+            Previous
+          </Button>
+          <span aria-live="polite">
+            Section {index + 1} of {ends.length}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={index === ends.length - 1}
+            onClick={() => setSection(index + 1)}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
+    </>
+  );
+}
 
 export function FileCode({
   content,
@@ -20,6 +75,8 @@ export function FileCode({
   onAsk,
   lineFeedback = true,
   sourceSide = "after",
+  wrapLines,
+  hideLineNumbers = false,
 }: {
   content: string;
   patch: boolean;
@@ -27,6 +84,8 @@ export function FileCode({
   onAsk?: (reference?: LineReference) => void;
   lineFeedback?: boolean;
   sourceSide?: Side;
+  wrapLines?: boolean;
+  hideLineNumbers?: boolean;
 }) {
   const lines = useMemo(() => content.split("\n"), [content]);
   const displayed = lines.slice(0, displayLimit).join("\n");
@@ -55,7 +114,8 @@ export function FileCode({
   }, [content, lines.length, patch, path]);
   const code = useRef<HTMLDivElement>(null);
   const [hunk, setHunk] = useState(-1);
-  const [wrap, setWrap] = useState(false);
+  const [wrapPreference, setWrap] = useState(false);
+  const wrap = wrapLines ?? wrapPreference;
   const [selected, setSelected] = useState<SelectedLineRange | null>(null);
   const canSelect = !!onAsk && lineFeedback && (!patch || !!diff);
   const [dark, setDark] = useState(() =>
@@ -73,6 +133,7 @@ export function FileCode({
   const options = useMemo(
     () => ({
       disableFileHeader: true,
+      disableLineNumbers: hideLineNumbers,
       themeType: dark ? ("dark" as const) : ("light" as const),
       overflow: wrap ? ("wrap" as const) : ("scroll" as const),
       preferredHighlighter: canUseWASM()
@@ -81,7 +142,7 @@ export function FileCode({
       enableLineSelection: canSelect,
       onLineSelected: setSelected,
     }),
-    [wrap, canSelect, dark],
+    [wrap, canSelect, dark, hideLineNumbers],
   );
   const diffOptions = useMemo(
     () => ({
@@ -167,16 +228,18 @@ export function FileCode({
             </Button>
           </div>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Wrap lines"
-          aria-pressed={wrap}
-          onClick={() => setWrap(!wrap)}
-        >
-          <WrapText />
-        </Button>
+        {wrapLines === undefined && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Wrap lines"
+            aria-pressed={wrap}
+            onClick={() => setWrap(!wrap)}
+          >
+            <WrapText />
+          </Button>
+        )}
         {canSelect && (
           <details className="file-line-range">
             <summary>Select lines</summary>

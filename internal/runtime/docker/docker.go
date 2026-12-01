@@ -284,6 +284,10 @@ func (c *Controller) ensure(ctx context.Context, id string, spec protocol.Worksp
 		host := body["HostConfig"].(map[string]any)
 		host["Mounts"] = append(host["Mounts"].([]any), map[string]any{"Type": "volume", "Source": projectVolume, "Target": "/project"})
 		body["Env"] = append(body["Env"].([]string), "PROJECT_FILES_DIR=/project")
+		if len(spec.Repositories) > 0 {
+			repos, _ := json.Marshal(spec.Repositories)
+			body["Env"] = append(body["Env"].([]string), "PROJECT_REPOSITORIES="+string(repos))
+		}
 	}
 	if c.cfg.EgressContainer != "" {
 		body["Env"] = append(body["Env"].([]string), "EGRESS_URL=http://egress-gateway:8080")
@@ -395,7 +399,7 @@ func (c *Controller) Handler() http.Handler {
 		Start: c.start, Stop: c.stop, ForceStop: c.forceStop, Inspect: c.inspectWorkspace,
 		BindNetworkPolicy: protocol.BindNetworkPolicy(c.applyNetwork), Reconcile: c.reconcileNetwork, Capabilities: c.capabilities,
 		Proxy: c.proxy, Agent: protocol.BufferedAgent(c.proxyAgent), UploadDataset: c.uploadDataset,
-		StartBodyLimit: 2048, AllowEmptyStart: true, ValidateAgentID: true, AgentNoStore: true,
+		RegisterManagement: c.registerProjectBrowse, StartBodyLimit: 32768, AllowEmptyStart: true, ValidateAgentID: true, AgentNoStore: true,
 	})
 }
 
@@ -515,7 +519,7 @@ func (c *Controller) forceStop(ctx context.Context, id string) *protocol.Control
 }
 
 func (c *Controller) start(ctx context.Context, id string, spec protocol.WorkspaceSpec) (shared.Observation, *protocol.ControllerError) {
-	if _, err := protocol.NormalizeSpec(spec); err != nil {
+	if _, err := protocol.NormalizeSpec(spec); err != nil || len(spec.Repositories) > 0 && !c.cfg.ProjectWorktrees {
 		return shared.Observation{}, protocol.Failure(400, "UNSUPPORTED_WORKSPACE_SPEC")
 	}
 	if (spec.ParentID != "" && !shared.ValidID(spec.ParentID)) || (spec.Branch != "" && !shared.ValidBranch(spec.Branch)) {

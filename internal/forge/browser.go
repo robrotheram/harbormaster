@@ -14,7 +14,6 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-const PreviewLimit = 1 << 20
 const browsePageSize = 100
 
 var objectID = regexp.MustCompile(`^[a-f0-9]{40}([a-f0-9]{24})?$`)
@@ -207,7 +206,7 @@ func (c Client) BrowseFile(ctx context.Context, repository, branch, folder, expe
 		if entry.Name != name || entry.Kind != "file" || !objectID.MatchString(entry.id) {
 			continue
 		}
-		if entry.Size > PreviewLimit {
+		if entry.Size > shared.FileReviewLimit {
 			return nil, shared.CodedError{Status: 413, Code: "GIT_FILE_TOO_LARGE"}
 		}
 		base := c.repositoryPath(repository)
@@ -218,10 +217,10 @@ func (c Client) BrowseFile(ctx context.Context, repository, branch, folder, expe
 			Content, Encoding string
 			Size              int
 		}
-		if err := c.call(ctx, http.MethodGet, base+"/blobs/"+entry.id, nil, &blob); err != nil {
+		if err := c.callWithLimit(ctx, http.MethodGet, base+"/blobs/"+entry.id, nil, &blob, shared.FileReviewWireLimit); err != nil {
 			return nil, err
 		}
-		if blob.Size > PreviewLimit {
+		if blob.Size > shared.FileReviewLimit {
 			return nil, shared.CodedError{Status: 413, Code: "GIT_FILE_TOO_LARGE"}
 		}
 		data, err := base64.StdEncoding.DecodeString(blob.Content)

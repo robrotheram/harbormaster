@@ -129,6 +129,16 @@ const messages: Record<string, string> = {
     "Enter owner/repository for GitHub or group/project for GitLab. Nested GitLab groups are supported.",
   DESKTOP_NOT_INSTALLED:
     "Desktop support is not installed in this worker image. Install the updated runtime before starting a desktop.",
+  REPOSITORY_CLONE_REQUIRES_WORKER:
+    "Start a project worker with access to the clone URL to initialize this repository.",
+  REPOSITORY_CLONE_FAILED:
+    "Could not clone a project repository. Check the HTTPS URL and the worker’s allowed destinations.",
+  REPOSITORY_VIEW_UNAVAILABLE:
+    "Could not open this repository. Check that the worker has the project volume and can access its clone URL.",
+  REMOTE_CHECK_REQUIRES_WORKER:
+    "A project worker with access to the remote is required to check its current branch.",
+  REMOTE_CHECK_FAILED:
+    "Could not read the remote branch. Check the origin URL, branch name, and worker network access.",
   WORKTREE_UNAVAILABLE:
     "The task checkout is unavailable. Use a worker with this project’s checkout volume attached.",
   WORKSPACE_FILES_UNAVAILABLE: "Could not load files from this worker.",
@@ -136,7 +146,8 @@ const messages: Record<string, string> = {
     "This report changed on the worker. Reopen it and apply your edits to the latest version.",
   REPORT_SAVE_FAILED: "Could not save the report on this worker.",
   INVALID_REPORT: "Use a Markdown report of up to 256 KiB.",
-  WORKSPACE_FILE_TOO_LARGE: "Files larger than 1 MiB cannot be opened here.",
+  WORKSPACE_FILE_TOO_LARGE:
+    "The file exceeds the checkout reader’s size limit. Current readers support files up to 16 MiB.",
   APPLICATION_PORT_UNAVAILABLE:
     "The detected server is no longer listening. Start it again in the worker, then retry detection.",
   APPLICATION_PORT_BUSY:

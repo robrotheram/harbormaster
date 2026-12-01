@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"agent-workbench/internal/shared"
@@ -51,7 +52,7 @@ func TestDefaultProjectProvisioningPreservesNormalProjectMetadata(t *testing.T) 
 	}
 	defer reopened.DB.Close()
 	persisted, err := reopened.Project(ctx, "default")
-	if err != nil || persisted != project {
+	if err != nil || !reflect.DeepEqual(persisted, project) {
 		t.Fatal("reopen replaced the default project", persisted, err)
 	}
 }

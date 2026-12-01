@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { OpenFilesProvider } from "./file-tabs";
+import { ExplorerSources } from "./explorer-frame";
+import { UploadFilesDialog, encodeFile, type SavedEntry } from "./upload-files";
+import { useMemo, useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FilePlus2, FolderOpen, GitBranch, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,276 +14,379 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { CheckoutBrowser } from "./checkout-browser";
-import { workspaceOptions, workspacesApi } from "@/features/workspaces/api";
+import { RepositoryExplorer } from "./repository-explorer";
+import type { ProjectRepository } from "@/shared/types";
+import { useCheckouts } from "./checkout-browser";
+import { workspaceOptions } from "@/features/workspaces/api";
 import { ErrorNotice, useRequestKey } from "@/shared/components";
 import { request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
+import { ProjectUploads, uploadKey } from "./project-uploads";
 import {
-  BrowserLayout,
-  FilePreview,
-  formatBytes,
-  readTextPreview,
-} from "./browser-layout";
-import { GitBrowser } from "./git-browser";
+  ProjectRepositorySettings,
+  RepositoryTree,
+  repositoryOptions,
+} from "./git-browser";
 
-type Entry = {
-  name: string;
-  path: string;
-  kind: "file" | "folder";
-  version?: string;
-  size: number;
-};
-
+type Entry = SavedEntry;
 type Page = { items: Entry[]; next: string };
-type SaveTarget = { trigger: HTMLButtonElement; replace?: Entry };
+type VersionTarget = { trigger: HTMLButtonElement; entry: Entry };
 
-export function ProjectFiles({ project }: { project: string }) {
-  const [choice, setTab] = useState<"checkouts" | "files" | "git">();
+export function ProjectFiles({
+  project,
+  repositories: definitions,
+  projectName,
+}: {
+  project: string;
+  repositories?: ProjectRepository[];
+  projectName: string;
+}) {
+  const [navOpen, setNavOpen] = useState(true);
+  const [sections, setSections] = useState({
+    worktrees: false,
+    commits: false,
+  });
+  const [choice, setChoice] = useState("");
   const workers = useQuery(workspaceOptions(project));
-  const hasCheckouts = workers.data?.some(
-    (w) => w.project_worktrees && !w.shared,
-  );
-  const tab = choice ?? (hasCheckouts ? "checkouts" : "files");
-  const [saveTarget, setSaveTarget] = useState<SaveTarget>();
+  const sharedOnly =
+    !!workers.data?.length && workers.data.every((w) => w.shared);
+  const local = useCheckouts(project, !sharedOnly);
+  const repositories = useQuery(repositoryOptions(project));
+  const remotes = repositories.data?.items ?? [];
+  const remote = remotes.find((item) => choice === `remote/${item.id}`);
+  const [tree, selectTree] = useState("main");
+  const checkoutChoices = local.checkouts.length
+    ? local.checkouts
+    : [{ id: "main", label: "Main checkout" }];
+  const checkout =
+    checkoutChoices.find((item) => item.id === tree) ?? checkoutChoices[0];
+  const sources = definitions?.length ? definitions : [{ name: "" }];
+  const source =
+    sources.find((item) => choice === `local/${item.name}`) ?? sources[0];
+  const location = remote
+    ? `remote/${remote.id}`
+    : `local/${sharedOnly ? "" : source.name}`;
+  const nested = !sharedOnly && sources.length > 1;
+  const prefix = nested ? source.name + "/" : "";
+  const uploaded = useQuery({
+    ...privateContentOptions,
+    queryKey: ["project", project, "files", "tree"],
+    queryFn: async ({ signal }) => {
+      const entries: Entry[] = [];
+      let after = "";
+      do {
+        const page = await request<Page>(
+          `/projects/${encodeURIComponent(project)}/files?${new URLSearchParams({ view: "tree", after })}`,
+          undefined,
+          signal,
+        );
+        entries.push(...page.items);
+        after = page.next;
+      } while (after);
+      return entries;
+    },
+  });
+  const [revealed, setRevealed] = useState<Entry>();
+  const items = useMemo(() => {
+    return (uploaded.data ?? []).flatMap((entry) => {
+      if (!nested) return [{ entry, path: entry.path }];
+      const owner = definitions?.find((repo) =>
+        entry.path.startsWith(repo.name + "/"),
+      );
+      if ((owner?.name ?? definitions?.[0]?.name) !== source.name) return [];
+      return [
+        { entry, path: owner ? entry.path.slice(prefix.length) : entry.path },
+      ];
+    });
+  }, [uploaded.data, nested, definitions, source.name, prefix]);
+  const picker = useRef<HTMLInputElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
+  const [upload, setUpload] = useState<{ files: File[]; folder: string }>();
+  const [dropError, setDropError] = useState("");
+  const hover = useRef<HTMLElement | null>(null);
+  function highlight(target: HTMLElement | null) {
+    if (hover.current === target) return;
+    hover.current?.removeAttribute("data-upload-hover");
+    target?.setAttribute("data-upload-hover", "");
+    hover.current = target;
+  }
+  function handleFileDrag(event: DragEvent<HTMLElement>) {
+    if (
+      !event.dataTransfer.types.includes("Files") ||
+      !(event.target instanceof Element) ||
+      !event.currentTarget.contains(event.target)
+    )
+      return;
+    event.preventDefault();
+    const target = event.target.closest<HTMLElement>(
+      "[data-upload-folder], [data-upload-blocked]",
+    );
+    const destination = target?.dataset.uploadFolder;
+    if (event.type !== "drop") {
+      event.dataTransfer.dropEffect =
+        destination === undefined ? "none" : "copy";
+      highlight(destination === undefined ? null : target);
+      return;
+    }
+    highlight(null);
+    if (destination === undefined) return;
+    if (
+      Array.from(event.dataTransfer.items).some(
+        (item) => item.webkitGetAsEntry?.()?.isDirectory,
+      )
+    ) {
+      setDropError("Choose individual files inside the folder to upload.");
+      return;
+    }
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length) {
+      setDropError("");
+      setUpload({ files, folder: destination });
+    }
+  }
+  const [folder, setFolder] = useState("");
+  const destination = folder || (nested ? source.name : "");
+  const [versionTarget, setVersionTarget] = useState<VersionTarget>();
+  const [notice, setNotice] = useState("");
+  const [revision, setRevision] = useState(0);
+  const cache = useQueryClient();
+  function revealUploads(entries: Entry[], message: string) {
+    const entry = entries[0];
+    const owner = nested
+      ? (sources.find((repo) => entry.path.startsWith(repo.name + "/")) ??
+        sources[0])
+      : source;
+    setChoice(`local/${owner.name}`);
+    selectTree("main");
+    setFolder(entry.path.split("/").slice(0, -1).join("/"));
+    setRevealed(entry);
+    setVersionTarget(undefined);
+    cache.setQueryData<Entry[]>(["project", project, "files", "tree"], (old) =>
+      Array.from(
+        new Map(
+          [...(old ?? []), ...entries].map((file) => [file.path, file]),
+        ).values(),
+      ),
+    );
+    setNotice(message);
+    setRevision((value) => value + 1);
+    void cache.invalidateQueries({ queryKey: ["project", project, "files"] });
+  }
+
   return (
-    <section className="project-files-page">
-      <header className="page-title">
-        <h1>Project files</h1>
-      </header>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b">
-        <nav
-          aria-label="Project file browser"
-          className="settings-tabs border-b-0 max-sm:gap-x-0"
-        >
-          {hasCheckouts && (
-            <button
-              type="button"
-              aria-pressed={tab === "checkouts"}
-              onClick={() => setTab("checkouts")}
-            >
-              <GitBranch aria-hidden="true" />
-              Checkouts
-            </button>
-          )}
-          <button
-            type="button"
-            aria-pressed={tab === "files"}
-            onClick={() => setTab("files")}
-          >
-            <FolderOpen aria-hidden="true" />
-            Saved files
-          </button>
-          <button
-            type="button"
-            aria-pressed={tab === "git"}
-            onClick={() => setTab("git")}
-          >
-            <GitBranch aria-hidden="true" />
-            Git repositories
-          </button>
-        </nav>
-        {tab === "files" && (
-          <Button
-            type="button"
-            onClick={(event) => setSaveTarget({ trigger: event.currentTarget })}
-          >
-            <Upload aria-hidden="true" className="max-sm:hidden" />
-            <span>
-              Save<span className="max-[24rem]:sr-only"> to project</span>
-            </span>
-          </Button>
+    <section
+      className="project-files-page"
+      onDragEnter={handleFileDrag}
+      onDragOver={handleFileDrag}
+      onDrop={handleFileDrag}
+      onDragLeave={(event) => {
+        if (
+          !(event.relatedTarget instanceof Node) ||
+          !hover.current?.contains(event.relatedTarget)
+        )
+          highlight(null);
+      }}
+    >
+      <h1 className="sr-only">Project files</h1>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        aria-label="Choose files to upload"
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          if (files.length) {
+            setDropError("");
+            setUpload({ files, folder: destination });
+          }
+          event.currentTarget.value = "";
+        }}
+      />
+      <div className="project-files-status">
+        {notice && (
+          <p role="status" className="text-sm">
+            {notice}
+          </p>
         )}
-      </div>
-      <div className="file-browser-stack pt-4">
-        {tab === "checkouts" ? (
-          <CheckoutBrowser key={project} project={project} />
-        ) : tab === "files" ? (
-          <SavedProjectFiles
-            project={project}
-            saveTarget={saveTarget}
-            setSaveTarget={setSaveTarget}
+        {dropError && (
+          <p role="alert" className="text-sm text-destructive">
+            {dropError}
+          </p>
+        )}
+        {!!workers.error && (
+          <ErrorNotice
+            error={workers.error}
+            onRetry={() => void workers.refetch()}
           />
-        ) : (
-          <GitBrowser project={project} />
+        )}
+        {local.error && (
+          <ErrorNotice error={local.error} onRetry={local.retry} />
+        )}
+        {repositories.error && (
+          <ErrorNotice
+            error={repositories.error}
+            onRetry={() => void repositories.refetch()}
+          />
         )}
       </div>
+      <OpenFilesProvider>
+        <ProjectRepositorySettings
+          project={project}
+          localNames={sharedOnly ? [] : sources.map((item) => item.name)}
+          current={location.startsWith("local/") ? source.name : undefined}
+        >
+          <ProjectUploads.Provider
+            value={{
+              items,
+              loading: uploaded.isPending,
+              error: uploaded.error,
+              retry: () => void uploaded.refetch(),
+              selectFolder: setFolder,
+              newVersion: (entry, trigger) =>
+                setVersionTarget({ entry, trigger }),
+            }}
+          >
+            <ExplorerSources.Provider
+              value={{
+                active: location,
+                uploadAction: (
+                  <Button
+                    ref={uploadButton}
+                    variant="ghost"
+                    size="icon-sm"
+                    className="explorer-upload"
+                    aria-label="Upload files"
+                    title="Upload files"
+                    data-upload-folder={destination}
+                    onClick={() => picker.current?.click()}
+                  >
+                    <Upload />
+                  </Button>
+                ),
+                navOpen,
+                setNavOpen,
+                select: (id) => {
+                  setChoice(id);
+                  setRevealed(undefined);
+                  setFolder("");
+                  setNotice("");
+                },
+                items: [
+                  ...(sharedOnly ? [{ name: "" }] : sources).map((item) => ({
+                    kind: "repository" as const,
+                    id: `local/${item.name}`,
+                    label:
+                      item.name ||
+                      (sharedOnly ? "Project files" : "Project repository"),
+                    uploadFolder: nested ? item.name : "",
+                  })),
+                  ...remotes.map((item) => ({
+                    kind: "remote" as const,
+                    id: `remote/${item.id}`,
+                    label: `${item.repository} (${item.host})`,
+                  })),
+                ],
+              }}
+            >
+              {location.startsWith("local/") ? (
+                <RepositoryExplorer
+                  sections={sections}
+                  toggleSection={(section) =>
+                    setSections((current) => ({
+                      ...current,
+                      [section]: !current[section],
+                    }))
+                  }
+                  key={location + ":" + checkout.id + ":" + revision}
+                  initialPath={
+                    revealed && checkout.id === "main"
+                      ? uploadKey(revealed)
+                      : ""
+                  }
+                  uploadsOnly={sharedOnly}
+                  project={project}
+                  projectName={projectName}
+                  repository={source.name}
+                  nested={nested}
+                  checkout={checkout}
+                  checkouts={checkoutChoices}
+                  onCheckout={(id) => {
+                    selectTree(id);
+                    setRevealed(undefined);
+                    setFolder("");
+                  }}
+                />
+              ) : remote ? (
+                <RepositoryTree
+                  key={location}
+                  project={project}
+                  repository={remote}
+                  repositoryNames={sources.map((item) => item.name)}
+                  checkouts={local.checkouts}
+                />
+              ) : null}
+            </ExplorerSources.Provider>
+          </ProjectUploads.Provider>
+        </ProjectRepositorySettings>
+      </OpenFilesProvider>
+      {versionTarget && (
+        <NewVersionDialog
+          endpoint={`/projects/${encodeURIComponent(project)}/files`}
+          entry={versionTarget.entry}
+          onClose={() => setVersionTarget(undefined)}
+          returnFocus={() =>
+            (versionTarget.trigger.isConnected
+              ? versionTarget.trigger
+              : uploadButton.current
+            )?.focus()
+          }
+          onSave={(entry) => revealUploads([entry], `Saved ${entry.path}`)}
+        />
+      )}
+      {upload && (
+        <UploadFilesDialog
+          project={project}
+          files={upload.files}
+          folder={upload.folder}
+          returnFocus={() => uploadButton.current?.focus()}
+          onFinish={(entries) => {
+            setUpload(undefined);
+            if (entries.length)
+              revealUploads(
+                entries,
+                entries.length === 1
+                  ? `Uploaded ${entries[0].path}`
+                  : `Uploaded ${entries.length} files`,
+              );
+          }}
+        />
+      )}
     </section>
   );
 }
 
-function SavedProjectFiles({
-  project,
-  saveTarget,
-  setSaveTarget,
-}: {
-  project: string;
-  saveTarget?: SaveTarget;
-  setSaveTarget: (target?: SaveTarget) => void;
-}) {
-  const [folder, setFolder] = useState("");
-  const [after, setAfter] = useState("");
-  const [previous, setPrevious] = useState<string[]>([]);
-  const [selected, setSelected] = useState<Entry>();
-  const [saved, setSaved] = useState("");
-  const cache = useQueryClient();
-  const base = `/projects/${encodeURIComponent(project)}`;
-  const key = ["project", project, "files"] as const;
-  const browse = useQuery({
-    ...privateContentOptions,
-    queryKey: [...key, folder, after],
-    queryFn: ({ signal }) =>
-      request<Page>(
-        `${base}/files?${new URLSearchParams({ folder, after })}`,
-        undefined,
-        signal,
-      ),
-  });
-  const url = selected?.version
-    ? `/ui-api${base}/file-versions/${encodeURIComponent(selected.version)}/content`
-    : undefined;
-  const preview = useQuery({
-    ...privateContentOptions,
-    queryKey: [...key, "preview", selected?.version],
-    enabled: !!url,
-    queryFn: ({ signal }) => readTextPreview(url!, signal),
-  });
-
-  function openFolder(path: string) {
-    setFolder(path);
-    setAfter("");
-    setPrevious([]);
-    setSelected(undefined);
-  }
-
-  return (
-    <div className="file-browser-stack gap-3">
-      <p
-        role="status"
-        className="min-w-0 wrap-anywhere text-sm text-muted-foreground empty:sr-only"
-      >
-        {saved && `Saved ${saved}`}
-      </p>
-      <BrowserLayout
-        root="Saved files"
-        folder={folder}
-        items={browse.data?.items}
-        selected={selected?.name}
-        onFolder={openFolder}
-        onFile={setSelected}
-        onBack={() => setSelected(undefined)}
-        loading={browse.isPending}
-        error={browse.error}
-        retry={() => void browse.refetch()}
-        previous={
-          previous.length
-            ? () => {
-                setAfter(previous.at(-1) ?? "");
-                setPrevious(previous.slice(0, -1));
-                setSelected(undefined);
-              }
-            : undefined
-        }
-        next={
-          browse.data?.next
-            ? () => {
-                setPrevious([...previous, after]);
-                setAfter(browse.data.next);
-                setSelected(undefined);
-              }
-            : undefined
-        }
-        preview={
-          <FilePreview
-            path={selected?.path}
-            metadata={selected ? formatBytes(selected.size) : undefined}
-            url={url}
-            text={preview.data}
-            loading={preview.isFetching}
-            error={preview.error}
-            action={
-              selected?.version && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={(event) => {
-                    setSaveTarget({
-                      trigger: event.currentTarget,
-                      replace: selected,
-                    });
-                  }}
-                >
-                  <FilePlus2 aria-hidden="true" />
-                  New version
-                </Button>
-              )
-            }
-          />
-        }
-      />
-      {saveTarget && (
-        <SaveFileDialog
-          project={project}
-          endpoint={`${base}/files`}
-          folder={folder}
-          replace={saveTarget.replace}
-          onClose={() => setSaveTarget(undefined)}
-          returnFocus={() => saveTarget.trigger.focus()}
-          onSave={(entry) => {
-            setSaveTarget(undefined);
-            setSaved(entry.path);
-            const targetFolder = entry.path.split("/").slice(0, -1).join("/");
-            if (targetFolder !== folder) openFolder(targetFolder);
-            setSelected(entry);
-            void cache.invalidateQueries({ queryKey: key });
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-function SaveFileDialog({
-  project,
+function NewVersionDialog({
   endpoint,
-  folder,
-  replace,
+  entry,
   onClose,
   returnFocus,
   onSave,
 }: {
-  project: string;
   endpoint: string;
-  folder: string;
-  replace?: Entry;
+  entry: Entry;
   onClose: () => void;
   returnFocus: () => void;
   onSave: (entry: Entry) => void;
 }) {
-  const [mode, setMode] = useState<"upload" | "worker">("upload");
   const [localFile, setLocalFile] = useState<File>();
-  const [worker, setWorker] = useState("");
-  const [source, setSource] = useState("");
-  const [destination, setDestination] = useState(
-    replace?.path ?? (folder ? `${folder}/` : ""),
-  );
   const requestKey = useRequestKey();
-  const workers = useQuery({
-    ...privateContentOptions,
-    queryKey: ["project", project, "file-import-workers"],
-    queryFn: ({ signal }) => workspacesApi.list(project, signal),
-    enabled: mode === "worker",
-  });
-  const eligibleWorkers =
-    workers.data?.filter((item) => item.ready && !item.shared) ?? [];
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (file: File) => {
       const input = {
-        path: destination,
-        base_version: replace?.version,
-        ...(mode === "upload"
-          ? { content: await encodeFile(localFile!) }
-          : { worker_id: worker, source_path: source }),
+        path: entry.path,
+        base_version: entry.version,
+        content: await encodeFile(file),
       };
       return request<Entry>(endpoint, {
         ...input,
@@ -305,112 +411,25 @@ function SaveFileDialog({
         className="max-h-[90dvh] overflow-auto"
       >
         <DialogHeader>
-          <DialogTitle>
-            {replace ? "Save a new version" : "Save to project"}
-          </DialogTitle>
-          <DialogDescription>
-            {replace
-              ? replace.path
-              : "Choose a file from this device or a ready worker. Maximum size is 1 MiB."}
-          </DialogDescription>
+          <DialogTitle>Save a new version</DialogTitle>
+          <DialogDescription>{entry.path}</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            save.mutate();
+            if (localFile) save.mutate(localFile);
           }}
         >
-          <fieldset disabled={save.isPending} className="space-y-4">
-            <label className="grid gap-1.5 text-sm font-medium">
-              Source
-              <select
-                value={mode}
-                className="h-9 rounded-md border bg-background px-2"
-                onChange={(event) => {
-                  setMode(
-                    event.target.value === "worker" ? "worker" : "upload",
-                  );
-                  setLocalFile(undefined);
-                }}
-              >
-                <option value="upload">This device</option>
-                <option value="worker">Running worker</option>
-              </select>
-            </label>
-            {mode === "upload" ? (
-              <label className="grid gap-1.5 text-sm font-medium">
-                File
-                <Input
-                  type="file"
-                  required
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    setLocalFile(file);
-                    if (file && !replace)
-                      setDestination(
-                        [folder, file.name].filter(Boolean).join("/"),
-                      );
-                  }}
-                />
-              </label>
-            ) : (
-              <>
-                {workers.error && (
-                  <ErrorNotice
-                    error={workers.error}
-                    onRetry={() => void workers.refetch()}
-                  />
-                )}
-                <label className="grid gap-1.5 text-sm font-medium">
-                  Worker
-                  <select
-                    value={worker}
-                    required
-                    className="h-9 rounded-md border bg-background px-2"
-                    onChange={(event) => setWorker(event.target.value)}
-                  >
-                    <option value="">
-                      {workers.isFetching
-                        ? "Loading workers…"
-                        : "Select a worker"}
-                    </option>
-                    {eligibleWorkers.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name || item.id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {workers.isSuccess && !eligibleWorkers.length && (
-                  <p className="text-sm text-muted-foreground">
-                    There are no ready workers. You can upload from this device.
-                  </p>
-                )}
-                <label className="grid gap-1.5 text-sm font-medium">
-                  Worker file path
-                  <Input
-                    value={source}
-                    required
-                    placeholder="reports/result.txt"
-                    onChange={(event) => setSource(event.target.value)}
-                  />
-                </label>
-              </>
-            )}
-            {!replace && (
-              <label className="grid gap-1.5 text-sm font-medium">
-                Project file path
-                <Input
-                  value={destination}
-                  maxLength={512}
-                  required
-                  placeholder="reports/result.txt"
-                  onChange={(event) => setDestination(event.target.value)}
-                />
-              </label>
-            )}
-          </fieldset>
+          <label className="grid gap-1.5 text-sm font-medium">
+            File
+            <Input
+              type="file"
+              required
+              disabled={save.isPending}
+              onChange={(event) => setLocalFile(event.target.files?.[0])}
+            />
+          </label>
           {save.error && <ErrorNotice error={save.error} />}
           <DialogFooter>
             <Button
@@ -421,36 +440,12 @@ function SaveFileDialog({
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={
-                save.isPending ||
-                (mode === "upload"
-                  ? !localFile
-                  : !eligibleWorkers.some((item) => item.id === worker) ||
-                    !source)
-              }
-            >
-              {save.isPending
-                ? "Saving…"
-                : replace
-                  ? "Save new version"
-                  : "Save file"}
+            <Button type="submit" disabled={save.isPending || !localFile}>
+              {save.isPending ? "Saving…" : "Save new version"}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   );
-}
-
-async function encodeFile(file: File) {
-  if (file.size > 1_048_576)
-    throw new Error("Choose a file of 1 MiB or smaller.");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
-  }
-  return btoa(chunks.join(""));
 }

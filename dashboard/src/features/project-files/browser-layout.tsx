@@ -1,4 +1,6 @@
-import { useRef, useState, type ReactNode } from "react";
+import { decodeFilePreview, previewExcerpt } from "@/shared/file-content";
+import { ExplorerFrame } from "./explorer-frame";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowUp,
   ChevronLeft,
@@ -18,6 +20,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ErrorNotice } from "@/shared/components";
+
+const FileSource = lazy(async () => ({
+  default: (await import("@/features/work/file-code")).FileSource,
+}));
+
+const MarkdownPreview = lazy(async () => ({
+  default: (await import("@/shared/rendered-file")).MarkdownPreview,
+}));
+const SvgPreview = lazy(async () => ({
+  default: (await import("@/shared/rendered-file")).SvgPreview,
+}));
 
 export type BrowserEntry = { name: string; kind: string; size?: number };
 
@@ -49,52 +62,42 @@ export function BrowserLayout<T extends BrowserEntry>({
   next,
   preview,
   onBack,
-}: DirectoryProps<T> & { preview: ReactNode; onBack: () => void }) {
-  const lastFile = useRef<HTMLElement | null>(null);
-  const back = useRef<HTMLButtonElement>(null);
+  controls,
+  previewOpen,
+}: DirectoryProps<T> & {
+  preview: ReactNode;
+  controls?: ReactNode;
+  previewOpen?: boolean;
+  onBack: () => void;
+}) {
   return (
-    <div className="file-browser dashboard-panel" data-preview={!!selected}>
-      <DirectoryPane
-        key={folder}
-        hiddenOnMobile={!!selected}
-        {...{
-          root,
-          folder,
-          items,
-          selected,
-          onFolder,
-          onFile: (item: T) => {
-            lastFile.current = document.activeElement as HTMLElement;
-            onFile(item);
-            if (window.matchMedia("(max-width: 47.999rem)").matches)
-              requestAnimationFrame(() => back.current?.focus());
-          },
-          loading,
-          error,
-          retry,
-          previous,
-          next,
-        }}
-      />
-      <div className={cn("file-preview-pane", !selected && "max-md:hidden")}>
-        {selected && (
-          <div className="border-b px-2 py-1 md:hidden">
-            <Button
-              ref={back}
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                onBack();
-                requestAnimationFrame(() => lastFile.current?.focus());
-              }}
-            >
-              <ChevronLeft /> Back to files
-            </Button>
-          </div>
-        )}
-        {preview}
-      </div>
-    </div>
+    <ExplorerFrame
+      selected={selected}
+      previewOpen={previewOpen}
+      onBack={onBack}
+      preview={preview}
+      directory={(open) => (
+        <>
+          {controls}
+          <DirectoryPane
+            key={folder}
+            {...{
+              root,
+              folder,
+              items,
+              selected,
+              onFolder,
+              onFile: (item: T) => open(() => onFile(item)),
+              loading,
+              error,
+              retry,
+              previous,
+              next,
+            }}
+          />
+        </>
+      )}
+    />
   );
 }
 
@@ -110,8 +113,7 @@ function DirectoryPane<T extends BrowserEntry>({
   retry,
   previous,
   next,
-  hiddenOnMobile,
-}: DirectoryProps<T> & { hiddenOnMobile: boolean }) {
+}: DirectoryProps<T>) {
   const [filter, setFilter] = useState("");
   const parts = folder ? folder.split("/") : [];
   const entries = (items ?? [])
@@ -124,12 +126,7 @@ function DirectoryPane<T extends BrowserEntry>({
         a.name.localeCompare(b.name),
     );
   return (
-    <div
-      className={cn(
-        "flex min-h-0 min-w-0 flex-col md:border-r",
-        hiddenOnMobile && "max-md:hidden",
-      )}
-    >
+    <div className="flex min-w-0 flex-col">
       <nav
         aria-label="Folder path"
         className="flex min-h-12 flex-wrap items-center gap-1 border-b px-3 py-2"
@@ -323,26 +320,40 @@ function DirectoryPane<T extends BrowserEntry>({
 
 export function FilePreview({
   path,
+  sourcePicker,
+  emptyTitle = "File preview",
+  emptyHint = "Choose a file in the Explorer to open it here.",
   metadata,
   url,
-  text,
+  file,
   loading,
   error,
   action,
 }: {
   path?: string;
+  sourcePicker?: ReactNode;
+  emptyTitle?: string;
+  emptyHint?: string;
   metadata?: string;
   url?: string;
-  text?: string | null;
+  file?: { text: string | null; blob: Blob };
   loading?: boolean;
   error?: unknown;
   action?: ReactNode;
 }) {
   const [wrap, setWrap] = useState(false);
   const name = path?.split("/").at(-1);
-  const lines = text?.split("\n");
-  const previewLimit = 2000;
-  const lineCount = Math.min(lines?.length ?? 0, previewLimit);
+  const [source, setSource] = useState(false);
+  const text = file?.text;
+  const svg = /\.svg$/i.test(name ?? "");
+  const markdown = /\.(?:md|markdown)$/i.test(name ?? "");
+  const canRender =
+    !!file && (svg || (markdown && typeof text === "string" && !!text));
+  const rendered = canRender && !source;
+  const excerpt = useMemo(
+    () => (rendered && markdown && text ? previewExcerpt(text) : undefined),
+    [rendered, markdown, text],
+  );
   return (
     <section
       aria-label="File preview"
@@ -350,50 +361,61 @@ export function FilePreview({
     >
       {path ? (
         <>
-          <div className="flex min-h-12 flex-wrap items-start justify-between gap-2 border-b bg-card px-3 py-2 sm:px-4">
-            <div className="flex min-w-0 basis-full items-center gap-2.5 py-0.5 sm:flex-1">
-              <span className="grid size-8 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
-                <FileCode2 className="size-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <h3 className="truncate text-sm font-semibold" title={name}>
-                  {name}
-                </h3>
-                <p
-                  className="truncate text-xs text-muted-foreground"
-                  title={path}
-                >
-                  {path}
-                  {metadata ? ` · ${metadata}` : ""}
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {typeof text === "string" && (
+          <div className="file-pane-toolbar">
+            <h3 title={path}>
+              <FileCode2 aria-hidden="true" />
+              <span>{path}</span>
+            </h3>
+            {metadata && <small>{metadata}</small>}
+            {canRender && (
+              <div
+                role="group"
+                aria-label="File view"
+                className="flex items-center rounded-md border p-0.5"
+              >
                 <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  type="button"
-                  aria-label="Wrap lines"
-                  title="Wrap lines"
-                  aria-pressed={wrap}
-                  className={wrap ? "bg-muted" : undefined}
-                  onClick={() => setWrap(!wrap)}
+                  size="xs"
+                  variant={rendered ? "secondary" : "ghost"}
+                  aria-pressed={rendered}
+                  onClick={() => setSource(false)}
                 >
-                  <WrapText aria-hidden="true" />
+                  Preview
                 </Button>
-              )}
-              {action}
-              {url && (
-                <Button asChild variant="outline" size="sm">
-                  <a href={url} download>
-                    <Download aria-hidden="true" />
-                    Download
-                  </a>
+                <Button
+                  size="xs"
+                  variant={source ? "secondary" : "ghost"}
+                  aria-pressed={source}
+                  onClick={() => setSource(true)}
+                >
+                  Source
                 </Button>
-              )}
-            </div>
+              </div>
+            )}
+            {typeof text === "string" && !rendered && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                type="button"
+                aria-label="Wrap lines"
+                title="Wrap lines"
+                aria-pressed={wrap}
+                className={wrap ? "bg-muted" : undefined}
+                onClick={() => setWrap(!wrap)}
+              >
+                <WrapText aria-hidden="true" />
+              </Button>
+            )}
+            {action}
+            {url && (
+              <Button asChild variant="outline" size="sm">
+                <a href={url} download={name}>
+                  <Download aria-hidden="true" />
+                  Download
+                </a>
+              </Button>
+            )}
           </div>
+          {sourcePicker}
           {loading && (
             <p role="status" className="p-5 text-sm text-muted-foreground">
               Loading preview…
@@ -404,65 +426,52 @@ export function FilePreview({
               <ErrorNotice error={error} />
             </div>
           )}
-          {text === null && (
+          {!rendered && text === null && (
             <p className="p-5 text-sm text-muted-foreground">
               Download this file to open it.
             </p>
           )}
-          {text === "" && (
+          {!rendered && text === "" && (
             <p className="p-5 text-sm text-muted-foreground">
               This file is empty.
             </p>
           )}
-          {!!text && lines && (
-            <div
-              tabIndex={0}
-              aria-label="File contents"
-              className="min-h-0 flex-1 overflow-auto py-3 focus-visible:outline-2 focus-visible:outline-ring"
+          {(rendered || !!text) && (
+            <Suspense
+              fallback={
+                <p role="status" className="p-4 text-muted-foreground">
+                  Opening file…
+                </p>
+              }
             >
-              <pre className="overflow-visible rounded-none bg-transparent p-0 font-mono text-xs leading-6 [tab-size:4]">
-                {lines.slice(0, lineCount).map((line, index) => (
-                  <span
-                    key={index}
-                    className={cn(
-                      "grid grid-cols-[3.5rem_minmax(0,1fr)]",
-                      wrap ? "w-full" : "w-max min-w-full",
-                    )}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="border-r pr-3 text-right text-muted-foreground select-none"
-                    >
-                      {index + 1}
-                    </span>
-                    <span
-                      className={cn(
-                        "px-3",
-                        wrap && "whitespace-pre-wrap [overflow-wrap:anywhere]",
-                      )}
-                    >
-                      {line || "\u200b"}
-                    </span>
-                  </span>
-                ))}
-              </pre>
-            </div>
+              {rendered && svg && file ? (
+                <SvgPreview blob={file.blob} name={name!} />
+              ) : rendered ? (
+                <MarkdownPreview text={excerpt ?? ""} />
+              ) : (
+                <FileSource
+                  key={path}
+                  path={path}
+                  content={text ?? ""}
+                  wrapLines={wrap}
+                />
+              )}
+            </Suspense>
           )}
-          {lines && lines.length > previewLimit && (
+          {excerpt !== undefined && excerpt.length !== text?.length && (
             <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-              Showing the first {previewLimit.toLocaleString()} lines. Download
-              the file to read the rest.
+              This preview shows the beginning of the document. Open Source to
+              read every section.
             </p>
           )}
         </>
       ) : (
-        <div className="grid flex-1 place-content-center justify-items-center gap-2 p-6 text-center">
-          <span className="grid size-11 place-items-center rounded-xl border bg-card text-muted-foreground">
-            <FileText className="size-5" aria-hidden="true" />
+        <div className="source-placeholder">
+          <span className="checkout-emblem" aria-hidden="true">
+            <FolderOpen />
           </span>
-          <p className="text-sm text-muted-foreground">
-            Select a file to preview it.
-          </p>
+          <h3>{emptyTitle}</h3>
+          <p>{emptyHint}</p>
         </div>
       )}
     </section>
@@ -475,18 +484,12 @@ export function formatBytes(bytes: number) {
     : `${(bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KB`;
 }
 
-export async function readTextPreview(url: string, signal: AbortSignal) {
+export async function readFilePreview(url: string, signal: AbortSignal) {
   const response = await fetch(url, { signal, cache: "no-store" });
   if (response.status === 409)
     throw new Error("The branch moved. Browse the branch again to continue.");
   if (response.status === 413)
-    throw new Error("This file exceeds the 1 MiB browser limit.");
+    throw new Error("Repository files up to 16 MiB can be opened here.");
   if (!response.ok) throw new Error("The file could not be opened.");
-  const bytes = await response.arrayBuffer();
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return text.includes("\0") ? null : text;
-  } catch {
-    return null;
-  }
+  return decodeFilePreview(new Uint8Array(await response.arrayBuffer()));
 }

@@ -42,25 +42,37 @@ A **thread** keeps the messages and revisions for a piece of work. An **agent** 
 
 Use the [task board guide](issue-board.md) to import existing repository issues or organise dependent tasks.
 
-## Open a task worktree
+## Browse project repositories
 
-On a worker with project checkouts, open **Project files → Checkouts**. The browser opens the main checkout. Select a task in **Checkout** to see its working files, including edits the agent has yet to commit. The task's **Files** panel opens the same worktree.
+Create a project with a name to start with one Git repository and an initial commit. For a project with separate service repositories, choose **Add repository** for each service during project creation. Give each repository a directory name. Enter an HTTPS clone URL to start from its default branch, or leave the URL empty to start with an initial commit.
 
-Each new task starts from the current commit in the main checkout. Follow-up messages and retries use the same branch and directory. You can continue the task on another worker that mounts the same project volume. Earlier threads that started in a worker's private directory continue to use that directory.
+Open **Project files** and expand the repository in **Explorer**. Select **Main checkout** or a task in the **Worktrees** sidebar to browse its current files. Select a commit in **Commits** to open its first changed file. Choose another file in the tree to see its diff against the first parent. Open **Commit graph** beside the **Commits** heading to trace the selected worktree’s parent and merge history. Select a commit to inspect its changed files, or use **Load older commits** to extend the graph. Use **Back to graph** to return to the selected commit with the loaded history in place. Select a worktree to return to working files. Use **Collapse Explorer** to give the preview more space and **Expand Explorer** to restore the sidebar.
 
-The worker terminal opens in `/project/main`. Run `git worktree list` to find a task checkout. A project without a Git remote starts with an empty local repository. To use an existing repository, fetch the remote and check out its starting commit in the main checkout before creating tasks.
+Opening a file adds a tab. Select a tab to return to that file, or use its close button to remove it. With two or more files open, select **Compare** to read two files together. Use **Compare with file** to choose the second file. Tabs stay with their checkout, remote branch, or commit while you browse the project.
 
-Completing a task retains its branch and uncommitted edits. To bring reviewed changes into the main checkout, first commit the intended files in the task worktree. From the main checkout, run `git merge --ff-only task/WORK_ID` with the task's work item ID. If the branches have diverged, use your usual Git review and merge workflow.
+Checkout and linked repository files support reads and downloads up to 16 MiB. Markdown opens as a formatted document and SVG opens as an image. Choose **Source** to inspect the original text. Use **Previous** and **Next** to read long source files in sections. **Download** includes the complete contents.
 
-## Save a project file
+Each task starts from the current main checkout commit in **every repository**. Each repository has its own `task/WORK_ID` branch. Workers that mount the project volume can resume all of those branches and their uncommitted edits. Earlier tasks that started in a worker's private directory continue to use that directory.
 
-Open **Project files → Saved files**, then **Save to project**. Upload a file from your device or select a running, idle worker and enter the file path relative to its workspace. Enter the destination path in the project.
+The worker terminal opens in `/project/main`. With multiple repositories, change into the service directory before running `git worktree list`. Commit reviewed task changes in each affected repository and merge its task branch into the main checkout when ready.
 
-The saved version stays available after the worker stops. Select a file to preview UTF-8 text or download its saved bytes. To replace a file, select its current version and choose **New version** in the preview. If someone saves a new version first, refresh before retrying. The file size limit is 1 MiB.
+### Configure a remote
+
+Open **Repository settings** in the Explorer header and select **Git remote**. A project administrator can set its **Origin URL**. To compare the main checkout with the remote's current default branch, choose **Check remote**. Enter a branch name to compare against another branch. The result includes the remote commit, check time, and numbers of commits ahead and behind.
+
+Docker can initialize and browse local repositories on the project volume before a worker starts. An initial HTTPS clone and a live remote comparison use a project worker's approved network access. The clone URL must allow reads without interactive credentials. Kubernetes uses a project worker with the shared checkout claim mounted.
+
+## Upload a project file
+
+Open **Project files**. The **Main checkout** tree includes checkout files and project uploads. Select **Upload files** to choose files from your device, or drop them onto a repository or folder in the tree. Review the destination paths and select **Upload**. In a multi-repository project, the repository directory appears at the start of the destination path. Existing uploads without a repository directory appear under the first repository.
+
+Each path appears once. When a checkout file and an upload share a path, open it and use **File source** to switch between **Checkout** and **Project upload**. Uploads retain their own versions in project storage. Use **New version** to replace an upload, or **Download** to read its saved bytes. Each upload can be up to 1 MiB. Git history shows changes committed in the repository.
 
 ## Browse committed Git files
 
-Open **Project files → Git repositories**. A platform operator can use **Manage linked repositories** to link an existing GitHub or GitLab connection with repository read access. Select the repository, then browse its default branch or enter a branch name. Select a file to preview UTF-8 text or download files up to 1 MiB. The browser shows the commit used for the listing. If the branch moves, select **Browse branch** again.
+Open **Project files**. A platform operator can use **Repository settings** → **Linked repositories** in the Explorer header to link an existing GitHub or GitLab connection with repository read access. Open the linked repository in **Explorer**, then browse its default branch or enter a branch name. Select a file to preview UTF-8 text or download files up to 16 MiB. The browser shows the commit used for the listing. If the branch moves, select **Browse branch** again.
+
+With a remote text file open, select **Compare with checkout** and choose a local checkout to review changes at the same path.
 
 Git browsing reads from the linked forge without starting a worker. Publish worker-local edits to an authorized Git remote before browsing them here.
 

@@ -125,3 +125,157 @@ func TestConcurrentProjectWorktreeCreation(t *testing.T) {
 		t.Fatal(trees, err)
 	}
 }
+
+func TestEveryRepositoryFollowsTheTaskAcrossWorkers(t *testing.T) {
+	ctx := t.Context()
+	volume := t.TempDir()
+	repositories := []shared.ProjectRepository{{Name: "api"}, {Name: "web"}}
+	worker := func() *Manager {
+		project, err := openProject(ctx, volume)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { project.Close() })
+		return &Manager{project: project, cfg: Config{Repositories: repositories}}
+	}
+	a, b := worker(), worker()
+	main, err := a.taskCheckout(ctx, "main", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main.Close()
+	git := func(dir string, args ...string) string {
+		out, err := workspaceGit(ctx, dir, nil, 4096, args...)
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return strings.TrimSpace(string(out.Data))
+	}
+	for _, repo := range repositories {
+		dir := filepath.Join(volume, "main", repo.Name)
+		if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(repo.Name+" base\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git(dir, "add", "README.md")
+		git(dir, "-c", "user.email=test@example.org", "-c", "user.name=Tester", "commit", "-m", "Seed "+repo.Name)
+	}
+	task, err := a.taskCheckout(ctx, "work_first", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Close()
+	for _, repo := range repositories {
+		dir := filepath.Join(volume, "worktrees", "work_first", repo.Name)
+		if branch := git(dir, "branch", "--show-current"); branch != "task/work_first" {
+			t.Fatal(branch)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "README.md")); err != nil || string(b) != repo.Name+" base\n" {
+			t.Fatal(repo, b, err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, "README.md"), []byte(repo.Name+" edit"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resumed, err := b.taskCheckout(ctx, "work_first", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed.Close()
+	other, err := b.taskCheckout(ctx, "work_second", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Close()
+	for _, repo := range repositories {
+		for work, want := range map[string]string{"work_first": repo.Name + " edit", "work_second": repo.Name + " base\n"} {
+			data, err := os.ReadFile(filepath.Join(volume, "worktrees", work, repo.Name, "README.md"))
+			if err != nil || string(data) != want {
+				t.Fatal(work, repo, string(data), err)
+			}
+		}
+		q := shared.ProjectBrowseRequest{Checkout: "work_first", Action: "repository", Repositories: repositories, Query: shared.RepositoryQuery{Repository: repo.Name}}
+		read := func() shared.RepositoryView {
+			out := httptest.NewRecorder()
+			BrowseProject(volume, q, out)
+			var v shared.RepositoryView
+			if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &v) != nil {
+				t.Fatal(out.Code, out.Body.String())
+			}
+			return v
+		}
+		view := read()
+		if len(view.Commits) != 2 || view.Commits[0].Subject != "Seed "+repo.Name || len(view.Commits[0].Parents) != 1 || view.Commits[0].Parents[0] != view.Commits[1].ID || len(view.Commits[1].Parents) != 0 {
+			t.Fatal(view)
+		}
+		q.Query.Commit = view.Commits[0].ID
+		if view = read(); len(view.Paths) != 1 || view.Paths[0] != "README.md" {
+			t.Fatal(view)
+		}
+		q.Query.Path = "README.md"
+		if view = read(); !strings.Contains(view.Patch, "+"+repo.Name+" base") {
+			t.Fatal(view)
+		}
+	}
+}
+
+func TestSingleNamedRepositoryUsesCheckoutRoot(t *testing.T) {
+	ctx := t.Context()
+	repos := []shared.ProjectRepository{{Name: "api"}}
+	dir := t.TempDir()
+	project, err := openProject(ctx, dir, repos...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer project.Close()
+	worker := Manager{project: project, cfg: Config{Repositories: repos}}
+	task, err := worker.taskCheckout(ctx, "work_single", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer task.Close()
+	git, err := workspaceGit(ctx, task.Name(), nil, 128, "symbolic-ref", "--short", "HEAD")
+	if err != nil || strings.TrimSpace(string(git.Data)) != "task/work_single" {
+		t.Fatal(git, err)
+	}
+	if _, err := task.Lstat("api"); !os.IsNotExist(err) {
+		t.Fatal("unexpected nested repository", err)
+	}
+	q := shared.ProjectBrowseRequest{Checkout: "work_single", Action: "repository", Repositories: repos, Query: shared.RepositoryQuery{Repository: "api"}}
+	response := httptest.NewRecorder()
+	BrowseProject(dir, q, response)
+	if response.Code != 200 || !strings.Contains(response.Body.String(), "Initialize project") {
+		t.Fatal(response.Code, response.Body.String())
+	}
+}
+
+func TestProjectFileReviewSize(t *testing.T) {
+	dir := t.TempDir()
+	root, err := openProject(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	name := filepath.Join(dir, "main", "large.bin")
+	f, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, size := range []int64{shared.FileReviewLimit, shared.FileReviewLimit + 1} {
+		if err := f.Truncate(size); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		BrowseProject(dir, shared.ProjectBrowseRequest{Checkout: "main", Action: "inspect", Path: "large.bin"}, w)
+		if size > shared.FileReviewLimit {
+			if w.Code != http.StatusRequestEntityTooLarge {
+				t.Fatalf("oversized file: %d", w.Code)
+			}
+			continue
+		}
+		var file shared.FileHandoff
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &file) != nil || int64(len(file.Content)) != size {
+			t.Fatalf("review file at limit: status %d, bytes %d", w.Code, len(file.Content))
+		}
+	}
+}

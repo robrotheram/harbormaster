@@ -67,6 +67,26 @@ func (s *Store) ProjectFiles(ctx context.Context, project, folder, after string,
 	return files, rows.Err()
 }
 
+// ProjectFileTree lists the current version of each uploaded file in path order.
+func (s *Store) ProjectFileTree(ctx context.Context, project, after string, limit int) ([]ProjectFile, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT v.path,e.name,e.version,v.size FROM project_file_entries e
+		JOIN project_file_versions v ON v.project_id=e.project_id AND v.version=e.version
+		WHERE e.project_id=$1 AND v.path>$2 ORDER BY v.path LIMIT $3`, project, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	files := []ProjectFile{}
+	for rows.Next() {
+		f := ProjectFile{Kind: "file"}
+		if err := rows.Scan(&f.Path, &f.Name, &f.Version, &f.Size); err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	return files, rows.Err()
+}
+
 func (s *Store) ProjectFileVersion(ctx context.Context, project, version string) (ProjectFile, error) {
 	var f ProjectFile
 	f.Kind = "file"

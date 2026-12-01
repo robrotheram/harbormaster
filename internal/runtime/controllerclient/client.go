@@ -218,3 +218,11 @@ func (c *Client) EnsureProjectNamespace(ctx context.Context, project string) (st
 	}
 	return out.Namespace, nil
 }
+
+func (c *Client) BrowseProject(ctx context.Context, project string, input shared.ProjectBrowseRequest) (int, []byte, error) {
+	body, err := json.Marshal(input)
+	if err != nil {
+		return 0, nil, err
+	}
+	return c.do(ctx, "POST", "/v1/projects/"+project+"/checkout", body)
+}

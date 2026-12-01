@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -35,7 +36,7 @@ func TestProjectRenamePreservesIdentityAndRequiresOperator(t *testing.T) {
 	}
 	stored, err := s.Store.Project(context.Background(), p.ID)
 	p.Name = "Renamed"
-	if err != nil || stored != p {
+	if err != nil || !reflect.DeepEqual(stored, p) {
 		t.Fatal("rename changed project identity or namespace", stored, err)
 	}
 	if w := request(t, s, "POST", "/v1/projects/missing/rename", `{"name":"Missing"}`); w.Code != 404 {

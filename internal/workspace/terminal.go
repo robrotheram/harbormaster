@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"agent-workbench/internal/workspace/setup"
+	"context"
 	"net/http"
 	"os"
 	"os/exec"
@@ -87,6 +88,16 @@ func (m *Manager) createTerminal(w http.ResponseWriter, r *http.Request) {
 	if !shared.ValidID(in.ID) || !terminalSize(in.Cols, in.Rows) || in.Input != "" || in.Offset != 0 {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
+	}
+	if m.project != nil && len(m.cfg.Repositories) > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), gitSnapshotTimeout)
+		tree, err := m.taskCheckout(ctx, "main", false)
+		cancel()
+		if err != nil {
+			shared.Error(w, 503, "WORKTREE_UNAVAILABLE")
+			return
+		}
+		tree.Close()
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

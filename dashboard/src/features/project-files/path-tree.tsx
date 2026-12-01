@@ -1,0 +1,294 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type KeyboardEvent,
+} from "react";
+import {
+  Braces,
+  ChevronRight,
+  File,
+  FileCode2,
+  FileText,
+  Folder,
+  FolderOpen,
+  Search,
+  X,
+} from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { ErrorNotice } from "@/shared/components";
+import type { TreeUpload } from "./project-uploads";
+import { ExplorerFrame } from "./explorer-frame";
+
+type Node = {
+  name: string;
+  path: string;
+  uploaded: boolean;
+  children: Map<string, Node>;
+};
+function fileIcon(name: string) {
+  if (/\.(?:json|ya?ml|toml|css)$/i.test(name)) return Braces;
+  if (/\.(?:[cm]?[jt]sx?|go|html?|py|rs|sh)$/i.test(name)) return FileCode2;
+  if (/\.(?:txt|md|rst)$/i.test(name)) return FileText;
+  return File;
+}
+
+function navigateRows(event: KeyboardEvent<HTMLUListElement>) {
+  const row = (event.target as HTMLElement).closest("button");
+  if (!row) return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+  const index = buttons.indexOf(row);
+  let target: HTMLButtonElement | undefined;
+  switch (event.key) {
+    case "ArrowDown":
+      target = buttons[index + 1];
+      break;
+    case "ArrowUp":
+      target = buttons[index - 1];
+      break;
+    case "Home":
+      target = buttons[0];
+      break;
+    case "End":
+      target = buttons.at(-1);
+      break;
+    case "ArrowRight":
+      if (row.ariaExpanded === "false") row.click();
+      else if (row.ariaExpanded === "true") target = buttons[index + 1];
+      break;
+    case "ArrowLeft":
+      if (row.ariaExpanded === "true") row.click();
+      else
+        target =
+          row.closest("ul")?.closest("li")?.querySelector("button") ??
+          undefined;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  target?.focus();
+}
+
+export function PathBrowser({
+  paths,
+  selected,
+  previewOpen,
+  onFile,
+  onBack,
+  preview,
+  navigation,
+  heading,
+  loading,
+  error,
+  retry,
+  uploads,
+  uploadPrefix,
+  previewUploadFolder,
+  onFolder,
+}: {
+  paths?: string[];
+  selected: string;
+  previewOpen?: boolean;
+  onFile: (path: string) => void;
+  onBack: () => void;
+  preview: ReactNode;
+  navigation: ReactNode;
+  heading?: string;
+  loading: boolean;
+  error: unknown;
+  retry: () => void;
+  uploads?: TreeUpload[];
+  uploadPrefix?: string;
+  previewUploadFolder?: string;
+  onFolder?: (folder: string) => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [foldedMatches, setFoldedMatches] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const parts = selected.split("/");
+    if (parts.length < 2) return;
+    const folders: string[] = [];
+    while (parts.length > 1) {
+      parts.pop();
+      folders.push(parts.join("/"));
+    }
+    setExpanded((current) => new Set([...current, ...folders]));
+  }, [selected]);
+  const filterInput = useRef<HTMLInputElement>(null);
+  const query = filter.trim().toLocaleLowerCase();
+  const tree = useMemo(() => {
+    const root = new Map<string, Node>();
+    function insert(path: string, uploaded: boolean) {
+      if (query && !path.toLocaleLowerCase().includes(query)) return;
+      let level = root;
+      const parts = path.split("/");
+      let prefix = "";
+      for (const [index, name] of parts.entries()) {
+        prefix = prefix ? prefix + "/" + name : name;
+        const leaf = index === parts.length - 1;
+        const key = leaf ? "file:" + name : "folder:" + name;
+        let node = level.get(key);
+        if (!node) {
+          node = {
+            name,
+            path: prefix,
+            uploaded: leaf && uploaded,
+            children: new Map(),
+          };
+          level.set(key, node);
+        }
+        level = node.children;
+      }
+    }
+    for (const path of paths ?? []) insert(path, false);
+    for (const file of uploads ?? []) insert(file.path, true);
+    return root;
+  }, [paths, uploads, query]);
+  function rows(
+    nodes: Map<string, Node>,
+    open: (action: () => void) => void,
+    depth = 0,
+  ): ReactNode {
+    return Array.from(nodes.values())
+      .sort(
+        (a, b) =>
+          Number(!!b.children.size) - Number(!!a.children.size) ||
+          a.name.localeCompare(b.name),
+      )
+      .map((node) => {
+        const folder = !!node.children.size,
+          show = query
+            ? !foldedMatches.has(node.path)
+            : expanded.has(node.path);
+        const fullPath = (uploadPrefix ?? "") + node.path;
+        const parent = fullPath.split("/").slice(0, -1).join("/");
+        const Icon = folder
+          ? show
+            ? FolderOpen
+            : Folder
+          : fileIcon(node.name);
+        return (
+          <li key={(folder ? "folder:" : "file:") + node.path}>
+            <button
+              type="button"
+              className="explorer-file"
+              style={{ paddingInlineStart: 8 + depth * 12 }}
+              data-upload-folder={
+                uploadPrefix === undefined
+                  ? undefined
+                  : folder
+                    ? fullPath
+                    : parent
+              }
+              aria-current={
+                !folder && selected === node.path ? "page" : undefined
+              }
+              aria-expanded={folder ? show : undefined}
+              title={node.path}
+              onClick={() => {
+                if (!folder) {
+                  open(() => onFile(node.path));
+                  return;
+                }
+                if (uploadPrefix !== undefined)
+                  onFolder?.(show ? parent : fullPath);
+                const toggle = query ? setFoldedMatches : setExpanded;
+                toggle((old) => {
+                  const next = new Set(old);
+                  if (next.has(node.path)) next.delete(node.path);
+                  else next.add(node.path);
+                  return next;
+                });
+              }}
+            >
+              {folder && (
+                <ChevronRight
+                  className={show ? "tree-chevron rotate-90" : "tree-chevron"}
+                />
+              )}
+              <Icon
+                className={folder ? "tree-folder" : "tree-document ml-4"}
+                data-code={Icon === FileCode2 || Icon === Braces || undefined}
+              />
+              <span className="truncate">{node.name}</span>
+              {node.uploaded && (
+                <small className="ml-auto text-xs text-muted-foreground">
+                  Upload
+                </small>
+              )}
+            </button>
+            {folder && show && <ul>{rows(node.children, open, depth + 1)}</ul>}
+          </li>
+        );
+      });
+  }
+  return (
+    <ExplorerFrame
+      selected={selected}
+      previewOpen={previewOpen}
+      previewUploadFolder={previewUploadFolder}
+      onBack={onBack}
+      navigation={navigation}
+      preview={preview}
+      directory={(open) => (
+        <div
+          className="explorer-directory"
+          data-upload-folder={uploadPrefix?.replace(/\/$/, "")}
+        >
+          {heading && (
+            <p className="tree-context" title={heading}>
+              {heading}
+            </p>
+          )}
+          {(!!paths?.length || !!uploads?.length) && (
+            <div className="tree-filter">
+              <Search aria-hidden="true" className="filter-icon" />
+              <Input
+                ref={filterInput}
+                aria-label="Filter repository files"
+                placeholder="Filter files"
+                className="h-8 pr-8 pl-8 text-xs"
+                value={filter}
+                onChange={(e) => {
+                  setFoldedMatches(new Set());
+                  setFilter(e.target.value);
+                }}
+              />
+              {filter && (
+                <button
+                  type="button"
+                  aria-label="Clear filter"
+                  onClick={() => {
+                    setFilter("");
+                    filterInput.current?.focus();
+                  }}
+                >
+                  <X />
+                </button>
+              )}
+            </div>
+          )}
+          {loading && (
+            <p role="status" className="px-4 text-sm">
+              Loading files…
+            </p>
+          )}
+          {!!error && <ErrorNotice error={error} onRetry={retry} />}
+          {!loading && !error && !tree.size && (
+            <p className="px-4 text-xs text-muted-foreground">
+              {query ? "No matching files." : "No files here yet."}
+            </p>
+          )}
+          <ul aria-label="Folder contents" onKeyDown={navigateRows}>
+            {rows(tree, open)}
+          </ul>
+        </div>
+      )}
+    />
+  );
+}

@@ -8,12 +8,28 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http/httptest"
 	"os"
 	"os/signal"
 	"syscall"
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "project-browse" {
+		var input shared.ProjectBrowseRequest
+		if json.Unmarshal([]byte(os.Args[2]), &input) != nil || !input.Valid() {
+			os.Exit(2)
+		}
+		output := httptest.NewRecorder()
+		workspace.BrowseProject("/project", input, output)
+		if err := json.NewEncoder(os.Stdout).Encode(struct {
+			Status int             `json:"status"`
+			Body   json.RawMessage `json:"body"`
+		}{output.Code, output.Body.Bytes()}); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if code, handled := workspace.CommandSupervisor(os.Args[1:]); handled {
 		os.Exit(code)
 	}
@@ -29,7 +45,14 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	m, e := workspace.New(workspace.Config{ProjectDir: os.Getenv("PROJECT_FILES_DIR"), HermesMCPTransport: nativeagent.MCPTransport(shared.Env("HERMES_MCP_TRANSPORT", "")), HermesMatrix: matrix, HermesModel: shared.Env("HERMES_MODEL", ""), ConnectionMode: shared.Env("WORKSPACE_CONNECTION_MODE", ""), EgressURL: shared.Env("EGRESS_URL", ""), ProjectID: shared.Env("PROJECT_ID", "default"), HomeID: shared.Env("AGENT_HOME_ID", ""), AgentKind: shared.Env("AGENT_KIND", ""), Name: shared.Env("WORKSPACE_NAME", ""), Console: shared.Env("WORKSPACE_T3", "false") == "true", Branch: shared.Env("WORKSPACE_BRANCH", ""), DefaultProvider: shared.Env("WORKSPACE_AGENT", ""), CodexModel: shared.Env("CODEX_MODEL", ""), ClaudeModel: shared.Env("CLAUDE_MODEL", ""), ID: shared.Env("WORKSPACE_ID", "local"), DataDir: shared.Env("DATA_DIR", "/data"), Token: token, InferenceURL: shared.Env("INFERENCE_URL", "http://inference-gateway:8080"), BrokerURL: shared.Env("BROKER_URL", "http://credential-broker:8080"), Model: shared.Env("INFERENCE_MODEL", "fixture"), MonitorProcesses: shared.Env("MONITOR_PROCESSES", "true") == "true"})
+	var repositories []shared.ProjectRepository
+	if raw := os.Getenv("PROJECT_REPOSITORIES"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &repositories); err != nil || !shared.ValidProjectRepositories(repositories) {
+			slog.Error("invalid project repositories")
+			os.Exit(1)
+		}
+	}
+	m, e := workspace.New(workspace.Config{Repositories: repositories, ProjectDir: os.Getenv("PROJECT_FILES_DIR"), HermesMCPTransport: nativeagent.MCPTransport(shared.Env("HERMES_MCP_TRANSPORT", "")), HermesMatrix: matrix, HermesModel: shared.Env("HERMES_MODEL", ""), ConnectionMode: shared.Env("WORKSPACE_CONNECTION_MODE", ""), EgressURL: shared.Env("EGRESS_URL", ""), ProjectID: shared.Env("PROJECT_ID", "default"), HomeID: shared.Env("AGENT_HOME_ID", ""), AgentKind: shared.Env("AGENT_KIND", ""), Name: shared.Env("WORKSPACE_NAME", ""), Console: shared.Env("WORKSPACE_T3", "false") == "true", Branch: shared.Env("WORKSPACE_BRANCH", ""), DefaultProvider: shared.Env("WORKSPACE_AGENT", ""), CodexModel: shared.Env("CODEX_MODEL", ""), ClaudeModel: shared.Env("CLAUDE_MODEL", ""), ID: shared.Env("WORKSPACE_ID", "local"), DataDir: shared.Env("DATA_DIR", "/data"), Token: token, InferenceURL: shared.Env("INFERENCE_URL", "http://inference-gateway:8080"), BrokerURL: shared.Env("BROKER_URL", "http://credential-broker:8080"), Model: shared.Env("INFERENCE_MODEL", "fixture"), MonitorProcesses: shared.Env("MONITOR_PROCESSES", "true") == "true"})
 	if e != nil {
 		if errors.Is(e, workspace.ErrPreReleaseSchema) {
 			slog.Error(workspace.ErrPreReleaseSchema.Error())

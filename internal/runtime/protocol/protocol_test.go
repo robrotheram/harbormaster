@@ -1,6 +1,10 @@
 package protocol
 
-import "testing"
+import (
+	"testing"
+
+	"agent-workbench/internal/shared"
+)
 
 func TestQueriesAreScopedToTheirWorkspaceOperation(t *testing.T) {
 	for _, tt := range []struct {
@@ -52,6 +56,14 @@ func TestFactoryAgentPathsAndResponseBounds(t *testing.T) {
 		if AgentResponseLimit(path) != 32<<20 {
 			t.Fatal("artifact limit", path)
 		}
+	}
+	for _, path := range []string{"/v1/files/inspect", "/v1/workspaces/ws_one/agent/v1/worktrees/main/files/inspect", "/v1/projects/prj_one/checkout"} {
+		if AgentResponseLimit(path) != shared.FileReviewWireLimit {
+			t.Fatal("file inspection response budget", path)
+		}
+	}
+	if AgentResponseLimit("/v1/files/read") != 2<<20 {
+		t.Fatal("file handoff response budget widened")
 	}
 	if AgentResponseLimit("/v1/tasks/task_one/result") != 2<<20 {
 		t.Fatal("ordinary response budget widened")

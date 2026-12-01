@@ -73,7 +73,7 @@ func TestProjectFilesAfterWorkerStop(t *testing.T) {
 	if w := request(t, s, "POST", endpoint, string(input)); w.Code != 200 {
 		t.Fatalf("accepted retry: %d %s", w.Code, w.Body)
 	}
-	for _, url := range []string{path, endpoint} {
+	for _, url := range []string{path, endpoint, endpoint + "?view=tree"} {
 		req := httptest.NewRequest("GET", url, nil)
 		req.Header.Set("Authorization", "Bearer project-token")
 		w := httptest.NewRecorder()
@@ -120,6 +120,17 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 	if w := request(t, s, "GET", "/v1/projects/default/file-versions/"+first.Version+"/content", ""); w.Code != 200 || w.Body.String() != "hello" {
 		t.Fatalf("historical read: %d %s", w.Code, w.Body)
 	}
+	save("summaries/b.txt", "key-seven", "", 201)
+	w := request(t, s, "GET", endpoint+"?view=tree", "")
+	var tree struct{ Items []store.ProjectFile }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &tree) != nil || len(tree.Items) != 2 || tree.Items[0].Version != second.Version || tree.Items[1].Path != "summaries/b.txt" {
+		t.Fatalf("current file tree: %d %s", w.Code, w.Body)
+	}
+	w = request(t, s, "GET", endpoint+"?view=tree&after=reports%2Fa.txt", "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &tree) != nil || len(tree.Items) != 1 || tree.Items[0].Path != "summaries/b.txt" {
+		t.Fatalf("tree cursor: %d %s", w.Code, w.Body)
+	}
+
 }
 
 func TestRustFSProjectFileRoundTrip(t *testing.T) {

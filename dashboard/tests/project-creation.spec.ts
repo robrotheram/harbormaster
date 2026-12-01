@@ -246,3 +246,45 @@ test("project dialogs remain readable with doubled text at phone width", async (
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test("create a project with an empty repository and an HTTPS repository", async ({
+  page,
+}) => {
+  await fixture(page);
+  let payload: unknown;
+  await page.route("**/ui-api/projects", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    payload = route.request().postDataJSON();
+    return route.fulfill({
+      status: 201,
+      json: {
+        id: "prj_new",
+        name: "Services",
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    });
+  });
+  await page.getByRole("button", { name: "New project", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Create project" });
+  await dialog.getByLabel("Project name").fill("Services");
+  await dialog.getByRole("button", { name: "Add repository" }).click();
+  await dialog.getByLabel("Repository name").fill("api");
+  await dialog.getByRole("button", { name: "Add repository" }).click();
+  await dialog.getByLabel("Repository name").nth(1).fill("web");
+  await dialog
+    .getByLabel("HTTPS clone URL (optional)")
+    .nth(1)
+    .fill("https://example.org/team/web.git");
+  await dialog
+    .getByRole("button", { name: "Create project", exact: true })
+    .click();
+  await expect
+    .poll(() => payload)
+    .toMatchObject({
+      name: "Services",
+      repositories: [
+        { name: "api", remote: "" },
+        { name: "web", remote: "https://example.org/team/web.git" },
+      ],
+    });
+});

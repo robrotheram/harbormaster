@@ -17,7 +17,7 @@ func (k *Kubernetes) Handler() http.Handler {
 		Start: k.startWorkspace, Stop: k.stopWorkspace, ForceStop: k.forceStopWorkspace, Inspect: k.inspectWorkspace,
 		BindNetworkPolicy: protocol.BindNetworkPolicy(k.applyWorkspaceNetwork), Reconcile: k.reconcileWorkspaceNetwork,
 		Capabilities: k.capabilities, Proxy: k.proxy, Agent: protocol.BufferedAgent(k.proxyAgent), UploadDataset: k.uploadDataset,
-		StartBodyLimit: 2048, AgentNoStore: true,
+		StartBodyLimit: 32768, AgentNoStore: true,
 	})
 }
 

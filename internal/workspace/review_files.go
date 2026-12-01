@@ -82,16 +82,16 @@ func (m *Manager) inspectReviewFile(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 404, "FILE_UNAVAILABLE")
 		return
 	}
-	if info.Size() > shared.HandoffLimit {
+	if info.Size() > shared.FileReviewLimit {
 		shared.Error(w, 413, "WORKSPACE_FILE_TOO_LARGE")
 		return
 	}
-	content, err := io.ReadAll(io.LimitReader(f, shared.HandoffLimit+1))
+	content, err := io.ReadAll(io.LimitReader(f, shared.FileReviewLimit+1))
 	if err != nil {
 		shared.Error(w, 503, "FILE_UNAVAILABLE")
 		return
 	}
-	if len(content) > shared.HandoffLimit {
+	if len(content) > shared.FileReviewLimit {
 		shared.Error(w, 413, "WORKSPACE_FILE_TOO_LARGE")
 		return
 	}

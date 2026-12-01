@@ -59,12 +59,19 @@ func (s *Server) listProjectFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	folder, after := q.Get("folder"), q.Get("after")
-	if (folder != "" && !validProjectFilePath(folder)) || (after != "" && (!validProjectFilePath(after) || strings.Contains(after, "/"))) {
+	tree := q.Get("view") == "tree"
+	if (tree && folder != "") || (folder != "" && !validProjectFilePath(folder)) || (after != "" && (!validProjectFilePath(after) || (!tree && strings.Contains(after, "/")))) {
 		shared.Error(w, 400, "INVALID_PROJECT_FILE")
 		return
 	}
 	const limit = 100
-	files, err := s.Store.ProjectFiles(r.Context(), r.PathValue("id"), folder, after, limit+1)
+	var files []store.ProjectFile
+	var err error
+	if tree {
+		files, err = s.Store.ProjectFileTree(r.Context(), r.PathValue("id"), after, limit+1)
+	} else {
+		files, err = s.Store.ProjectFiles(r.Context(), r.PathValue("id"), folder, after, limit+1)
+	}
 	if err != nil {
 		projectFileError(w, err)
 		return
@@ -73,6 +80,9 @@ func (s *Server) listProjectFiles(w http.ResponseWriter, r *http.Request) {
 	if len(files) > limit {
 		files = files[:limit]
 		next = files[limit-1].Name
+		if tree {
+			next = files[limit-1].Path
+		}
 	}
 	shared.JSON(w, 200, map[string]any{"items": files, "next": next})
 }

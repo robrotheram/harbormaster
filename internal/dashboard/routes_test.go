@@ -247,3 +247,29 @@ func TestUIRouteBodyBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectGraphQueryIngress(t *testing.T) {
+	const path = "/projects/project_one/checkouts/main/repository"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1"+path || r.URL.RawQuery != "view=graph" {
+			t.Errorf("unexpected upstream URL %s", r.URL)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "private-operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for query, status := range map[string]int{"view=graph": 204, "view=other": 400, "view=graph&view=graph": 400} {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:8080/ui-api"+path+"?"+query, strings.NewReader("{}"))
+		r.Header.Set("Origin", "http://127.0.0.1:8080")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Workbench-Request", "1")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Errorf("%s: status %d, want %d", query, w.Code, status)
+		}
+	}
+}

@@ -41,7 +41,7 @@ func AllowedAgentPath(method, path string) bool {
 				return false
 			}
 			tail := strings.Join(partsFactory[3:], "/")
-			return method == "GET" && tail == "files" || method == "POST" && (tail == "files/inspect" || partsFactory[2] != "main" && (tail == "files/write-report" || tail == "artifacts"))
+			return method == "GET" && tail == "files" || method == "POST" && (tail == "repository" || tail == "files/inspect" || partsFactory[2] != "main" && (tail == "files/write-report" || tail == "artifacts"))
 		case "terminals":
 			return method == "POST" && (len(partsFactory) == 2 || len(partsFactory) == 4 && shared.ValidID(partsFactory[2]) && (partsFactory[3] == "exchange" || partsFactory[3] == "close"))
 		case "coordination":
@@ -177,6 +177,11 @@ func AgentResponseLimit(path string) int64 {
 		return shared.AnalysisResponseLimit
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if path == "/v1/files/inspect" ||
+		len(parts) == 5 && parts[0] == "v1" && parts[1] == "worktrees" && shared.ValidID(parts[2]) && parts[3] == "files" && parts[4] == "inspect" ||
+		len(parts) == 4 && parts[0] == "v1" && parts[1] == "projects" && shared.ValidID(parts[2]) && parts[3] == "checkout" {
+		return shared.FileReviewWireLimit
+	}
 	if len(parts) == 4 && parts[0] == "v1" && parts[1] == "services" && shared.ValidID(parts[2]) && parts[3] == "fetch" {
 		return 3 << 20
 	}

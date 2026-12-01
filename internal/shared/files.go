@@ -7,6 +7,10 @@ import (
 )
 
 const HandoffLimit = 1 << 20
+const FileReviewLimit = 16 << 20
+
+// FileReviewWireLimit includes the base64 JSON envelope and provider line breaks.
+const FileReviewWireLimit = FileReviewLimit * 3 / 2
 const ReportLimit = 256 << 10
 
 type ReportWrite struct {

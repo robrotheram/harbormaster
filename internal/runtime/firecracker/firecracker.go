@@ -883,6 +883,9 @@ func (f *Firecracker) lockWorkspace(id string) func() {
 }
 
 func (f *Firecracker) start(ctx context.Context, id string, spec protocol.WorkspaceSpec) (shared.Observation, *protocol.ControllerError) {
+	if len(spec.Repositories) > 0 {
+		return shared.Observation{}, protocol.Failure(400, "UNSUPPORTED_WORKSPACE_SPEC")
+	}
 	defer f.lockWorkspace(id)()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

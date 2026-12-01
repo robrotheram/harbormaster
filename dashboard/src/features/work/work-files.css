@@ -127,6 +127,10 @@
   border-bottom: 1px solid var(--border);
 }
 
+.file-code-tools:empty {
+  display: none;
+}
+
 .file-inspector-heading h3 {
   flex: 1;
   min-width: 0;

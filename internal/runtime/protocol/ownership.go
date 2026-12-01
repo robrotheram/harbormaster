@@ -22,7 +22,7 @@ func NormalizeSpec(spec WorkspaceSpec) (WorkspaceSpec, error) {
 	if spec.ConnectionMode != "" && spec.ConnectionMode != "blocked" && spec.ConnectionMode != "allowlist" && spec.ConnectionMode != "open" {
 		return spec, errors.New("unsupported connection mode")
 	}
-	if !shared.ValidID(spec.ProjectID) || !shared.ValidID(spec.HomeID) || spec.TemplateID != DevelopmentTemplate || !shared.ValidAgentKind(spec.AgentKind) {
+	if !shared.ValidProjectRepositories(spec.Repositories) || !shared.ValidID(spec.ProjectID) || !shared.ValidID(spec.HomeID) || spec.TemplateID != DevelopmentTemplate || !shared.ValidAgentKind(spec.AgentKind) {
 		return spec, errors.New("unsupported workspace specification")
 	}
 	return spec, nil

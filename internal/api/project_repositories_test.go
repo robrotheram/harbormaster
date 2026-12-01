@@ -1,6 +1,7 @@
 package api
 
 import (
+	"agent-workbench/internal/shared"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -89,5 +90,24 @@ func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
 	}
 	if got := humanRequest(t, s, member, "GET", path, ""); got.Code != 404 {
 		t.Fatalf("unlink did not revoke access: %d", got.Code)
+	}
+}
+
+func TestProjectCreationRecordsAllRepositorySeeds(t *testing.T) {
+	s, _ := setup(t)
+	body := `{"name":"Services","idempotency_key":"repo-seed","repositories":[{"name":"api"},{"name":"web","remote":"https://example.org/team/web.git"}]}`
+	first := request(t, s, "POST", "/v1/projects", body)
+	var project shared.Project
+	if first.Code != 201 || json.Unmarshal(first.Body.Bytes(), &project) != nil || len(project.Repositories) != 2 {
+		t.Fatal(first.Code, first.Body.String())
+	}
+	for _, tc := range []struct {
+		body string
+		code int
+	}{{body, 200}, {strings.Replace(body, "web", "ui", 1), 409}, {strings.Replace(body, "web", "API", 1), 400}, {strings.Replace(body, "https://example", "file://example", 1), 400}} {
+		got := request(t, s, "POST", "/v1/projects", tc.body)
+		if got.Code != tc.code {
+			t.Fatal(got.Code, got.Body.String())
+		}
 	}
 }

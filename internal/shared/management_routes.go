@@ -28,6 +28,7 @@ type managementRoute struct {
 // not proxy the route or the API does not enforce a body limit at decode time.
 // Patterns with API limits use the ServeMux parameter names.
 var managementRoutes = []managementRoute{
+	{http.MethodPost, "/v1/projects/{id}/checkouts/{checkout}/repository", 4096, 4096, noSharedHuman},
 	{http.MethodGet, "/v1/projects/{id}/checkouts/{checkout}/files", 1024, 0, noSharedHuman},
 	{http.MethodPost, "/v1/projects/{id}/checkouts/{checkout}/files", 2048, 2048, noSharedHuman},
 	{http.MethodGet, "/v1/projects/{id}/repositories", 1024, 0, sharedHumanTrimmedID},
@@ -93,7 +94,7 @@ var managementRoutes = []managementRoute{
 	{http.MethodPost, "/v1/connection-profiles/{id}", 32768, 32768, noSharedHuman},
 	{http.MethodPost, "/v1/connection-profiles/{id}/delete", 32768, 4096, noSharedHuman},
 	{http.MethodGet, "/v1/projects", 4096, 0, sharedHumanAnyExact},
-	{http.MethodPost, "/v1/projects", 4096, 1024, noSharedHuman},
+	{http.MethodPost, "/v1/projects", 32768, 32768, noSharedHuman},
 	{http.MethodGet, "/v1/projects/{id}/audit-history", 4096, 0, noSharedHuman},
 	{http.MethodGet, "/v1/projects/{id}/capabilities", 4096, 0, sharedHumanAnyTrimmed},
 	{http.MethodGet, "/v1/projects/{id}/members", 4096, 0, sharedHumanAnyTrimmed},

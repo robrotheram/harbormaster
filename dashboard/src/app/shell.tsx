@@ -691,7 +691,14 @@ function ProjectView({
   if (section === "settings") return <ProjectSettings project={project} />;
   if (section === "work") return <Work project={project} />;
   if (section === "files")
-    return <ProjectFiles key={project.id} project={project.id} />;
+    return (
+      <ProjectFiles
+        key={project.id}
+        project={project.id}
+        repositories={project.repositories}
+        projectName={project.name || project.id}
+      />
+    );
   if (section === "assistant") return <ProjectCompanion project={project} />;
   return <Workspaces project={project} />;
 }
@@ -703,13 +710,27 @@ function CreateProject({
   onClose: () => void;
   onCreated: (project: Project) => void;
 }) {
+  const [repositories, setRepositories] = useState<
+    { name: string; remote: string }[]
+  >([]);
   const [name, setName] = useState(""),
     key = useRequestKey(),
     queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: () => {
-      const payload = { name: name.trim() };
-      return projectsApi.create(payload.name, key(payload));
+      const payload = {
+        name: name.trim(),
+        repositories: repositories.map((r) => ({
+          name: r.name.trim(),
+          remote: r.remote.trim(),
+        })),
+      };
+      return projectsApi.create(
+        payload.name,
+        key(payload),
+        false,
+        payload.repositories,
+      );
     },
     onSuccess: async (project) => {
       await queryClient.invalidateQueries({ queryKey: keys.projects });
@@ -751,6 +772,71 @@ function CreateProject({
             }}
           />
         </label>
+        <fieldset className="grid gap-3" disabled={mutation.isPending}>
+          <legend className="text-sm font-medium">Git repositories</legend>
+          {!repositories.length && (
+            <p className="form-note">
+              Start with an empty Git repository, or add named repositories for
+              your project. Each task gets a worktree in every repository.
+            </p>
+          )}
+          {repositories.map((repo, index) => (
+            <div className="grid gap-2 rounded border p-3" key={index}>
+              <label>
+                Repository name
+                <Input
+                  required
+                  pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,62}"
+                  maxLength={63}
+                  placeholder="api"
+                  value={repo.name}
+                  onChange={(e) =>
+                    setRepositories(
+                      repositories.map((r, i) =>
+                        i === index ? { ...r, name: e.target.value } : r,
+                      ),
+                    )
+                  }
+                />
+              </label>
+              <label>
+                HTTPS clone URL (optional)
+                <Input
+                  type="url"
+                  placeholder="https://github.com/team/api.git"
+                  value={repo.remote}
+                  onChange={(e) =>
+                    setRepositories(
+                      repositories.map((r, i) =>
+                        i === index ? { ...r, remote: e.target.value } : r,
+                      ),
+                    )
+                  }
+                />
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  setRepositories(repositories.filter((_, i) => i !== index))
+                }
+              >
+                Remove repository
+              </Button>
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={repositories.length >= 16}
+            onClick={() =>
+              setRepositories([...repositories, { name: "", remote: "" }])
+            }
+          >
+            Add repository
+          </Button>
+        </fieldset>
         {mutation.isError && <ErrorNotice error={mutation.error} />}
         <div className="form-actions">
           <Button

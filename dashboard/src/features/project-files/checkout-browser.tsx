@@ -1,92 +1,336 @@
-import { useEffect, useState } from "react";
+import { FileEditor, type useFileTabs } from "./file-tabs";
+import { PathBrowser } from "./path-tree";
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  ArrowUpRight,
+  BookMarked,
+  FileText,
+  GitBranch,
+  GitCommitHorizontal,
+} from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { boardOptions } from "@/features/delivery/board-api";
 import { workOptions } from "@/features/work/api";
 import { request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
-import {
-  BrowserLayout,
-  type BrowserEntry,
-  FilePreview,
-} from "./browser-layout";
+import { ProjectUploads, UploadedPreview, uploadKey } from "./project-uploads";
+import { decodeBase64File } from "@/shared/file-content";
+import { FilePreview } from "./browser-layout";
 
-export function CheckoutBrowser({ project }: { project: string }) {
-  const work = useQuery(workOptions(project));
-  const board = useQuery(boardOptions(project));
-  const [checkout, select] = useState("main");
-  return (
-    <>
-      <label className="flex items-center gap-3 text-sm">
-        Checkout
-        <select
-          className="min-w-0 max-w-full rounded border bg-background p-2"
-          value={checkout}
-          onChange={(e) => select(e.target.value)}
-        >
-          <option value="main">Main checkout</option>
-          {work.data
-            ?.filter((item) => item.file_space === "worktree")
-            .map((item) => (
-              <option key={item.id} value={item.id}>
-                {board.data?.items.find((card) => card.id === item.id)?.title ||
-                  item.id}
-              </option>
-            ))}
-        </select>
-      </label>
-      <CheckoutFiles key={checkout} project={project} checkout={checkout} />
-    </>
-  );
+export type Checkout = { id: string; label: string };
+
+export function useCheckouts(project: string, enabled: boolean) {
+  const work = useQuery({ ...workOptions(project), enabled });
+  const board = useQuery({ ...boardOptions(project), enabled });
+  const checkouts: Checkout[] = enabled
+    ? [{ id: "main", label: "Main checkout" }]
+    : [];
+  for (const item of work.data ?? []) {
+    if (enabled && item.file_space === "worktree") {
+      checkouts.push({
+        id: item.id,
+        label:
+          board.data?.items.find((card) => card.id === item.id)?.title ||
+          item.id,
+      });
+    }
+  }
+  return { checkouts, error: work.error, retry: () => void work.refetch() };
 }
 
-function CheckoutFiles({
+export function CheckoutFiles({
   project,
   checkout,
+  label,
+  navigation,
+  projectName,
+  graph,
+  closeGraph,
+  tabs,
+  onSelectFile,
+  latestCommit,
+  onLatestCommit,
+  repository = "",
+  nested = false,
+  uploadsOnly = false,
 }: {
   project: string;
   checkout: string;
+  label: string;
+  navigation: ReactNode;
+  projectName: string;
+  tabs: ReturnType<typeof useFileTabs>;
+  onSelectFile: () => void;
+  graph?: ReactNode;
+  closeGraph: () => void;
+  latestCommit?: { id: string; subject: string };
+  onLatestCommit: () => void;
+  repository?: string;
+  nested?: boolean;
+  uploadsOnly?: boolean;
 }) {
-  const [folder, setFolder] = useState("");
-  const [path, select] = useState("");
-  const endpoint = `/projects/${encodeURIComponent(project)}/checkouts/${encodeURIComponent(checkout)}/files`;
+  const uploads = useContext(ProjectUploads)!;
+  const treeUploads = checkout === "main" ? uploads.items : undefined;
+  const path = tabs.active;
+  const uploaded = treeUploads?.find((file) => uploadKey(file.entry) === path);
+  const repoPrefix = nested ? repository + "/" : "";
+  const endpoint = checkoutEndpoint(project, checkout);
   const key = ["project", project, "checkout", checkout];
   const listing = useQuery({
     ...privateContentOptions,
-    queryKey: key,
+    enabled: !uploadsOnly,
+    queryKey: [...key, "listing", repository],
     queryFn: ({ signal }) =>
       request<{ paths: string[]; truncated?: boolean }>(
-        endpoint,
-        undefined,
+        repository ? endpoint.replace(/files$/, "repository") : endpoint,
+        repository ? { repository, files: true } : undefined,
         signal,
       ),
   });
-  const file = useQuery({
-    ...privateContentOptions,
-    queryKey: [...key, path],
-    enabled: !!path,
-    queryFn: async ({ signal }) => {
-      const result = await request<{ content?: string }>(
-        endpoint,
-        { path },
-        signal,
+  const selectedPath = uploaded?.path ?? path;
+  const checkoutPaths = useMemo(
+    () => new Set(listing.data?.paths),
+    [listing.data],
+  );
+  const overviewPaths = useMemo(
+    () => [
+      ...new Set([
+        ...checkoutPaths,
+        ...(treeUploads ?? []).map((item) => item.path),
+      ]),
+    ],
+    [checkoutPaths, treeUploads],
+  );
+  function select(id: string, inSecondPane = false) {
+    const upload = treeUploads?.find((item) => uploadKey(item.entry) === id);
+    tabs.open(
+      {
+        id,
+        path: upload?.path ?? id,
+        detail: upload ? "Upload" : label,
+      },
+      inSecondPane,
+    );
+    onSelectFile();
+  }
+  useEffect(() => {
+    if (path && checkout === "main") {
+      const fullPath = path.startsWith("\0")
+        ? path.slice(1)
+        : repoPrefix + path;
+      uploads.selectFolder(fullPath.split("/").slice(0, -1).join("/"));
+    }
+  }, [path, checkout, repoPrefix, uploads.selectFolder]);
+  function openFile(name: string) {
+    const item = treeUploads?.find((item) => item.path === name);
+    select(checkoutPaths.has(name) || !item ? name : uploadKey(item.entry));
+  }
+  function renderFile(path: string) {
+    const uploaded = treeUploads?.find(
+      (item) => uploadKey(item.entry) === path,
+    );
+    if (path.startsWith("\0") && !uploaded)
+      return (
+        <p role="status" className="p-3 text-sm">
+          {uploads.loading ? "Loading upload…" : "This upload is unavailable."}
+        </p>
       );
-      const bytes = Uint8Array.from(atob(result.content ?? ""), (ch) =>
-        ch.charCodeAt(0),
-      );
-      let text: string | null = null;
-      if (!bytes.includes(0)) {
-        try {
-          text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-        } catch {
-          /* Binary file */
-        }
+    const selectedPath = uploaded?.path ?? path;
+    const copies =
+      treeUploads?.filter((item) => item.path === selectedPath) ?? [];
+    const hasCheckout = checkoutPaths.has(selectedPath);
+    const sourcePicker =
+      copies.length + Number(hasCheckout) > 1 ? (
+        <label className="flex items-center gap-2 border-b px-4 py-1.5 text-xs">
+          File source
+          <select
+            className="rounded border bg-background px-2 py-1"
+            value={path}
+            onChange={(e) => select(e.target.value, path === tabs.beside)}
+          >
+            {hasCheckout && <option value={selectedPath}>Checkout</option>}
+            {copies.map((item) => (
+              <option key={item.entry.path} value={uploadKey(item.entry)}>
+                {copies.length === 1
+                  ? "Project upload"
+                  : "Upload · " + item.entry.path}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : undefined;
+    return uploaded ? (
+      <UploadedPreview
+        sourcePicker={sourcePicker}
+        project={project}
+        entry={uploaded.entry}
+        onVersion={uploads.newVersion}
+      />
+    ) : (
+      <CheckoutPreview
+        project={project}
+        checkout={checkout}
+        path={path}
+        repoPath={repoPrefix + path}
+        sourcePicker={sourcePicker}
+      />
+    );
+  }
+  return (
+    <PathBrowser
+      previewUploadFolder={
+        checkout === "main" && !graph
+          ? (uploaded?.entry.path ?? repoPrefix + path)
+              .split("/")
+              .slice(0, -1)
+              .join("/")
+          : undefined
       }
-      return {
-        text,
-        blob: new Blob([bytes], { type: "application/octet-stream" }),
-      };
-    },
-  });
+      heading={checkout === "main" ? undefined : label}
+      uploads={treeUploads}
+      uploadPrefix={checkout === "main" ? repoPrefix : undefined}
+      onFolder={uploads.selectFolder}
+      paths={listing.data?.paths}
+      selected={selectedPath}
+      previewOpen={!!graph || !!path}
+      onFile={openFile}
+      navigation={navigation}
+      onBack={() => {
+        tabs.deactivate();
+        closeGraph();
+      }}
+      loading={
+        (!uploadsOnly && listing.isPending) ||
+        (checkout === "main" && uploads.loading)
+      }
+      error={listing.error || (checkout === "main" && uploads.error)}
+      retry={() => {
+        if (!uploadsOnly) void listing.refetch();
+        if (checkout === "main") uploads.retry();
+      }}
+      preview={
+        <FileEditor
+          tabs={tabs}
+          onSelect={(file) => select(file.id)}
+          render={(file) => renderFile(file.id)}
+          fallback={
+            graph ?? (
+              <section
+                className="checkout-overview"
+                aria-label="Repository overview"
+              >
+                <div className="editor-caption">
+                  <BookMarked />
+                  {uploadsOnly
+                    ? "Project files"
+                    : repository || "Project repository"}
+                  <span>/</span>Overview
+                </div>
+                <div className="checkout-cover">
+                  <div className="checkout-identity">
+                    <span className="checkout-emblem" aria-hidden="true">
+                      <BookMarked />
+                    </span>
+                    <h2>{repository || projectName}</h2>
+                    <p>
+                      <GitBranch />
+                      {uploadsOnly ? "Project uploads" : label}
+                      {listing.data || uploadsOnly || treeUploads?.length ? (
+                        <span className="file-total">
+                          {overviewPaths.length.toLocaleString()}
+                          {listing.data?.truncated && "+"}{" "}
+                          {overviewPaths.length === 1 ? "file" : "files"}
+                        </span>
+                      ) : null}
+                    </p>
+                  </div>
+                  <div className="overview-body">
+                    {(!uploadsOnly && listing.isPending) ||
+                    (checkout === "main" && uploads.loading) ? (
+                      <p role="status">Reading files…</p>
+                    ) : listing.isError ? (
+                      <p>
+                        The file list could not be loaded. Retry in the
+                        Explorer.
+                      </p>
+                    ) : overviewPaths.length ? (
+                      <>
+                        <h3>Open a file</h3>
+                        {overviewPaths.slice(0, 4).map((item) => (
+                          <button
+                            key={item}
+                            className="overview-link"
+                            onClick={() => openFile(item)}
+                          >
+                            <FileText />
+                            <span className="truncate" title={item}>
+                              {item}
+                            </span>
+                            <ArrowUpRight />
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <>
+                        <h3>
+                          {uploadsOnly
+                            ? "No project files yet"
+                            : "This checkout is empty"}
+                        </h3>
+                        <p>
+                          {checkout === "main"
+                            ? "Use Upload files to add a project file."
+                            : "Files created in this worktree will appear here."}
+                        </p>
+                      </>
+                    )}
+                    {latestCommit && (
+                      <div className="overview-revision">
+                        <h3>Latest commit</h3>
+                        <button
+                          className="overview-link"
+                          onClick={onLatestCommit}
+                        >
+                          <GitCommitHorizontal />
+                          <span className="truncate">
+                            {latestCommit.subject}
+                          </span>
+                          <code>{latestCommit.id.slice(0, 8)}</code>
+                          <ArrowUpRight />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )
+          }
+        />
+      }
+    />
+  );
+}
+
+function CheckoutPreview({
+  project,
+  checkout,
+  path,
+  repoPath,
+  sourcePicker,
+}: {
+  project: string;
+  checkout: string;
+  path: string;
+  repoPath: string;
+  sourcePicker?: ReactNode;
+}) {
+  const file = useCheckoutFile(project, checkout, repoPath);
   const [download, setDownload] = useState<{ path: string; url: string }>();
   useEffect(() => {
     if (!file.data) return;
@@ -94,44 +338,38 @@ function CheckoutFiles({
     setDownload({ path, url });
     return () => URL.revokeObjectURL(url);
   }, [file.data, path]);
-  const entries = new Map<string, BrowserEntry>();
-  const prefix = folder ? folder + "/" : "";
-  for (const p of listing.data?.paths ?? []) {
-    if (!p.startsWith(prefix)) continue;
-    const [name, ...parts] = p.slice(prefix.length).split("/");
-    entries.set(name, { name, kind: parts.length ? "folder" : "file" });
-  }
   return (
-    <>
-      {listing.data?.truncated && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Showing the first 1,000 files.
-        </p>
-      )}
-      <BrowserLayout
-        root={checkout === "main" ? "Main checkout" : `task/${checkout}`}
-        folder={folder}
-        items={listing.data ? [...entries.values()] : undefined}
-        selected={path.split("/").at(-1)}
-        onFolder={(f) => {
-          setFolder(f);
-          select("");
-        }}
-        onFile={(entry) => select(prefix + entry.name)}
-        onBack={() => select("")}
-        loading={listing.isPending}
-        error={listing.error}
-        retry={() => void listing.refetch()}
-        preview={
-          <FilePreview
-            path={path}
-            text={file.data?.text}
-            loading={!!path && file.isPending}
-            error={file.error}
-            url={download?.path === path ? download.url : undefined}
-          />
-        }
-      />
-    </>
+    <FilePreview
+      path={path}
+      file={file.data}
+      sourcePicker={sourcePicker}
+      loading={file.isPending}
+      error={file.error}
+      url={download?.path === path ? download.url : undefined}
+    />
   );
+}
+
+function checkoutEndpoint(project: string, checkout: string) {
+  return `/projects/${encodeURIComponent(project)}/checkouts/${encodeURIComponent(checkout)}/files`;
+}
+
+export function useCheckoutFile(
+  project: string,
+  checkout: string,
+  path: string,
+) {
+  return useQuery({
+    ...privateContentOptions,
+    queryKey: ["project", project, "checkout", checkout, path],
+    enabled: !!path,
+    queryFn: async ({ signal }) => {
+      const result = await request<{ content?: string }>(
+        checkoutEndpoint(project, checkout),
+        { path },
+        signal,
+      );
+      return decodeBase64File(result.content ?? "");
+    },
+  });
 }

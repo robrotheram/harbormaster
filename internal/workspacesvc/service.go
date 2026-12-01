@@ -15,6 +15,7 @@ import (
 )
 
 type Repository interface {
+	Project(context.Context, string) (shared.Project, error)
 	Workspaces(context.Context) ([]shared.Workspace, error)
 	Save(context.Context, shared.Workspace) error
 	ConnectionProfile(context.Context, string) (shared.ConnectionProfile, error)
@@ -258,7 +259,15 @@ func (s *Service) reserve(ctx context.Context, w *shared.Workspace) error {
 	return s.Store.Save(ctx, *w)
 }
 func (s *Service) startReserved(ctx context.Context, w *shared.Workspace, hermesModel string, hermesMatrix *shared.HermesMatrix, updateImage bool) error {
+	project, err := s.Store.Project(ctx, w.ProjectID)
+	if err != nil {
+		w.State = "ERROR"
+		w.Ready = false
+		s.report("lifecycle", *w, s.Store.Save(ctx, *w))
+		return err
+	}
 	_, e := s.Runtime.StartConfigured(ctx, w.ID, protocol.WorkspaceSpec{
+		Repositories:   project.Repositories,
 		UpdateImage:    updateImage,
 		Resources:      &protocol.ResourceLimits{CPUCores: w.CPULimit, MemoryBytes: w.MemoryLimitBytes},
 		HermesMatrix:   hermesMatrix,

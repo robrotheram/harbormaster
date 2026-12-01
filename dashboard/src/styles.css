@@ -541,19 +541,12 @@
   .page-help p {
     @apply mt-2 max-w-prose leading-5;
   }
-  .factory-main:has(.project-files-page) {
-    @apply flex flex-none flex-col overflow-auto;
-    height: calc(100dvh - var(--factory-header-height));
-  }
-  .project-files-page,
-  .file-browser-stack {
-    @apply flex min-w-0 flex-1 flex-col;
+  .project-files-status:not(:empty) {
+    @apply max-h-[35dvh] shrink-0 space-y-1 overflow-auto border-b px-3 py-2;
   }
   .file-browser {
-    @apply grid flex-1 overflow-hidden md:grid-cols-[clamp(15rem,28%,24rem)_minmax(0,1fr)];
+    @apply grid min-h-0 flex-1 overflow-hidden bg-background md:grid-cols-[17rem_minmax(0,1fr)];
     grid-template-rows: minmax(0, 1fr);
-    min-height: 16rem;
-    contain: size;
   }
   .file-preview-pane {
     @apply flex min-h-0 min-w-0 flex-col;
@@ -2568,6 +2561,12 @@
   font-weight: 600;
   margin: 18px 0 10px;
 }
+.file-markdown h1 {
+  @apply mb-4 text-2xl font-semibold tracking-tight;
+}
+.file-markdown h2 {
+  @apply mt-6 text-lg font-semibold;
+}
 .message-markdown table {
   display: block;
   max-width: 100%;
@@ -2847,28 +2846,28 @@
   }
 }
 
-/* Work owns the viewport; threads and messages scroll within their own panes. */
-.factory-body:has(.work-page) {
+/* Workspace threads and project files scroll within their own panes. */
+.factory-body:has(.work-page, .project-files-page) {
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
 }
-.factory-main:has(.work-page) {
+.factory-main:has(.work-page, .project-files-page) {
   display: flex;
   flex-direction: column;
   min-height: 0;
   max-width: none;
   padding: 0;
 }
-.work-page {
-  --thread-rail-width: 256px;
+.work-page,
+.project-files-page {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
 }
-.factory-main:has(.work-page) > .project-list-status {
+.factory-main:has(.work-page, .project-files-page) > .project-list-status {
   flex: none;
   max-height: 40dvh;
   overflow: auto;
@@ -2878,7 +2877,7 @@
 }
 .work-page .conversation-workbench {
   display: grid;
-  grid-template-columns: var(--thread-rail-width) minmax(0, 1fr);
+  grid-template-columns: var(--thread-rail-width, 256px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   flex: 1;
@@ -5634,4 +5633,479 @@
 .activity-review-feedback {
   white-space: pre-wrap;
   font-size: 0.8125rem;
+}
+
+@layer components {
+  .explorer-sidebar {
+    @apply flex min-h-0 min-w-0 flex-col md:border-r;
+    background: var(--navigation-surface);
+  }
+  .explorer-heading {
+    @apply flex h-12 shrink-0 items-center justify-between gap-1 border-b px-2;
+  }
+  .explorer-heading-controls {
+    @apply flex flex-1 min-w-0 items-center gap-1.5;
+  }
+  .file-browser[data-nav-open="false"] {
+    grid-template-columns: 3rem minmax(0, 1fr);
+  }
+  .file-browser[data-nav-open="false"] .explorer-heading {
+    @apply h-auto flex-col px-0 py-2;
+  }
+  .file-browser[data-nav-open="false"] .explorer-upload {
+    @apply size-8 p-0;
+  }
+  .explorer-heading [aria-pressed="true"] {
+    @apply bg-sidebar-accent text-sidebar-accent-foreground;
+  }
+  @media (width < 48rem) {
+    .file-browser[data-preview="true"] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .file-browser[data-preview="true"] .explorer-heading {
+      @apply h-11 flex-row px-2 py-0;
+    }
+    .file-browser[data-preview="true"] .explorer-upload {
+      @apply h-8 w-auto px-2.5;
+    }
+  }
+  .explorer-heading h2 {
+    flex: 1;
+    @apply flex items-center gap-2 text-sm font-semibold;
+  }
+  .explorer-heading h2 svg {
+    @apply size-4;
+    color: var(--sidebar-primary);
+  }
+  .explorer-heading button {
+    color: var(--muted-foreground);
+  }
+  .explorer-scroll {
+    @apply min-h-0 flex-1 overflow-y-auto;
+    scrollbar-gutter: stable;
+  }
+  .explorer-scroll:has(.explorer-history):not([hidden]) {
+    @apply flex flex-col;
+    scrollbar-gutter: auto;
+  }
+  .explorer-scroll:has(.explorer-history) .explorer-roots {
+    @apply min-h-0 overflow-y-auto;
+  }
+  .explorer-scroll:has(.explorer-history)
+    .explorer-roots:has(.explorer-source[aria-expanded="true"]) {
+    flex: 1;
+  }
+  .explorer-roots {
+    @apply grid content-start gap-1 px-2.5 py-1.5;
+  }
+  .explorer-source,
+  .explorer-file,
+  .worktree-row,
+  .commit-row,
+  .overview-link {
+    @apply w-full text-left focus-visible:outline-2 focus-visible:-outline-offset-2;
+    outline-color: var(--sidebar-primary);
+  }
+  .explorer-source {
+    @apply flex min-h-9 items-center gap-2 rounded-md px-2 text-[13px] font-semibold;
+  }
+  .explorer-source:hover,
+  .explorer-file:hover,
+  .worktree-row:hover,
+  .commit-row:hover,
+  .overview-link:hover {
+    background: var(--muted);
+  }
+  .explorer-source[aria-current],
+  .explorer-file[aria-current],
+  .commit-row[aria-current] {
+    background: var(--sidebar-accent);
+  }
+  .source-glyph {
+    @apply grid size-4 shrink-0 place-items-center;
+    color: var(--sidebar-primary);
+  }
+  .source-glyph[data-kind="remote"] {
+    color: var(--foreground);
+  }
+  .source-glyph svg {
+    @apply size-[17px];
+  }
+  .source-disclosure {
+    @apply size-3 shrink-0;
+    color: var(--muted-foreground);
+  }
+  .explorer-directory {
+    @apply mb-1 ml-2 border-l py-1;
+    border-color: var(--border);
+  }
+  .tree-context,
+  .explorer-note {
+    @apply px-3 py-1 text-xs text-muted-foreground;
+  }
+  .tree-context {
+    @apply truncate font-medium;
+    color: var(--muted-foreground);
+  }
+  .tree-filter {
+    @apply sticky top-0 z-1 mx-2 mt-1 mb-1.5;
+    background: var(--navigation-surface);
+  }
+  .tree-filter input {
+    @apply rounded-md shadow-none;
+    background: var(--background);
+    border-color: var(--border);
+  }
+  .filter-icon {
+    @apply pointer-events-none absolute top-2 left-2.5 size-3.5;
+    color: var(--muted-foreground);
+  }
+  .tree-filter button {
+    @apply absolute top-0 right-0 grid size-8 place-items-center;
+  }
+  .tree-filter button svg {
+    @apply size-3.5;
+  }
+  .explorer-file {
+    @apply flex min-h-7 items-center gap-1.5 rounded-sm pr-2 text-[13px];
+  }
+  .explorer-file svg {
+    @apply size-3.5 shrink-0;
+  }
+  .explorer-file .tree-chevron {
+    @apply size-2.5;
+    color: var(--muted-foreground);
+  }
+  .tree-folder {
+    color: var(--sidebar-primary);
+  }
+  .tree-document {
+    color: var(--muted-foreground);
+  }
+  .tree-document[data-code] {
+    color: var(--foreground);
+  }
+  .explorer-history {
+    @apply shrink-0 overflow-y-auto border-t px-2 pb-1;
+    scrollbar-width: thin;
+    max-height: 60%;
+  }
+  .explorer-section + .explorer-section {
+    @apply border-t border-border;
+  }
+  .explorer-section-header {
+    @apply flex min-h-9 items-center gap-1;
+  }
+  .explorer-disclosure {
+    @apply flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded px-2 text-left text-[13px] font-semibold hover:bg-muted focus-visible:-outline-offset-2;
+  }
+  .explorer-disclosure svg {
+    @apply size-4 shrink-0 text-muted-foreground;
+  }
+  .explorer-disclosure .section-chevron {
+    @apply size-3;
+  }
+  .explorer-disclosure[aria-expanded="true"] .section-chevron {
+    transform: rotate(90deg);
+  }
+  .section-count {
+    @apply text-[11px] font-normal tabular-nums;
+    color: var(--muted-foreground);
+  }
+  .explorer-worktrees,
+  .commit-stream {
+    @apply max-h-56 overflow-auto;
+  }
+  .commit-stream {
+    max-height: min(23dvh, 14rem);
+  }
+  .explorer-roots:not(:has(.explorer-source[aria-expanded="true"]))
+    + .explorer-history {
+    @apply flex min-h-0 max-h-none flex-1 flex-col;
+
+    .explorer-section:has(.commit-stream),
+    .explorer-section-body:has(> .commit-stream):not([hidden]) {
+      @apply flex min-h-0 flex-1 flex-col;
+    }
+    .explorer-section-header {
+      @apply shrink-0;
+    }
+    .commit-stream {
+      @apply min-h-0 max-h-none;
+    }
+    .commit-stream:not(:empty) {
+      @apply flex-1;
+    }
+  }
+  .worktree-row {
+    @apply flex min-h-8 items-center gap-3 rounded pl-5 pr-2 text-[13px];
+  }
+  .worktree-node {
+    @apply size-2 shrink-0 rounded-full border;
+    color: var(--muted-foreground);
+  }
+  .worktree-row[aria-current] .worktree-node {
+    background: var(--foreground);
+    border-color: var(--foreground);
+  }
+  .worktree-row[aria-current] {
+    @apply font-medium;
+  }
+  .commit-row {
+    @apply relative grid items-center gap-x-3 gap-y-0.5 rounded py-2 pr-2 pl-5 text-[13px];
+    grid-template-columns: 0.5rem minmax(0, 1fr);
+  }
+  .commit-row[aria-current] {
+    box-shadow: inset 2px 0 var(--sidebar-primary);
+  }
+  .commit-row[aria-current] .commit-node {
+    border-color: var(--sidebar-primary);
+    background: var(--sidebar-primary);
+  }
+  .commit-node {
+    @apply relative z-[1] size-2 rounded-full border-2;
+    background: var(--sidebar);
+    border-color: var(--muted-foreground);
+  }
+  .commit-byline {
+    @apply col-start-2 flex min-w-0 items-center gap-2 text-[11px];
+    color: var(--muted-foreground);
+  }
+  .commit-byline code,
+  .overview-link code,
+  .commit-header code {
+    @apply shrink-0 bg-transparent p-0 text-[11px];
+    color: var(--muted-foreground);
+  }
+  .file-preview-pane,
+  .checkout-overview {
+    background: var(--background);
+  }
+  .checkout-overview {
+    @apply flex min-h-0 flex-1 flex-col overflow-auto;
+  }
+  .editor-caption,
+  .diff-path {
+    @apply flex min-h-12 shrink-0 items-center gap-2 border-b px-4 text-xs font-medium;
+    color: var(--muted-foreground);
+    border-color: var(--border);
+  }
+  .editor-caption span {
+    opacity: 0.65;
+  }
+  .editor-caption svg,
+  .diff-path svg {
+    @apply size-3.5 shrink-0;
+  }
+  .checkout-cover {
+    width: min(100%, 40rem);
+    margin-inline: auto;
+    padding: clamp(1rem, 3vh, 2rem) clamp(1rem, 3vw, 2rem);
+  }
+  .checkout-identity {
+    @apply relative border-b pb-4;
+    border-color: var(--border);
+  }
+  .checkout-emblem {
+    @apply relative isolate mb-4 grid size-14 place-items-center;
+    color: var(--sidebar-primary);
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--sidebar-primary) 45%, transparent) 0.8px,
+      transparent 1px
+    );
+    background-size: 6px 6px;
+  }
+  .checkout-emblem svg {
+    @apply size-8;
+    fill: var(--background);
+    stroke-width: 1.55;
+  }
+  .checkout-identity h2 {
+    @apply break-words text-2xl font-semibold tracking-tight;
+  }
+  .checkout-identity p,
+  .commit-header p {
+    @apply mt-2 flex flex-wrap items-center gap-2 text-xs;
+    color: var(--muted-foreground);
+  }
+  .checkout-identity p svg {
+    @apply size-3.5;
+    color: var(--foreground);
+  }
+  .file-total {
+    @apply ml-1 border-l pl-3;
+    border-color: var(--border);
+  }
+  .overview-body {
+    @apply pt-5;
+  }
+  .overview-body h3 {
+    @apply mb-2 text-sm font-semibold;
+  }
+  .overview-body p {
+    @apply max-w-sm text-sm leading-relaxed;
+    color: var(--muted-foreground);
+  }
+  .overview-revision {
+    @apply mt-6;
+  }
+  .overview-link {
+    @apply flex min-h-10 items-center gap-2.5 rounded px-1.5 text-sm;
+  }
+  .overview-link svg {
+    @apply size-4 shrink-0;
+    color: var(--muted-foreground);
+  }
+  .overview-link span {
+    @apply min-w-0 flex-1;
+  }
+  .overview-link svg:last-child {
+    @apply size-3.5;
+  }
+  .file-tab-bar {
+    @apply flex min-h-10 min-w-0 shrink-0 items-center gap-1 border-b bg-muted/40 pr-1;
+  }
+  .file-tab-strip {
+    @apply flex min-w-0 flex-1 self-stretch overflow-x-auto overscroll-x-contain;
+    scrollbar-width: thin;
+  }
+  .open-file-tab {
+    @apply flex shrink-0 items-center border-r pr-1 text-muted-foreground;
+  }
+  .open-file-tab[data-active="true"] {
+    @apply bg-background text-foreground;
+    box-shadow: inset 0 2px var(--sidebar-primary);
+  }
+  .open-file-tab > button:first-child {
+    @apply flex h-full min-w-0 items-center gap-2 pl-3 pr-1 text-[13px] focus-visible:-outline-offset-2;
+  }
+  .open-file-tab span {
+    @apply max-w-48 truncate;
+  }
+  .open-file-tab svg {
+    @apply size-3.5 shrink-0;
+  }
+  .tab-close {
+    @apply grid size-6 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground;
+  }
+  .file-editor-panes {
+    @apply grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden;
+  }
+  .file-editor-panes[data-split="true"] {
+    @apply grid-rows-2 gap-px bg-border md:grid-cols-2 md:grid-rows-1;
+  }
+  .file-editor-pane {
+    @apply flex min-h-0 min-w-0 flex-col overflow-auto bg-background;
+  }
+  .file-editor-pane[hidden] {
+    display: none;
+  }
+  .compare-file-picker {
+    @apply flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground;
+  }
+  .compare-file-picker select {
+    @apply max-w-28 min-w-0 truncate rounded border bg-background p-1 text-foreground;
+  }
+  .file-tab-bar [aria-pressed="true"] {
+    @apply bg-sidebar-accent text-sidebar-accent-foreground;
+  }
+  .file-pane-toolbar {
+    @apply flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b bg-background px-2 py-1;
+  }
+  .file-pane-toolbar h3 {
+    @apply mr-auto flex min-w-16 flex-1 items-center gap-2 text-xs text-muted-foreground;
+  }
+  .file-pane-toolbar h3 svg {
+    @apply size-3.5 shrink-0;
+  }
+  .file-pane-toolbar h3 span {
+    @apply truncate;
+  }
+  .file-pane-toolbar small {
+    @apply mr-2 text-xs text-muted-foreground;
+  }
+  .commit-header {
+    @apply flex shrink-0 items-center gap-3 border-b px-3 py-2;
+    border-color: var(--border);
+  }
+  .commit-header-icon {
+    @apply grid size-10 shrink-0 place-items-center rounded-md;
+    background: var(--sidebar);
+    color: var(--muted-foreground);
+  }
+  .commit-header h2 {
+    @apply break-words text-base font-semibold;
+  }
+  .commit-header p {
+    @apply mt-1;
+  }
+  .diff-path {
+    @apply min-h-9 break-all;
+  }
+  .source-placeholder {
+    @apply m-auto grid max-w-sm justify-items-center px-6 text-center;
+  }
+  .source-placeholder h3 {
+    @apply mb-2 text-xl font-semibold tracking-tight;
+  }
+  .source-placeholder p {
+    @apply text-sm leading-relaxed;
+    color: var(--muted-foreground);
+  }
+  .project-files-page [data-upload-hover] {
+    outline: 2px dashed var(--sidebar-primary);
+    outline-offset: -3px;
+    background-color: var(--sidebar-accent);
+  }
+  .upload-dialog {
+    @apply max-h-[90dvh] overflow-auto rounded-lg;
+  }
+  .upload-item-title {
+    @apply flex min-w-0 items-center gap-2 text-sm;
+  }
+  .upload-item-title svg {
+    @apply size-4 shrink-0;
+  }
+  .upload-list {
+    @apply mb-5 max-h-[45dvh] overflow-y-auto;
+  }
+  .upload-list li {
+    @apply grid gap-2 border-b px-1 py-3;
+  }
+  .upload-item-title span {
+    @apply flex-1 truncate;
+  }
+  .upload-item-title small,
+  .upload-progress {
+    @apply text-xs text-muted-foreground;
+  }
+  .upload-item-title button {
+    @apply grid size-7 place-items-center rounded hover:bg-muted;
+  }
+  .upload-progress {
+    @apply mr-auto self-center;
+  }
+}
+
+@layer components {
+  .file-markdown {
+    @apply mx-auto w-full max-w-[80ch] px-5 py-5 text-sm leading-7 sm:px-8;
+  }
+  .file-svg {
+    @apply h-full max-h-[65dvh] w-full max-w-3xl rounded-md border object-contain p-4;
+    background-color: #f8fafc;
+    background-image: repeating-conic-gradient(
+      #e8eaec 0% 25%,
+      transparent 0% 50%
+    );
+    background-size: 16px 16px;
+  }
+  .commit-graph-row[aria-current] {
+    @apply bg-sidebar-accent text-sidebar-accent-foreground;
+    box-shadow: inset 2px 0 var(--sidebar-primary);
+  }
+  .commit-graph-row {
+    @apply relative flex h-12 w-full items-center gap-3 border-b px-3 text-left text-sm hover:bg-muted focus-visible:-outline-offset-2;
+  }
 }

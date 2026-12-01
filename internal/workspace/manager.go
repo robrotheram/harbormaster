@@ -29,6 +29,7 @@ import (
 )
 
 type Config struct {
+	Repositories       []shared.ProjectRepository
 	ProjectDir         string
 	HermesMCPTransport nativeagent.MCPTransport
 
@@ -177,7 +178,7 @@ func New(cfg Config) (*Manager, error) {
 	}
 	if cfg.ProjectDir != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), gitSnapshotTimeout)
-		m.project, e = openProject(ctx, cfg.ProjectDir)
+		m.project, e = openProject(ctx, cfg.ProjectDir, cfg.Repositories...)
 		cancel()
 		if e != nil {
 			if m.egressProxy != nil {
@@ -327,6 +328,13 @@ func (m *Manager) execute(ctx context.Context, id, instruction, provider, model,
 			defer root.Close()
 			ctx = context.WithValue(ctx, checkoutKey{}, checkout{workID, root})
 			guidance := fmt.Sprintf("Work in the current task checkout. Private instructions and screenshots referenced under work-requests/ are in %s/work-requests/.", m.root.Name())
+			if len(m.cfg.Repositories) > 1 {
+				names := make([]string, 0, len(m.cfg.Repositories))
+				for _, repo := range m.cfg.Repositories {
+					names = append(names, repo.Name)
+				}
+				guidance += " Each of these directories is a separate Git repository with its own task branch: " + strings.Join(names, ", ") + ". Run Git commands in the repository you are changing."
+			}
 			if provider == "" {
 				guidance += " Use their original work-requests/ paths with read_file."
 			}
@@ -613,6 +621,7 @@ func (m *Manager) Handler() http.Handler {
 	api.HandleFunc("POST /v1/files/read", m.handoff)
 	api.HandleFunc("POST /v1/files/write-new", m.handoff)
 	api.HandleFunc("POST /v1/files/write-report", m.writeReport)
+	api.HandleFunc("POST /v1/worktrees/{work}/repository", m.repositoryView)
 	api.HandleFunc("GET /v1/worktrees/{work}/files", m.checkoutHandler(m.listReviewFiles))
 	api.HandleFunc("POST /v1/worktrees/{work}/files/inspect", m.checkoutHandler(m.inspectReviewFile))
 	api.HandleFunc("POST /v1/worktrees/{work}/files/write-report", m.checkoutHandler(m.writeReport))
