@@ -1,5 +1,6 @@
 import {
   useState,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -10,6 +11,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   ChevronRight,
   ChevronsLeftRight,
   GitBranch,
@@ -24,7 +26,7 @@ import { ErrorNotice } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { request } from "@/shared/http";
 import { CheckoutFiles, type Checkout } from "./checkout-browser";
-import { CompactExplorerAction } from "./explorer-frame";
+import { CompactExplorerAction, ExplorerSources } from "./explorer-frame";
 import { FileEditor, useFileTabs } from "./file-tabs";
 import { PathBrowser } from "./path-tree";
 
@@ -135,6 +137,7 @@ export function RepositoryExplorer({
   toggleSection: (section: "worktrees" | "commits") => void;
   uploadsOnly: boolean;
 }) {
+  const { setNavOpen } = useContext(ExplorerSources)!;
   const tabs = useFileTabs(
     JSON.stringify(["checkout", checkout.id, repository]),
   );
@@ -337,6 +340,12 @@ export function RepositoryExplorer({
           repository={repository}
           commit={commit}
           openGraph={openGraph}
+          showFiles={() => {
+            tabs.deactivate();
+            setGraph(false);
+            setCommit(undefined);
+            setNavOpen(true);
+          }}
           navigation={navigation}
         />
       ) : (
@@ -382,6 +391,7 @@ function CommitFiles({
   commit,
   navigation,
   openGraph,
+  showFiles,
 }: {
   project: string;
   checkout: string;
@@ -389,6 +399,7 @@ function CommitFiles({
   commit: Commit;
   navigation: ReactNode;
   openGraph: () => void;
+  showFiles: () => void;
 }) {
   const tabs = useFileTabs(
     JSON.stringify(["commit", checkout, repository, commit.id]),
@@ -403,13 +414,25 @@ function CommitFiles({
       if (!tabs.files.length) tabs.open({ id: first, path: first });
     }
   }, [first, tabs]);
+  const backToFiles = (
+    <Button variant="outline" size="sm" onClick={showFiles}>
+      <ArrowLeft />
+      Back to files
+    </Button>
+  );
   return (
     <PathBrowser
       heading={`Changed files · ${commit.id.slice(0, 8)}`}
       paths={files.data?.paths}
       selected={tabs.active}
       previewOpen={previewOpen}
-      navigation={navigation}
+      backLabel="Changed files"
+      navigation={
+        <>
+          {!previewOpen && <div className="p-2 md:hidden">{backToFiles}</div>}
+          {navigation}
+        </>
+      }
       onFile={(value) => {
         tabs.open({ id: value, path: value });
         setPreviewOpen(true);
@@ -420,7 +443,7 @@ function CommitFiles({
       retry={() => void files.refetch()}
       preview={
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-          <header className="commit-header">
+          <header className="commit-header flex-wrap">
             <span className="commit-header-icon">
               <GitCommitHorizontal />
             </span>
@@ -432,14 +455,12 @@ function CommitFiles({
                 <time dateTime={commit.date}>{commit.date.slice(0, 10)}</time>
               </p>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ml-auto shrink-0"
-              onClick={openGraph}
-            >
-              <GitGraph /> Back to graph
-            </Button>
+            <div className="ml-auto flex flex-wrap gap-1">
+              {backToFiles}
+              <Button variant="ghost" size="sm" onClick={openGraph}>
+                <GitGraph /> Back to graph
+              </Button>
+            </div>
           </header>
           <FileEditor
             tabs={tabs}

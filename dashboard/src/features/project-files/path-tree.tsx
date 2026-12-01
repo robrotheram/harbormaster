@@ -78,6 +78,7 @@ export function PathBrowser({
   previewOpen,
   onFile,
   onBack,
+  backLabel,
   preview,
   navigation,
   heading,
@@ -94,6 +95,7 @@ export function PathBrowser({
   previewOpen?: boolean;
   onFile: (path: string) => void;
   onBack: () => void;
+  backLabel?: string;
   preview: ReactNode;
   navigation: ReactNode;
   heading?: string;
@@ -233,6 +235,7 @@ export function PathBrowser({
       previewOpen={previewOpen}
       previewUploadFolder={previewUploadFolder}
       onBack={onBack}
+      backLabel={backLabel}
       navigation={navigation}
       preview={preview}
       directory={(open) => (

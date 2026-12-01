@@ -760,6 +760,8 @@ test("older graph selections open the correct diff and restore the graph positio
       return route.fulfill({
         json: { items: [{ id: "audit", name: "Audit" }] },
       });
+    if (url.pathname.endsWith("/checkouts/main/files"))
+      return route.fulfill({ json: { paths: ["README.md", "src/index.txt"] } });
     if (url.pathname.endsWith("/checkouts/main/repository")) {
       const q = route.request().postDataJSON();
       if (url.searchParams.get("view") === "graph") {
@@ -849,6 +851,19 @@ test("older graph selections open the correct diff and restore the graph positio
   await expect(page.getByLabel("Git diff").getByRole("code")).toContainText(
     "Revision 65",
   );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page
+    .getByRole("button", { name: "Changed files", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Back to files", exact: true })
+    .click();
+  await expect(
+    explorer.getByRole("button", { name: "README.md", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Git diff")).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await explorer.getByRole("button", { name: /Revision 65 / }).click();
   await page.getByRole("button", { name: "Back to graph" }).click();
   await expect(graph.locator("li")).toHaveCount(80);
   await expect(target).toBeFocused();

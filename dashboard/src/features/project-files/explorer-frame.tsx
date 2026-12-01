@@ -42,6 +42,7 @@ export function ExplorerFrame({
   previewOpen = !!selected,
   previewUploadFolder,
   onBack,
+  backLabel = "Back to files",
   navigation,
 }: {
   directory: (open: (action: () => void) => void) => ReactNode;
@@ -50,6 +51,7 @@ export function ExplorerFrame({
   previewOpen?: boolean;
   previewUploadFolder?: string;
   onBack: () => void;
+  backLabel?: string;
   navigation?: ReactNode;
 }) {
   const sources = useContext(ExplorerSources)!;
@@ -85,7 +87,7 @@ export function ExplorerFrame({
               }}
             >
               <ChevronLeft />
-              Back to files
+              {backLabel}
             </Button>
           )}
           <div
