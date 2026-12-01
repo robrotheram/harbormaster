@@ -59,10 +59,19 @@ async function fixture(page: Page) {
     }),
   );
   await page.route("**/ui-api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (
+      path === "/ui-api/projects/audit/checkouts/main/repository" &&
+      url.searchParams.get("view") === "graph"
+    ) {
+      expect(route.request().method()).toBe("POST");
+      return route.fulfill({ json: { commits: [] } });
+    }
     expect(route.request().method()).toBe("GET");
-    const path = new URL(route.request().url()).pathname;
     const responses: Record<string, unknown> = {
       "/ui-api/projects": { items: [project] },
+      "/ui-api/projects/audit/checkouts/main/files": { paths: ["README.md"] },
       "/ui-api/workspaces": { items: [worker] },
       "/ui-api/work-items": { items: [] },
       "/ui-api/schedules": { items: [schedule] },
@@ -176,7 +185,17 @@ test("all application pages preserve readable controls and fit narrow screens", 
         overflow.width,
       );
       await expect(page.locator("main h1")).toHaveCount(1);
-      if (key !== "work") {
+      if (key === "work" || key === "files") {
+        const main = page.locator("main");
+        await expect(main).toHaveCSS("padding", "0px");
+        const pane = main.locator(
+          key === "work" ? ".work-page" : ".project-files-page",
+        );
+        await expect(pane).toBeInViewport();
+        expect((await pane.boundingBox())!.width).toBe(
+          (await main.boundingBox())!.width,
+        );
+      } else {
         const heading = page.locator("main .page-title h1");
         await expect(heading).toHaveCSS("font-family", /Geist Variable/);
         await expect(heading).toHaveCSS("font-size", "22px");
