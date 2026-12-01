@@ -75,13 +75,16 @@ func NewHandler(controlplaneReadURL, readToken string) (http.Handler, error) {
 				return
 			}
 			if r.URL.Path == healthPath {
-				var status string
-				if err := json.Unmarshal(object["status"], &status); err != nil || (status != "healthy" && status != "degraded" && status != "unknown") {
+				var health struct {
+					Status  string `json:"status"`
+					Version string `json:"version,omitempty"`
+				}
+				if err := json.Unmarshal(body, &health); err != nil || (health.Status != "healthy" && health.Status != "degraded" && health.Status != "unknown") {
 					writeError(w, 503, "SNAPSHOT_UNAVAILABLE")
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
+				_ = json.NewEncoder(w).Encode(health)
 				return
 			}
 			if h, ok := r.Context().Value(humanIdentityKey{}).(shared.HumanIdentity); ok && !admins[h.Email] {

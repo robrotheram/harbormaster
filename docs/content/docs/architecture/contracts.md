@@ -39,7 +39,7 @@ The endpoint checks the worker state, runtime capabilities, resources, network p
 
 The dashboard proxies same-origin `GET /dashboard-api/v1/snapshot` to the control plane read listener on port 8081. Local mode derives a snapshot bearer from the control token. Hosted deployments supply a separate `DASHBOARD_READ_TOKEN` or `DASHBOARD_READ_TOKEN_FILE` to dashboard and control plane. Default host publication is `127.0.0.1:8080`.
 
-The header reads `GET /dashboard-api/v1/health` through the same authenticated listener. It returns a single `status` field. A failed storage check or observed service failure produces `degraded`. Missing probe results produce `unknown` until all monitored services report `healthy`.
+The header reads `GET /dashboard-api/v1/health` through the same authenticated listener. It returns the aggregate `status` and the Harbormaster `version` to all dashboard users. A failed storage check or observed service failure produces `degraded`. Missing probe results produce `unknown` until all monitored services report `healthy`.
 
 The snapshot reports schema version 1, the release version, generation time, and workspace, task, usage, and service observations. Observation groups report `ok`, `partial`, or `unavailable`. Service states are `healthy`, `degraded`, `unavailable`, `unknown`, or `not_configured`. The [snapshot workspace type](../../../../internal/api/snapshot.go) limits which workspace fields the response exposes.
 

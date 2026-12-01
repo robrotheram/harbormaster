@@ -326,6 +326,7 @@ func snapshotRequest(s *Server) *http.Request {
 
 func TestDashboardHealthSummary(t *testing.T) {
 	s, _ := setup(t)
+	s.cfg.Version = "v0.6.3"
 	h := s.DashboardHandler()
 	check := func(want string) {
 		t.Helper()
@@ -333,7 +334,7 @@ func TestDashboardHealthSummary(t *testing.T) {
 		r.URL.Path = "/dashboard-api/v1/health"
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"`+want+`"}` {
+		if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"`+want+`","version":"v0.6.3"}` {
 			t.Fatalf("health summary: %d %s", w.Code, w.Body)
 		}
 	}

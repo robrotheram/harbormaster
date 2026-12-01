@@ -15,7 +15,7 @@ test("restricted workers show one stable explanation while service health remain
     }),
   );
   await page.route("**/dashboard-api/v1/health", (route) =>
-    route.fulfill({ json: { status: "healthy" } }),
+    route.fulfill({ json: { status: "healthy", version: "v0.6.3" } }),
   );
   let snapshotReads = 0;
   await page.route("**/dashboard-api/v1/snapshot", (route) => {
@@ -78,9 +78,14 @@ test("restricted workers show one stable explanation while service health remain
   await expect(
     globals.getByRole("link", { name: "Connections" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("group", { name: "Platform health" }),
-  ).toContainText("Healthy");
+  const health = page.getByRole("group", { name: "Platform health" });
+  await expect(health).toContainText("Healthy");
+  await health.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Platform version v0.6.3");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await health.focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Platform version v0.6.3");
   for (const path of [
     "/platform",
     "/workers",

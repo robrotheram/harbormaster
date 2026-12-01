@@ -50,6 +50,8 @@ Back up PostgreSQL together with the RustFS bucket. Retain every object referenc
 
 ## Upgrade and recovery
 
+For a Kubernetes worker that reports `NETWORK_POLICY_UNAVAILABLE` after resume, see [Repair a stale network policy label after resume](troubleshooting.md#network-policy-unavailable-after-a-kubernetes-worker-resumes).
+
 Before changing versions, stop accepting new work and stop workspaces through
 the workbench. Confirm active tasks have finished or were explicitly cancelled.
 Record workspace IDs, volume associations, runtime configuration and the current

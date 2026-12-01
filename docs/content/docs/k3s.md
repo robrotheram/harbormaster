@@ -75,6 +75,10 @@ and RWOP fence. Stop quiesces the agent and waits for the current Sandbox genera
 Suspended condition. Do not delete a retained Sandbox/PVC to recover capacity.
 Branch seeding is unsupported. For the approved image, model, and MCP setup required to enable Hermes, see [Kubernetes Hermes](k3s-hermes.md).
 
+### Repair a stale network policy label after resume
+
+If a resumed worker reports `NETWORK_POLICY_UNAVAILABLE`, follow the [network policy troubleshooting procedure](operations/troubleshooting.md#network-policy-unavailable-after-a-kubernetes-worker-resumes).
+
 ## Backup and recovery
 
 The deployment contains no custom backup or recovery scripts. Configure database

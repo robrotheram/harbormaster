@@ -1,4 +1,6 @@
 import "./work-files.css";
+import { createPortal } from "react-dom";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   canUseWASM,
@@ -77,6 +79,8 @@ export function FileCode({
   sourceSide = "after",
   wrapLines,
   hideLineNumbers = false,
+  toolbarHost,
+  toolbarHeading,
 }: {
   content: string;
   patch: boolean;
@@ -86,6 +90,8 @@ export function FileCode({
   sourceSide?: Side;
   wrapLines?: boolean;
   hideLineNumbers?: boolean;
+  toolbarHost?: HTMLElement | null;
+  toolbarHeading?: ReactNode;
 }) {
   const lines = useMemo(() => content.split("\n"), [content]);
   const displayed = lines.slice(0, displayLimit).join("\n");
@@ -182,141 +188,145 @@ export function FileCode({
     }));
   };
 
-  return (
-    <>
-      <div className="file-code-tools">
-        {diff && (
-          <span className="file-diff-counts">
-            <span className="file-additions">
-              +{hunks.reduce((total, item) => total + item.additionLines, 0)}
-            </span>
-            <span className="file-removals">
-              −{hunks.reduce((total, item) => total + item.deletionLines, 0)}
-            </span>
+  const toolbar = (
+    <div className="file-code-tools">
+      {toolbarHeading}
+      {diff && (
+        <span className="file-diff-counts">
+          <span className="file-additions">
+            +{hunks.reduce((total, item) => total + item.additionLines, 0)}
           </span>
-        )}
-        {hunks.length > 1 && (
-          <div
-            className="file-hunk-nav"
-            role="group"
-            aria-label="Diff hunk navigation"
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Previous hunk"
-              disabled={hunk <= 0}
-              onClick={() => moveHunk(hunk - 1)}
-            >
-              <ChevronUp />
-            </Button>
-            <span aria-live="polite">
-              {hunk < 0
-                ? `${hunks.length} hunks`
-                : `${hunk + 1} / ${hunks.length}`}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Next hunk"
-              disabled={hunk >= hunks.length - 1}
-              onClick={() => moveHunk(hunk + 1)}
-            >
-              <ChevronDown />
-            </Button>
-          </div>
-        )}
-        {wrapLines === undefined && (
+          <span className="file-removals">
+            −{hunks.reduce((total, item) => total + item.deletionLines, 0)}
+          </span>
+        </span>
+      )}
+      {hunks.length > 1 && (
+        <div
+          className="file-hunk-nav"
+          role="group"
+          aria-label="Diff hunk navigation"
+        >
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Wrap lines"
-            aria-pressed={wrap}
-            onClick={() => setWrap(!wrap)}
+            aria-label="Previous hunk"
+            disabled={hunk <= 0}
+            onClick={() => moveHunk(hunk - 1)}
           >
-            <WrapText />
+            <ChevronUp />
           </Button>
-        )}
-        {canSelect && (
-          <details className="file-line-range">
-            <summary>Select lines</summary>
-            {diff && (
-              <select
-                aria-label="Diff side"
-                value={selected?.side ?? "additions"}
-                onChange={(event) => {
-                  const side =
-                    event.target.value === "deletions"
-                      ? "deletions"
-                      : "additions";
-                  setSelected((previous) => ({
-                    start: 1,
-                    end: 1,
-                    ...previous,
-                    side,
-                    endSide: side,
-                  }));
-                }}
-              >
-                <option value="additions">After</option>
-                <option value="deletions">Before</option>
-              </select>
-            )}
-            <input
-              type="number"
-              min={1}
-              aria-label="First line"
-              value={selected?.start ?? ""}
-              onChange={(event) =>
-                event.target.value
-                  ? setRange("start", event.target.valueAsNumber)
-                  : setSelected(null)
-              }
-            />
-            <input
-              type="number"
-              min={1}
-              aria-label="Last line"
-              value={selected?.end ?? ""}
-              onChange={(event) =>
-                event.target.value
-                  ? setRange("end", event.target.valueAsNumber)
-                  : setSelected(null)
-              }
-            />
-          </details>
-        )}
-        {onAsk && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="file-ask"
-            disabled={!!selected && !range}
-            onClick={() => onAsk(range ?? undefined)}
-          >
-            <MessageSquare />
-            {!range
-              ? "Explain this file"
-              : range.start === range.end
-                ? "Explain this line"
-                : "Explain selected lines"}
-          </Button>
-        )}
-        {selected && (
+          <span aria-live="polite">
+            {hunk < 0
+              ? `${hunks.length} hunks`
+              : `${hunk + 1} / ${hunks.length}`}
+          </span>
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            onClick={() => setSelected(null)}
+            size="icon-sm"
+            aria-label="Next hunk"
+            disabled={hunk >= hunks.length - 1}
+            onClick={() => moveHunk(hunk + 1)}
           >
-            Clear selection
+            <ChevronDown />
           </Button>
-        )}
-      </div>
+        </div>
+      )}
+      {wrapLines === undefined && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Wrap lines"
+          aria-pressed={wrap}
+          onClick={() => setWrap(!wrap)}
+        >
+          <WrapText />
+        </Button>
+      )}
+      {canSelect && (
+        <details className="file-line-range">
+          <summary>Select lines</summary>
+          {diff && (
+            <select
+              aria-label="Diff side"
+              value={selected?.side ?? "additions"}
+              onChange={(event) => {
+                const side =
+                  event.target.value === "deletions"
+                    ? "deletions"
+                    : "additions";
+                setSelected((previous) => ({
+                  start: 1,
+                  end: 1,
+                  ...previous,
+                  side,
+                  endSide: side,
+                }));
+              }}
+            >
+              <option value="additions">After</option>
+              <option value="deletions">Before</option>
+            </select>
+          )}
+          <input
+            type="number"
+            min={1}
+            aria-label="First line"
+            value={selected?.start ?? ""}
+            onChange={(event) =>
+              event.target.value
+                ? setRange("start", event.target.valueAsNumber)
+                : setSelected(null)
+            }
+          />
+          <input
+            type="number"
+            min={1}
+            aria-label="Last line"
+            value={selected?.end ?? ""}
+            onChange={(event) =>
+              event.target.value
+                ? setRange("end", event.target.valueAsNumber)
+                : setSelected(null)
+            }
+          />
+        </details>
+      )}
+      {onAsk && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="file-ask"
+          disabled={!!selected && !range}
+          onClick={() => onAsk(range ?? undefined)}
+        >
+          <MessageSquare />
+          {!range
+            ? "Explain this file"
+            : range.start === range.end
+              ? "Explain this line"
+              : "Explain selected lines"}
+        </Button>
+      )}
+      {selected && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => setSelected(null)}
+        >
+          Clear selection
+        </Button>
+      )}
+    </div>
+  );
+  return (
+    <>
+      {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}
       {lines.length > displayLimit && (
         <p className="file-viewer-notice">
           Showing the first {displayLimit.toLocaleString()} lines.

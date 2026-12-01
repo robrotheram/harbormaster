@@ -70,16 +70,16 @@ func TestSnapshotProxyAndAllowlist(t *testing.T) {
 	}
 }
 
-func TestHeaderHealthReturnsOnlyAggregate(t *testing.T) {
+func TestHeaderHealthReturnsOnlyStatusAndVersion(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != healthPath {
 			t.Errorf("unexpected upstream path %s", r.URL.Path)
 		}
-		_, _ = io.WriteString(w, `{"status":"degraded","services":["private"],"usage":{"cpu":42}}`)
+		_, _ = io.WriteString(w, `{"status":"degraded","version":"v0.6.3","services":["private"],"usage":{"cpu":42}}`)
 	}))
 	defer upstream.Close()
 	w := request(handler(t, upstream.URL), "GET", healthPath)
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"degraded"}` {
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"degraded","version":"v0.6.3"}` {
 		t.Fatalf("health: %d %s", w.Code, w.Body)
 	}
 }

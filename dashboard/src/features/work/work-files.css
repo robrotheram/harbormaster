@@ -127,6 +127,11 @@
   border-bottom: 1px solid var(--border);
 }
 
+.file-tab-tools .file-code-tools {
+  border: 0;
+  padding: 0;
+}
+
 .file-code-tools:empty {
   display: none;
 }

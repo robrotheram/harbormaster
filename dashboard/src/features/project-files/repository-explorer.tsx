@@ -339,12 +339,13 @@ export function RepositoryExplorer({
           checkout={checkout.id}
           repository={repository}
           commit={commit}
-          openGraph={openGraph}
-          showFiles={() => {
-            tabs.deactivate();
-            setGraph(false);
+          returnLabel={graph ? "Back to graph" : "Back to files"}
+          onReturn={() => {
             setCommit(undefined);
-            setNavOpen(true);
+            if (!graph) {
+              tabs.deactivate();
+              setNavOpen(true);
+            }
           }}
           navigation={navigation}
         />
@@ -390,16 +391,16 @@ function CommitFiles({
   repository,
   commit,
   navigation,
-  openGraph,
-  showFiles,
+  returnLabel,
+  onReturn,
 }: {
   project: string;
   checkout: string;
   repository: string;
   commit: Commit;
   navigation: ReactNode;
-  openGraph: () => void;
-  showFiles: () => void;
+  returnLabel: string;
+  onReturn: () => void;
 }) {
   const tabs = useFileTabs(
     JSON.stringify(["commit", checkout, repository, commit.id]),
@@ -414,10 +415,10 @@ function CommitFiles({
       if (!tabs.files.length) tabs.open({ id: first, path: first });
     }
   }, [first, tabs]);
-  const backToFiles = (
-    <Button variant="outline" size="sm" onClick={showFiles}>
+  const returnButton = (
+    <Button variant="outline" size="sm" onClick={onReturn}>
       <ArrowLeft />
-      Back to files
+      {returnLabel}
     </Button>
   );
   return (
@@ -429,7 +430,7 @@ function CommitFiles({
       backLabel="Changed files"
       navigation={
         <>
-          {!previewOpen && <div className="p-2 md:hidden">{backToFiles}</div>}
+          {!previewOpen && <div className="p-2 md:hidden">{returnButton}</div>}
           {navigation}
         </>
       }
@@ -455,21 +456,18 @@ function CommitFiles({
                 <time dateTime={commit.date}>{commit.date.slice(0, 10)}</time>
               </p>
             </div>
-            <div className="ml-auto flex flex-wrap gap-1">
-              {backToFiles}
-              <Button variant="ghost" size="sm" onClick={openGraph}>
-                <GitGraph /> Back to graph
-              </Button>
-            </div>
+            <div className="ml-auto">{returnButton}</div>
           </header>
           <FileEditor
             tabs={tabs}
-            render={(file) => (
+            compactSingleFile
+            render={(file, toolbarHost) => (
               <CommitPatch
                 project={project}
                 checkout={checkout}
                 repository={repository}
                 commit={commit.id}
+                toolbarHost={toolbarHost}
                 path={file.path}
               />
             )}
@@ -497,20 +495,25 @@ function CommitPatch({
   repository,
   commit,
   path,
+  toolbarHost,
 }: {
   project: string;
   checkout: string;
   repository: string;
   commit: string;
   path: string;
+  toolbarHost: HTMLElement | null;
 }) {
   const patch = useView(project, checkout, repository, { commit, path });
+  const heading = !toolbarHost && (
+    <h3 className="diff-path" title={path}>
+      <ChevronsLeftRight />
+      <span className="truncate">{path}</span>
+    </h3>
+  );
   return (
     <>
-      <h3 className="diff-path">
-        <ChevronsLeftRight />
-        {path}
-      </h3>
+      {!patch.data && heading}
       {patch.error && (
         <ErrorNotice error={patch.error} onRetry={() => void patch.refetch()} />
       )}
@@ -524,6 +527,8 @@ function CommitPatch({
               content={patch.data.patch || "No textual changes."}
               patch
               lineFeedback={false}
+              toolbarHeading={heading}
+              toolbarHost={toolbarHost}
             />
           </Suspense>
         </>

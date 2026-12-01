@@ -39,6 +39,7 @@ pages = [
   ['/docs/deployment', 'Deploy Harbormaster'],
   ['/docs/getting-started', 'Verify a local installation'],
   ['/docs/operations', 'Operations and recovery'],
+  ['/docs/operations/troubleshooting', 'Administrator troubleshooting guide'],
   ['/docs/operations/kubernetes', 'Kubernetes setup'],
   ['/docs/operations/cluster-dependencies', 'Cluster dependencies'],
   ['/docs/k3s', 'Kubernetes operations'],

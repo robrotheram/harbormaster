@@ -654,7 +654,7 @@ func (s *Server) DashboardHandler() http.Handler {
 		if s.Store.DB.PingContext(ctx) == nil {
 			_, status = s.dashboardServices(s.now())
 		}
-		shared.JSON(w, 200, map[string]string{"status": status})
+		shared.JSON(w, 200, map[string]string{"status": status, "version": s.cfg.Version})
 	})
 	mux.HandleFunc("GET /dashboard-api/v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		items, e := s.Store.Workspaces(r.Context())

@@ -70,10 +70,16 @@ export const snapshotOptions = () => ({
 export const healthOptions = () => ({
   queryKey: ["platform", "health"],
   queryFn: async ({ signal }: { signal: AbortSignal }) => {
-    const data = await readPlatform<{ status: string }>("health", signal);
-    return ["healthy", "degraded", "unknown"].includes(data?.status)
-      ? data.status
-      : "unknown";
+    const data = await readPlatform<{ status: string; version?: string }>(
+      "health",
+      signal,
+    );
+    return {
+      status: ["healthy", "degraded", "unknown"].includes(data?.status)
+        ? data.status
+        : "unknown",
+      version: data?.version,
+    };
   },
   staleTime: 30000,
   refetchInterval: pollUnlessBlocked(30000),

@@ -96,13 +96,17 @@ export function FileEditor({
   render,
   fallback,
   onSelect = tabs.open,
+  compactSingleFile = false,
 }: {
   tabs: Tabs;
-  render: (file: OpenFile) => ReactNode;
+  render: (file: OpenFile, toolbarHost: HTMLDivElement | null) => ReactNode;
+  compactSingleFile?: boolean;
   fallback?: ReactNode;
   onSelect?: (file: OpenFile) => void;
 }) {
   const tabGroup = useId();
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
+  const compact = compactSingleFile && tabs.files.length === 1;
   const strip = useRef<HTMLDivElement>(null);
   const active = tabs.files.find((f) => f.id === tabs.active);
   const beside = tabs.files.find((f) => f.id === tabs.beside);
@@ -169,7 +173,11 @@ export function FileEditor({
   return (
     <>
       {tabs.files.length > 0 && (
-        <nav aria-label="Open files" className="file-tab-bar">
+        <nav
+          aria-label="Open files"
+          className="file-tab-bar"
+          data-compact={compact}
+        >
           <div
             ref={strip}
             className="file-tab-strip"
@@ -228,7 +236,7 @@ export function FileEditor({
                   onClick={() => onSelect(file)}
                 >
                   <FileText aria-hidden="true" />
-                  <span>{label(file)}</span>
+                  <span>{compact ? <bdi>{file.path}</bdi> : label(file)}</span>
                 </button>
                 <button
                   type="button"
@@ -241,6 +249,7 @@ export function FileEditor({
               </div>
             ))}
           </div>
+          {compact && <div className="file-tab-tools" ref={setToolbarHost} />}
           {active && beside && tabs.files.length > 2 && (
             <label className="compare-file-picker">
               <span className="hidden lg:inline">Compare with</span>
@@ -294,7 +303,7 @@ export function FileEditor({
               className="file-editor-pane"
               key={file.id}
             >
-              {render(file)}
+              {render(file, compact ? toolbarHost : null)}
             </div>
           ))}
         </div>

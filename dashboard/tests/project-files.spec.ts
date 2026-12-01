@@ -507,7 +507,7 @@ test("a polyrepo project browses each repository, a commit diff and its remote s
         expect(q.repository).toBe("web");
         expect(q.commit).toBe(commit);
         return route.fulfill({
-          json: q.path ? { patch } : { paths: ["index.txt"] },
+          json: q.path ? { patch } : { paths: ["index.txt", "notes.txt"] },
         });
       }
       if (q.remote !== undefined) {
@@ -566,6 +566,16 @@ test("a polyrepo project browses each repository, a commit diff and its remote s
   await expect(
     page.getByRole("region", { name: "Git diff" }).getByRole("code"),
   ).toContainText("after");
+  await items.getByRole("button", { name: "notes.txt" }).click();
+  await page.getByRole("button", { name: "Compare files" }).click();
+  for (const name of ["index.txt", "notes.txt"]) {
+    const pane = page.getByRole("tabpanel", { name, exact: true });
+    const heading = pane.getByRole("heading", { name, exact: true });
+    await expect(heading).toBeVisible();
+    await expect(
+      pane.getByRole("button", { name: "Wrap lines" }),
+    ).toBeVisible();
+  }
   await page.getByRole("button", { name: "Repository settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Repository settings" });
   await dialog.getByLabel("Compare with remote branch").fill("release");
@@ -851,20 +861,33 @@ test("older graph selections open the correct diff and restore the graph positio
   await expect(page.getByLabel("Git diff").getByRole("code")).toContainText(
     "Revision 65",
   );
+  const backToGraph = page.getByRole("button", {
+    name: "Back to graph",
+    exact: true,
+  });
+  const backToFiles = page.getByRole("button", {
+    name: "Back to files",
+    exact: true,
+  });
+  await expect(backToGraph).toBeVisible();
+  await expect(backToFiles).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
+  const bar = page.getByRole("navigation", { name: "Open files" });
+  const tab = bar.getByRole("tab", { name: "src/index.txt" });
+  const wrap = bar.getByRole("button", { name: "Wrap lines" });
+  await expect(bar).toContainText("+1");
+  await wrap.click();
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  const tabBox = (await tab.boundingBox())!;
+  const wrapBox = (await wrap.boundingBox())!;
+  expect(wrapBox.y + wrapBox.height / 2).toBeCloseTo(
+    tabBox.y + tabBox.height / 2,
+    0,
+  );
   await page
     .getByRole("button", { name: "Changed files", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Back to files", exact: true })
-    .click();
-  await expect(
-    explorer.getByRole("button", { name: "README.md", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByLabel("Git diff")).toHaveCount(0);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await explorer.getByRole("button", { name: /Revision 65 / }).click();
-  await page.getByRole("button", { name: "Back to graph" }).click();
+  await backToGraph.click();
   await expect(graph.locator("li")).toHaveCount(80);
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();
@@ -888,6 +911,17 @@ test("older graph selections open the correct diff and restore the graph positio
     ).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   }
+  await backToFiles.click();
+  await expect(
+    explorer.getByRole("button", { name: "README.md", exact: true }),
+  ).toBeVisible();
+  await explorer.getByRole("button", { name: /Revision 65 / }).click();
+  await expect(backToGraph).toHaveCount(0);
+  await backToFiles.click();
+  await expect(
+    explorer.getByRole("button", { name: "README.md", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Git diff")).toHaveCount(0);
 });
 
 test("checkout SVGs open as images and large files download in full", async ({

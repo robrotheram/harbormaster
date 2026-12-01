@@ -5885,8 +5885,7 @@
   .checkout-overview {
     @apply flex min-h-0 flex-1 flex-col overflow-auto;
   }
-  .editor-caption,
-  .diff-path {
+  .editor-caption {
     @apply flex min-h-12 shrink-0 items-center gap-2 border-b px-4 text-xs font-medium;
     color: var(--muted-foreground);
     border-color: var(--border);
@@ -6041,7 +6040,24 @@
     @apply mt-1;
   }
   .diff-path {
-    @apply min-h-9 break-all;
+    @apply mr-auto flex min-w-0 flex-1 items-center gap-2 text-xs font-medium text-muted-foreground;
+  }
+  .file-tab-bar[data-compact="true"] {
+    @apply flex-wrap;
+  }
+  .file-tab-bar[data-compact="true"] .file-tab-strip {
+    @apply min-w-24;
+  }
+  .file-tab-bar[data-compact="true"] .open-file-tab {
+    @apply max-w-full;
+  }
+  .file-tab-bar[data-compact="true"] .open-file-tab span {
+    @apply max-w-none;
+    direction: rtl;
+    text-align: left;
+  }
+  .file-tab-tools {
+    @apply ml-auto min-w-0;
   }
   .source-placeholder {
     @apply m-auto grid max-w-sm justify-items-center px-6 text-center;
