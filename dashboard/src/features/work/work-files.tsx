@@ -59,18 +59,23 @@ export function WorkFiles({
     )
     .reverse();
   const completedRun = completedRuns[0]?.id;
+  const checkoutKey = [
+    "project",
+    project,
+    "workspace-files",
+    item.id,
+    item.workspace_id,
+    item.file_space,
+  ] as const;
   const workspace = useQuery({
     ...privateContentOptions,
-    queryKey: [
-      "project",
-      project,
-      "workspace-files",
-      item.id,
-      item.workspace_id,
-      completedRun,
-    ],
+    queryKey: [...checkoutKey, completedRun],
     queryFn: ({ signal }) => workApi.files(project, item.id, signal),
     enabled: !!item.workspace_id,
+    placeholderData: (previous, query) =>
+      checkoutKey.every((part, i) => query?.queryKey[i] === part)
+        ? previous
+        : undefined,
   });
   const running = !!pinnedAttempt && !!attempt && activeAttempt(attempt.state);
   const candidates = pinnedAttempt
