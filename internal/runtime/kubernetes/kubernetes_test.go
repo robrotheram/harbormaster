@@ -375,11 +375,28 @@ func TestProjectAllowlistPolicyPersistenceAndOwnership(t *testing.T) {
 			t.Fatalf("reapply policy after resume: %v", err)
 		}
 	}
+	// A worker can gain a project checkout after its network policy was saved.
+	f.resources["project-one/test-ws-test"]["metadata"].(map[string]any)["labels"].(map[string]any)["workbench.project-claim"] = "project-claim-uid"
 	r, err := k.find(ctx, "ws_test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.secrets["project-one/test-ws-test-network"]["metadata"].(map[string]any)["labels"].(map[string]any)["workbench.home"] = "home_other"
+	if got, err := k.readPolicy(ctx, r); err != nil || !got.Allows("github.com:443") {
+		t.Fatalf("policy lost on checkout adoption: %+v %v", got, err)
+	}
+	if err := k.ApplyNetwork(ctx, "ws_test", p); err != nil {
+		t.Fatalf("reapply policy after checkout adoption: %v", err)
+	}
+	policyLabels := f.secrets["project-one/test-ws-test-network"]["metadata"].(map[string]any)["labels"].(map[string]any)
+	if policyLabels["workbench.project-claim"] != "project-claim-uid" {
+		t.Fatal("policy did not acquire the project claim label")
+	}
+	policyLabels["workbench.project-claim"] = "foreign-claim"
+	if _, err := k.readPolicy(ctx, r); err == nil || k.ApplyNetwork(ctx, "ws_test", p) == nil {
+		t.Fatal("conflicting claim accepted")
+	}
+	policyLabels["workbench.project-claim"] = "project-claim-uid"
+	policyLabels["workbench.home"] = "home_other"
 	if _, err = k.readPolicy(ctx, r); err == nil {
 		t.Fatal("foreign policy accepted")
 	}

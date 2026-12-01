@@ -90,11 +90,17 @@ func (k *Kubernetes) policyPath(r kubeResource) string {
 	return "/api/v1/namespaces/" + r.Metadata.Namespace + "/secrets/" + r.Metadata.Name + "-network"
 }
 
-// A network policy belongs to the sandbox across workspace grant rotations.
-func policyOwnerLabels(labels map[string]string) map[string]string {
-	owner := maps.Clone(labels)
-	delete(owner, "workbench.grant-generation")
-	return owner
+func policyBelongsToSandbox(policy, sandbox map[string]string) bool {
+	// Grant rotation keeps the owner. Older policies may also predate the
+	// first project mount. Once recorded, the claim UID must still match.
+	policy = maps.Clone(policy)
+	sandbox = maps.Clone(sandbox)
+	delete(policy, "workbench.grant-generation")
+	delete(sandbox, "workbench.grant-generation")
+	if _, bound := policy["workbench.project-claim"]; !bound {
+		delete(sandbox, "workbench.project-claim")
+	}
+	return maps.Equal(policy, sandbox)
 }
 
 func (k *Kubernetes) readPolicy(ctx context.Context, r kubeResource) (shared.ConnectionPolicy, error) {
@@ -108,7 +114,7 @@ func (k *Kubernetes) readPolicy(ctx context.Context, r kubeResource) (shared.Con
 	if err := k.call(ctx, "GET", k.policyPath(r), nil, &s); err != nil {
 		return p, err
 	}
-	if !maps.Equal(policyOwnerLabels(s.Metadata.Labels), policyOwnerLabels(r.Metadata.Labels)) {
+	if !policyBelongsToSandbox(s.Metadata.Labels, r.Metadata.Labels) {
 		return p, errors.New("network policy ownership drift")
 	}
 	if json.Unmarshal(s.Data["policy"], &p) != nil || !k.allowedPolicy(r.Metadata.Labels["workbench.project"], p) {
@@ -148,7 +154,7 @@ func (k *Kubernetes) ApplyNetwork(ctx context.Context, id string, p shared.Conne
 	var existing kubeResource
 	err = k.call(ctx, "GET", k.policyPath(r), nil, &existing)
 	if err == nil {
-		if !maps.Equal(policyOwnerLabels(existing.Metadata.Labels), policyOwnerLabels(r.Metadata.Labels)) {
+		if !policyBelongsToSandbox(existing.Metadata.Labels, r.Metadata.Labels) {
 			return errors.New("network ownership mismatch")
 		}
 		metadata["resourceVersion"] = existing.Metadata.ResourceVersion
