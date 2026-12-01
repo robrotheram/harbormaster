@@ -1,13 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function fixture(page: Page) {
+async function fixture(page: Page, ready = false) {
   const worker = {
     id: "ws_readiness",
     project_id: "factory",
     name: "Implementation worker",
     agent_kind: "codex",
-    state: "STOPPED",
-    ready: false,
+    state: ready ? "READY" : "STOPPED",
+    ready,
     active_runs: 0,
     background_jobs: 0,
     cpu_limit: 1,
@@ -93,6 +93,37 @@ async function fixture(page: Page) {
   await expect(page.getByText(worker.name, { exact: true })).toBeVisible();
   return state;
 }
+
+test("a failed stop appears below the worker and support details stay on the list", async ({
+  page,
+}) => {
+  const { worker } = await fixture(page, true);
+  await page.route("**/ui-api/workspaces/ws_readiness/stop", (route) =>
+    route.fulfill({ status: 409, json: { code: "WORKSPACE_BUSY" } }),
+  );
+  const row = page.locator('[data-workspace="ws_readiness"]');
+  const button = row.getByRole("button", { name: "Stop", exact: true });
+  const height = (await row.boundingBox())!.height;
+  await button.click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText(`Couldn’t stop ${worker.name}`);
+  expect(
+    Math.abs((await row.boundingBox())!.height - height),
+  ).toBeLessThanOrEqual(1);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const bounds = (await alert.boundingBox())!;
+    const workerBounds = (await row.boundingBox())!;
+    expect(bounds.y).toBeGreaterThanOrEqual(
+      workerBounds.y + workerBounds.height - 1,
+    );
+    expect(bounds.width).toBeGreaterThan(workerBounds.width * 0.8);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+  }
+  await alert.getByText("Support details").click();
+  await expect(alert).toContainText("WORKSPACE_BUSY");
+  await expect(page).toHaveURL(/projects\/factory\/workspaces$/);
+});
 
 test("worker startup is read-only until checks pass and the user starts it", async ({
   page,

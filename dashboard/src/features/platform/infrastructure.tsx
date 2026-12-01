@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -17,7 +17,10 @@ import {
   WorkerCheckbox,
   type WorkerBatch,
 } from "./worker-actions";
-import { WorkerPower } from "@/features/workspaces/worker-power";
+import {
+  WorkerPower,
+  WorkerPowerErrorRow,
+} from "@/features/workspaces/worker-power";
 import { openWorkerRow } from "@/features/workspaces/row-navigation";
 import { runtimeName } from "@/features/workspaces/worker-runtime-details";
 import { workspaceOptions } from "@/features/workspaces/api";
@@ -242,81 +245,86 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
             </thead>
             <tbody>
               {visible.map((w) => (
-                <tr
-                  key={w.id}
-                  className="worker-link-row"
-                  onClick={openWorkerRow}
-                  data-selected={checked.has(w.id)}
-                >
-                  <td className="worker-select-cell">
-                    <WorkerCheckbox
-                      label={`Select worker ${w.name || w.id}`}
-                      checked={checked.has(w.id)}
-                      onChange={() =>
-                        setChecked((current) => {
-                          const next = new Set(current);
-                          if (next.has(w.id)) next.delete(w.id);
-                          else next.add(w.id);
-                          return next;
-                        })
-                      }
-                    />
-                  </td>
-                  <td className="infra-worker-cell">
-                    <div className="work-name">
-                      <div className="min-w-0">
-                        <Link
-                          data-worker-link=""
-                          to="/projects/$projectId/workspaces/$workerId"
-                          params={{
-                            projectId: owningProject(w),
-                            workerId: w.id,
-                          }}
-                          title={w.name || w.id}
-                        >
-                          {w.name || w.id}
-                        </Link>
-                        <span>
-                          {w.agent_kind || "Agent"}
-                          {w.branch && ` / ${w.branch}`}
-                        </span>
+                <Fragment key={w.id}>
+                  <tr
+                    className="worker-link-row"
+                    onClick={openWorkerRow}
+                    data-selected={checked.has(w.id)}
+                  >
+                    <td className="worker-select-cell">
+                      <WorkerCheckbox
+                        label={`Select worker ${w.name || w.id}`}
+                        checked={checked.has(w.id)}
+                        onChange={() =>
+                          setChecked((current) => {
+                            const next = new Set(current);
+                            if (next.has(w.id)) next.delete(w.id);
+                            else next.add(w.id);
+                            return next;
+                          })
+                        }
+                      />
+                    </td>
+                    <td className="infra-worker-cell">
+                      <div className="work-name">
+                        <div className="min-w-0">
+                          <Link
+                            data-worker-link=""
+                            to="/projects/$projectId/workspaces/$workerId"
+                            params={{
+                              projectId: owningProject(w),
+                              workerId: w.id,
+                            }}
+                            title={w.name || w.id}
+                          >
+                            {w.name || w.id}
+                          </Link>
+                          <span>
+                            {w.agent_kind || "Agent"}
+                            {w.branch && ` / ${w.branch}`}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="infra-project-cell">
-                    <Link
-                      to="/projects/$projectId/$section"
-                      params={{ projectId: owningProject(w), section: "work" }}
-                      className="worker-project-link"
-                    >
-                      {projects.find((p) => p.id === owningProject(w))?.name ||
-                        owningProject(w)}
-                    </Link>
-                  </td>
-                  <td className="infra-runtime-cell">
-                    <span className="runtime-label">
-                      {runtimeName(w.runtime_type)}
-                    </span>
-                  </td>
-                  <td className="infra-status-cell">
-                    <State value={w.state} />
-                  </td>
-                  <td className="infra-activity-cell text-muted-foreground">
-                    {w.active_runs < 0 || w.background_jobs < 0
-                      ? "Unknown"
-                      : `${w.active_runs} runs / ${w.background_jobs} jobs`}
-                  </td>
-                  <td className="infra-allocation-cell text-muted-foreground">
-                    {w.cpu_limit} CPU / {bytes(w.memory_limit_bytes)}
-                  </td>
-                  <td className="infra-inspect-cell">
-                    <WorkerPower
-                      compact
-                      worker={w}
-                      project={owningProject(w)}
-                    />
-                  </td>
-                </tr>
+                    </td>
+                    <td className="infra-project-cell">
+                      <Link
+                        to="/projects/$projectId/$section"
+                        params={{
+                          projectId: owningProject(w),
+                          section: "work",
+                        }}
+                        className="worker-project-link"
+                      >
+                        {projects.find((p) => p.id === owningProject(w))
+                          ?.name || owningProject(w)}
+                      </Link>
+                    </td>
+                    <td className="infra-runtime-cell">
+                      <span className="runtime-label">
+                        {runtimeName(w.runtime_type)}
+                      </span>
+                    </td>
+                    <td className="infra-status-cell">
+                      <State value={w.state} />
+                    </td>
+                    <td className="infra-activity-cell text-muted-foreground">
+                      {w.active_runs < 0 || w.background_jobs < 0
+                        ? "Unknown"
+                        : `${w.active_runs} runs / ${w.background_jobs} jobs`}
+                    </td>
+                    <td className="infra-allocation-cell text-muted-foreground">
+                      {w.cpu_limit} CPU / {bytes(w.memory_limit_bytes)}
+                    </td>
+                    <td className="infra-inspect-cell">
+                      <WorkerPower
+                        compact
+                        worker={w}
+                        project={owningProject(w)}
+                      />
+                    </td>
+                  </tr>
+                  <WorkerPowerErrorRow worker={w} columns={8} />
+                </Fragment>
               ))}
             </tbody>
           </table>

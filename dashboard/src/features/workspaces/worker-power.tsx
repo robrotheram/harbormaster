@@ -3,12 +3,54 @@ import { useNavigate } from "@tanstack/react-router";
 import { Loader2, Play, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/shared/components";
+import { APIError } from "@/shared/http";
 import type { Workspace } from "@/shared/types";
 import {
   useLastWorkerPower,
   useWorkerPowerRequest,
 } from "./worker-power-request";
 import { StartWorker } from "./start-worker";
+
+function PowerError({ worker, error }: { worker: Workspace; error: unknown }) {
+  return (
+    <ErrorNotice
+      error={error}
+      title={`Couldn’t ${worker.ready ? "stop" : "start"} ${worker.name || worker.id}`}
+      message={
+        worker.ready &&
+        error instanceof APIError &&
+        error.code === "WORKSPACE_BUSY"
+          ? "Stop requires an idle worker. Check its activity, close any open worker terminals, and try again."
+          : undefined
+      }
+    />
+  );
+}
+
+export function WorkerPowerErrorRow({
+  worker,
+  columns,
+}: {
+  worker: Workspace;
+  columns: number;
+}) {
+  const last = useLastWorkerPower(worker.id);
+  if (
+    last?.status !== "error" ||
+    last.operation.action !== (worker.ready ? "stop" : "start")
+  )
+    return null;
+  return (
+    <tr className="max-md:block">
+      <td
+        colSpan={columns}
+        className="col-span-full px-4 py-2 text-left max-md:block [&>[role=alert]]:mb-0"
+      >
+        <PowerError worker={worker} error={last.error} />
+      </td>
+    </tr>
+  );
+}
 
 export function WorkerPower({
   worker,
@@ -69,11 +111,12 @@ export function WorkerPower({
         <Icon className={busy ? "loading-spinner" : undefined} />
         {label}
       </Button>
-      {last?.status === "error" &&
+      {!compact &&
+        last?.status === "error" &&
         !review &&
         last.operation.action === action && (
           <div className="basis-full text-left">
-            <ErrorNotice error={last.error} />
+            <PowerError worker={worker} error={last.error} />
           </div>
         )}
       {review && action === "start" && (
