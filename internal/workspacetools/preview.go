@@ -57,6 +57,9 @@ func Preview(ctx context.Context, args []string, out, errOut io.Writer) error {
 		}
 		request.Header.Set("Authorization", "Bearer "+token)
 		request.Header.Set("Content-Type", "application/json")
+		if id := os.Getenv("WORKBENCH_WORK_ITEM_ID"); id != "" {
+			request.Header.Set("X-Workbench-Work-Item", id)
+		}
 		response, err := client.Do(request)
 		if err != nil {
 			return errors.New("workspace supervisor unavailable")

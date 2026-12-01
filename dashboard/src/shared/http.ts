@@ -129,6 +129,8 @@ const messages: Record<string, string> = {
     "Enter owner/repository for GitHub or group/project for GitLab. Nested GitLab groups are supported.",
   DESKTOP_NOT_INSTALLED:
     "Desktop support is not installed in this worker image. Install the updated runtime before starting a desktop.",
+  WORKTREE_UNAVAILABLE:
+    "The task checkout is unavailable. Use a worker with this project’s checkout volume attached.",
   WORKSPACE_FILES_UNAVAILABLE: "Could not load files from this worker.",
   REPORT_CHANGED:
     "This report changed on the worker. Reopen it and apply your edits to the latest version.",

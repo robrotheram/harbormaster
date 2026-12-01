@@ -54,8 +54,10 @@ spec:
         has(object.spec.volumeClaimTemplates) && object.spec.volumeClaimTemplates.size() == 1 && object.spec.volumeClaimTemplates.all(v, v.metadata.name == 'data' && v.spec.accessModes == ['ReadWriteOncePod'] && has(v.spec.storageClassName) && v.spec.storageClassName != '' && !has(v.spec.volumeName) && !has(v.spec.dataSource))
       message: Private RWOP claims with explicit CSI class are mandatory.
     - expression: >-
-        !has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.emptyDir))
-      message: Only ephemeral pod volumes are permitted outside the private claim template.
+        !has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.emptyDir) ||
+          (namespaceObject.metadata.labels['harbormaster.io/purpose'] == 'workspace' &&
+           v.name == 'project' && has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == 'harbormaster-project-checkouts'))
+      message: Additional volumes must be ephemeral or the project checkout claim in a dedicated worker namespace.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

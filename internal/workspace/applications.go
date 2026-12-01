@@ -119,6 +119,9 @@ func (m *Manager) createApplication(w http.ResponseWriter, r *http.Request, a sh
 	}
 	body, _ := json.Marshal(a)
 	fingerprint := fmt.Sprintf("%x:%d", sha256.Sum256(body), ttl)
+	if id := r.Header.Get("X-Workbench-Work-Item"); id != "" {
+		fingerprint += ":" + id
+	}
 	var prior, id string
 	err := m.db.QueryRow(`SELECT fingerprint,service_id FROM workspace_applications WHERE idem_key=?`, key).Scan(&prior, &id)
 	if err == nil {
@@ -170,7 +173,17 @@ func (m *Manager) createApplication(w http.ResponseWriter, r *http.Request, a sh
 		return
 	}
 	listener.Close()
-	dir, e := m.root.Open(a.Directory)
+	root := m.root
+	if id := r.Header.Get("X-Workbench-Work-Item"); id != "" {
+		tree, err := m.taskCheckout(r.Context(), id, false)
+		if err != nil {
+			shared.Error(w, 400, "APPLICATION_DIRECTORY_UNAVAILABLE")
+			return
+		}
+		defer tree.Close()
+		root = tree
+	}
+	dir, e := root.Open(a.Directory)
 	if e != nil {
 		shared.Error(w, 400, "APPLICATION_DIRECTORY_UNAVAILABLE")
 		return

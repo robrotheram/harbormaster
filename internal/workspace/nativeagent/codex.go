@@ -2,6 +2,7 @@ package nativeagent
 
 import (
 	"agent-workbench/internal/workspace/toolconfig"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,8 @@ func prepareCodex(cfg Config, home string, env []string) (invocation, string) {
 		"-c", `model_providers.workbench.supports_websockets=false`, "-o", resultFile, "-"}
 	args = args[:len(args)-1]
 	for _, entry := range toolconfig.Bundled() {
-		args = append(args, "-c", "mcp_servers."+entry.Name+".command="+tomlString(toolconfig.Command), "-c", "mcp_servers."+entry.Name+".args=[\"--mode\","+tomlString(entry.Mode)+"]")
+		mcpArgs, _ := json.Marshal(entry.Args(cfg.WorkDir))
+		args = append(args, "-c", "mcp_servers."+entry.Name+".command="+tomlString(toolconfig.Command), "-c", "mcp_servers."+entry.Name+".args="+string(mcpArgs))
 	}
 	if cfg.ReasoningEffort != "" {
 		args = append(args, "-c", "model_reasoning_effort="+tomlString(cfg.ReasoningEffort))

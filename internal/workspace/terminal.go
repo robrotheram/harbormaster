@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
+
 	"strconv"
 	"strings"
 	"sync"
@@ -116,7 +116,7 @@ func (m *Manager) createTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd := exec.Command(shell, args...)
-	cmd.Dir = filepath.Join(m.cfg.DataDir, "files")
+	cmd.Dir = m.terminalDirectory()
 	// Do not inherit management credentials from the workspace service process.
 	cmd.Env = []string{"PATH=" + setup.Path(m.homePath()), "HOME=" + home, "TERM=xterm-256color", "LANG=C.UTF-8", "SHELL=" + shell}
 	if m.cfg.EgressURL != "" {

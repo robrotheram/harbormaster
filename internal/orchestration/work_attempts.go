@@ -129,7 +129,14 @@ func (r Repository) runWork(ctx context.Context, project, id, key string, revisi
 	if selection != nil {
 		item.Provider, item.Model, item.ReasoningEffort = selection.Provider, selection.Model, selection.ReasoningEffort
 	}
-	a = shared.WorkAttempt{Provider: item.Provider, Model: item.Model, ReasoningEffort: item.ReasoningEffort, SelectionRecorded: true, ID: shared.NewID("attempt_"), WorkItemID: id, WorkspaceID: item.WorkspaceID, SpecificationPath: item.SpecificationPath, SpecificationDigest: item.SpecificationDigest, State: "queued", Artifacts: []shared.WorkArtifact{}, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}
+	fileSpace := item.FileSpace
+	if fileSpace == "" {
+		fileSpace = "worker"
+		if item.LatestAttemptID == "" {
+			fileSpace = "auto"
+		}
+	}
+	a = shared.WorkAttempt{FileSpace: fileSpace, Provider: item.Provider, Model: item.Model, ReasoningEffort: item.ReasoningEffort, SelectionRecorded: true, ID: shared.NewID("attempt_"), WorkItemID: id, WorkspaceID: item.WorkspaceID, SpecificationPath: item.SpecificationPath, SpecificationDigest: item.SpecificationDigest, State: "queued", Artifacts: []shared.WorkArtifact{}, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}
 	if revision != nil {
 		a.ParentAttemptID = revision.ExpectedAttemptID
 	}
@@ -177,6 +184,9 @@ func (r Repository) saveAttempt(ctx context.Context, project string, a shared.Wo
 		return err
 	}
 	if item.LatestAttemptID == a.ID {
+		if a.FileSpace == "worker" || a.FileSpace == "worktree" {
+			item.FileSpace = a.FileSpace
+		}
 		item.State = a.State
 		if item.State == "dispatching" {
 			item.State = "queued"

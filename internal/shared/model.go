@@ -27,6 +27,7 @@ type WorkerImageVersion struct {
 }
 
 type Workspace struct {
+	ProjectWorktrees          bool                `json:"project_worktrees,omitempty"`
 	AutoUpdateImage           bool                `json:"auto_update_image,omitempty"`
 	WorkerImage               *WorkerImageVersion `json:"worker_image,omitempty"`
 	QuotaUserID               string              `json:"-"`
@@ -78,10 +79,11 @@ func Active(state string) bool {
 }
 
 type Activity struct {
-	ActiveRuns     int       `json:"active_runs"`
-	BackgroundJobs int       `json:"background_jobs"`
-	Known          bool      `json:"known"`
-	LastActivity   time.Time `json:"last_activity"`
+	ProjectWorktrees bool      `json:"project_worktrees,omitempty"`
+	ActiveRuns       int       `json:"active_runs"`
+	BackgroundJobs   int       `json:"background_jobs"`
+	Known            bool      `json:"known"`
+	LastActivity     time.Time `json:"last_activity"`
 }
 type Observation struct {
 	WorkerImage     *WorkerImageVersion `json:"worker_image,omitempty"`

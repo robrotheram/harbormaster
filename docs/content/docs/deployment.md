@@ -66,6 +66,37 @@ Keep `.env` and `.local/secrets` private. Back up the credential encryption keys
 
 Use the [release inventory](container-publishing.md) for image names and digests. Keep the control plane at one replica. Keep MCP and the control plane private. Use the [Kubernetes Hermes guide](k3s-hermes.md) if your environment needs Hermes.
 
+## Enable shared task checkouts
+
+Docker Compose enables project worktrees by default. Each project uses one Docker volume for Git files. Each worker retains its own data volume for credentials, task history, and private instructions.
+
+On Kubernetes, use dedicated project worker namespaces and a filesystem StorageClass that supports ReadWriteMany and advisory file locks. All workers attached to a project claim can edit its checkouts and Git metadata. Each worker keeps its home and credentials on its private ReadWriteOncePod claim.
+
+1. Set `KUBERNETES_PROJECT_WORKTREE_STORAGE_CLASS` on the runtime controller to the shared filesystem's StorageClass name.
+2. Create the following claim in the project's `hm-wrk-*` namespace. Replace the four placeholders with the namespace, project ID, deployment ID, and StorageClass name.
+
+   ```yaml
+   apiVersion: v1
+   kind: PersistentVolumeClaim
+   metadata:
+     name: harbormaster-project-checkouts
+     namespace: WORKER_NAMESPACE
+     labels:
+       workbench.project: PROJECT_ID
+       workbench.deployment: DEPLOYMENT_ID
+   spec:
+     accessModes: [ReadWriteMany]
+     volumeMode: Filesystem
+     storageClassName: SHARED_STORAGE_CLASS
+     resources:
+       requests:
+         storage: 10Gi
+   ```
+
+3. Start a worker that has the project checkout feature. To attach the claim to an existing worker, stop and start it after its active work finishes.
+4. Open the worker terminal and run `git -C /project/main worktree list`. Start a new task and run the command again to see its branch.
+5. Include the project claim in your backups. The main checkout, task branches, and uncommitted files share its lifetime.
+
 ## Stop, upgrade, and recover
 
 For Compose, let active work finish or cancel it. Stop the workers in **Workers**, then run `make down`. Dynamically created workers have a separate lifecycle from the Compose services. `make down` keeps the named volumes. The `--volumes` option deletes Compose volumes, including PostgreSQL data.

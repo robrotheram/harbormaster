@@ -35,3 +35,47 @@ func (k *Kubernetes) storageEvidence(ctx context.Context, r kubeResource) error 
 	}
 	return nil
 }
+
+const projectClaimName = "harbormaster-project-checkouts"
+
+// Project volumes are provisioned separately from worker homes. A project opts
+// in with a labelled RWX claim in its dedicated worker namespace.
+func (k *Kubernetes) projectClaim(ctx context.Context, project, namespace string) (string, error) {
+	if k.cfg.ProjectStorageClass == "" || namespace != workspaceNamespace(project) || !k.cfg.ProvisionWorkspaceNamespaces {
+		return "", nil
+	}
+	var claim struct {
+		Metadata struct {
+			UID               string
+			Labels            map[string]string
+			DeletionTimestamp *string
+		}
+		Spec struct {
+			StorageClassName string
+			AccessModes      []string
+			VolumeMode       string
+		}
+	}
+	err := k.call(ctx, "GET", "/api/v1/namespaces/"+namespace+"/persistentvolumeclaims/"+projectClaimName, nil, &claim)
+	if isNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	labels := claim.Metadata.Labels
+	if claim.Metadata.UID == "" || claim.Metadata.DeletionTimestamp != nil || labels["workbench.deployment"] != k.cfg.Deployment || labels["workbench.project"] != project || labels["workbench.workspace"] != "" || claim.Spec.StorageClassName != k.cfg.ProjectStorageClass || len(claim.Spec.AccessModes) != 1 || claim.Spec.AccessModes[0] != "ReadWriteMany" || claim.Spec.VolumeMode == "Block" {
+		return "", errors.New("project checkout claim ownership or storage mismatch")
+	}
+	return claim.Metadata.UID, nil
+}
+
+func projectVolume() map[string]any {
+	return map[string]any{"name": "project", "persistentVolumeClaim": map[string]string{"claimName": projectClaimName}}
+}
+func projectMount() map[string]string {
+	return map[string]string{"name": "project", "mountPath": "/project"}
+}
+func projectEnv() map[string]any {
+	return map[string]any{"name": "PROJECT_FILES_DIR", "value": "/project"}
+}

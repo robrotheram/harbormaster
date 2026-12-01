@@ -1,6 +1,6 @@
 import "./work-files.css";
 import { useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, FileText, Files } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,7 +71,6 @@ export function WorkFiles({
     ],
     queryFn: ({ signal }) => workApi.files(project, item.id, signal),
     enabled: !!item.workspace_id,
-    placeholderData: keepPreviousData,
   });
   const running = !!pinnedAttempt && !!attempt && activeAttempt(attempt.state);
   const candidates = pinnedAttempt
@@ -115,6 +114,8 @@ export function WorkFiles({
     "files",
   );
   const term = filter.trim().toLowerCase();
+  const workspaceFilesTitle =
+    item.file_space === "worktree" ? "Task worktree" : "Workspace files";
   const groups = useMemo(() => {
     const files = new Map<string, ReviewFile>();
     for (const file of captured?.files ?? []) files.set(file.path, { ...file });
@@ -130,7 +131,7 @@ export function WorkFiles({
     return [
       { title: "Changed files", files: all.filter((file) => file.status) },
       {
-        title: "Workspace files",
+        title: workspaceFilesTitle,
         files: (workspace.data?.paths ?? []).map((path): ReviewFile => ({
           path,
         })),
@@ -144,7 +145,13 @@ export function WorkFiles({
         files: all.filter((file) => !file.status && !file.artifact),
       },
     ];
-  }, [captured, workspace.data, attempt?.artifacts, sources]);
+  }, [
+    captured,
+    workspace.data,
+    attempt?.artifacts,
+    sources,
+    workspaceFilesTitle,
+  ]);
   const patches = useMemo(
     () =>
       filePatches(
@@ -367,7 +374,7 @@ export function WorkFiles({
               <dd>{attempt?.specification_path || item.specification_path}</dd>
             </dl>
           </div>
-        ) : selected && current.group === "Workspace files" ? (
+        ) : selected && current.group === workspaceFilesTitle ? (
           <WorkspaceFile
             key={selected.path}
             project={project}

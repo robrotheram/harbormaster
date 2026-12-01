@@ -26,6 +26,7 @@ func ValidWorkKind(kind string) bool {
 }
 
 type WorkItem struct {
+	FileSpace           string           `json:"file_space,omitempty"`
 	Archived            bool             `json:"archived,omitempty"`
 	ControllerID        string           `json:"controller_id,omitempty"`
 	ReviewerID          string           `json:"reviewer_id,omitempty"`
@@ -48,6 +49,7 @@ type WorkItem struct {
 
 // WorkAttempt stores execution and review metadata; artifact bytes remain in the workspace.
 type WorkAttempt struct {
+	FileSpace           string         `json:"file_space,omitempty"`
 	ReviewFeedback      string         `json:"review_feedback,omitempty"`
 	ReviewedBy          string         `json:"reviewed_by,omitempty"`
 	Provider            string         `json:"provider,omitempty"`
@@ -77,4 +79,11 @@ type WorkArtifact struct {
 	SHA256      string    `json:"sha256,omitempty"`
 	SizeBytes   int64     `json:"size_bytes,omitempty"`
 	ContentType string    `json:"content_type,omitempty"`
+}
+
+func (w WorkItem) CheckoutEndpoint(endpoint string) string {
+	if w.FileSpace == "worktree" {
+		return "/v1/worktrees/" + w.ID + endpoint[len("/v1"):]
+	}
+	return endpoint
 }

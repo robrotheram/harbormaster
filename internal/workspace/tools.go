@@ -33,7 +33,16 @@ func toolDefinitions() []any {
 func (m *Manager) tool(ctx context.Context, name string, raw json.RawMessage) string {
 	switch name {
 	case "read_file", "write_file", "list_files":
-		return filetools.New(m.root).Call(ctx, name, raw)
+		root := m.checkout(ctx).root
+		if name == "read_file" && root != m.root {
+			var file struct {
+				Path string `json:"path"`
+			}
+			if json.Unmarshal(raw, &file) == nil && strings.HasPrefix(file.Path, "work-requests/") && shared.ValidProjectFile(file.Path) {
+				root = m.root
+			}
+		}
+		return filetools.New(root).Call(ctx, name, raw)
 	}
 
 	var args struct {
@@ -86,7 +95,7 @@ func (m *Manager) tool(ctx context.Context, name string, raw json.RawMessage) st
 			return `{"error":"COMMAND_UNAVAILABLE"}`
 		}
 		cmd := exec.CommandContext(commandCtx, executable, commandSupervisorArg, args.Command)
-		cmd.Dir = m.cfg.DataDir + "/files"
+		cmd.Dir = m.checkout(ctx).root.Name()
 		// Do not inherit grant tokens, service addresses or host process environment.
 		cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + cmd.Dir, "LANG=C.UTF-8"}
 		if m.cfg.EgressURL != "" && m.cfg.ConnectionMode != "open" {

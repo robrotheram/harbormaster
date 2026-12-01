@@ -19,17 +19,21 @@ func (workLifecycle) Refresh(context.Context, *shared.Workspace) error { return 
 func (workLifecycle) Start(context.Context, *shared.Workspace) error   { return nil }
 
 type workAgent struct {
-	selections    []string
-	lost          bool
-	keys          []string
-	failArtifacts bool
-	cancelled     bool
+	expectedWorkID string
+	selections     []string
+	lost           bool
+	keys           []string
+	failArtifacts  bool
+	cancelled      bool
 }
 
 func (a *workAgent) Agent(_ context.Context, ws, method, path string, b []byte) (int, []byte, error) {
 	if path == "/v1/tasks/from-file" {
 		var in map[string]string
 		json.Unmarshal(b, &in)
+		if in["work_item_id"] != a.expectedWorkID {
+			return 400, nil, nil
+		}
 		if model, present := in["model"]; present && model == "" {
 			return 400, []byte(`{"code":"INVALID_REQUEST"}`), nil
 		}
@@ -49,7 +53,11 @@ func (a *workAgent) Agent(_ context.Context, ws, method, path string, b []byte) 
 		a.cancelled = true
 		return 200, []byte(`{}`), nil
 	}
-	if path == "/v1/artifacts" {
+	artifactPath := "/v1/artifacts"
+	if a.expectedWorkID != "" {
+		artifactPath = "/v1/worktrees/" + a.expectedWorkID + "/artifacts"
+	}
+	if path == artifactPath {
 		if method == "POST" {
 			var publication map[string]string
 			json.Unmarshal(b, &publication)
@@ -99,8 +107,8 @@ func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 	if _, err = repo.Attempts(ctx, "project_b", item.ID); err != sql.ErrNoRows {
 		t.Fatal("foreign attempts exposed", err)
 	}
-	agent := &workAgent{}
-	ws := &recoveringWorkspaces{workspace: shared.Workspace{ID: "ws_a", ProjectID: "project_a"}}
+	agent := &workAgent{expectedWorkID: item.ID}
+	ws := &recoveringWorkspaces{workspace: shared.Workspace{ID: "ws_a", ProjectID: "project_a", ProjectWorktrees: true}}
 	scheduler := Scheduler{Cursor: &Cursor{}, Repository: repo, Workspaces: ws, Lifecycle: workLifecycle{}, Agent: agent, Now: time.Now, Lock: func(...string) func() { return func() {} }}
 	if err = scheduler.Tick(ctx); err != nil {
 		t.Fatal(err)
@@ -127,7 +135,7 @@ func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 		t.Fatal("recovery changed acceptance key", agent.keys)
 	}
 	stored, err := repo.Work(ctx, item.ProjectID, item.ID)
-	if err != nil || stored.State != "awaiting_review" {
+	if err != nil || stored.State != "awaiting_review" || stored.FileSpace != "worktree" {
 		t.Fatal(stored, err)
 	}
 	attempts, err := repo.Attempts(ctx, item.ProjectID, item.ID)
@@ -142,7 +150,7 @@ func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 		t.Fatal("review decision not persisted on attempt", attempts, err)
 	}
 	retry, err := repo.RunWork(ctx, item.ProjectID, item.ID, "intentional-retry", time.Now())
-	if err != nil || retry.ID == first.ID {
+	if err != nil || retry.ID == first.ID || retry.FileSpace != "worktree" {
 		t.Fatal(retry, err)
 	}
 	for i := 0; i < 2; i++ {

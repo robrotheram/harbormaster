@@ -131,7 +131,7 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 						a.Artifacts = []shared.WorkArtifact{}
 						for index, path := range item.ArtifactPaths {
 							body, _ := json.Marshal(map[string]string{"source_path": path, "idempotency_key": fmt.Sprintf("work:%s:artifact:%d", a.ID, index)})
-							status, bytes, err := s.Agent.Agent(ctx, ws.ID, "POST", "/v1/artifacts", body)
+							status, bytes, err := s.Agent.Agent(ctx, ws.ID, "POST", item.CheckoutEndpoint("/v1/artifacts"), body)
 							var artifact shared.WorkArtifact
 							if err != nil || (status != 200 && status != 201) || json.Unmarshal(bytes, &artifact) != nil || !shared.ValidID(artifact.ID) {
 								a.State = "failed"
@@ -163,6 +163,18 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 				return
 			}
 			cancelling := a.State == "cancel_requested"
+			projectMounted := !s.SharedWorkspace && ws.ProjectWorktrees && ws.ProjectID == p.project
+			if a.FileSpace == "auto" {
+				a.FileSpace = "worker"
+				if !a.DispatchStarted && projectMounted {
+					a.FileSpace = "worktree"
+				}
+			}
+			if a.FileSpace == "worktree" && !projectMounted && !a.DispatchStarted {
+				a.State, a.ErrorCode = "failed", "WORKTREE_UNAVAILABLE"
+				save()
+				return
+			}
 			a.DispatchStarted = true
 			if !cancelling {
 				a.State = "dispatching"
@@ -181,6 +193,9 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 				provider, model, effort = a.Provider, a.Model, a.ReasoningEffort
 			}
 			payload := map[string]string{"instruction_path": path, "specification_digest": digest, "provider": provider, "idempotency_key": "work:" + a.ID}
+			if a.FileSpace == "worktree" {
+				payload["work_item_id"] = item.ID
+			}
 			if item.Kind == shared.WorkKindDataScience || item.Kind == shared.WorkKindDesktop {
 				payload["work_kind"] = item.Kind
 			}
@@ -221,6 +236,9 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 			} else if status >= 400 && status < 500 {
 				a.State = "failed"
 				a.ErrorCode = "SPECIFICATION_ACCEPTANCE_FAILED"
+				if acceptanceCode(reply) == "WORKTREE_UNAVAILABLE" {
+					a.ErrorCode = "WORKTREE_UNAVAILABLE"
+				}
 			}
 			save()
 		}()

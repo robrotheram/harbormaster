@@ -10,3 +10,11 @@ const Command = "/usr/local/bin/workspace-mcp"
 func Bundled() [2]Server {
 	return [2]Server{{Name: "workspace-files", Mode: "files"}, {Name: "project-git", Mode: "git"}}
 }
+
+func (s Server) Args(directory string) []string {
+	args := []string{"--mode", s.Mode}
+	if directory != "" {
+		args = append(args, "--directory", directory)
+	}
+	return args
+}

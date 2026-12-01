@@ -17,6 +17,7 @@ func KubernetesConfigFromEnv() (KubernetesConfig, error) {
 	if err != nil || request < 1 || request > 1000 {
 		return c, errors.New("KUBERNETES_WORKER_CPU_REQUEST_MILLIS must be between 1 and 1000")
 	}
+	c.ProjectStorageClass = os.Getenv("KUBERNETES_PROJECT_WORKTREE_STORAGE_CLASS")
 	c.CPURequestMillis = request
 	c.ProvisionProjectNamespaces = shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true"
 	c.ProvisionWorkspaceNamespaces = shared.Env("PROVISION_WORKSPACE_NAMESPACES", "false") == "true"

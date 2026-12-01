@@ -10,6 +10,7 @@ export type Artifact = {
   content_url?: string;
 };
 export type WorkItem = {
+  file_space?: "worker" | "worktree";
   archived?: boolean;
   controller_id?: string;
   reviewer_id?: string;

@@ -88,6 +88,7 @@ type containerInfo struct {
 	} `json:"NetworkSettings"`
 }
 type ControllerConfig struct {
+	ProjectWorktrees                                                                                                                   bool
 	EgressContainer                                                                                                                    string
 	MemoryLimit                                                                                                                        int64
 	Token, GatewayServiceToken, GrantSecret, Deployment, Image, RuntimeType, SelfContainer, InferenceContainer, BrokerContainer, Model string
@@ -274,6 +275,16 @@ func (c *Controller) ensure(ctx context.Context, id string, spec protocol.Worksp
 		"HostConfig":       map[string]any{"Init": true, "Runtime": "runc", "NetworkMode": c.name(id), "Dns": []string{"127.0.0.1"}, "ReadonlyRootfs": true, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": c.cfg.MemoryLimit, "MemorySwap": c.cfg.MemoryLimit, "NanoCpus": int64(1e9), "PidsLimit": 128, "Tmpfs": map[string]string{"/tmp": "rw,nosuid,nodev,noexec,size=64m"}, "Mounts": []any{map[string]any{"Type": "volume", "Source": volume, "Target": "/data"}}, "LogConfig": map[string]any{"Type": "none"}},
 		"NetworkingConfig": map[string]any{"EndpointsConfig": map[string]any{c.name(id): map[string]any{"Aliases": []string{"workspace"}}}},
 	}
+	if c.cfg.ProjectWorktrees {
+		projectVolume, err := c.projectVolume(ctx, spec.ProjectID)
+		if err != nil {
+			return info, err
+		}
+		labels["workbench.project-checkouts"] = projectVolume
+		host := body["HostConfig"].(map[string]any)
+		host["Mounts"] = append(host["Mounts"].([]any), map[string]any{"Type": "volume", "Source": projectVolume, "Target": "/project"})
+		body["Env"] = append(body["Env"].([]string), "PROJECT_FILES_DIR=/project")
+	}
 	if c.cfg.EgressContainer != "" {
 		body["Env"] = append(body["Env"].([]string), "EGRESS_URL=http://egress-gateway:8080")
 	}
@@ -342,6 +353,7 @@ func (c *Controller) observe(ctx context.Context, id string) (shared.Observation
 	}
 	status, b, e := c.agent(ctx, info, "GET", "/v1/activity", nil)
 	if e == nil && status == 200 && json.Unmarshal(b, &o.Activity) == nil {
+		o.Activity.ProjectWorktrees = o.Activity.ProjectWorktrees && info.Config.Labels["workbench.project-checkouts"] != ""
 		o.Ready = true
 	}
 	// Metrics describe the complete container, including guest/runtime overhead.

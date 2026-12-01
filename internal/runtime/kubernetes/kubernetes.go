@@ -29,6 +29,7 @@ const SandboxAPIVersion = "agents.x-k8s.io/v1beta1"
 const AgentSandboxRelease = "v1.0.9"
 
 type KubernetesConfig struct {
+	ProjectStorageClass                                 string
 	APIURL, APIToken, CAFile                            string
 	Token, GatewayServiceToken, GrantSecret, Deployment string
 	Image, RuntimeClass, StorageClass, ServiceAccount   string
@@ -340,6 +341,7 @@ func (k *Kubernetes) observe(ctx context.Context, r kubeResource) (shared.Observ
 	}
 	status, b, err := k.agent(ctx, r, "GET", "/v1/activity", nil)
 	if err == nil && status == 200 && json.Unmarshal(b, &o.Activity) == nil {
+		o.Activity.ProjectWorktrees = o.Activity.ProjectWorktrees && r.Metadata.Labels["workbench.project-claim"] != ""
 		o.Ready = true
 		if r.Metadata.Labels["workbench.agent"] == "hermes" {
 			status, body, e := k.agent(ctx, r, "GET", "/v1/runtime-capabilities", nil)
@@ -385,12 +387,19 @@ func (k *Kubernetes) StartConfigured(ctx context.Context, id string, spec protoc
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	claim, err := k.projectClaim(ctx, spec.ProjectID, namespace)
+	if err != nil {
+		return shared.Observation{}, err
+	}
 	resource, err := k.discoverWorkspace(ctx, id)
 	var absent protocol.APIError
 	if err != nil && (!errors.As(err, &absent) || absent.Status != 404) {
 		return shared.Observation{}, err
 	}
 	if err == nil {
+		if old := resource.Metadata.Labels["workbench.project-claim"]; old != "" && old != claim {
+			return shared.Observation{}, errors.New("project claim changed")
+		}
 		if err := k.storageEvidence(ctx, resource); err != nil {
 			return shared.Observation{}, err
 		}
@@ -408,12 +417,15 @@ func (k *Kubernetes) StartConfigured(ctx context.Context, id string, spec protoc
 			if !sandboxSuspended(resource) {
 				return shared.Observation{}, shared.CodedError{Status: http.StatusConflict, Code: "STOP_UNCONFIRMED"}
 			}
-			if err := k.resumeSandbox(ctx, resource, imageChanged); err != nil {
+			if err := k.resumeSandbox(ctx, resource, imageChanged, claim); err != nil {
 				return shared.Observation{}, err
 			}
 		}
 	} else {
 		labels := map[string]string{"workbench.deployment": k.cfg.Deployment, "workbench.workspace": id, "workbench.project": spec.ProjectID, "workbench.home": spec.HomeID, "workbench.agent": spec.AgentKind, "workbench.template": spec.TemplateID, "workbench.generation": shared.NewID("gen_")}
+		if claim != "" {
+			labels["workbench.project-claim"] = claim
+		}
 		secretName := k.name(id) + "-grant"
 		secretPath := "/api/v1/namespaces/" + namespace + "/secrets/" + secretName
 		var secret kubeResource
@@ -483,6 +495,11 @@ func (k *Kubernetes) sandbox(id string, spec protocol.WorkspaceSpec, namespace s
 	env = append(env, map[string]any{"name": "WORKSPACE_TOKEN", "valueFrom": map[string]any{"secretKeyRef": map[string]string{"name": secretName, "key": "token"}}})
 	container := map[string]any{"name": "workspace", "image": k.cfg.Image, "imagePullPolicy": "IfNotPresent", "env": env, "ports": []any{map[string]any{"containerPort": 8080, "name": "workspace"}}, "securityContext": map[string]any{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": map[string]any{"drop": []string{"ALL"}}}, "resources": map[string]any{"requests": map[string]string{"cpu": fmt.Sprintf("%dm", k.cfg.CPURequestMillis), "memory": fmt.Sprint(k.cfg.MemoryLimit)}, "limits": map[string]string{"cpu": "1", "memory": fmt.Sprint(k.cfg.MemoryLimit)}}, "volumeMounts": []any{map[string]string{"name": "data", "mountPath": "/data"}, map[string]string{"name": "tmp", "mountPath": "/tmp"}}, "readinessProbe": map[string]any{"httpGet": map[string]any{"path": "/healthz", "port": 8080}, "periodSeconds": 2}}
 	pod := map[string]any{"runtimeClassName": k.cfg.RuntimeClass, "priorityClassName": "harbormaster-workspace", "serviceAccountName": k.cfg.ServiceAccount, "automountServiceAccountToken": false, "restartPolicy": "Never", "securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001, "seccompProfile": map[string]string{"type": "RuntimeDefault"}}, "containers": []any{container}, "volumes": []any{map[string]any{"name": "tmp", "emptyDir": map[string]string{"medium": "Memory", "sizeLimit": "64Mi"}}}}
+	if labels["workbench.project-claim"] != "" {
+		pod["volumes"] = append(pod["volumes"].([]any), projectVolume())
+		container["volumeMounts"] = append(container["volumeMounts"].([]any), projectMount())
+		container["env"] = append(env, projectEnv())
+	}
 	if spec.AgentKind == "hermes" && k.cfg.HermesMCPIP != "" {
 		pod["hostAliases"] = []map[string]any{{"ip": k.cfg.HermesMCPIP, "hostnames": []string{"hermes-mcp.harbormaster.svc"}}}
 	}

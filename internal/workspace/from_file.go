@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"agent-workbench/internal/shared"
@@ -15,6 +16,7 @@ import (
 
 func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		WorkItemID      string `json:"work_item_id,omitempty"`
 		WorkKind        string `json:"work_kind,omitempty"`
 		Digest          string `json:"specification_digest"`
 		Path            string `json:"instruction_path"`
@@ -30,6 +32,10 @@ func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
+	if input.WorkItemID != "" && (!shared.ValidID(input.WorkItemID) || !strings.HasPrefix(input.WorkItemID, "work_")) {
+		shared.Error(w, 400, "WORKTREE_UNAVAILABLE")
+		return
+	}
 	if input.Digest != "" {
 		b, e := hex.DecodeString(input.Digest)
 		if e != nil || len(b) != 32 || hex.EncodeToString(b) != input.Digest {
@@ -42,7 +48,11 @@ func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 	if input.Provider == "" {
 		input.Provider = m.cfg.DefaultProvider
 	}
-	task, err := m.tasks.FileAcceptance(r.Context(), input.Key, input.Path, input.Provider, input.Digest, input.Model, input.ReasoningEffort)
+	receiptPath := input.Path
+	if input.WorkItemID != "" {
+		receiptPath += "\x00" + input.WorkItemID
+	}
+	task, err := m.tasks.FileAcceptance(r.Context(), input.Key, receiptPath, input.Provider, input.Digest, input.Model, input.ReasoningEffort)
 	if errors.Is(err, taskstore.ErrConflict) {
 		shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
 		return
@@ -53,6 +63,10 @@ func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != sql.ErrNoRows {
 		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		return
+	}
+	if input.WorkItemID != "" && m.project == nil {
+		shared.Error(w, 409, "WORKTREE_UNAVAILABLE")
 		return
 	}
 	// Resolve receipts before checking activity: recovery of this task's lost
@@ -83,7 +97,7 @@ func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 409, "SPECIFICATION_DIGEST_MISMATCH")
 		return
 	}
-	task, status, err := m.submitLocked(submit{WorkKind: input.WorkKind, Instruction: string(b), Key: input.Key, Provider: input.Provider, Model: input.Model, ReasoningEffort: input.ReasoningEffort, SourcePath: input.Path, SpecificationDigest: input.Digest})
+	task, status, err := m.submitLocked(submit{WorkItemID: input.WorkItemID, WorkKind: input.WorkKind, Instruction: string(b), Key: input.Key, Provider: input.Provider, Model: input.Model, ReasoningEffort: input.ReasoningEffort, SourcePath: receiptPath, SpecificationDigest: input.Digest})
 	if err != nil {
 		shared.WriteHTTPError(w, err, shared.CodedError{Status: status, Code: err.Error()})
 		return

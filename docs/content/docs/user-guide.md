@@ -25,7 +25,7 @@ Everything you do with an agent belongs to a project. The project name in the si
 | --- | --- |
 | **Overview** | Add tasks to the project plan, check progress, or open an existing task. |
 | **Workspace** | Start a thread, give an agent instructions, and review its reply and files. |
-| **Project files** | Save and view files when workers are stopped. |
+| **Project files** | Browse project and task checkouts or save a file version for offline review. |
 | **Workers** | See where agents run. Start or stop a worker and inspect its activity. |
 | **Settings** | Change project settings and, if you have permission, manage members. |
 
@@ -42,9 +42,19 @@ A **thread** keeps the messages and revisions for a piece of work. An **agent** 
 
 Use the [task board guide](issue-board.md) to import existing repository issues or organise dependent tasks.
 
+## Open a task worktree
+
+On a worker with project checkouts, open **Project files → Checkouts**. The browser opens the main checkout. Select a task in **Checkout** to see its working files, including edits the agent has yet to commit. The task's **Files** panel opens the same worktree.
+
+Each new task starts from the current commit in the main checkout. Follow-up messages and retries use the same branch and directory. You can continue the task on another worker that mounts the same project volume. Earlier threads that started in a worker's private directory continue to use that directory.
+
+The worker terminal opens in `/project/main`. Run `git worktree list` to find a task checkout. A project without a Git remote starts with an empty local repository. To use an existing repository, fetch the remote and check out its starting commit in the main checkout before creating tasks.
+
+Completing a task retains its branch and uncommitted edits. To bring reviewed changes into the main checkout, first commit the intended files in the task worktree. From the main checkout, run `git merge --ff-only task/WORK_ID` with the task's work item ID. If the branches have diverged, use your usual Git review and merge workflow.
+
 ## Save a project file
 
-Open **Project files**, then **Save to project**. Upload a file from your device or select a running, idle worker and enter the file path relative to its workspace. Enter the destination path in the project.
+Open **Project files → Saved files**, then **Save to project**. Upload a file from your device or select a running, idle worker and enter the file path relative to its workspace. Enter the destination path in the project.
 
 The saved version stays available after the worker stops. Select a file to preview UTF-8 text or download its saved bytes. To replace a file, select its current version and choose **New version** in the preview. If someone saves a new version first, refresh before retrying. The file size limit is 1 MiB.
 

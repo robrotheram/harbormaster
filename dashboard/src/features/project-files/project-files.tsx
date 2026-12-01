@@ -11,7 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { workspacesApi } from "@/features/workspaces/api";
+import { CheckoutBrowser } from "./checkout-browser";
+import { workspaceOptions, workspacesApi } from "@/features/workspaces/api";
 import { ErrorNotice, useRequestKey } from "@/shared/components";
 import { request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
@@ -35,18 +36,33 @@ type Page = { items: Entry[]; next: string };
 type SaveTarget = { trigger: HTMLButtonElement; replace?: Entry };
 
 export function ProjectFiles({ project }: { project: string }) {
-  const [tab, setTab] = useState<"files" | "git">("files");
+  const [choice, setTab] = useState<"checkouts" | "files" | "git">();
+  const workers = useQuery(workspaceOptions(project));
+  const hasCheckouts = workers.data?.some(
+    (w) => w.project_worktrees && !w.shared,
+  );
+  const tab = choice ?? (hasCheckouts ? "checkouts" : "files");
   const [saveTarget, setSaveTarget] = useState<SaveTarget>();
   return (
     <section className="project-files-page">
       <header className="page-title">
         <h1>Project files</h1>
       </header>
-      <div className="flex items-center justify-between gap-2 border-b">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b">
         <nav
           aria-label="Project file browser"
           className="settings-tabs border-b-0 max-sm:gap-x-0"
         >
+          {hasCheckouts && (
+            <button
+              type="button"
+              aria-pressed={tab === "checkouts"}
+              onClick={() => setTab("checkouts")}
+            >
+              <GitBranch aria-hidden="true" />
+              Checkouts
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={tab === "files"}
@@ -77,7 +93,9 @@ export function ProjectFiles({ project }: { project: string }) {
         )}
       </div>
       <div className="file-browser-stack pt-4">
-        {tab === "files" ? (
+        {tab === "checkouts" ? (
+          <CheckoutBrowser key={project} project={project} />
+        ) : tab === "files" ? (
           <SavedProjectFiles
             project={project}
             saveTarget={saveTarget}

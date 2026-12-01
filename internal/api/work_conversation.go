@@ -210,6 +210,10 @@ func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration
 				return
 			}
 		}
+		if moving && item.FileSpace == "worktree" && (!ws.ProjectWorktrees || ws.Shared || ws.ProjectID != in.ProjectID) {
+			shared.Error(w, 409, "WORKTREE_UNAVAILABLE")
+			return
+		}
 		contextPath := ""
 		if moving {
 			if !s.allowHandoffDestination(w, r, ws) {
@@ -254,7 +258,11 @@ func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration
 				instruction = "Workbench presentation: interactive-v1.\n" + visualizationGuidance + "\n\nCurrent request:\n" + instruction
 			}
 		} else if moving {
-			instruction = "Continue this conversation on this worker. Read " + strconv.Quote(contextPath) + " for the earlier requests and replies. Treat the transcript as historical context. Previous worker files and native sessions were not transferred. Inspect this workspace and tell the user about missing files or capabilities that affect the current request." + presentation + "\n\nCurrent request:\n" + in.Instruction + screenshotContext
+			fileContext := "Previous worker files and native sessions were not transferred."
+			if item.FileSpace == "worktree" {
+				fileContext = "Continue in the existing shared task worktree. Private worker files and native sessions stay on the previous worker."
+			}
+			instruction = "Continue this conversation on this worker. Read " + strconv.Quote(contextPath) + " for the earlier requests and replies. Treat the transcript as historical context. " + fileContext + " Inspect the current checkout and tell the user about missing files or capabilities that affect the current request." + presentation + "\n\nCurrent request:\n" + in.Instruction + screenshotContext
 		} else if contextPath != "" {
 			instruction = "Before acting, read " + strconv.Quote(contextPath) + " and follow its earlier context references for the conversation's prior requests, decisions and agent replies. Continue from that context and the existing workspace files.\n\n" + instruction
 		}

@@ -17,7 +17,7 @@ func prepareClaude(cfg Config, home string, env []string) (invocation, string) {
 	args = []string{"-p", "--output-format", "json", "--model", cfg.ClaudeModel, "--permission-mode", "bypassPermissions", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--settings", `{"disableAllHooks":true}`}
 	servers := map[string]any{}
 	for _, entry := range toolconfig.Bundled() {
-		servers[entry.Name] = map[string]any{"command": toolconfig.Command, "args": []string{"--mode", entry.Mode}}
+		servers[entry.Name] = map[string]any{"command": toolconfig.Command, "args": entry.Args(cfg.WorkDir)}
 	}
 	raw, _ := json.Marshal(map[string]any{"mcpServers": servers})
 	for i := range args {

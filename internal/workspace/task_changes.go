@@ -151,7 +151,8 @@ func (m *Manager) startTaskSnapshot(ctx context.Context) (taskGit, string, error
 	if err != nil {
 		return taskGit{}, "", err
 	}
-	g := taskGit{dir: m.root.Name(), scratch: scratch, root: m.root}
+	root := m.checkout(ctx).root
+	g := taskGit{dir: root.Name(), scratch: scratch, root: root}
 	if err := os.RemoveAll(scratch); err != nil {
 		return g, "", err
 	}

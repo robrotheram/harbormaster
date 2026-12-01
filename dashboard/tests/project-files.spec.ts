@@ -193,3 +193,70 @@ test("Git browsing uses the same preview and keeps the displayed commit", async 
   await expect(items.getByRole("button", { name: "README.md" })).toBeFocused();
   await expect(preview).toBeHidden();
 });
+
+test("Project files opens the main checkout and switches to uncommitted task files", async ({
+  page,
+}) => {
+  const project = "audit";
+  const base = "/ui-api/projects/audit/checkouts/";
+  await page.route("**/ui-api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/ui-api/projects")
+      return route.fulfill({
+        json: { items: [{ id: project, name: "Audit" }] },
+      });
+    if (path === "/ui-api/workspaces")
+      return route.fulfill({
+        json: {
+          items: [{ id: "ws_a", project_id: project, project_worktrees: true }],
+        },
+      });
+    if (path === "/ui-api/work-items")
+      return route.fulfill({
+        json: {
+          items: [
+            { id: "work_a", project_id: project, file_space: "worktree" },
+          ],
+        },
+      });
+    if (path === "/ui-api/board")
+      return route.fulfill({
+        json: { items: [{ id: "work_a", title: "Build the app" }] },
+      });
+    if (path.startsWith(base)) {
+      if (route.request().method() === "POST") {
+        expect(path).toBe(base + "work_a/files");
+        expect(route.request().postDataJSON()).toEqual({
+          path: "app/index.html",
+        });
+        return route.fulfill({
+          json: {
+            path: "app/index.html",
+            content: Buffer.from("uncommitted edit").toString("base64"),
+          },
+        });
+      }
+      return route.fulfill({
+        json: {
+          paths:
+            path === base + "main/files" ? ["README.md"] : ["app/index.html"],
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/app/projects/audit/files");
+  const items = page.getByRole("list", { name: "Folder contents" });
+  await expect(items.getByRole("button", { name: /README.md/ })).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Checkout" })
+    .selectOption({ label: "Build the app" });
+  await items.getByRole("button", { name: "app", exact: true }).click();
+  await items.getByRole("button", { name: /index.html/ }).click();
+  await expect(page.getByLabel("File contents")).toContainText(
+    "uncommitted edit",
+  );
+  await page.getByRole("combobox", { name: "Checkout" }).selectOption("main");
+  await expect(items.getByRole("button", { name: /README.md/ })).toBeVisible();
+  await expect(page.getByText("uncommitted edit")).toHaveCount(0);
+});

@@ -26,10 +26,11 @@ const KubernetesMCPURL = "http://hermes-mcp.harbormaster.svc:8080/hermes-mcp"
 const OutputLimit = 1 << 20
 
 type Config struct {
-	HermesMCPTransport MCPTransport
-	DesktopEnv         []string
-	ReasoningEffort    string
-	ToolPath           string
+	HermesMCPTransport  MCPTransport
+	DesktopEnv          []string
+	ReasoningEffort     string
+	ToolPath            string
+	WorkDir, WorkItemID string
 
 	DataDir, HomeDir, AgentKind, Token, InferenceURL, ProjectID, WorkspaceID, TaskID string
 	CodexModel, ClaudeModel, HermesModel                                             string
@@ -58,7 +59,10 @@ func Run(ctx context.Context, cfg Config, provider, instruction string, stdoutEv
 		stderrEvents = io.Discard
 	}
 	cmd := exec.CommandContext(ctx, plan.executable, plan.args...)
-	cmd.Dir = filepath.Join(cfg.DataDir, "files")
+	cmd.Dir = cfg.WorkDir
+	if cmd.Dir == "" {
+		cmd.Dir = filepath.Join(cfg.DataDir, "files")
+	}
 	cmd.Env = plan.env
 	cmd.Stdin = strings.NewReader(instruction)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

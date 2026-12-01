@@ -86,7 +86,12 @@ func (s *Server) registerWorkImages(mux *http.ServeMux, repo orchestration.Repos
 				return
 			}
 			body, _ := json.Marshal(shared.FileHandoff{Path: in.Path})
-			status, data, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/files/read", body)
+			endpoint := "/v1/files/read"
+			if !historical && !strings.HasPrefix(in.Path, "work-requests/") && item.FileSpace == "worktree" {
+				endpoint = item.CheckoutEndpoint("/v1/files/inspect")
+				body, _ = json.Marshal(map[string]string{"path": in.Path})
+			}
+			status, data, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", endpoint, body)
 			if err != nil {
 				shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 				return

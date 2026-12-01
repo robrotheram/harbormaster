@@ -104,6 +104,7 @@ services:
       BROKER_CONTAINER: ${DEPLOYMENT_ID:-awb}-credential-broker
       WORKSPACE_IMAGE: agent-workbench-workspace:dev
       # Reject retired runtime selections from existing Docker deployments.
+      PROJECT_WORKTREES: ${PROJECT_WORKTREES:-true}
       WORKSPACE_RUNTIME: ${WORKSPACE_RUNTIME:-docker}
       RUNTIME_BACKEND: ${RUNTIME_BACKEND:-docker}
       REQUIRE_VERIFIED_ISOLATION: ${REQUIRE_VERIFIED_ISOLATION:-false}

@@ -16,8 +16,9 @@ import (
 
 func main() {
 	mode := flag.String("mode", "files", "files or git")
+	directory := flag.String("directory", filepath.Join(shared.Env("DATA_DIR", "/data"), "files"), "workspace checkout directory")
 	flag.Parse()
-	filesDir := filepath.Join(shared.Env("DATA_DIR", "/data"), "files")
+	filesDir := *directory
 	root, err := os.OpenRoot(filesDir)
 	if err != nil {
 		os.Exit(1)

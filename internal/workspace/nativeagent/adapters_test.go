@@ -11,7 +11,7 @@ func TestAdapterPlansUseOnlyExplicitWorkspaceAuthority(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "host-secret-must-not-cross")
 	t.Setenv("ANTHROPIC_API_KEY", "host-secret-must-not-cross")
 	root := t.TempDir()
-	cfg := Config{DataDir: root, HomeDir: root, AgentKind: "hermes", Token: "workspace-generation-grant", InferenceURL: "http://192.0.2.42:8080", EgressURL: "http://egress.internal", CodexModel: "approved-codex", ClaudeModel: "approved-claude", HermesModel: "approved-hermes"}
+	cfg := Config{DataDir: root, WorkDir: "/project/worktrees/work_test", HomeDir: root, AgentKind: "hermes", Token: "workspace-generation-grant", InferenceURL: "http://192.0.2.42:8080", EgressURL: "http://egress.internal", CodexModel: "approved-codex", ClaudeModel: "approved-claude", HermesModel: "approved-hermes"}
 	for _, provider := range []string{"codex", "claude", "hermes"} {
 		plan, code := prepare(cfg, provider)
 		if code != "" {
@@ -19,6 +19,9 @@ func TestAdapterPlansUseOnlyExplicitWorkspaceAuthority(t *testing.T) {
 		}
 		if plan.resultFile != "" {
 			defer os.Remove(plan.resultFile)
+		}
+		if provider != "hermes" && !strings.Contains(strings.Join(plan.args, " "), cfg.WorkDir) {
+			t.Fatal("bundled file and Git tools need the selected checkout", provider)
 		}
 		joined := strings.Join(plan.env, "\n")
 		if !strings.Contains(joined, "NO_PROXY=127.0.0.1,localhost,inference-gateway,credential-broker,192.0.2.42\n") {

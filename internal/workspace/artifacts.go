@@ -30,6 +30,9 @@ func (m *Manager) publishArtifact(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
+	if id := m.checkout(r.Context()).id; id != "" {
+		input.Key = id + "\x00" + input.Key
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var a Artifact
@@ -50,7 +53,7 @@ func (m *Manager) publishArtifact(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 409, "WORKSPACE_STOPPING")
 		return
 	}
-	f, err := openReviewFile(m.root, input.SourcePath)
+	f, err := openReviewFile(m.checkout(r.Context()).root, input.SourcePath)
 	if err != nil {
 		shared.Error(w, 400, "INVALID_ARTIFACT_SOURCE")
 		return

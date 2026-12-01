@@ -29,6 +29,7 @@ import (
 )
 
 type Config struct {
+	ProjectDir         string
 	HermesMCPTransport nativeagent.MCPTransport
 
 	HermesMatrix                                       *shared.HermesMatrix
@@ -65,6 +66,7 @@ type Manager struct {
 	cfg              Config
 	db               *sql.DB
 	tasks            *taskstore.Repository
+	project          *os.Root
 	root             *os.Root
 	analysis         *analysis.Store
 	analysisJobs     int
@@ -80,6 +82,7 @@ type Manager struct {
 	console          *console
 }
 type submit struct {
+	WorkItemID          string `json:"-"`
 	WorkKind            string `json:"-"`
 	Model               string `json:"model,omitempty"`
 	ReasoningEffort     string `json:"reasoning_effort,omitempty"`
@@ -172,9 +175,25 @@ func New(cfg Config) (*Manager, error) {
 		m.egressProxy = &http.Server{Handler: egress.Handler(nil, cfg.EgressURL, cfg.Token), ReadHeaderTimeout: 5 * time.Second}
 		go m.egressProxy.Serve(listener)
 	}
+	if cfg.ProjectDir != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), gitSnapshotTimeout)
+		m.project, e = openProject(ctx, cfg.ProjectDir)
+		cancel()
+		if e != nil {
+			if m.egressProxy != nil {
+				m.egressProxy.Close()
+			}
+			root.Close()
+			db.Close()
+			return nil, e
+		}
+	}
 	_, consoleErr := os.Stat(filepath.Join(home, ".t3-enabled"))
 	if cfg.Console || consoleErr == nil {
 		if err := m.startConsole(); err != nil {
+			if m.project != nil {
+				m.project.Close()
+			}
 			if m.egressProxy != nil {
 				m.egressProxy.Close()
 			}
@@ -224,6 +243,9 @@ func (m *Manager) Close() error {
 		case <-time.After(3 * time.Second):
 			_ = syscall.Kill(-m.console.cmd.Process.Pid, syscall.SIGKILL)
 		}
+	}
+	if m.project != nil {
+		m.project.Close()
 	}
 	m.root.Close()
 	m.ownerLock.Close()
@@ -277,10 +299,10 @@ func (m *Manager) submitLocked(s submit) (shared.Task, int, error) {
 	}
 	m.history(shared.HistoryRecord{ID: stableHistoryID(id, "user.message", "prompt"), EpisodeID: id, Source: source, Kind: "user.message", Role: "user", Content: s.Instruction})
 	m.event("workspace", "task.queued", id, "", "")
-	go m.execute(ctx, id, s.Instruction, s.Provider, s.Model, s.ReasoningEffort, s.WorkKind)
+	go m.execute(ctx, id, s.Instruction, s.Provider, s.Model, s.ReasoningEffort, s.WorkKind, s.WorkItemID)
 	return accepted.Task, 202, nil
 }
-func (m *Manager) execute(ctx context.Context, id, instruction, provider, model, effort, workKind string) {
+func (m *Manager) execute(ctx context.Context, id, instruction, provider, model, effort, workKind, workID string) {
 	defer m.wg.Done()
 	m.serial.Lock()
 	defer m.serial.Unlock()
@@ -294,9 +316,26 @@ func (m *Manager) execute(ctx context.Context, id, instruction, provider, model,
 	}
 	m.history(shared.HistoryRecord{EpisodeID: id, Source: source, Kind: "run.started", Status: "running"})
 	m.event("workspace", "task.started", id, "", "")
+	var result, code string
+	if workID != "" {
+		treeCtx, cancel := context.WithTimeout(ctx, gitSnapshotTimeout)
+		root, err := m.taskCheckout(treeCtx, workID, true)
+		cancel()
+		if err != nil {
+			code = "WORKTREE_UNAVAILABLE"
+		} else {
+			defer root.Close()
+			ctx = context.WithValue(ctx, checkoutKey{}, checkout{workID, root})
+			guidance := fmt.Sprintf("Work in the current task checkout. Private instructions and screenshots referenced under work-requests/ are in %s/work-requests/.", m.root.Name())
+			if provider == "" {
+				guidance += " Use their original work-requests/ paths with read_file."
+			}
+			instruction = guidance + "\n\n" + instruction
+		}
+	}
 	var git taskGit
 	var before string
-	if ctx.Err() == nil {
+	if ctx.Err() == nil && code == "" {
 		var err error
 		git, before, err = m.startTaskSnapshot(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -308,12 +347,13 @@ func (m *Manager) execute(ctx context.Context, id, instruction, provider, model,
 			}
 		}()
 	}
-	var result, code string
-	if provider == "" {
-		instruction = workInstruction(instruction, workKind, false)
-		result, code = m.run(ctx, id, instruction)
-	} else {
-		result, code = m.runNativeTask(ctx, provider, instruction, id, model, effort, workKind)
+	if code == "" {
+		if provider == "" {
+			instruction = workInstruction(instruction, workKind, false)
+			result, code = m.run(ctx, id, instruction)
+		} else {
+			result, code = m.runNativeTask(ctx, provider, instruction, id, model, effort, workKind)
+		}
 	}
 	var changes *shared.TaskChanges
 	if before != "" {
@@ -429,7 +469,7 @@ func (m *Manager) activityLocked() shared.Activity { return m.activitySnapshotLo
 // Managed previews may run beside agent work, but still prevent idle shutdown.
 func (m *Manager) workActivityLocked() shared.Activity { return m.activitySnapshotLocked(true) }
 func (m *Manager) activitySnapshotLocked(allowApplications bool) shared.Activity {
-	a := shared.Activity{Known: true, LastActivity: m.lastActivity, BackgroundJobs: m.analysisJobs}
+	a := shared.Activity{ProjectWorktrees: m.project != nil, Known: true, LastActivity: m.lastActivity, BackgroundJobs: m.analysisJobs}
 	if m.setupCancel != nil {
 		a.BackgroundJobs++
 	}
@@ -573,6 +613,10 @@ func (m *Manager) Handler() http.Handler {
 	api.HandleFunc("POST /v1/files/read", m.handoff)
 	api.HandleFunc("POST /v1/files/write-new", m.handoff)
 	api.HandleFunc("POST /v1/files/write-report", m.writeReport)
+	api.HandleFunc("GET /v1/worktrees/{work}/files", m.checkoutHandler(m.listReviewFiles))
+	api.HandleFunc("POST /v1/worktrees/{work}/files/inspect", m.checkoutHandler(m.inspectReviewFile))
+	api.HandleFunc("POST /v1/worktrees/{work}/files/write-report", m.checkoutHandler(m.writeReport))
+	api.HandleFunc("POST /v1/worktrees/{work}/artifacts", m.checkoutHandler(m.publishArtifact))
 	api.HandleFunc("GET /v1/files", m.listReviewFiles)
 	api.HandleFunc("POST /v1/files/inspect", m.inspectReviewFile)
 	api.HandleFunc("/v1/t3/{path...}", m.consoleProxy)

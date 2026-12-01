@@ -29,12 +29,12 @@ func (m *Manager) writeReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if report.Previous == nil {
-		if err := m.root.Mkdir("reports", 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		if err := m.checkout(r.Context()).root.Mkdir("reports", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 			shared.Error(w, 503, "REPORT_SAVE_FAILED")
 			return
 		}
 	}
-	dir, err := openReviewDirectory(m.root, path.Dir(report.Path))
+	dir, err := openReviewDirectory(m.checkout(r.Context()).root, path.Dir(report.Path))
 	if err != nil {
 		shared.Error(w, 409, "REPORT_CHANGED")
 		return

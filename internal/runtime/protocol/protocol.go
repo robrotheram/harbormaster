@@ -36,6 +36,12 @@ func AllowedAgentPath(method, path string) bool {
 	partsFactory := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	if len(partsFactory) >= 2 && partsFactory[0] == "v1" {
 		switch partsFactory[1] {
+		case "worktrees":
+			if len(partsFactory) < 4 || !shared.ValidID(partsFactory[2]) || !(partsFactory[2] == "main" || strings.HasPrefix(partsFactory[2], "work_")) {
+				return false
+			}
+			tail := strings.Join(partsFactory[3:], "/")
+			return method == "GET" && tail == "files" || method == "POST" && (tail == "files/inspect" || partsFactory[2] != "main" && (tail == "files/write-report" || tail == "artifacts"))
 		case "terminals":
 			return method == "POST" && (len(partsFactory) == 2 || len(partsFactory) == 4 && shared.ValidID(partsFactory[2]) && (partsFactory[3] == "exchange" || partsFactory[3] == "close"))
 		case "coordination":
@@ -155,7 +161,7 @@ func AgentBodyLimit(path string) int64 {
 	if path == "/v1/files/write-new" {
 		return 1500 << 10
 	}
-	if path == "/v1/files/write-report" {
+	if path == "/v1/files/write-report" || strings.HasSuffix(path, "/files/write-report") && AllowedAgentPath("POST", path) {
 		return 4 << 20
 	}
 	return 70 << 10

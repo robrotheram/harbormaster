@@ -195,7 +195,9 @@ export function WorkerTerminal({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <code className="text-xs font-medium">/data/files</code>
+          <code className="text-xs font-medium">
+            {workspace.project_worktrees ? "/project/main" : "/data/files"}
+          </code>
           <span
             role="status"
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"

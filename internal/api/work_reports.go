@@ -50,7 +50,7 @@ func (s *Server) registerWorkReports(mux *http.ServeMux, repo orchestration.Repo
 			return
 		}
 		body, _ := json.Marshal(in.ReportWrite)
-		status, reply, err := s.Runtime.Agent(ctx, ws.ID, "POST", "/v1/files/write-report", body)
+		status, reply, err := s.Runtime.Agent(ctx, ws.ID, "POST", item.CheckoutEndpoint("/v1/files/write-report"), body)
 		if err == nil && status == 200 {
 			shared.JSON(w, 200, map[string]string{"path": in.Path})
 			return

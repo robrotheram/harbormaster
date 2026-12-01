@@ -20,7 +20,7 @@ func (m *Manager) listReviewFiles(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	const limit = 1000
 	files := shared.WorkspaceFiles{Paths: make([]string, 0)}
-	err := fs.WalkDir(m.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(m.checkout(r.Context()).root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if name == "." {
 				return err
@@ -71,7 +71,7 @@ func (m *Manager) inspectReviewFile(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 400, "INVALID_PROJECT_FILE")
 		return
 	}
-	f, err := openReviewFile(m.root, input.Path)
+	f, err := openReviewFile(m.checkout(r.Context()).root, input.Path)
 	if err != nil {
 		shared.Error(w, 404, "FILE_UNAVAILABLE")
 		return
