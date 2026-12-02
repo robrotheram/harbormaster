@@ -5,20 +5,73 @@ import (
 	"strings"
 )
 
+type WorktreeReviewRequest struct {
+	Attempt string `json:"attempt,omitempty"`
+	Action  string `json:"action"`
+	Version string `json:"version,omitempty"`
+	Message string `json:"message,omitempty"`
+	Path    string `json:"path,omitempty"`
+}
+
+func (r WorktreeReviewRequest) Valid() bool {
+	if r.Version != "" {
+		b, err := hex.DecodeString(r.Version)
+		if err != nil || len(b) != 32 {
+			return false
+		}
+	}
+	if r.Action == "discard" || r.Action == "merge-complete" {
+		return ValidID(r.Attempt) && r.Version != "" && r.Path == "" && r.Message == ""
+	}
+	if r.Attempt != "" {
+		return false
+	}
+	switch r.Action {
+	case "discard-preview":
+		return r.Message == "" && r.Path == "" && r.Version == ""
+	case "status":
+		return r.Message == "" && (r.Path == "" && r.Version == "" || r.Version != "" && ValidProjectFile(r.Path))
+	case "commit":
+		return r.Version != "" && r.Path == "" && len(r.Message) <= 2048 && !strings.ContainsRune(r.Message, 0)
+	case "merge":
+		return r.Version != "" && r.Message == "" && r.Path == ""
+	}
+	return false
+}
+
+type WorktreeReviewFile struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+}
+
+type WorktreeReview struct {
+	Conflicts    []string             `json:"conflicts,omitempty"`
+	Version      string               `json:"version"`
+	Files        []WorktreeReviewFile `json:"files,omitempty"`
+	Uncommitted  bool                 `json:"uncommitted,omitempty"`
+	CommitsAhead int                  `json:"commits_ahead,omitempty"`
+	Patch        string               `json:"patch,omitempty"`
+	Truncated    bool                 `json:"truncated,omitempty"`
+}
+
 type RepositoryQuery struct {
-	Compare    bool    `json:"compare,omitempty"`
-	Branch     string  `json:"branch,omitempty"`
-	Files      bool    `json:"files,omitempty"`
-	Repository string  `json:"repository,omitempty"`
-	Commit     string  `json:"commit,omitempty"`
-	Path       string  `json:"path,omitempty"`
-	Offset     int     `json:"offset,omitempty"`
-	Remote     *string `json:"remote,omitempty"`
+	Review     *WorktreeReviewRequest `json:"review,omitempty"`
+	Compare    bool                   `json:"compare,omitempty"`
+	Branch     string                 `json:"branch,omitempty"`
+	Files      bool                   `json:"files,omitempty"`
+	Repository string                 `json:"repository,omitempty"`
+	Commit     string                 `json:"commit,omitempty"`
+	Path       string                 `json:"path,omitempty"`
+	Offset     int                    `json:"offset,omitempty"`
+	Remote     *string                `json:"remote,omitempty"`
 }
 
 func (q RepositoryQuery) Valid() bool {
 	if q.Repository != "" && !ValidProjectRepositories([]ProjectRepository{{Name: q.Repository}}) {
 		return false
+	}
+	if q.Review != nil {
+		return q.Review.Valid() && ((q.Review.Action != "discard" && q.Review.Action != "discard-preview") || q.Repository == "") && q.Branch == "" && !q.Files && !q.Compare && q.Commit == "" && q.Offset == 0 && q.Remote == nil && q.Path == ""
 	}
 	if q.Compare {
 		return !q.Files && q.Remote == nil && q.Commit == "" && q.Path == "" && q.Offset == 0 && (len(q.Branch) <= 255 && !strings.ContainsAny(q.Branch, " ~^:?*[\\\r\n\t\x00") && !strings.Contains(q.Branch, "..") && !strings.Contains(q.Branch, "@{"))
@@ -50,6 +103,7 @@ type RepositoryCommit struct {
 	Date    string   `json:"date"`
 }
 type RepositoryView struct {
+	Review     *WorktreeReview    `json:"review,omitempty"`
 	CheckedAt  string             `json:"checked_at,omitempty"`
 	RemoteHead string             `json:"remote_head,omitempty"`
 	Commits    []RepositoryCommit `json:"commits,omitempty"`
@@ -82,7 +136,7 @@ func (b ProjectBrowseRequest) Valid() bool {
 	case "inspect":
 		return ValidProjectFile(b.Path)
 	case "repository":
-		return b.Query.Valid() && (b.Query.Remote == nil || b.Checkout == "main")
+		return b.Query.Valid() && (b.Query.Review == nil || b.Checkout != "main") && (b.Query.Remote == nil || b.Checkout == "main")
 	}
 	return false
 }

@@ -1,0 +1,249 @@
+package workspace
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"agent-workbench/internal/shared"
+)
+
+func TestWorktreeReviewCommitAndMerge(t *testing.T) {
+	project := t.TempDir()
+	repos := []shared.ProjectRepository{{Name: "web"}, {Name: "research"}}
+	root, err := openProject(t.Context(), project, repos...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	manager := Manager{project: root, cfg: Config{Repositories: repos}}
+	checkout, err := manager.taskCheckout(t.Context(), "work_example", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkout.Close()
+	task := filepath.Join(checkout.Name(), "research")
+	main := filepath.Join(project, "main", "research")
+	write := func(dir, name, value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		g := reviewGit{ctx: t.Context(), dir: dir}
+		v, err := g.value(args...)
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return v
+	}
+	review := func(req shared.WorktreeReviewRequest, problem string) shared.WorktreeReview {
+		t.Helper()
+		res := httptest.NewRecorder()
+		BrowseProject(project, shared.ProjectBrowseRequest{Repositories: repos, Checkout: "work_example", Action: "repository", Query: shared.RepositoryQuery{Repository: "research", Review: &req}}, res)
+		if problem != "" {
+			if res.Code != 409 || !strings.Contains(res.Body.String(), problem) {
+				t.Fatalf("want %s, got %d %s", problem, res.Code, res.Body.String())
+			}
+			return shared.WorktreeReview{}
+		}
+		var result shared.RepositoryView
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &result) != nil || result.Review == nil {
+			t.Fatal(res.Code, res.Body.String())
+		}
+		return *result.Review
+	}
+	status := func() shared.WorktreeReview { return review(shared.WorktreeReviewRequest{Action: "status"}, "") }
+	act := func(action, version, message, problem string) {
+		review(shared.WorktreeReviewRequest{Action: action, Version: version, Message: message}, problem)
+	}
+	write(task, "report.md", "first")
+	write(task, ".env", "private")
+	git(task, "add", ".env")
+	write(filepath.Join(checkout.Name(), "web"), "index.html", "separate")
+	s := status()
+	if !s.Uncommitted || !slices.Equal(s.Files, []shared.WorktreeReviewFile{{Path: "report.md", Status: "A"}}) {
+		t.Fatal(s)
+	}
+	patch := review(shared.WorktreeReviewRequest{Action: "status", Path: "report.md", Version: s.Version}, "")
+	if !strings.Contains(patch.Patch, "+first") {
+		t.Fatal(patch)
+	}
+	write(task, "report.md", "second")
+	act("commit", s.Version, "", "WORKTREE_REVIEW_CHANGED")
+	s = status()
+	act("commit", s.Version, "   ", "")
+	act("commit", s.Version, "", "WORKTREE_REVIEW_CHANGED")
+	if got := git(task, "log", "-1", "--format=%s"); got != "Update report.md" {
+		t.Fatal(got)
+	}
+	if got := git(task, "diff", "--cached", "--name-only"); got != ".env" {
+		t.Fatal("staging changed", got)
+	}
+	if got := git(task, "ls-tree", "--name-only", "HEAD"); got != "report.md" {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(main, "report.md")); !os.IsNotExist(err) {
+		t.Fatal("commit wrote main")
+	}
+	s = status()
+	if s.Uncommitted || s.CommitsAhead != 1 || !slices.Equal(s.Files, []shared.WorktreeReviewFile{{Path: "report.md", Status: "A"}}) {
+		t.Fatal(s)
+	}
+	act("merge", s.Version, "", "")
+	if status().CommitsAhead != 0 || git(main, "show", "HEAD:report.md") != "second" {
+		t.Fatal("merge failed")
+	}
+	write(task, "report.md", "thread edit")
+	act("commit", status().Version, "Improve the report", "")
+	if got := git(task, "log", "-1", "--format=%s"); got != "Improve the report" {
+		t.Fatal(got)
+	}
+	write(main, "report.md", "local edit")
+	act("merge", status().Version, "", "WORKTREE_MAIN_DIRTY")
+	git(main, "add", "report.md")
+	git(main, "commit", "-m", "Edit on Main")
+	before := git(main, "rev-parse", "HEAD")
+	s = status()
+	if !slices.Equal(s.Conflicts, []string{"report.md"}) {
+		t.Fatal("missing conflict", s)
+	}
+	act("merge", s.Version, "", "WORKTREE_MERGE_CONFLICT")
+	if git(main, "rev-parse", "HEAD") != before || git(main, "status", "--porcelain") != "" {
+		t.Fatal("conflict changed Main")
+	}
+	write(main, "report.md", "second")
+	git(main, "commit", "-am", "Restore report")
+	write(main, "main.txt", "keep")
+	git(main, "add", "main.txt")
+	git(main, "commit", "-m", "Independent work")
+	act("merge", status().Version, "", "")
+	if git(main, "show", "HEAD:main.txt") != "keep" || git(main, "show", "HEAD:report.md") != "thread edit" || len(strings.Fields(git(main, "log", "-1", "--format=%P"))) != 2 {
+		t.Fatal("divergent merge lost work")
+	}
+}
+
+func TestDiscardWorktrees(t *testing.T) {
+	project := t.TempDir()
+	repos := []shared.ProjectRepository{{Name: "web"}, {Name: "notes"}}
+	root, err := openProject(t.Context(), project, repos...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	manager := Manager{project: root, cfg: Config{Repositories: repos}}
+	if err := manager.ensureRepositories(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := (reviewGit{ctx: t.Context(), dir: dir}).value(args...)
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return out
+	}
+	write := func(dir, name, value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	webMain := filepath.Join(project, "main", "web")
+	write(webMain, "report.md", "merged report")
+	git(webMain, "add", "report.md")
+	git(webMain, "commit", "-m", "Existing work")
+	base := git(webMain, "rev-parse", "HEAD")
+	tree, err := manager.taskCheckout(t.Context(), "work_finish", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Close()
+	web := filepath.Join(tree.Name(), "web")
+	write(web, "report.md", "unmerged")
+	write(web, "new.txt", "unmerged")
+	git(web, "add", "report.md", "new.txt")
+	git(web, "commit", "-m", "Thread work")
+	write(web, ".env", "private staging")
+	git(web, "add", ".env")
+	write(web, "report.md", "working version")
+	write(tree.Name(), "top.txt", "top-level task output")
+	write(filepath.Join(tree.Name(), "notes"), "draft.txt", "untracked")
+	write(webMain, "main-only.txt", "independent")
+	git(webMain, "add", "main-only.txt")
+	git(webMain, "commit", "-m", "Independent main")
+	mainHead := git(webMain, "rev-parse", "HEAD")
+	run := func(action, version string, want int) shared.WorktreeReview {
+		t.Helper()
+		req := shared.WorktreeReviewRequest{Action: action, Version: version}
+		if action == "discard" {
+			req.Attempt = "attempt_one"
+		}
+		out := httptest.NewRecorder()
+		BrowseProject(project, shared.ProjectBrowseRequest{Checkout: "work_finish", Repositories: repos, Action: "repository", Query: shared.RepositoryQuery{Review: &req}}, out)
+		if out.Code != want {
+			t.Fatalf("%s: %d %s", action, out.Code, out.Body)
+		}
+		if want != 200 {
+			return shared.WorktreeReview{}
+		}
+		var result shared.RepositoryView
+		if err := json.Unmarshal(out.Body.Bytes(), &result); err != nil || result.Review == nil {
+			t.Fatal(err)
+		}
+		return *result.Review
+	}
+	preview := run("discard-preview", "", 200)
+	var files []string
+	for _, f := range preview.Files {
+		files = append(files, f.Path)
+	}
+	slices.Sort(files)
+	if !slices.Equal(files, []string{"notes/draft.txt", "top.txt", "web/new.txt", "web/report.md"}) || preview.CommitsAhead != 1 {
+		t.Fatal(preview)
+	}
+	write(web, "new.txt", "newer edits")
+	run("discard", preview.Version, 409)
+	if git(web, "rev-parse", "HEAD") == base {
+		t.Fatal("stale discard moved the branch")
+	}
+	preview = run("discard-preview", "", 200)
+	run("discard", preview.Version, 200)
+	if git(web, "rev-parse", "HEAD") != base || git(webMain, "rev-parse", "HEAD") != mainHead {
+		t.Fatal("wrong branch tips")
+	}
+	if got, err := os.ReadFile(filepath.Join(web, "report.md")); err != nil || string(got) != "merged report" {
+		t.Fatal(string(got), err)
+	}
+	for _, name := range []string{"web/new.txt", "notes/draft.txt", "top.txt"} {
+		if _, err := os.Lstat(filepath.Join(tree.Name(), name)); !os.IsNotExist(err) {
+			t.Fatal(name, err)
+		}
+	}
+	if git(web, "diff", "--cached", "--name-only") != ".env" {
+		t.Fatal("private staging changed")
+	}
+	if got := run("discard-preview", "", 200); len(got.Files) != 0 || got.CommitsAhead != 0 {
+		t.Fatal(got)
+	}
+	// A file removed by the thread can be replaced by an ignored local file.
+	// Restoring the merged version must never silently overwrite that file.
+	git(web, "rm", "report.md")
+	git(web, "commit", "--only", "-m", "Remove report", "--", "report.md")
+	if err := os.MkdirAll(filepath.Join(webMain, ".git", "info"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(webMain, ".git/info/exclude", "report.md\n")
+	write(web, "report.md", "local ignored report")
+	run("discard-preview", "", 409)
+	if got, err := os.ReadFile(filepath.Join(web, "report.md")); err != nil || string(got) != "local ignored report" {
+		t.Fatal(got, err)
+	}
+
+}

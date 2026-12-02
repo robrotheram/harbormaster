@@ -49,7 +49,7 @@ export const boardOptions = (project: string) => ({
 export const boardApi = {
   save: (
     card: BoardCard,
-    stage: BoardStage,
+    stage: BoardStage | undefined,
     title?: string,
     description?: string,
     coordination?: {

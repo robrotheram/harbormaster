@@ -2,8 +2,9 @@ import { boardOptions } from "@/features/delivery/board-api";
 import { usePersonalWork } from "./personal-work";
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { type WorkItem } from "./api";
-import { conversationTitle, instructionOptions } from "./conversation-title";
+import { workApi, type WorkItem } from "./api";
+import { privateContentOptions } from "@/shared/private-content";
+import { conversationTitle } from "./conversation-title";
 
 const batchSize = 4;
 
@@ -27,14 +28,17 @@ export function useThreadTitles(project: string, items: WorkItem[]) {
   const count = batch.scope === scope ? batch.count : batchSize;
   const queries = useQueries({
     queries: items.map((item, index) => ({
-      ...instructionOptions(project, item),
+      ...privateContentOptions,
+      retry: false,
       queryKey: [
         "project",
         project,
         "thread-title",
         item.id,
-        item.specification_digest,
+        item.latest_attempt_id ? "first" : item.specification_digest,
       ],
+      queryFn: ({ signal }) =>
+        workApi.instruction(project, item.id, signal, "first"),
       staleTime: "static" as const,
       enabled: index < count && needsInstruction(item),
       retryOnMount: false,

@@ -135,6 +135,18 @@ const messages: Record<string, string> = {
     "Could not clone a project repository. Check the HTTPS URL and the worker’s allowed destinations.",
   REPOSITORY_VIEW_UNAVAILABLE:
     "Could not open this repository. Check that the worker has the project volume and can access its clone URL.",
+  WORKTREE_DISCARD_UNAVAILABLE:
+    "The worktree could not be discarded safely. Check for a Git operation in progress or a file conflict, then reopen the discard preview.",
+  WORKTREE_RUN_ACTIVE:
+    "Wait for the current run to finish before committing or merging.",
+  WORKTREE_REVIEW_CHANGED:
+    "These changes or the Main checkout have moved. Refresh the review before continuing.",
+  WORKTREE_MERGE_CONFLICT:
+    "The thread and Main have conflicting edits. Resolve the conflicts in the thread worktree, then refresh the review.",
+  WORKTREE_MAIN_DIRTY:
+    "Main has local changes that prevent this merge. Save them in the Main checkout and refresh the review.",
+  WORKTREE_REVIEW_UNAVAILABLE:
+    "Git could not prepare this review. Check the thread branch and finish any Git operation in progress.",
   REMOTE_CHECK_REQUIRES_WORKER:
     "A project worker with access to the remote is required to check its current branch.",
   REMOTE_CHECK_FAILED:

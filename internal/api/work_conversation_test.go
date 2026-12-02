@@ -72,6 +72,9 @@ func TestWorkConversationFollowupPreservesHistoryAndDeduplicates(t *testing.T) {
 	if next.ParentAttemptID != original.LatestAttemptID || next.WorkspaceID != original.WorkspaceID || next.SpecificationPath == original.SpecificationPath {
 		t.Fatal("followup lost provenance", next)
 	}
+	if got := request(t, s, "GET", root+"/instruction?project_id="+project.ID+"&revision=first", ""); got.Code != 200 || !strings.Contains(got.Body.String(), "Original private research request") {
+		t.Fatal("first request changed after follow-up", got.Code, got.Body.String())
+	}
 	content, err := os.ReadFile(filepath.Join(rt.base, item.WorkspaceID, "files", next.SpecificationPath))
 	if err != nil || !strings.Contains(string(content), original.SpecificationPath) || !strings.Contains(string(content), "Add a private comparison experiment") {
 		t.Fatal("private followup missing", err)

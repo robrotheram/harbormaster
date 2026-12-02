@@ -1,3 +1,4 @@
+import { repositoryEndpoint } from "./api";
 import {
   useState,
   useContext,
@@ -47,9 +48,6 @@ type View = {
   ahead?: number;
   behind?: number;
 };
-function endpoint(project: string, checkout: string) {
-  return `/projects/${encodeURIComponent(project)}/checkouts/${encodeURIComponent(checkout)}/repository`;
-}
 function useView(
   project: string,
   checkout: string,
@@ -57,7 +55,7 @@ function useView(
   query: { offset?: number; commit?: string; path?: string },
   enabled = true,
 ) {
-  const url = endpoint(project, checkout);
+  const url = repositoryEndpoint(project, checkout);
   return useQuery({
     ...privateContentOptions,
     queryKey: [url, repository, query],
@@ -161,7 +159,7 @@ export function RepositoryExplorer({
   const [commit, setCommit] = useState<Commit>();
   const [lastCommit, setLastCommit] = useState<string>();
   const history = useCommitHistory(
-    endpoint(project, checkout.id),
+    repositoryEndpoint(project, checkout.id),
     repository,
     !uploadsOnly,
   );
@@ -551,7 +549,7 @@ export function RepositoryRemoteSettings({
   const [branch, setBranch] = useState("");
   const compare = useMutation({
     mutationFn: () =>
-      request<View>(endpoint(project, "main"), {
+      request<View>(repositoryEndpoint(project, "main"), {
         repository,
         compare: true,
         branch: branch.trim(),
@@ -560,10 +558,13 @@ export function RepositoryRemoteSettings({
   const cache = useQueryClient();
   const save = useMutation({
     mutationFn: () =>
-      request(endpoint(project, "main"), { repository, remote: edit?.trim() }),
+      request(repositoryEndpoint(project, "main"), {
+        repository,
+        remote: edit?.trim(),
+      }),
     onSuccess: async () => {
       await cache.invalidateQueries({
-        queryKey: [endpoint(project, "main"), repository],
+        queryKey: [repositoryEndpoint(project, "main"), repository],
       });
       setEdit(undefined);
       onSaved();

@@ -27,6 +27,9 @@ import {
   maxReviewScreenshots,
   readScreenshot,
 } from "@/features/delivery/review-screenshot-image";
+import { repositoryEndpoint, reviewQuery } from "@/features/project-files/api";
+import { DiscardThread } from "./discard-thread";
+import { RenameThread } from "./rename-thread";
 import { boardKey } from "@/features/delivery/board-api";
 import { useUserSession } from "@/features/auth/session";
 import { WorkspaceSettings } from "@/features/workspaces/settings";
@@ -52,6 +55,8 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  GitPullRequest,
+  Pencil,
   Archive,
   ArchiveRestore,
   ArrowDown,
@@ -123,6 +128,10 @@ const WorkReport = lazy(() =>
   })),
 );
 
+const ThreadReview = lazy(async () => ({
+  default: (await import("./thread-review")).ThreadReview,
+}));
+
 export function WorkConversation({
   project,
   id,
@@ -157,6 +166,8 @@ export function WorkConversation({
       workbench.style.removeProperty("--thread-header-height");
     };
   }, []);
+  const [renaming, setRenaming] = useState(false);
+  const [discardAttempt, setDiscardAttempt] = useState<string>();
   const key = useRequestKey();
   const [earlier, setEarlier] = useState(false);
   const [previewView, setPreviewView] = useState<PreviewView>();
@@ -171,11 +182,12 @@ export function WorkConversation({
   const [layout, setLayout] = useLayoutPreference<string>("output", "closed");
   const filesOpen = route.view === "files" && route.work === id;
   useEffect(() => {
-    if (route.view) setLayout("workspace");
+    if (route.view && route.view !== "review") setLayout("workspace");
   }, [route.view, id]);
-  const workspaceOpen = layout !== "closed" || !!route.view;
+  const reviewOpen = route.view === "review" && route.work === id;
+  const workspaceOpen = !reviewOpen && (layout !== "closed" || !!route.view);
   const workspaceVisible = useRef(workspaceOpen);
-  workspaceVisible.current = workspaceOpen;
+  workspaceVisible.current = workspaceOpen || reviewOpen;
   const [unreadReply, setUnreadReply] = useState(false);
   const observedReplies = useRef(new Map<string, string>());
   const [reply, setReply] = useState({
@@ -264,10 +276,11 @@ export function WorkConversation({
         },
         replace: true,
       });
-    } else setLayout("workspace");
+    } else if (reviewOpen) void showWorkspace("workspace");
+    else setLayout("workspace");
   };
   const showWorkspace = (
-    view: "workspace" | "datasets" | "files" | "report",
+    view: "workspace" | "datasets" | "files" | "report" | "review",
     latestRevision = false,
   ) =>
     navigate({
@@ -298,6 +311,15 @@ export function WorkConversation({
   });
   const workers = useQuery(workspaceOptions(project.id));
   const item = itemQuery.isError ? undefined : itemQuery.data;
+  const [reviewRepository, setReviewRepository] = useState("");
+  const repository =
+    project.repositories?.find((r) => r.name === reviewRepository)?.name ??
+    project.repositories?.[0]?.name ??
+    "";
+  const reviewStatus = useQuery({
+    ...reviewQuery(repositoryEndpoint(project.id, id), repository),
+    enabled: reviewOpen && item?.file_space === "worktree",
+  });
   const archive = useMutation({
     mutationFn: (archived: boolean) =>
       workApi.setArchived(project.id, id, archived),
@@ -835,7 +857,7 @@ export function WorkConversation({
         type="button"
         variant="ghost"
         size="sm"
-        aria-pressed={!workspaceOpen}
+        aria-pressed={!workspaceOpen && !reviewOpen}
         onClick={() => showConversation(unreadReply)}
       >
         <MessageSquare size={15} />{" "}
@@ -855,6 +877,32 @@ export function WorkConversation({
       >
         <PanelRightOpen size={15} />{" "}
         <span className="thread-view-label">Workspace</span>
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label="Review"
+        aria-pressed={reviewOpen}
+        onClick={() => {
+          if (workspaceOpen)
+            lastWorkspaceTool.current = route.view
+              ? {
+                  view: route.view,
+                  artifact: route.artifact,
+                  dataset: route.dataset,
+                }
+              : undefined;
+          void showWorkspace("review", true);
+        }}
+      >
+        <GitPullRequest size={15} />
+        <span className="thread-view-label">Review</span>
+        {reviewOpen && reviewStatus.data?.uncommitted && (
+          <span className="text-xs tabular-nums">
+            {reviewStatus.data.files?.length}
+          </span>
+        )}
       </Button>
       <span className="sr-only" role="status">
         {unreadReply ? "New agent message" : ""}
@@ -878,9 +926,29 @@ export function WorkConversation({
         <header ref={attachHeader} className="conversation-thread-heading">
           <div className="conversation-heading-title">
             <div className="thread-heading-summary min-w-0">
-              <h2 title={title} className="line-clamp-2">
-                {title || `${label(item.kind)} conversation`}
-              </h2>
+              <div className="flex min-w-0 items-center gap-1">
+                {" "}
+                <h2 title={title} className="line-clamp-2">
+                  {title || `${label(item.kind)} conversation`}
+                </h2>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Rename thread"
+                  title="Rename thread"
+                  onClick={() => setRenaming(true)}
+                >
+                  <Pencil size={16} />
+                </Button>
+                {renaming && (
+                  <RenameThread
+                    project={project.id}
+                    id={id}
+                    title={title}
+                    onClose={() => setRenaming(false)}
+                  />
+                )}
+              </div>
               {item.state !== "closed" &&
                 workStage(item.state) !== "review" && (
                   <div className="thread-heading-state">
@@ -891,26 +959,6 @@ export function WorkConversation({
           </div>
           <div className="thread-header-controls">
             {viewSwitch}
-            {controlsAgent && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={item.archived ? "Restore thread" : "Archive thread"}
-                title={item.archived ? "Restore thread" : "Archive thread"}
-                disabled={archive.isPending}
-                onClick={() =>
-                  archive.mutate(!item.archived, {
-                    onSuccess: (updated) => onArchiveChange(!!updated.archived),
-                  })
-                }
-              >
-                {item.archived ? (
-                  <ArchiveRestore size={16} />
-                ) : (
-                  <Archive size={16} />
-                )}
-              </Button>
-            )}
             <Responsibility
               item={item}
               running={running}
@@ -1059,7 +1107,134 @@ export function WorkConversation({
             </Responsibility>
           </div>
         </header>
-        {archive.isError && <ErrorNotice error={archive.error} />}
+        {reviewOpen && (
+          <section
+            className="thread-workspace gap-4 p-4"
+            aria-label="Thread review"
+          >
+            {item.file_space === "worktree" ? (
+              <Suspense fallback={<p role="status">Loading review…</p>}>
+                <ThreadReview
+                  key={id}
+                  project={project}
+                  work={id}
+                  status={reviewStatus}
+                  repository={repository}
+                  setRepository={setReviewRepository}
+                  controls={controlsAgent}
+                  running={!!running}
+                  finishAttempt={
+                    canReview && (project.repositories?.length ?? 0) <= 1
+                      ? latest?.id
+                      : undefined
+                  }
+                />
+              </Suspense>
+            ) : (
+              <section
+                className="flex flex-col items-start gap-2"
+                aria-label="Worktree review"
+              >
+                <h3 className="font-semibold">Worktree review</h3>
+                {item.latest_attempt_id ? (
+                  <>
+                    <p>
+                      This thread uses worker files. Commit, merge, and discard
+                      actions require a project worktree so edits can be
+                      attributed to this thread.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void showWorkspace("files")}
+                    >
+                      Open thread files
+                    </Button>
+                  </>
+                ) : (
+                  <p>
+                    There are no files to review yet. After the first run,
+                    threads on a worker with project worktrees can commit and
+                    merge here.
+                  </p>
+                )}
+              </section>
+            )}
+
+            {item.state === "closed" && (
+              <p role="status">Task closed without approval.</p>
+            )}
+            {item.state === "completed" && <p role="status">Task complete.</p>}
+            <div
+              className="flex flex-wrap items-center gap-2 border-t pt-3"
+              role="group"
+              aria-label="Task actions"
+            >
+              {canReview && (
+                <Button
+                  size="sm"
+                  disabled={mutation.isPending}
+                  onClick={() => mutation.mutate("accept")}
+                >
+                  Complete task
+                </Button>
+              )}
+              {controlsAgent && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={
+                    item.archived ? "Restore thread" : "Archive thread"
+                  }
+                  title={item.archived ? "Restore thread" : "Archive thread"}
+                  disabled={archive.isPending}
+                  onClick={() =>
+                    archive.mutate(!item.archived, {
+                      onSuccess: (updated) =>
+                        onArchiveChange(!!updated.archived),
+                    })
+                  }
+                >
+                  {item.archived ? (
+                    <ArchiveRestore size={16} />
+                  ) : (
+                    <Archive size={16} />
+                  )}
+                  {item.archived ? "Restore thread" : "Archive thread"}
+                </Button>
+              )}
+
+              {canReview &&
+                controlsAgent &&
+                item.file_space === "worktree" &&
+                latest && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-destructive"
+                    onClick={() => setDiscardAttempt(latest.id)}
+                  >
+                    Discard work…
+                  </Button>
+                )}
+            </div>
+            {mutation.isError && mutation.variables === "accept" && (
+              <ErrorNotice error={mutation.error} />
+            )}
+            {archive.isError && <ErrorNotice error={archive.error} />}
+            {discardAttempt &&
+              discardAttempt === latest?.id &&
+              canReview &&
+              controlsAgent && (
+                <DiscardThread
+                  project={project.id}
+                  work={id}
+                  attempt={discardAttempt}
+                  onClose={() => setDiscardAttempt(undefined)}
+                />
+              )}
+          </section>
+        )}
         {workspaceOpen && (
           <div
             className="thread-workspace-tools"
@@ -1150,7 +1325,7 @@ export function WorkConversation({
         )}
         <div
           className="conversation-feed"
-          hidden={workspaceOpen}
+          hidden={workspaceOpen || reviewOpen}
           onWheel={() => {
             restorePosition.current = undefined;
           }}
@@ -1262,7 +1437,7 @@ export function WorkConversation({
             )}
           </div>
         </div>
-        {newActivity && !workspaceOpen && (
+        {newActivity && !workspaceOpen && !reviewOpen && (
           <Button
             className="conversation-new-activity"
             size="sm"
@@ -1500,7 +1675,10 @@ export function WorkConversation({
         {workspaceOpen && runAction && (
           <div className="thread-workspace-recovery">{runAction}</div>
         )}
-        <footer className="thread-footer" hidden={datasetsOpen || reportOpen}>
+        <footer
+          className="thread-footer"
+          hidden={datasetsOpen || reportOpen || reviewOpen}
+        >
           <div className="conversation-composer">
             {mutation.isError &&
               mutation.variables !== "run" &&

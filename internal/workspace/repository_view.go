@@ -31,6 +31,14 @@ func (m *Manager) repositoryView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tree.Close()
+	if q.Review != nil && (q.Review.Action == "discard" || q.Review.Action == "discard-preview") {
+		if id == "main" {
+			shared.Error(w, 400, "INVALID_REQUEST")
+			return
+		}
+		m.discardThread(w, ctx, id, *q.Review)
+		return
+	}
 	matched := len(m.cfg.Repositories) == 0 && q.Repository == ""
 	for _, repo := range m.cfg.Repositories {
 		if repo.Name == q.Repository {
@@ -64,6 +72,14 @@ func (m *Manager) repositoryView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer checked.Close()
+	if q.Review != nil {
+		if id == "main" {
+			shared.Error(w, 400, "INVALID_REQUEST")
+			return
+		}
+		m.reviewWorktree(w, ctx, dir, filepath.Join(m.project.Name(), main), id, *q.Review)
+		return
+	}
 	if q.Files {
 		m.listReviewFiles(w, r.WithContext(context.WithValue(ctx, checkoutKey{}, checkout{id, checked})))
 		return

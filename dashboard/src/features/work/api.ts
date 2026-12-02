@@ -120,12 +120,24 @@ export const workApi = {
       undefined,
       signal,
     ),
-  instruction: async (project: string, id: string, signal?: AbortSignal) => {
+  instruction: async (
+    project: string,
+    id: string,
+    signal?: AbortSignal,
+    revision?: "first",
+  ) => {
     const value = await request<{
       project_id: string;
       work_item_id: string;
       instruction: string;
-    }>(path(id) + "/instruction" + scope(project), undefined, signal);
+    }>(
+      path(id) +
+        "/instruction" +
+        scope(project) +
+        (revision ? "&revision=" + revision : ""),
+      undefined,
+      signal,
+    );
     requireProject([value], project);
     if (value.work_item_id !== id)
       throw new APIError("NOT_FOUND_OR_FORBIDDEN", 403);

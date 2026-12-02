@@ -160,6 +160,11 @@ func (s *Server) registerBoard(mux *http.ServeMux) {
 			return
 		}
 		b = b.Effective(work)
+		// A title-only edit must preserve the current stage even when a run
+		// changed state after the dashboard last fetched the card.
+		if !sync && in.Stage == "" && in.Title != nil {
+			in.Stage = b.Stage
+		}
 		moveWork := !sync && in.Stage != b.Stage && in.Stage != "archived" && ((store.BoardStage(work.State) == "done" && in.Stage != "done") || work.State == "planned" || work.State == "in_progress" || work.State == "awaiting_review")
 		if b.Revision != in.Revision {
 			shared.Error(w, 409, "BOARD_REVISION_CONFLICT")

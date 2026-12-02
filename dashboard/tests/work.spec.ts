@@ -313,6 +313,10 @@ test("archives a thread and restores it after reloading", async ({ page }) => {
   const f = await conversationFixture(page);
   f.state.exists = true;
   await page.goto("/app/projects/A/work?work=work_one");
+  await expect(
+    page.getByRole("button", { name: "Archive thread", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Review", exact: true }).click();
   await page
     .getByRole("button", { name: "Archive thread", exact: true })
     .click();
@@ -329,6 +333,7 @@ test("archives a thread and restores it after reloading", async ({ page }) => {
   await page
     .getByRole("button", { name: /Investigate the experiment/ })
     .click();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
   await page.getByRole("button", { name: "Restore thread" }).click();
   await expect(filters).toHaveText("All threads (1)");
   await expect(
@@ -1349,7 +1354,7 @@ test("thread list shows types and can be hidden and restored", async ({
     route.fulfill({ json: second }),
   );
   await page.route(
-    "**/ui-api/work-items/*/instruction?project_id=A",
+    "**/ui-api/work-items/*/instruction?project_id=A*",
     (route) => {
       const id = new URL(route.request().url()).pathname.split("/").at(-2);
       const requests = {
@@ -1554,7 +1559,7 @@ test("large thread lists load on demand and search every title with honest failu
     maximum = 0,
     failLast = true;
   await page.route(
-    "**/ui-api/work-items/*/instruction?project_id=A",
+    "**/ui-api/work-items/*/instruction?project_id=A*",
     async (route) => {
       const id = new URL(route.request().url()).pathname.split("/").at(-2)!;
       reads.push(id);
@@ -1686,23 +1691,74 @@ test("large thread lists load on demand and search every title with honest failu
   expect(f.errors).toEqual([]);
 });
 
-test("thread titles refresh when a follow-up changes the saved request", async ({
+test("threads keep the first prompt as their title until renamed", async ({
   page,
 }) => {
   const f = await conversationFixture(page);
   f.state.exists = true;
-  f.item.specification_path = "work-requests/original.md";
-  await page.goto("/app/projects/A/work");
-  const rail = page.locator("#thread-sidebar");
-  await expect(
-    rail.getByRole("button", { name: f.state.request }),
-  ).toBeVisible();
-  f.state.request = "A revised request from another tab";
-  f.item.specification_digest = "b".repeat(64);
   f.item.specification_path = "work-requests/revision.md";
-  await expect(rail.getByRole("button", { name: f.state.request })).toBeVisible(
-    { timeout: 10000 },
+  f.addRun();
+  f.addRun("attempt_1");
+  f.finish();
+  const firstPrompt = "Investigate the experiment.";
+  f.state.request = "Try again.";
+  await page.route("**/instruction?project_id=A&revision=first", (route) =>
+    route.fulfill({
+      json: {
+        project_id: "A",
+        work_item_id: f.item.id,
+        instruction: firstPrompt,
+      },
+    }),
   );
+  const card = {
+    id: f.item.id,
+    project_id: "A",
+    stage: "review",
+    revision: 0,
+    title: "",
+    work: f.item,
+  };
+  await page.route("**/board?project_id=A", (route) =>
+    route.fulfill({ json: { items: [card] } }),
+  );
+  await page.route("**/board/work_one", (route) => {
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({
+      project_id: "A",
+      revision: 0,
+      title: "Experiment results",
+    });
+    card.title = body.title;
+    card.revision++;
+    return route.fulfill({ json: card });
+  });
+  await page.setViewportSize({ width: 2000, height: 1000 });
+  await page.goto("/app/projects/A/work?work=work_one");
+  await expect(page.getByRole("heading", { name: firstPrompt })).toBeVisible();
+  await page
+    .locator(".conversation-heading-title")
+    .getByRole("button", { name: "Rename thread" })
+    .click();
+  const input = page.getByRole("textbox", { name: "Thread title" });
+  await expect(input).toHaveValue(firstPrompt);
+  await input.fill("  ");
+  await expect(page.getByRole("button", { name: "Save title" })).toBeDisabled();
+  await input.fill("  Experiment results  ");
+  await input.press("Enter");
+  const heading = page.getByRole("heading", { name: "Experiment results" });
+  await expect(heading).toBeVisible();
+  f.addRun("attempt_2");
+  f.state.request = "One more change.";
+  f.item.specification_path = "work-requests/follow-up.md";
+  f.item.specification_digest = "c".repeat(64);
+  await page.reload();
+  await expect(heading).toBeVisible();
+  const rail = page.locator("#thread-sidebar");
+  await rail.getByRole("textbox", { name: "Search threads" }).fill("results");
+  await expect(
+    rail.getByRole("button", { name: /Experiment results/ }),
+  ).toBeVisible();
   expect(f.errors).toEqual([]);
 });
 
@@ -1877,7 +1933,7 @@ test("switches threads without losing drafts and fills the viewport", async ({
     route.fulfill({ json: second }),
   );
   await page.route(
-    "**/ui-api/work-items/*/instruction?project_id=A",
+    "**/ui-api/work-items/*/instruction?project_id=A*",
     (route) => {
       const item = route.request().url().includes("work_two") ? second : f.item;
       return route.fulfill({
@@ -1999,7 +2055,7 @@ test("work navigation keeps controls local and presents a readable conversation"
     route.fulfill({ json: items[0] }),
   );
   await page.route(
-    "**/ui-api/work-items/*/instruction?project_id=A",
+    "**/ui-api/work-items/*/instruction?project_id=A*",
     (route) => {
       const item = items.find((item) =>
         route.request().url().includes(`/${item.id}/`),
@@ -4843,4 +4899,164 @@ test("renders the geographic aggregation and shape layers", async ({
   } finally {
     await browser.close();
   }
+});
+
+test("reviews thread changes, commits without a message, and merges separately", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  Object.assign(fixture.item, { file_space: "worktree" });
+  fixture.addRun();
+  fixture.finish();
+  let stage = 0;
+  const actions: string[] = [];
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/repository",
+    async (route) => {
+      const { review } = route.request().postDataJSON();
+      if (review.action === "commit") {
+        expect(review.message).toBeUndefined();
+        expect(review.version).toBe("a".repeat(64));
+        stage = 1;
+      } else if (review.action === "merge") {
+        expect(review.version).toBe("b".repeat(64));
+        stage = 2;
+      }
+      actions.push(review.action);
+      await route.fulfill({
+        json: {
+          review: {
+            version: ["a", "b", "c"][stage].repeat(64),
+            files: stage === 2 ? [] : [{ path: "report.md", status: "A" }],
+            uncommitted: stage === 0,
+            commits_ahead: stage === 1 ? 1 : 0,
+            patch: review.path ? "Report diff" : undefined,
+          },
+        },
+      });
+    },
+  );
+  await page.goto("/app/projects/A/work?work=work_one");
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page).toHaveURL(/view=review/);
+  await page.getByRole("button", { name: /report\.md/ }).click();
+  await expect(page.getByLabel("Commit message (optional)")).toHaveValue("");
+  await page.getByRole("button", { name: "Commit 1 file" }).click();
+  await expect(
+    page.getByText("Committed to the thread worktree."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Merge into Main checkout" }).click();
+  await expect(
+    page.getByText("No changes waiting to commit or merge."),
+  ).toBeVisible();
+  expect(actions.filter((action) => action !== "status")).toEqual([
+    "commit",
+    "merge",
+  ]);
+  await page.getByRole("button", { name: "Workspace", exact: true }).click();
+  await expect(
+    page.getByRole("group", { name: "Workspace tools" }),
+  ).toBeVisible();
+});
+
+test("shows Review and a route to files for a thread without worktree metadata", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  fixture.addRun();
+  fixture.finish();
+  await page.goto("/app/projects/A/work?work=work_one");
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page.getByText(/This thread uses worker files/)).toBeVisible();
+  await page.getByRole("button", { name: "Open thread files" }).click();
+  await expect(page).toHaveURL(/view=files/);
+  expect(fixture.posts.filter((p) => p.path.endsWith("/repository"))).toEqual(
+    [],
+  );
+});
+
+test("previews discard and closes the reviewed revision only after confirmation", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  Object.assign(fixture.item, { file_space: "worktree" });
+  fixture.addRun();
+  fixture.finish();
+  const discarded: unknown[] = [];
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/repository",
+    async (route) => {
+      const { review } = route.request().postDataJSON();
+      if (review.action === "discard") {
+        discarded.push(review);
+        fixture.item.state = "closed";
+        fixture.attempts[0].review_state = "closed";
+      }
+      await route.fulfill({
+        json: {
+          review: {
+            version: "f".repeat(64),
+            files: [{ path: "report.md", status: "A" }],
+            commits_ahead: 1,
+          },
+        },
+      });
+    },
+  );
+  await page.goto("/app/projects/A/work?work=work_one&view=review");
+  await page.getByRole("button", { name: "Discard work…" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Discard work and close task?",
+  });
+  await expect(dialog.getByText("report.md")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(discarded).toEqual([]);
+  await page.getByRole("button", { name: "Discard work…" }).click();
+  await dialog
+    .getByRole("button", { name: "Discard work and close task", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Complete task", exact: true }),
+  ).toHaveCount(0);
+  expect(discarded).toEqual([
+    { action: "discard", attempt: "attempt_1", version: "f".repeat(64) },
+  ]);
+});
+
+test("merges and completes the same reviewed attempt", async ({ page }) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  Object.assign(fixture.item, { file_space: "worktree" });
+  fixture.addRun();
+  fixture.finish();
+  let finished = false;
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/repository",
+    async (route) => {
+      const { review } = route.request().postDataJSON();
+      if (review.action === "merge-complete") {
+        expect(review).toEqual({
+          action: "merge-complete",
+          attempt: "attempt_1",
+          version: "a".repeat(64),
+        });
+        finished = true;
+        fixture.item.state = "completed";
+        fixture.attempts[0].review_state = "accepted";
+      }
+      return route.fulfill({
+        json: {
+          review: { version: "a".repeat(64), commits_ahead: finished ? 0 : 1 },
+        },
+      });
+    },
+  );
+  await page.goto("/app/projects/A/work?work=work_one&view=review");
+  await page.getByRole("button", { name: "Merge and complete task" }).click();
+  await expect(page.getByText("Task complete.", { exact: true })).toBeVisible();
+  expect(finished).toBe(true);
 });

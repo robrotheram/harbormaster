@@ -34,7 +34,7 @@ const projectRoute = createRoute({
     attempt?: string;
     artifact?: string;
     dataset?: string;
-    view?: "workspace" | "files" | "datasets" | "report";
+    view?: "workspace" | "files" | "datasets" | "report" | "review";
     worker?: string;
     tab?: "general" | "hermes" | "audit";
   } => ({
@@ -42,7 +42,8 @@ const projectRoute = createRoute({
       search.view === "workspace" ||
       search.view === "files" ||
       search.view === "datasets" ||
-      search.view === "report"
+      search.view === "report" ||
+      search.view === "review"
         ? search.view
         : search.view === "saved" || search.view === "visualizations"
           ? "workspace"

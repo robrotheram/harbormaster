@@ -60,6 +60,16 @@ func TestBoardMovesAreDurableAndDoNotRewriteExecution(t *testing.T) {
 		t.Fatal("invalid stage accepted")
 	}
 }
+func TestBoardRenamePreservesStage(t *testing.T) {
+	s, _ := setup(t)
+	work := boardWork(t, s)
+	response := request(t, s, "POST", "/v1/board/"+work.ID, `{"project_id":"default","revision":0,"title":"My thread"}`)
+	var card boardCard
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &card) != nil || card.Title != "My thread" || card.Stage != "planned" || card.Work.State != work.State {
+		t.Fatal(response.Code, response.Body.String())
+	}
+}
+
 func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
 	s, _ := setup(t)
 	work := boardWork(t, s)

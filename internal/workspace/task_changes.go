@@ -37,6 +37,14 @@ func initProjectGit(dir string) error {
 }
 
 func workspaceGit(ctx context.Context, dir string, input []byte, limit int, args ...string) (*shared.CappedOutput, error) {
+	out, err := workspaceIndexGit(ctx, dir, "", input, limit, args...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func workspaceIndexGit(ctx context.Context, dir, index string, input []byte, limit int, args ...string) (*shared.CappedOutput, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{
 		"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
 	}, args...)...)
@@ -46,13 +54,13 @@ func workspaceGit(ctx context.Context, dir string, input []byte, limit int, args
 		"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_OPTIONAL_LOCKS=0",
 	}
+	if index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
+	}
 	cmd.Stdin = bytes.NewReader(input)
 	out := shared.NewCappedOutput(limit)
 	cmd.Stdout = out
-	if err := cmd.Run(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, cmd.Run()
 }
 
 // The scratch repository and index let us compare working files even if a

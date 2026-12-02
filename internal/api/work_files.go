@@ -148,11 +148,46 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return
 	}
+	review := in.Query.Review
+	writeReview := review != nil && review.Action != "status" && review.Action != "discard-preview"
+	decision := ""
+	if review != nil {
+		switch review.Action {
+		case "discard":
+			decision = "closed"
+		case "merge-complete":
+			decision = "accepted"
+		}
+	}
+	actor, _ := r.Context().Value(principalKey{}).(principal)
+	if writeReview {
+		unlock := s.operations.Lock("work:" + id)
+		defer unlock()
+	}
 	if id != "main" {
 		item, err := repo.Work(r.Context(), project, id)
 		if err != nil {
 			workError(w, err)
 			return
+		}
+		if decision != "" {
+			if item.State != "awaiting_review" || item.LatestAttemptID != review.Attempt {
+				shared.Error(w, 409, "WORK_STATE_CONFLICT")
+				return
+			}
+			if item.ReviewerID != "" && actor.human.ID != item.ReviewerID && !actor.admin {
+				shared.Error(w, 403, "ASSIGNED_REVIEWER_REQUIRED")
+				return
+			}
+		}
+		if writeReview {
+			if !s.checkWorkController(w, r, item) {
+				return
+			}
+			if shared.Active(item.State) || item.State == "dispatching" || item.State == "blocked" {
+				shared.Error(w, 409, "WORKTREE_RUN_ACTIVE")
+				return
+			}
 		}
 		if item.FileSpace != "worktree" {
 			shared.Error(w, 404, "WORKTREE_UNAVAILABLE")
@@ -164,11 +199,33 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return
 	}
+	if review != nil && review.Action == "merge-complete" && len(meta.Repositories) > 1 {
+		shared.Error(w, 400, "INVALID_REQUEST")
+		return
+	}
 	in.Checkout = id
 	in.Repositories = meta.Repositories
 	if !in.Valid() {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
+	}
+	respond := func(data []byte) {
+		if decision != "" {
+			var result shared.RepositoryView
+			if json.Unmarshal(data, &result) != nil || result.Review == nil || result.Review.Version != review.Version {
+				shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
+				return
+			}
+			reviewer := actor.human.ID
+			if actor.admin {
+				reviewer = ""
+			}
+			if _, err := repo.ReviewRevisionBy(r.Context(), project, id, decision, review.Attempt, reviewer, "", s.now()); err != nil {
+				workError(w, err)
+				return
+			}
+		}
+		writeProjectCheckout(w, in, data)
 	}
 	items, err := s.Store.Workspaces(r.Context())
 	if err != nil {
@@ -191,9 +248,9 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 	var status int
 	var data []byte
 	// Prefer the current project reader for graph metadata even when an older worker is running.
-	graph := in.Action == "repository" && r.URL.Query().Get("view") == "graph" && in.Query.Remote == nil && in.Query.Commit == "" && !in.Query.Files
+	graph := in.Action == "repository" && r.URL.Query().Get("view") == "graph" && in.Query.Review == nil && in.Query.Remote == nil && in.Query.Commit == "" && !in.Query.Files
 	triedReader := worker == nil || !worker.Ready || graph
-	if triedReader && !in.Query.Compare && s.tryProjectReader(w, r, project, in, worker != nil) {
+	if triedReader && !in.Query.Compare && s.tryProjectReader(w, r, project, in, worker != nil, respond) {
 		return
 	}
 	if worker == nil && in.Query.Compare {
@@ -226,8 +283,15 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 	}
 	status, data, err = s.Runtime.Agent(r.Context(), worker.ID, method, path, body)
 	if err != nil || status != 200 {
+		// Workers from before Review reject the new query before running Git.
+		if err == nil && (status == 400 || status == 404) && in.Query.Review != nil && !triedReader && s.tryProjectReader(w, r, project, in, true, respond) {
+			return
+		}
 		switch status {
 		case 409:
+			if writeReviewError(w, in, data) {
+				return
+			}
 			var problem shared.APIError
 			if json.Unmarshal(data, &problem) == nil && (problem.Code == "REPOSITORY_CLONE_FAILED" || problem.Code == "REPOSITORY_CLONE_REQUIRES_WORKER") {
 				shared.Error(w, status, problem.Code)
@@ -240,7 +304,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 			}
 		case 413:
 			// A running worker may still use the old 1 MiB inspection limit.
-			if in.Action == "inspect" && !triedReader && s.tryProjectReader(w, r, project, in, true) {
+			if in.Action == "inspect" && !triedReader && s.tryProjectReader(w, r, project, in, true, respond) {
 				return
 			}
 			shared.Error(w, 413, "WORKSPACE_FILE_TOO_LARGE")
@@ -251,10 +315,10 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 		}
 		return
 	}
-	writeProjectCheckout(w, in, data)
+	respond(data)
 }
 
-func (s *Server) tryProjectReader(w http.ResponseWriter, r *http.Request, project string, in shared.ProjectBrowseRequest, hasWorker bool) bool {
+func (s *Server) tryProjectReader(w http.ResponseWriter, r *http.Request, project string, in shared.ProjectBrowseRequest, hasWorker bool, respond func([]byte)) bool {
 	reader, ok := s.Runtime.(interface {
 		BrowseProject(context.Context, string, shared.ProjectBrowseRequest) (int, []byte, error)
 	})
@@ -267,12 +331,15 @@ func (s *Server) tryProjectReader(w http.ResponseWriter, r *http.Request, projec
 	}
 	switch status {
 	case 200:
-		writeProjectCheckout(w, in, data)
+		respond(data)
 		return true
 	case 413:
 		shared.Error(w, status, "WORKSPACE_FILE_TOO_LARGE")
 		return true
 	case 404, 409:
+		if status == 409 && writeReviewError(w, in, data) {
+			return true
+		}
 		var problem shared.APIError
 		if json.Unmarshal(data, &problem) == nil &&
 			(status == 404 && problem.Code == "FILE_UNAVAILABLE" ||
@@ -288,7 +355,7 @@ func writeProjectCheckout(w http.ResponseWriter, in shared.ProjectBrowseRequest,
 	switch in.Action {
 	case "repository":
 		var result shared.RepositoryView
-		if json.Unmarshal(data, &result) == nil {
+		if json.Unmarshal(data, &result) == nil && (in.Query.Review == nil || result.Review != nil && result.Review.Version != "") {
 			shared.JSON(w, 200, result)
 			return
 		}
@@ -306,4 +373,20 @@ func writeProjectCheckout(w http.ResponseWriter, in shared.ProjectBrowseRequest,
 		}
 	}
 	shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
+}
+
+func writeReviewError(w http.ResponseWriter, in shared.ProjectBrowseRequest, data []byte) bool {
+	if in.Query.Review == nil {
+		return false
+	}
+	var problem shared.APIError
+	if json.Unmarshal(data, &problem) != nil {
+		return false
+	}
+	switch problem.Code {
+	case "WORKTREE_DISCARD_UNAVAILABLE", "WORKTREE_REVIEW_CHANGED", "WORKTREE_MERGE_CONFLICT", "WORKTREE_MAIN_DIRTY", "WORKTREE_REVIEW_UNAVAILABLE":
+		shared.Error(w, 409, problem.Code)
+		return true
+	}
+	return false
 }

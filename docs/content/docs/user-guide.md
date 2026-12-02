@@ -54,7 +54,23 @@ Checkout and linked repository files support reads and downloads up to 16 MiB. M
 
 Each task starts from the current main checkout commit in **every repository**. Each repository has its own `task/WORK_ID` branch. Workers that mount the project volume can resume all of those branches and their uncommitted edits. Earlier tasks that started in a worker's private directory continue to use that directory.
 
-The worker terminal opens in `/project/main`. With multiple repositories, change into the service directory before running `git worktree list`. Commit reviewed task changes in each affected repository and merge its task branch into the main checkout when ready.
+The worker terminal opens in `/project/main`. With multiple repositories, change into the service directory before running `git worktree list`.
+
+### Commit and merge thread changes
+
+1. Open the thread and select **Review** beside **Workspace**. For a thread that uses worker files, select **Open thread files** to inspect its output. The remaining steps apply to project worktrees.
+2. If the project has several repositories, choose the repository to review.
+3. Select a changed file to inspect its diff.
+4. When the run finishes, select **Commit** to save the listed changes on the thread branch. Enter a commit message or leave it blank to use the suggested message.
+5. When the commits are ready to share, select **Merge into Main checkout**. Open **Project files** and select **Main checkout** to browse the result.
+
+To finish a task awaiting review in a single repository, choose **Merge and complete task**. For a project with several repositories, merge each repository you want to include, then choose **Complete task**.
+
+**Archive thread** hides the thread and keeps its files. To bring it back, open the archived thread and select **Restore thread** in **Review**. To abandon a task with a project worktree, select **Discard work…**. Check the affected files and unmerged commits across all repositories, then select **Discard work and close task**. This restores edited files, removes new files, and closes the task without approval.
+
+Use the pencil beside the thread title to rename it.
+
+The thread controller can commit and merge. If Review lists conflicts, resolve them in the thread worktree and select **Refresh review**.
 
 ### Configure a remote
 

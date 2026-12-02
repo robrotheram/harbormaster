@@ -34,10 +34,31 @@ func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration
 			return
 		}
 		ctx := r.Context()
-		ws, workerErr := s.Store.Workspace(ctx, item.WorkspaceID)
+		workspaceID, path, digestHex, attemptID := item.WorkspaceID, item.SpecificationPath, item.SpecificationDigest, item.LatestAttemptID
+		if r.URL.Query().Get("revision") == "first" && attemptID != "" {
+			attempts, err := repo.Attempts(ctx, project, item.ID)
+			if err != nil {
+				workError(w, err)
+				return
+			}
+			var first *shared.WorkAttempt
+			for i := range attempts {
+				a := &attempts[i]
+				if a.ParentAttemptID == "" && (first == nil || a.CreatedAt.Before(first.CreatedAt)) {
+					first = a
+				}
+			}
+			if first != nil {
+				attemptID = first.ID
+				if first.SpecificationPath != "" {
+					workspaceID, path, digestHex = first.WorkspaceID, first.SpecificationPath, first.SpecificationDigest
+				}
+			}
+		}
+		ws, workerErr := s.Store.Workspace(ctx, workspaceID)
 		if workerErr != nil || !s.workspaceInProject(ws, project) || ws.State == "STOPPED" || s.refresh(ctx, &ws) != nil || !ws.Ready {
-			if item.LatestAttemptID != "" {
-				attempt, err := repo.Attempt(ctx, project, item.ID, item.LatestAttemptID)
+			if attemptID != "" {
+				attempt, err := repo.Attempt(ctx, project, item.ID, attemptID)
 				if err == nil && attempt.TaskID != "" {
 					records, err := s.Store.CachedMessages(ctx, attempt.WorkspaceID, attempt.TaskID, 16)
 					if err == nil {
@@ -54,7 +75,7 @@ func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration
 			shared.Error(w, 409, "HISTORY_WORKSPACE_STOPPED")
 			return
 		}
-		body, _ := json.Marshal(shared.FileHandoff{Path: item.SpecificationPath})
+		body, _ := json.Marshal(shared.FileHandoff{Path: path})
 		status, data, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/files/read", body)
 		var file shared.FileHandoff
 		if err != nil || status != 200 || json.Unmarshal(data, &file) != nil || len(file.Content) > 65536 {
@@ -62,7 +83,7 @@ func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration
 			return
 		}
 		digest := sha256.Sum256(file.Content)
-		if hex.EncodeToString(digest[:]) != item.SpecificationDigest {
+		if hex.EncodeToString(digest[:]) != digestHex {
 			shared.Error(w, 409, "SPECIFICATION_DIGEST_MISMATCH")
 			return
 		}
