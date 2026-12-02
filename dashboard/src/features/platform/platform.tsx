@@ -18,7 +18,7 @@ const guides = [
   {
     icon: ShieldCheck,
     title: "Review before accepting",
-    body: "Track tasks in Overview. When a task is ready for review, choose Review to open its workspace and inspect the result. Choose Approve this revision if the work is ready, or Request changes and describe what needs to change.",
+    body: "Track tasks in Overview. When a task is ready for review, choose Review to open its workspace and inspect the result. For worktree tasks, choose Approve and complete task to save the changes and merge them into Main checkout.",
   },
   {
     icon: Boxes,

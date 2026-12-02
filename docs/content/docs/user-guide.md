@@ -56,15 +56,15 @@ Each task starts from the current main checkout commit in **every repository**. 
 
 The worker terminal opens in `/project/main`. With multiple repositories, change into the service directory before running `git worktree list`.
 
-### Commit and merge thread changes
+### Approve thread changes
 
-1. Open the thread and select **Review** beside **Workspace**. For a thread that uses worker files, select **Open thread files** to inspect its output. The remaining steps apply to project worktrees.
-2. If the project has several repositories, choose the repository to review.
-3. Select a changed file to inspect its diff.
-4. When the run finishes, select **Commit** to save the listed changes on the thread branch. Enter a commit message or leave it blank to use the suggested message.
-5. When the commits are ready to share, select **Merge into Main checkout**. Open **Project files** and select **Main checkout** to browse the result.
+Open the thread’s **Review** tab. For a task awaiting approval, select a changed file to inspect its diff. Review includes changes from every project repository.
 
-To finish a task awaiting review in a single repository, choose **Merge and complete task**. For a project with several repositories, merge each repository you want to include, then choose **Complete task**.
+Select **Approve and complete task**. Harbormaster commits pending files and merges the thread’s commits into **Main checkout** before completing the task. You can enter a commit message or leave it blank. If all changes are already in Main, approval completes the task without creating another commit.
+
+If a merge fails, the task stays open. Resolve the reported issue, refresh **Review**, and approve again. If another person controls the thread, they must merge pending changes before you approve. For threads that use private worker files, use **Open thread files** to inspect the output.
+
+To recover work from a previously completed thread, open the thread under **Done**. In **Review**, select **Merge changes into Main**.
 
 **Archive thread** hides the thread and keeps its files. To bring it back, open the archived thread and select **Restore thread** in **Review**. To abandon a task with a project worktree, select **Discard work…**. Check the affected files and unmerged commits across all repositories, then select **Discard work and close task**. This restores edited files, removes new files, and closes the task without approval.
 

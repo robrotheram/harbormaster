@@ -209,6 +209,10 @@ func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Re
 		if in.Decision == "closed" {
 			decision = "closed"
 		} else if *in.Accepted {
+			if current.FileSpace == "worktree" {
+				shared.Error(w, 409, "WORKTREE_APPROVAL_REQUIRED")
+				return
+			}
 			decision = "accepted"
 		}
 		feedback := strings.TrimSpace(in.Feedback)

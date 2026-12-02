@@ -1,3 +1,4 @@
+import { SheetClose } from "@/components/ui/sheet";
 import type { VisualizationRevision } from "@/features/analysis/api";
 import {
   reportReference,
@@ -311,15 +312,6 @@ export function WorkConversation({
   });
   const workers = useQuery(workspaceOptions(project.id));
   const item = itemQuery.isError ? undefined : itemQuery.data;
-  const [reviewRepository, setReviewRepository] = useState("");
-  const repository =
-    project.repositories?.find((r) => r.name === reviewRepository)?.name ??
-    project.repositories?.[0]?.name ??
-    "";
-  const reviewStatus = useQuery({
-    ...reviewQuery(repositoryEndpoint(project.id, id), repository),
-    enabled: reviewOpen && item?.file_space === "worktree",
-  });
   const archive = useMutation({
     mutationFn: (archived: boolean) =>
       workApi.setArchived(project.id, id, archived),
@@ -488,6 +480,10 @@ export function WorkConversation({
     !latest.review_state &&
     !attemptQuery.isError &&
     canDecide;
+  const reviewStatus = useQuery({
+    ...reviewQuery(repositoryEndpoint(project.id, id)),
+    enabled: reviewOpen && item?.file_space === "worktree",
+  });
   const draftID = `${project.id}:${id}:${item?.latest_attempt_id}`;
   const areaDraft = personal.reviewAreas[draftID];
   const screenshotDraft = personal.reviewScreenshots[draftID];
@@ -965,14 +961,26 @@ export function WorkConversation({
               reviewActions={
                 workspaceOpen && canReview ? (
                   <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={mutation.isPending}
-                      onClick={() => mutation.mutate("accept")}
-                    >
-                      Approve this revision
-                    </Button>
+                    {item.file_space === "worktree" ? (
+                      <SheetClose asChild>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void showWorkspace("review", true)}
+                        >
+                          Review changes
+                        </Button>
+                      </SheetClose>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={mutation.isPending}
+                        onClick={() => mutation.mutate("accept")}
+                      >
+                        Approve this revision
+                      </Button>
+                    )}
                     {!controlsAgent && (
                       <Button
                         variant="outline"
@@ -1119,15 +1127,9 @@ export function WorkConversation({
                   project={project}
                   work={id}
                   status={reviewStatus}
-                  repository={repository}
-                  setRepository={setReviewRepository}
                   controls={controlsAgent}
                   running={!!running}
-                  finishAttempt={
-                    canReview && (project.repositories?.length ?? 0) <= 1
-                      ? latest?.id
-                      : undefined
-                  }
+                  finishAttempt={canReview ? latest?.id : undefined}
                 />
               </Suspense>
             ) : (
@@ -1170,7 +1172,7 @@ export function WorkConversation({
               role="group"
               aria-label="Task actions"
             >
-              {canReview && (
+              {canReview && item.file_space !== "worktree" && (
                 <Button
                   size="sm"
                   disabled={mutation.isPending}

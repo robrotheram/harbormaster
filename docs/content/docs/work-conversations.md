@@ -36,7 +36,7 @@ The thread displays progress as Harbormaster records it. Expand a tool action to
 1. When the agent replies, select **Workspace** at the top of the thread. This opens the tools for the current thread.
 2. Select **Files**, then open **outputs/report.md**. Check that it names the command and reports the number of passing tests. Compare it with the tool activity in **Conversation**.
 3. If you want changes, send a follow-up message in the same thread. For example, ask for a test with negative numbers. The agent starts another run and can use files on the same worker.
-4. When the output meets the request, select **Approve this revision**. The task moves to **Done**.
+4. When the output meets the request, open **Review** and select **Approve and complete task** for a project worktree. For private worker files, select **Approve this revision** in task settings. The task moves to **Done**.
 
 ![The Workspace Files pane showing outputs/report.md, the test report preview, and Approve this revision.](../../static/screenshots/review.png)
 

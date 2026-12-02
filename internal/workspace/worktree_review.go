@@ -156,14 +156,9 @@ func (m *Manager) reviewWorktree(w http.ResponseWriter, ctx context.Context, dir
 			if !review.Uncommitted {
 				return errReviewChanged
 			}
-			message := strings.TrimSpace(req.Message)
-			if message == "" {
-				message = fmt.Sprintf("Update %d files", len(paths))
-				if len(paths) == 1 {
-					message = "Update " + paths[0]
-				}
-			}
-			return task.commitReviewed(ref, head, tree, message, paths)
+			message := reviewMessage(req.Message, paths)
+			_, err = task.commitReviewed(ref, head, tree, message, paths)
+			return err
 		case "merge", "merge-complete":
 			if review.Uncommitted || review.CommitsAhead == 0 {
 				return errReviewChanged
@@ -173,16 +168,7 @@ func (m *Manager) reviewWorktree(w http.ResponseWriter, ctx context.Context, dir
 		return nil
 	})
 	if err != nil {
-		code := "WORKTREE_REVIEW_UNAVAILABLE"
-		switch {
-		case errors.Is(err, errReviewChanged):
-			code = "WORKTREE_REVIEW_CHANGED"
-		case errors.Is(err, errMainDirty):
-			code = "WORKTREE_MAIN_DIRTY"
-		case errors.Is(err, errMergeConflict):
-			code = "WORKTREE_MERGE_CONFLICT"
-		}
-		shared.Error(w, 409, code)
+		writeReviewFailure(w, err)
 		return
 	}
 	shared.JSON(w, 200, shared.RepositoryView{Review: &review})
@@ -190,7 +176,7 @@ func (m *Manager) reviewWorktree(w http.ResponseWriter, ctx context.Context, dir
 
 // Build the proposed tree without changing the user's index. Ignore the same
 // private paths that checkout browsing excludes, including untracked files.
-func (g reviewGit) snapshot(index, head string) (string, error) {
+func (g reviewGit) snapshot(index, head string, nested ...shared.ProjectRepository) (string, error) {
 	modified, err := g.paths("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", head, "--")
 	if err != nil {
 		return "", err
@@ -201,7 +187,8 @@ func (g reviewGit) snapshot(index, head string) (string, error) {
 	}
 	var names bytes.Buffer
 	for _, p := range append(modified, untracked...) {
-		if reviewableProjectPath(p) {
+		dir, _, _ := strings.Cut(p, "/")
+		if reviewableProjectPath(p) && !slices.ContainsFunc(nested, func(r shared.ProjectRepository) bool { return r.Name == dir }) {
 			names.WriteString(p)
 			names.WriteByte(0)
 		}
@@ -284,23 +271,23 @@ func (i *reviewIndex) publish() error {
 }
 
 // Publish exactly the previewed tree and preserve staging outside its paths.
-func (g reviewGit) commitReviewed(ref, head, tree, message string, paths []string) error {
+func (g reviewGit) commitReviewed(ref, head, tree, message string, paths []string) (string, error) {
 	index, err := g.lockIndex()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer index.release()
 	if err = index.resetPaths(tree, paths); err != nil {
-		return err
+		return "", err
 	}
 	commit, err := g.value("commit-tree", tree, "-p", head, "-m", message)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err = g.run(nil, 0, "update-ref", "-m", "commit: "+message, ref, commit, head); err != nil {
-		return errReviewChanged
+		return "", errReviewChanged
 	}
-	return index.publish()
+	return commit, index.publish()
 }
 
 // Git emits the result tree followed by NUL-separated conflicting paths.
@@ -325,9 +312,7 @@ func (g reviewGit) mergeTree(target, head string) (string, []string, error) {
 	return "", entries[1:], nil
 }
 
-// Resolve divergent histories in Git's object database before touching Main.
-// Conflicts leave neither conflict markers nor an interrupted merge in Main.
-func (g reviewGit) mergeReviewed(target, head string) error {
+func (g reviewGit) checkMergeTarget(target string) error {
 	if _, err := g.idleGitDir(); err != nil {
 		return err
 	}
@@ -336,6 +321,15 @@ func (g reviewGit) mergeReviewed(target, head string) error {
 	}
 	if _, err := g.run(nil, 0, "diff", "--cached", "--quiet", target, "--"); err != nil {
 		return errMainDirty
+	}
+	return nil
+}
+
+// Resolve divergent histories in Git's object database before touching Main.
+// Conflicts leave neither conflict markers nor an interrupted merge in Main.
+func (g reviewGit) mergeReviewed(target, head string) error {
+	if err := g.checkMergeTarget(target); err != nil {
+		return err
 	}
 	base, err := g.value("merge-base", target, head)
 	if err != nil {
@@ -363,4 +357,29 @@ func (g reviewGit) mergeReviewed(target, head string) error {
 		return errMainDirty
 	}
 	return nil
+}
+
+func writeReviewFailure(w http.ResponseWriter, err error) {
+	code := "WORKTREE_REVIEW_UNAVAILABLE"
+	switch {
+	case errors.Is(err, errReviewChanged):
+		code = "WORKTREE_REVIEW_CHANGED"
+	case errors.Is(err, errStagedChanges):
+		code = "WORKTREE_STAGED_CHANGES"
+	case errors.Is(err, errMainDirty):
+		code = "WORKTREE_MAIN_DIRTY"
+	case errors.Is(err, errMergeConflict):
+		code = "WORKTREE_MERGE_CONFLICT"
+	}
+	shared.Error(w, 409, code)
+}
+
+func reviewMessage(message string, paths []string) string {
+	if msg := strings.TrimSpace(message); msg != "" {
+		return msg
+	}
+	if len(paths) == 1 {
+		return "Update " + paths[0]
+	}
+	return fmt.Sprintf("Update %d files", len(paths))
 }

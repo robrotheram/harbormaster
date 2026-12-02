@@ -18,7 +18,7 @@ func (s *Server) authorizeWorkController(w http.ResponseWriter, r *http.Request,
 
 func (s *Server) checkWorkController(w http.ResponseWriter, r *http.Request, item shared.WorkItem) bool {
 	p, _ := r.Context().Value(principalKey{}).(principal)
-	if p.admin || (p.human.ID != "" && item.ControllerID == p.human.ID) || (p.human.ID == "" && item.ControllerID == "") {
+	if workController(p, item) {
 		return true
 	}
 	shared.Error(w, 403, "AGENT_CONTROLLER_REQUIRED")
@@ -96,4 +96,8 @@ func (s *Server) registerWorkResponsibility(mux *http.ServeMux, repo orchestrati
 		}
 		shared.JSON(w, 200, item)
 	})
+}
+
+func workController(p principal, item shared.WorkItem) bool {
+	return p.admin || item.ControllerID == p.human.ID
 }

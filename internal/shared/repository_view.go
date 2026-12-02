@@ -13,12 +13,24 @@ type WorktreeReviewRequest struct {
 	Path    string `json:"path,omitempty"`
 }
 
+// ThreadMerge reviews or applies changes across the entire thread checkout.
+func (r WorktreeReviewRequest) ThreadMerge() bool {
+	switch r.Action {
+	case "approve", "approval-preview", "complete-clean", "merge-all":
+		return true
+	}
+	return false
+}
+
 func (r WorktreeReviewRequest) Valid() bool {
 	if r.Version != "" {
 		b, err := hex.DecodeString(r.Version)
 		if err != nil || len(b) != 32 {
 			return false
 		}
+	}
+	if r.Action == "approve" || r.Action == "complete-clean" {
+		return ValidID(r.Attempt) && r.Version != "" && r.Path == "" && len(r.Message) <= 2048 && !strings.ContainsRune(r.Message, 0)
 	}
 	if r.Action == "discard" || r.Action == "merge-complete" {
 		return ValidID(r.Attempt) && r.Version != "" && r.Path == "" && r.Message == ""
@@ -29,9 +41,9 @@ func (r WorktreeReviewRequest) Valid() bool {
 	switch r.Action {
 	case "discard-preview":
 		return r.Message == "" && r.Path == "" && r.Version == ""
-	case "status":
+	case "status", "approval-preview":
 		return r.Message == "" && (r.Path == "" && r.Version == "" || r.Version != "" && ValidProjectFile(r.Path))
-	case "commit":
+	case "commit", "merge-all":
 		return r.Version != "" && r.Path == "" && len(r.Message) <= 2048 && !strings.ContainsRune(r.Message, 0)
 	case "merge":
 		return r.Version != "" && r.Message == "" && r.Path == ""
@@ -71,7 +83,10 @@ func (q RepositoryQuery) Valid() bool {
 		return false
 	}
 	if q.Review != nil {
-		return q.Review.Valid() && ((q.Review.Action != "discard" && q.Review.Action != "discard-preview") || q.Repository == "") && q.Branch == "" && !q.Files && !q.Compare && q.Commit == "" && q.Offset == 0 && q.Remote == nil && q.Path == ""
+		if q.Repository != "" && (q.Review.ThreadMerge() || q.Review.Action == "discard" || q.Review.Action == "discard-preview") {
+			return false
+		}
+		return q.Review.Valid() && q.Branch == "" && !q.Files && !q.Compare && q.Commit == "" && q.Offset == 0 && q.Remote == nil && q.Path == ""
 	}
 	if q.Compare {
 		return !q.Files && q.Remote == nil && q.Commit == "" && q.Path == "" && q.Offset == 0 && (len(q.Branch) <= 255 && !strings.ContainsAny(q.Branch, " ~^:?*[\\\r\n\t\x00") && !strings.Contains(q.Branch, "..") && !strings.Contains(q.Branch, "@{"))

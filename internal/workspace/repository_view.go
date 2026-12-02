@@ -31,6 +31,14 @@ func (m *Manager) repositoryView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tree.Close()
+	if q.Review != nil && q.Review.ThreadMerge() {
+		if id == "main" {
+			shared.Error(w, 400, "INVALID_REQUEST")
+			return
+		}
+		m.approveThread(w, ctx, id, *q.Review)
+		return
+	}
 	if q.Review != nil && (q.Review.Action == "discard" || q.Review.Action == "discard-preview") {
 		if id == "main" {
 			shared.Error(w, 400, "INVALID_REQUEST")

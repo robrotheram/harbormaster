@@ -137,6 +137,10 @@ const messages: Record<string, string> = {
     "Could not open this repository. Check that the worker has the project volume and can access its clone URL.",
   WORKTREE_DISCARD_UNAVAILABLE:
     "The worktree could not be discarded safely. Check for a Git operation in progress or a file conflict, then reopen the discard preview.",
+  WORKTREE_APPROVAL_REQUIRED:
+    "Open Review to approve the worktree changes and complete this task.",
+  WORKTREE_STAGED_CHANGES:
+    "A staged version differs from the working file. Commit the staged changes or reconcile the two versions, then refresh Review.",
   WORKTREE_RUN_ACTIVE:
     "Wait for the current run to finish before committing or merging.",
   WORKTREE_REVIEW_CHANGED:

@@ -149,13 +149,13 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 		return
 	}
 	review := in.Query.Review
-	writeReview := review != nil && review.Action != "status" && review.Action != "discard-preview"
+	writeReview := review != nil && review.Action != "status" && review.Action != "discard-preview" && review.Action != "approval-preview"
 	decision := ""
 	if review != nil {
 		switch review.Action {
 		case "discard":
 			decision = "closed"
-		case "merge-complete":
+		case "merge-complete", "approve", "complete-clean":
 			decision = "accepted"
 		}
 	}
@@ -181,7 +181,11 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 			}
 		}
 		if writeReview {
-			if !s.checkWorkController(w, r, item) {
+			if review.Action == "approve" && !workController(actor, item) {
+				// Reviewers may complete an already merged task. Only its controller can publish files.
+				review.Action = "complete-clean"
+			}
+			if review.Action != "complete-clean" && !s.checkWorkController(w, r, item) {
 				return
 			}
 			if shared.Active(item.State) || item.State == "dispatching" || item.State == "blocked" {
@@ -384,7 +388,7 @@ func writeReviewError(w http.ResponseWriter, in shared.ProjectBrowseRequest, dat
 		return false
 	}
 	switch problem.Code {
-	case "WORKTREE_DISCARD_UNAVAILABLE", "WORKTREE_REVIEW_CHANGED", "WORKTREE_MERGE_CONFLICT", "WORKTREE_MAIN_DIRTY", "WORKTREE_REVIEW_UNAVAILABLE":
+	case "WORKTREE_STAGED_CHANGES", "WORKTREE_DISCARD_UNAVAILABLE", "WORKTREE_REVIEW_CHANGED", "WORKTREE_MERGE_CONFLICT", "WORKTREE_MAIN_DIRTY", "WORKTREE_REVIEW_UNAVAILABLE":
 		shared.Error(w, 409, problem.Code)
 		return true
 	}

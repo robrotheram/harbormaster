@@ -15,24 +15,14 @@ export type WorktreeReview = {
   truncated?: boolean;
 };
 
-export function reviewQuery(
-  url: string,
-  repository: string,
-  path?: string,
-  version?: string,
-) {
-  const review = { action: "status", path, version };
+export function reviewQuery(url: string, path?: string, version?: string) {
+  const review = { action: "approval-preview", path, version };
   return {
     ...privateContentOptions,
-    queryKey: [url, repository, review],
+    queryKey: [url, review],
     queryFn: async ({ signal }: { signal: AbortSignal }) =>
-      (
-        await request<{ review: WorktreeReview }>(
-          url,
-          { repository, review },
-          signal,
-        )
-      ).review,
+      (await request<{ review: WorktreeReview }>(url, { review }, signal))
+        .review,
     retry: false,
   };
 }

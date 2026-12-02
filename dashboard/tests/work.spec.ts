@@ -4901,7 +4901,7 @@ test("renders the geographic aggregation and shape layers", async ({
   }
 });
 
-test("reviews thread changes, commits without a message, and merges separately", async ({
+test("recovers files from a previously completed task with one merge", async ({
   page,
 }) => {
   const fixture = await conversationFixture(page);
@@ -4909,18 +4909,16 @@ test("reviews thread changes, commits without a message, and merges separately",
   Object.assign(fixture.item, { file_space: "worktree" });
   fixture.addRun();
   fixture.finish();
+  fixture.item.state = "completed";
   let stage = 0;
   const actions: string[] = [];
   await page.route(
     "**/ui-api/projects/A/checkouts/work_one/repository",
     async (route) => {
       const { review } = route.request().postDataJSON();
-      if (review.action === "commit") {
+      if (review.action === "merge-all") {
         expect(review.message).toBeUndefined();
         expect(review.version).toBe("a".repeat(64));
-        stage = 1;
-      } else if (review.action === "merge") {
-        expect(review.version).toBe("b".repeat(64));
         stage = 2;
       }
       actions.push(review.action);
@@ -4942,17 +4940,12 @@ test("reviews thread changes, commits without a message, and merges separately",
   await expect(page).toHaveURL(/view=review/);
   await page.getByRole("button", { name: /report\.md/ }).click();
   await expect(page.getByLabel("Commit message (optional)")).toHaveValue("");
-  await page.getByRole("button", { name: "Commit 1 file" }).click();
-  await expect(
-    page.getByText("Committed to the thread worktree."),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Merge into Main checkout" }).click();
+  await page.getByRole("button", { name: "Merge changes into Main" }).click();
   await expect(
     page.getByText("No changes waiting to commit or merge."),
   ).toBeVisible();
-  expect(actions.filter((action) => action !== "status")).toEqual([
-    "commit",
-    "merge",
+  expect(actions.filter((action) => action !== "approval-preview")).toEqual([
+    "merge-all",
   ]);
   await page.getByRole("button", { name: "Workspace", exact: true }).click();
   await expect(
@@ -5027,36 +5020,65 @@ test("previews discard and closes the reviewed revision only after confirmation"
   ]);
 });
 
-test("merges and completes the same reviewed attempt", async ({ page }) => {
+test("approves uncommitted work in one action and keeps a failed review open", async ({
+  page,
+}) => {
   const fixture = await conversationFixture(page);
   fixture.state.exists = true;
   Object.assign(fixture.item, { file_space: "worktree" });
   fixture.addRun();
   fixture.finish();
   let finished = false;
+  let approvals = 0;
   await page.route(
     "**/ui-api/projects/A/checkouts/work_one/repository",
     async (route) => {
       const { review } = route.request().postDataJSON();
-      if (review.action === "merge-complete") {
+      if (review.action === "approve") {
         expect(review).toEqual({
-          action: "merge-complete",
+          action: "approve",
           attempt: "attempt_1",
           version: "a".repeat(64),
         });
+        if (++approvals === 1)
+          return route.fulfill({
+            status: 409,
+            json: { code: "WORKTREE_MAIN_DIRTY" },
+          });
         finished = true;
         fixture.item.state = "completed";
         fixture.attempts[0].review_state = "accepted";
       }
       return route.fulfill({
         json: {
-          review: { version: "a".repeat(64), commits_ahead: finished ? 0 : 1 },
+          review: {
+            version: "a".repeat(64),
+            uncommitted: !finished,
+            files: finished ? [] : [{ path: "report.md", status: "A" }],
+          },
         },
       });
     },
   );
-  await page.goto("/app/projects/A/work?work=work_one&view=review");
-  await page.getByRole("button", { name: "Merge and complete task" }).click();
+  await page.goto("/app/projects/A/work?work=work_one&view=files");
+  await page.getByRole("button", { name: "Task settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Task settings" });
+  await expect(
+    settings.getByRole("button", { name: "Approve this revision" }),
+  ).toHaveCount(0);
+  await settings.getByRole("button", { name: "Review changes" }).click();
+  await expect(settings).toHaveCount(0);
+  await expect(page).toHaveURL(/view=review/);
+  await expect(
+    page.getByRole("button", { name: "Complete task", exact: true }),
+  ).toHaveCount(0);
+  const approve = page.getByRole("button", {
+    name: "Approve and complete task",
+  });
+  await approve.click();
+  await expect(page.getByText(/Main has local changes/)).toBeVisible();
+  await expect(approve).toBeEnabled();
+  await approve.click();
   await expect(page.getByText("Task complete.", { exact: true })).toBeVisible();
   expect(finished).toBe(true);
 });

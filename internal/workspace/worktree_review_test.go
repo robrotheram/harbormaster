@@ -247,3 +247,107 @@ func TestDiscardWorktrees(t *testing.T) {
 	}
 
 }
+
+func TestApproveAllWorktrees(t *testing.T) {
+	repos := []shared.ProjectRepository{{Name: "web"}, {Name: "research"}}
+	project := t.TempDir()
+	root, err := openProject(t.Context(), project, repos...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	manager := Manager{project: root, cfg: Config{Repositories: repos}}
+	checkout, err := manager.taskCheckout(t.Context(), "work_example", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkout.Close()
+	write := func(dir, name, value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(action, version, path string, code int) shared.WorktreeReview {
+		t.Helper()
+		req := shared.WorktreeReviewRequest{Action: action, Version: version, Path: path}
+		if action == "approve" || action == "complete-clean" {
+			req.Attempt = "attempt_1"
+		}
+		res := httptest.NewRecorder()
+		BrowseProject(project, shared.ProjectBrowseRequest{Checkout: "work_example", Action: "repository", Repositories: repos, Query: shared.RepositoryQuery{Review: &req}}, res)
+		if res.Code != code {
+			t.Fatalf("%s: %d %s", action, res.Code, res.Body)
+		}
+		if code != 200 {
+			return shared.WorktreeReview{}
+		}
+		var view shared.RepositoryView
+		if err := json.Unmarshal(res.Body.Bytes(), &view); err != nil || view.Review == nil {
+			t.Fatal(err)
+		}
+		return *view.Review
+	}
+	web := reviewGit{ctx: t.Context(), dir: filepath.Join(checkout.Name(), "web")}
+	write(web.dir, "committed.md", "saved earlier")
+	if _, err := web.value("add", "committed.md"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := web.value("commit", "-m", "Save earlier work"); err != nil {
+		t.Fatal(err)
+	}
+	write(checkout.Name(), "summary.md", "text")
+	write(checkout.Name(), "research/report.md", "text")
+	s := call("approval-preview", "", "", 200)
+	write(checkout.Name(), "web/index.html", "html")
+	call("approve", s.Version, "", 409)
+	s = call("approval-preview", "", "", 200)
+	if len(s.Files) != 4 || s.CommitsAhead != 1 || !s.Uncommitted {
+		t.Fatal(s)
+	}
+	patch := call("approval-preview", s.Version, "research/report.md", 200)
+	if !strings.Contains(patch.Patch, "+text") {
+		t.Fatal(patch)
+	}
+	call("complete-clean", s.Version, "", 409)
+	main := filepath.Join(project, "main")
+	write(main, "research/report.md", "conflict")
+	git := reviewGit{ctx: t.Context(), dir: filepath.Join(main, "research")}
+	if _, err := git.value("add", "report.md"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git.value("commit", "-m", "Main edit"); err != nil {
+		t.Fatal(err)
+	}
+	s = call("approval-preview", "", "", 200)
+	if !slices.Contains(s.Conflicts, "research/report.md") {
+		t.Fatal(s)
+	}
+	call("approve", s.Version, "", 409)
+	if _, err := os.Stat(filepath.Join(main, "web/index.html")); !os.IsNotExist(err) {
+		t.Fatal("partial merge on conflict", err)
+	}
+	write(checkout.Name(), "research/report.md", "conflict")
+	s = call("approval-preview", "", "", 200)
+	call("approve", s.Version, "", 200)
+	for _, name := range []string{"summary.md", "web/index.html", "web/committed.md", "research/report.md"} {
+		if _, err := os.Stat(filepath.Join(main, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s = call("approval-preview", "", "", 200)
+	if s.Uncommitted || s.CommitsAhead != 0 || len(s.Files) != 0 {
+		t.Fatal(s)
+	}
+	call("complete-clean", s.Version, "", 200)
+	write(web.dir, "index.html", "staged only")
+	if _, err := web.value("add", "index.html"); err != nil {
+		t.Fatal(err)
+	}
+	write(web.dir, "index.html", "html")
+	call("approve", s.Version, "", 409)
+	if staged, err := web.value("show", ":index.html"); err != nil || staged != "staged only" {
+		t.Fatal(staged, err)
+	}
+
+}
