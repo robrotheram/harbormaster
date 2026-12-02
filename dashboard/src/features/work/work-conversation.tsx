@@ -390,12 +390,12 @@ function ProjectConversations({ project }: { project: Project }) {
         {titleState.failed > 0 && (
           <div className="conversation-muted px-2 py-2" role="status">
             <p>
-              {titleState.failed}{" "}
-              {titleState.failed === 1 ? "title is" : "titles are"} unavailable.
-              You can still find threads by ID or file name.{" "}
+              Couldn’t load the first message for {titleState.failed}{" "}
+              {titleState.failed === 1 ? "thread" : "threads"} to show{" "}
+              {titleState.failed === 1 ? "its title" : "their titles"}.{" "}
               {term
                 ? "Search results may be incomplete."
-                : "Their worker may be stopped."}
+                : "You can still open the conversation from the list."}
             </p>
             <Button
               variant="outline"

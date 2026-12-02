@@ -273,3 +273,31 @@ func TestProjectGraphQueryIngress(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadTitleQueryIngress(t *testing.T) {
+	const path = "/work-items/work_one/instruction"
+	const query = "?project_id=project_one&revision=first"
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/v1"+path || r.URL.Query().Get("project_id") != "project_one" || r.URL.Query().Get("revision") != "first" {
+			t.Errorf("unexpected title request %s", r.URL)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	h, err := NewInteractiveHandler(upstream.URL, upstream.URL, "private-operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for url, want := range map[string]int{path + query: 200, path + "?revision=other": 400, path + query + "&revision=first": 400, "/work-items/work_one/attempts" + query: 400} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8080/ui-api"+url, nil))
+		if w.Code != want {
+			t.Errorf("%s: status %d, want %d", url, w.Code, want)
+		}
+	}
+	if calls != 1 {
+		t.Errorf("upstream received %d requests, want 1", calls)
+	}
+}
