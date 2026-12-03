@@ -73,3 +73,46 @@ test("renames a project, preserves a failed draft, and redirects older Hermes se
   }
   expect(requests).toContain("/ui-api/projects/project_one/hermes");
 });
+
+test("keeps namespace details together on desktop and mobile", async ({
+  page,
+}) => {
+  const namespace = "hm-prj-e9c7a1a676856c580c62ecb9ad0a2523";
+  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await page.route("**/ui-api/**", (r) =>
+    r.fulfill({
+      json: {
+        items:
+          new URL(r.request().url()).pathname === "/ui-api/projects"
+            ? [
+                {
+                  id: "project_one",
+                  name: "Original",
+                  deployment_namespace: namespace,
+                  namespace_ready: true,
+                },
+              ]
+            : [],
+      },
+    }),
+  );
+  await page.goto("/app/projects/project_one/settings");
+  const label = page.getByText("Application namespace", { exact: true });
+  const id = page.getByText(namespace, { exact: true });
+  const status = page.getByText("Ready for application deployments.", {
+    exact: false,
+  });
+  await expect(status).toBeVisible();
+  const desktopId = (await id.boundingBox())!;
+  const desktopStatus = (await status.boundingBox())!;
+  expect(desktopStatus.x).toBe(desktopId.x);
+  expect(desktopStatus.y).toBeGreaterThan(desktopId.y);
+  expect(desktopStatus.height).toBeLessThanOrEqual(24);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mobileLabel = (await label.boundingBox())!;
+  const mobileId = (await id.boundingBox())!;
+  expect(mobileId.x).toBe(mobileLabel.x);
+  expect(mobileId.y).toBeGreaterThan(mobileLabel.y);
+  expect(mobileId.x + mobileId.width).toBeLessThanOrEqual(375);
+});

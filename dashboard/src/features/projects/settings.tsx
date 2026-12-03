@@ -211,14 +211,14 @@ function GeneralSettings({ project }: { project: Project }) {
         </form>
         {project.deployment_namespace && (
           <dl className="project-setting-facts">
-            <div>
-              <dt className="text-muted-foreground">Application namespace</dt>
-              <dd className="identifier">{project.deployment_namespace}</dd>
-              <dd className="text-sm text-muted-foreground">
+            <dt className="text-muted-foreground">Application namespace</dt>
+            <dd className="min-w-0 space-y-2">
+              <p className="identifier">{project.deployment_namespace}</p>
+              <p className="text-sm text-muted-foreground">
                 {project.namespace_ready
                   ? "Ready for application deployments. The agent workspace is shared."
                   : "Namespace setup is incomplete."}
-              </dd>
+              </p>
               {!project.namespace_ready && (
                 <Button
                   onClick={() => namespace.mutate()}
@@ -230,7 +230,7 @@ function GeneralSettings({ project }: { project: Project }) {
                 </Button>
               )}
               {namespace.isError && <ErrorNotice error={namespace.error} />}
-            </div>
+            </dd>
           </dl>
         )}
       </section>
