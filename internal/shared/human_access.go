@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/mail"
 	"os"
@@ -68,4 +69,10 @@ func VerifyHumanAccess(secret, token string, now time.Time) (HumanIdentity, erro
 		return HumanIdentity{}, ErrAccess
 	}
 	return claim.HumanIdentity, nil
+}
+
+// SubscriptionIdentity preserves the owner ID assigned to an authenticated dashboard account.
+func SubscriptionIdentity(issuer, id string) string {
+	digest := sha256.Sum256([]byte(issuer + "\x00" + id))
+	return "user_" + hex.EncodeToString(digest[:])
 }

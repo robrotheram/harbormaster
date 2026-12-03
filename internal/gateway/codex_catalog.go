@@ -22,7 +22,7 @@ type codexCatalog struct {
 }
 
 func (c *codexCatalog) models(ctx context.Context, cred subscriptionCredential) map[string][]string {
-	if c == nil || cred.AccountID == "" || cred.AccessToken == "" {
+	if c == nil || cred.Mode == "api_key" || cred.AccountID == "" || cred.AccessToken == "" {
 		return nil
 	}
 	key := sha256.Sum256([]byte(cred.AccountID + "\x00" + cred.AccessToken))

@@ -134,7 +134,8 @@ test("manage multiple personal accounts and independently select worker provider
     const dialog = page.getByRole("dialog", { name: "Add subscription" });
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel("Provider", { exact: true }).selectOption(provider);
-    await dialog.getByLabel("Login file").setInputFiles({
+    await dialog.getByLabel("Authentication").selectOption("file");
+    await dialog.getByLabel("Login file", { exact: true }).setInputFiles({
       name: provider === "codex" ? "auth.json" : ".credentials.json",
       mimeType: "application/json",
       buffer: Buffer.from(
@@ -273,4 +274,65 @@ test("personal subscriptions remain available when the project list fails", asyn
   await expect(
     page.getByRole("dialog", { name: "Add subscription" }),
   ).toBeVisible();
+});
+
+test("save a renewable Codex login and a Claude proxy key", async ({
+  page,
+}) => {
+  const inputs: { auth: unknown }[] = [];
+  await page.route("**/ui-api/**", async (route) => {
+    if (route.request().method() === "POST")
+      inputs.push(route.request().postDataJSON());
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/app/connections");
+  await page.getByRole("button", { name: "Add subscription" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add subscription" });
+  await dialog.getByLabel("Name", { exact: true }).fill("Dedicated");
+  await dialog.getByLabel("Login file", { exact: true }).setInputFiles({
+    name: "auth.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        auth_mode: "chatgpt",
+        tokens: {
+          account_id: "account",
+          access_token: "access",
+          refresh_token: "dedicated-refresh",
+          id_token: "private-id",
+        },
+      }),
+    ),
+  });
+  await dialog.getByRole("button", { name: "Save subscription" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(inputs[0].auth).toEqual({
+    auth_mode: "chatgpt",
+    auto_renew: true,
+    tokens: {
+      account_id: "account",
+      access_token: "access",
+      refresh_token: "dedicated-refresh",
+    },
+  });
+  await page.getByRole("button", { name: "Add subscription" }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill("Gateway");
+  await dialog.getByLabel("Provider", { exact: true }).selectOption("claude");
+  await dialog
+    .getByLabel("API key or proxy token", { exact: true })
+    .fill("proxy-key");
+  await dialog
+    .getByLabel("Proxy origin (optional)")
+    .fill("https://litellm.example");
+  await dialog.getByRole("button", { name: "Save subscription" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(inputs[1]).toEqual({
+    name: "Gateway",
+    provider: "claude",
+    auth: {
+      auth_mode: "api_key",
+      api_key: "proxy-key",
+      proxy_origin: "https://litellm.example",
+    },
+  });
 });

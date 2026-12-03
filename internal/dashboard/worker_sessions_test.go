@@ -11,7 +11,7 @@ import (
 
 func TestPreviewLogoutCancelsActiveWorkerRequests(t *testing.T) {
 	p := newPreviewIngress(nil, "", "")
-	human := shared.HumanIdentity{ID: subscriptionIdentity("issuer", "person")}
+	human := shared.HumanIdentity{ID: shared.SubscriptionIdentity("issuer", "person")}
 	session, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	binding := previewBinding{Human: &human, Host: "preview.localhost", Expiry: time.Now().Add(time.Hour), session: session, cancel: cancel}

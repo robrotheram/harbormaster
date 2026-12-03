@@ -72,3 +72,18 @@ func TestClaudeLoginAndRecordBinding(t *testing.T) {
 		t.Fatal("unknown provider accepted")
 	}
 }
+
+func TestAPIKeyImport(t *testing.T) {
+	now := time.Now()
+	for _, provider := range []string{"claude", "codex"} {
+		c, err := ParseProvider(provider, []byte(`{"auth_mode":"api_key","api_key":"test-key","proxy_origin":"https://proxy.test:4000"}`), now)
+		if err != nil || c.Mode != "api_key" || c.Expired(now.AddDate(1, 0, 0)) || c.ProxyOrigin != "https://proxy.test:4000" {
+			t.Fatal("key import", err)
+		}
+	}
+	for _, bad := range []string{`{"auth_mode":"api_key","api_key":""}`, `{"auth_mode":"api_key","api_key":"a\nb"}`, `{"auth_mode":"api_key","api_key":"test","proxy_origin":"http://proxy.test"}`, `{"auth_mode":"api_key","api_key":"test","proxy_origin":"https://proxy.test/v1"}`, `{"auth_mode":"api_key","api_key":"test","proxy_origin":"https://user@proxy.test"}`} {
+		if _, err := ParseProvider("codex", []byte(bad), now); err == nil {
+			t.Fatal("invalid API key input accepted")
+		}
+	}
+}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
@@ -16,10 +15,17 @@ import (
 
 const subscriptionUserHeader = "X-Workbench-Subscription-User"
 
+func (p principal) subscriptionOwner() string {
+	if p.localOperator {
+		return shared.SubscriptionIdentity("local", "operator")
+	}
+	return p.human.ID
+}
+
 func (s *Server) subscriptionUser(w http.ResponseWriter, r *http.Request) string {
 	p, _ := r.Context().Value(principalKey{}).(principal)
-	if p.human.ID != "" {
-		return p.human.ID
+	if owner := p.subscriptionOwner(); owner != "" {
+		return owner
 	}
 	if !s.admin(w, r) {
 		return ""
@@ -91,9 +97,9 @@ func (s *Server) registerSubscriptions(mux *http.ServeMux) {
 					shared.Error(w, 409, "PROVIDER_NOT_CONFIGURED")
 					return
 				}
-				c, err := s.openSubscription(owner, saved.ID, saved.Credential)
-				if err != nil || c.ExpiresAt <= s.now().Add(time.Minute).Unix() {
-					shared.Error(w, 409, "PROVIDER_LOGIN_REQUIRED")
+				_, err = s.validSubscription(r.Context(), owner, saved.ID, saved.Provider)
+				if err != nil {
+					workError(w, err)
 					return
 				}
 				if err = s.Store.LoadAgentSubscription(r.Context(), owner, saved.ID, saved.Provider, ws.ID); err != nil {
@@ -151,11 +157,16 @@ func (s *Server) resolveSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := s.workerSubscription(r.Context(), input.WorkspaceID, input.Provider)
+	if errors.Is(err, subscriptions.ErrRefreshUnavailable) {
+		workError(w, err)
+		return
+	}
 	if err != nil {
 		shared.Error(w, 503, "PROVIDER_LOGIN_REQUIRED")
 		return
 	}
-	shared.JSON(w, 200, c)
+	// Explicit gateway wire fields keep rotation credentials controlplane-only.
+	shared.JSON(w, 200, map[string]any{"access_token": c.AccessToken, "account_id": c.AccountID, "expires_at": c.ExpiresAt, "mode": c.Mode, "proxy_origin": c.ProxyOrigin, "login_id": c.LoginID})
 }
 
 func (s *Server) workerSubscription(ctx context.Context, workspace, provider string) (subscriptions.Credential, error) {
@@ -163,23 +174,21 @@ func (s *Server) workerSubscription(ctx context.Context, workspace, provider str
 	if err != nil {
 		return subscriptions.Credential{}, err
 	}
-	return s.validSubscription(ctx, owner, id, provider)
-}
-
-var subscriptionRequired = shared.CodedError{Status: http.StatusConflict, Code: "PROVIDER_LOGIN_REQUIRED"}
-var agentSelectionRequired = shared.CodedError{Status: http.StatusConflict, Code: "AGENT_SELECTION_REQUIRED"}
-
-func (s *Server) validSubscription(ctx context.Context, owner, id, provider string) (subscriptions.Credential, error) {
-	saved, err := s.Store.AgentSubscription(ctx, owner, id)
-	if err != nil || saved.Provider != provider {
-		return subscriptions.Credential{}, subscriptionRequired
+	c, err := s.validSubscription(ctx, owner, id, provider)
+	if err != nil || c.LoginID == "" {
+		return c, err
 	}
-	c, err := s.openSubscription(owner, id, saved.Credential)
-	if err != nil || c.ExpiresAt <= s.now().Add(time.Minute).Unix() {
+	// A refresh can outlive an unload or switch. Check the binding again before
+	// returning a renewable login to the gateway.
+	boundOwner, boundID, err := s.Store.WorkerAgentSubscription(ctx, workspace, provider)
+	if err != nil || boundOwner != owner || boundID != id {
 		return subscriptions.Credential{}, subscriptionRequired
 	}
 	return c, nil
 }
+
+var subscriptionRequired = shared.CodedError{Status: http.StatusConflict, Code: "PROVIDER_LOGIN_REQUIRED"}
+var agentSelectionRequired = shared.CodedError{Status: http.StatusConflict, Code: "AGENT_SELECTION_REQUIRED"}
 
 // An explicit worker binding wins. A personal default only fills an empty slot
 // during an authorized human run, so background work never borrows a credential.
@@ -206,10 +215,11 @@ func (s *Server) prepareWorkSubscription(r *http.Request, workspace, provider st
 		return err
 	}
 	actor, _ := ctx.Value(principalKey{}).(principal)
-	if actor.human.ID == "" {
+	owner := actor.subscriptionOwner()
+	if owner == "" {
 		return subscriptionRequired
 	}
-	defaults, err := s.Store.AgentSubscriptionDefaults(ctx, actor.human.ID)
+	defaults, err := s.Store.AgentSubscriptionDefaults(ctx, owner)
 	if err != nil {
 		return err
 	}
@@ -217,14 +227,14 @@ func (s *Server) prepareWorkSubscription(r *http.Request, workspace, provider st
 	if id == "" {
 		return subscriptionRequired
 	}
-	if _, err = s.validSubscription(ctx, actor.human.ID, id, provider); err != nil {
+	if _, err = s.validSubscription(ctx, owner, id, provider); err != nil {
 		return err
 	}
-	if err = s.Store.LoadDefaultAgentSubscription(ctx, actor.human.ID, id, provider, workspace); err != nil {
+	if err = s.Store.LoadDefaultAgentSubscription(ctx, owner, id, provider, workspace); err != nil {
 		return err
 	}
 	if _, err = s.workerSubscription(ctx, workspace, provider); err != nil {
-		return subscriptionRequired
+		return err
 	}
 	return nil
 }

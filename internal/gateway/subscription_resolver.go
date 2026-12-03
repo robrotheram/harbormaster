@@ -5,12 +5,15 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
 )
+
+var errRefreshUnavailable = errors.New("provider refresh temporarily unavailable")
 
 func newSubscriptionResolver(origin, token, caFile string) (func(context.Context, string, string, string) (subscriptionCredential, error), error) {
 	u, err := url.Parse(origin)
@@ -44,6 +47,14 @@ func newSubscriptionResolver(origin, token, caFile string) (func(context.Context
 		}
 		defer res.Body.Close()
 		b, err := ReadBounded(res.Body, 64<<10)
+		if err == nil && res.StatusCode == http.StatusServiceUnavailable {
+			var failure struct {
+				Code string `json:"code"`
+			}
+			if json.Unmarshal(b, &failure) == nil && failure.Code == "PROVIDER_REFRESH_UNAVAILABLE" {
+				return subscriptionCredential{}, errRefreshUnavailable
+			}
+		}
 		var c subscriptionCredential
 		if err != nil || res.StatusCode != 200 || json.Unmarshal(b, &c) != nil {
 			return subscriptionCredential{}, ErrDenied

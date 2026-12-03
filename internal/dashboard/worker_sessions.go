@@ -1,9 +1,8 @@
 package dashboard
 
 import (
+	"agent-workbench/internal/shared"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 )
 
@@ -20,13 +19,8 @@ func (h interactiveSessions) revokeWorkerSessions(user string) { h.revoke(user) 
 
 func revokeWorkerSessions(handler http.Handler, issuer, identity string) {
 	if revoker, ok := handler.(workerSessionRevoker); ok && identity != "" {
-		revoker.revokeWorkerSessions(subscriptionIdentity(issuer, identity))
+		revoker.revokeWorkerSessions(shared.SubscriptionIdentity(issuer, identity))
 	}
-}
-
-func subscriptionIdentity(issuer, id string) string {
-	digest := sha256.Sum256([]byte(issuer + "\x00" + id))
-	return "user_" + hex.EncodeToString(digest[:])
 }
 
 func withWorkerSession(r *http.Request, session context.Context) (*http.Request, func()) {

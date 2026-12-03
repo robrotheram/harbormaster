@@ -200,3 +200,61 @@ func TestUserSubscriptionUsesVerifiedWorkerBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeAPIKeyDestinations(t *testing.T) {
+	for _, tc := range []struct{ provider, proxy, path, url, header string }{
+		{"codex", "", "/codex/responses", "https://api.openai.com/v1/responses", "Authorization"},
+		{"claude", "", "/claude/v1/messages", "https://api.anthropic.com/v1/messages", "X-Api-Key"},
+		{"codex", "https://litellm.example", "/codex/responses/compact", "https://litellm.example/v1/responses/compact", "Authorization"},
+		{"claude", "https://litellm.example", "/claude/v1/messages?beta=true", "https://litellm.example/v1/messages?beta=true", "Authorization"},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			cred := subscriptionCredential{Mode: "api_key", AccessToken: "test-key", ProxyOrigin: tc.proxy}
+			calls := 0
+			cfg := Config{Mode: "subscription", Models: []string{"native"}, Subscriptions: &SubscriptionConfig{Providers: map[string]SubscriptionProvider{
+				tc.provider: {Models: []string{"native"}, ProxyOrigins: []string{"https://litellm.example"}, Network: NetworkPolicy{AllowedHosts: []string{"litellm.example"}}},
+			}}, Verify: func(context.Context, string, string) (Identity, error) {
+				return Identity{WorkspaceID: "ws_one", ProjectID: "default", PrincipalID: "alice"}, nil
+			},
+				ResolveSubscription: func(context.Context, string, string, string) (subscriptionCredential, error) { return cred, nil }}
+			cfg.subscriptionHTTP = &http.Client{Transport: subscriptionRoundTrip(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if tc.provider == "claude" && r.Header.Get("Anthropic-Beta") != "thinking-beta" {
+					t.Error("wrong beta headers for API key")
+				}
+				want := "test-key"
+				other := "Authorization"
+				if tc.header == "Authorization" {
+					want = "Bearer test-key"
+					other = "X-Api-Key"
+				}
+				if r.URL.String() != tc.url || r.Header.Get(tc.header) != want || r.Header.Get(other) != "" || r.Header.Get("ChatGPT-Account-Id") != "" {
+					t.Error("wrong credential destination or headers")
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("native-result"))}, nil
+			})}
+			handler, err := NewHandler(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := func(body string) int {
+				r := httptest.NewRequest("POST", tc.path, strings.NewReader(body))
+				r.Header.Set("Authorization", "Bearer worker-grant")
+				r.Header.Set("Anthropic-Beta", "oauth-2025-04-20,thinking-beta")
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, r)
+				return w.Code
+			}
+			if got := request(`{"model":"native","stream":true}`); got != 200 {
+				t.Fatal("approved key", got)
+			}
+			if tc.proxy != "" && request(`{"model":"native","api_base":"https://unapproved.test"}`) != 400 {
+				t.Fatal("proxy routing override accepted")
+			}
+			cred.ProxyOrigin = "https://unapproved.test"
+			if request(`{"model":"native"}`) != 503 || calls != 1 {
+				t.Fatal("unapproved upstream used")
+			}
+		})
+	}
+}

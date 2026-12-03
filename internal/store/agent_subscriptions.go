@@ -41,7 +41,13 @@ func (s *Store) SaveAgentSubscription(ctx context.Context, owner string, v Agent
 		_, err := s.DB.ExecContext(ctx, `INSERT INTO agent_subscriptions(owner,id,name,provider,credential) VALUES($1,$2,$3,$4,$5)`, owner, v.ID, v.Name, v.Provider, v.Credential)
 		return err
 	}
-	res, err := s.DB.ExecContext(ctx, `UPDATE agent_subscriptions SET name=$1,credential=$2 WHERE owner=$3 AND id=$4 AND provider=$5`, v.Name, v.Credential, owner, v.ID, v.Provider)
+	var res sql.Result
+	var err error
+	if v.Credential == "" {
+		res, err = s.DB.ExecContext(ctx, `UPDATE agent_subscriptions SET name=$1 WHERE owner=$2 AND id=$3 AND provider=$4`, v.Name, owner, v.ID, v.Provider)
+	} else {
+		res, err = s.DB.ExecContext(ctx, `UPDATE agent_subscriptions SET name=$1,credential=$2 WHERE owner=$3 AND id=$4 AND provider=$5`, v.Name, v.Credential, owner, v.ID, v.Provider)
+	}
 	if err != nil {
 		return err
 	}
@@ -161,4 +167,15 @@ func (s *Store) LoadDefaultAgentSubscription(ctx context.Context, owner, id, pro
 		SELECT $1,provider,owner,id FROM agent_subscriptions WHERE owner=$2 AND id=$3 AND provider=$4
 		ON CONFLICT(workspace_id,provider) DO NOTHING`, workspace, owner, id, provider)
 	return err
+}
+
+// SwapAgentCredential fences refresh attempts against other controllers,
+// credential replacement, and deletion without holding a DB connection over HTTP.
+func (s *Store) SwapAgentCredential(ctx context.Context, owner, id, expected, next string) (bool, error) {
+	result, err := s.DB.ExecContext(ctx, `UPDATE agent_subscriptions SET credential=$1 WHERE owner=$2 AND id=$3 AND credential=$4`, next, owner, id, expected)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
 }

@@ -12,6 +12,9 @@ export type AgentSubscription = {
   name: string;
   provider: "codex" | "claude";
   account_id?: string;
+  mode?: string;
+  auto_renew?: boolean;
+  proxy_origin?: string;
   expires_at: number;
   expired: boolean;
   workers: string[];
@@ -139,9 +142,13 @@ export function AgentSubscriptions() {
                     item.expired ? "text-destructive" : "text-muted-foreground"
                   }
                 >
-                  {item.expired
-                    ? "Login expired — import a fresh login"
-                    : `Expires ${new Date(item.expires_at * 1000).toLocaleString()}`}
+                  {item.mode === "api_key"
+                    ? item.proxy_origin || "Provider API key"
+                    : item.expired
+                      ? "Login expired — import a fresh login"
+                      : item.auto_renew
+                        ? "Renews automatically"
+                        : `Expires ${new Date(item.expires_at * 1000).toLocaleString()}`}
                 </span>
               </p>
               <p className="text-xs text-muted-foreground">
@@ -243,6 +250,14 @@ function SubscriptionForm({
   const [provider, setProvider] = useState<"codex" | "claude">(
     subscription?.provider || "codex",
   );
+  const savedMethod = subscription?.auto_renew
+    ? "renew"
+    : subscription?.mode || "file";
+  const [method, setMethod] = useState(subscription ? savedMethod : "renew");
+  const [token, setToken] = useState("");
+  const [proxyOrigin, setProxyOrigin] = useState(
+    subscription?.proxy_origin || "",
+  );
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -252,11 +267,16 @@ function SubscriptionForm({
     setError(undefined);
     try {
       let auth: unknown;
-      if (file) {
+      if (method === "api_key" && token.trim()) {
+        auth = {
+          auth_mode: "api_key",
+          api_key: token.trim(),
+          proxy_origin: proxyOrigin.trim().replace(/\/$/, ""),
+        };
+      } else if (method !== "api_key" && file) {
         if (file.size > 64 * 1024)
           throw new Error("Choose a login file smaller than 64 KiB.");
         const input = JSON.parse(await file.text());
-        // Send only the current login snapshot, never refresh tokens or API keys.
         if (provider === "codex") {
           if (
             input.auth_mode !== "chatgpt" ||
@@ -267,11 +287,19 @@ function SubscriptionForm({
             throw new Error(
               "Choose a Codex auth.json created by signing in with ChatGPT.",
             );
+          if (method === "renew" && !input.tokens.refresh_token)
+            throw new Error(
+              "The dedicated Codex login must include a refresh token.",
+            );
           auth = {
             auth_mode: "chatgpt",
+            ...(method === "renew" && { auto_renew: true }),
             tokens: {
               access_token: input.tokens.access_token,
               account_id: input.tokens.account_id,
+              ...(method === "renew" && {
+                refresh_token: input.tokens.refresh_token,
+              }),
             },
           };
         } else {
@@ -337,6 +365,9 @@ function SubscriptionForm({
             disabled={busy || !!subscription}
             onChange={(e) => {
               setProvider(e.target.value as "codex" | "claude");
+              setMethod(e.target.value === "codex" ? "renew" : "api_key");
+              setProxyOrigin("");
+              setToken("");
               setFile(undefined);
             }}
           >
@@ -345,34 +376,103 @@ function SubscriptionForm({
           </NativeSelect>
         </label>
         <label className="grid gap-2 text-sm">
-          {subscription ? "Replace login (optional)" : "Login file"}
-          <Input
-            key={provider}
-            type="file"
-            accept=".json,application/json"
-            required={!subscription}
+          Authentication
+          <NativeSelect
+            aria-label="Authentication"
+            value={method}
             disabled={busy}
-            onChange={(e) => setFile(e.target.files?.[0])}
-          />
+            onChange={(event) => {
+              setMethod(event.target.value);
+              setFile(undefined);
+              setToken("");
+            }}
+          >
+            {provider === "codex" && (
+              <option value="renew">
+                Automatically renew a dedicated Codex login
+              </option>
+            )}
+            <option value="file">Subscription login file</option>
+            <option value="api_key">API key or proxy token</option>
+          </NativeSelect>
         </label>
-        <p className="form-note">
-          {provider === "codex" ? (
-            <>
-              Sign in with ChatGPT in Codex on your computer, then select{" "}
-              <code>~/.codex/auth.json</code> (or the file in your CODEX_HOME).
-            </>
-          ) : (
-            <>
-              Sign in with your Claude subscription in Claude Code, then select{" "}
-              <code>~/.claude/.credentials.json</code> where available. Some
-              systems keep the login in a system keychain instead of a file.
-            </>
-          )}
-        </p>
-        <p className="form-note">
-          Your current access token is encrypted on the server. Import a fresh
-          login when it expires. Refresh tokens and API keys are not saved.
-        </p>
+        {method === "api_key" ? (
+          <>
+            <label className="grid gap-2 text-sm">
+              API key or proxy token
+              <Input
+                type="password"
+                autoComplete="new-password"
+                value={token}
+                disabled={busy}
+                maxLength={16384}
+                onChange={(event) => setToken(event.target.value)}
+              />
+            </label>
+            <label className="grid gap-2 text-sm">
+              Proxy origin (optional)
+              <Input
+                type="url"
+                placeholder="https://litellm.example.com"
+                value={proxyOrigin}
+                disabled={busy}
+                onChange={(event) => setProxyOrigin(event.target.value)}
+              />
+            </label>
+            <p className="form-note">
+              Leave the origin empty for the provider API. For a proxy, enter
+              its approved HTTPS origin and a token issued for that proxy.
+            </p>
+          </>
+        ) : (
+          <>
+            <label className="grid gap-2 text-sm">
+              {subscription ? "Replace login (optional)" : "Login file"}
+              <Input
+                key={provider}
+                type="file"
+                accept=".json,application/json"
+                required={!subscription}
+                disabled={busy}
+                onChange={(e) => setFile(e.target.files?.[0])}
+              />
+            </label>
+            <p className="form-note">
+              {method === "renew" ? (
+                <>
+                  Create the directory <code>~/.codex-harbormaster</code>, then
+                  sign in using{" "}
+                  <code>
+                    CODEX_HOME="$HOME/.codex-harbormaster" codex -c
+                    'cli_auth_credentials_store="file"' login --device-auth
+                  </code>
+                  . Select its auth.json once. Harbormaster encrypts its refresh
+                  token and renews the login for your workers. Use your regular
+                  Codex home for other sessions.
+                </>
+              ) : provider === "codex" ? (
+                <>
+                  Sign in with ChatGPT in Codex on your computer, then select{" "}
+                  <code>~/.codex/auth.json</code> (or the file in your
+                  CODEX_HOME).
+                </>
+              ) : (
+                <>
+                  Sign in with your Claude subscription in Claude Code, then
+                  select <code>~/.claude/.credentials.json</code> where
+                  available. Some systems keep the login in a system keychain
+                  instead of a file.
+                </>
+              )}
+            </p>
+            {method === "file" && (
+              <p className="form-note">
+                Your current access token is encrypted on the server. Import a
+                fresh login when it expires.
+              </p>
+            )}
+          </>
+        )}
         {subscription && (
           <p className="form-note">
             Replacing the login also updates workers using this subscription and
@@ -390,7 +490,15 @@ function SubscriptionForm({
           </Button>
           <Button
             type="submit"
-            disabled={busy || !name.trim() || (!subscription && !file)}
+            disabled={
+              busy ||
+              !name.trim() ||
+              (method === "api_key"
+                ? !token.trim() &&
+                  (subscription?.mode !== "api_key" ||
+                    proxyOrigin !== (subscription?.proxy_origin || ""))
+                : !file && (!subscription || savedMethod !== method))
+            }
           >
             {busy ? "Saving…" : "Save subscription"}
           </Button>

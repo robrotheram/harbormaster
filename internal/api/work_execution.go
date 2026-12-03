@@ -3,6 +3,7 @@ package api
 import (
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/subscriptions"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -19,6 +20,8 @@ func workError(w http.ResponseWriter, err error) {
 		response = shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
 	case errors.Is(err, orchestration.ErrConflict):
 		response = shared.CodedError{Status: http.StatusConflict, Code: "WORK_STATE_CONFLICT"}
+	case errors.Is(err, subscriptions.ErrRefreshUnavailable):
+		response = subscriptions.ErrRefreshUnavailable
 	case errors.Is(err, subscriptionRequired):
 		response = subscriptionRequired
 	case errors.Is(err, agentSelectionRequired):

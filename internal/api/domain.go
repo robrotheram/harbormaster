@@ -15,9 +15,10 @@ import (
 
 type principalKey struct{}
 type principal struct {
-	human     shared.HumanIdentity
-	admin     bool
-	projectID string
+	human         shared.HumanIdentity
+	admin         bool
+	localOperator bool
+	projectID     string
 }
 
 func (s *Server) authenticate(next http.Handler) http.Handler {
@@ -37,6 +38,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				return
 			}
 			r.Header.Del(subscriptionUserHeader)
+			p.localOperator = true
 			p.admin = true
 			valid = true
 		} else if human, err := shared.VerifyHumanAccess(s.cfg.HumanSigningKey, got, s.now()); err == nil {

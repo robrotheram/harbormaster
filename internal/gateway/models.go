@@ -4,6 +4,7 @@ import (
 	"agent-workbench/internal/shared"
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ func registerModels(mux *http.ServeMux, c Config, catalog *codexCatalog) {
 				ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 				cred, err := c.ResolveSubscription(ctx, id.WorkspaceID, provider, grant)
 				cancel()
-				if err != nil || !cred.valid() {
+				if err != nil || !cred.valid() || (cred.ProxyOrigin != "" && !slices.Contains(policy.ProxyOrigins, cred.ProxyOrigin)) {
 					continue
 				}
 				available := map[string]bool{}

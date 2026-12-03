@@ -9,25 +9,47 @@ Open **Connections** at the bottom of the sidebar. This page combines
 connections** (shared across the platform). Existing `/app/repositories` links
 open the repository section of this page.
 
-Each user can save up to 50 named subscriptions, including multiple ChatGPT and
-Claude accounts. Choose **Add subscription**, name the account, select its provider,
-and import a current login file:
+Choose **Add subscription**, name the account, and select **ChatGPT / Codex** or
+**Claude**. Each user can save up to 50 accounts. To change an existing account,
+choose **Edit**. Workers bound to that account pick up its replacement.
 
-- ChatGPT / Codex: `$CODEX_HOME/auth.json`, normally `~/.codex/auth.json`, created
-  by signing into Codex with ChatGPT.
-- Claude: `~/.claude/.credentials.json`, where available, created by signing into
-  Claude Code with a Claude subscription. The `claudeAiOauth` object must include
-  `accessToken`, `expiresAt` (milliseconds), and the `user:inference` scope.
-  Some operating systems store the login in a keychain rather than this file.
+### Renew a Codex login automatically
 
-This is an expiring access-token import, not an automatic login/refresh flow.
-The browser sends only the current access token and required account/expiry/scope
-metadata, never refresh tokens or API keys. The server validates the import and
-encrypts it with owner-and-record binding. Retain the credential encryption key or keyring with database backups. Retain the original control token for imports encrypted with the legacy key.
-Credentials are never returned by the user-facing API or copied into the worker
-filesystem. Expired accounts remain editable but cannot be loaded until refreshed.
-Use **Edit** to rename an account or replace its login without changing its provider.
-Replacing a login updates workers already using that saved subscription.
+1. Create a dedicated Codex home on your computer and sign in with ChatGPT.
+
+   ```sh
+   mkdir -p -m 700 "$HOME/.codex-harbormaster"
+   CODEX_HOME="$HOME/.codex-harbormaster" codex -c 'cli_auth_credentials_store="file"' login --device-auth
+   ```
+
+2. In **Connections**, select **Automatically renew a dedicated Codex login**.
+3. Import `~/.codex-harbormaster/auth.json` and save the subscription.
+
+Use your usual Codex home for other sessions. Only one saved subscription should
+use each dedicated login because OpenAI can rotate its refresh token. Bind that
+subscription to as many workers as needed. The control plane needs HTTPS access
+to `auth.openai.com`. It renews the access token when a worker needs it, including
+after an idle period. If OpenAI revokes the login, repeat these steps in **Edit**.
+
+Existing file imports contain only an access token. To enable renewal for one,
+edit the saved Codex subscription and import a dedicated login once.
+
+### Use an API key or a LiteLLM token
+
+1. Select **API key or proxy token** for either provider.
+2. For direct access, enter your OpenAI or Anthropic API key and leave **Proxy origin** empty.
+3. For LiteLLM, enter a virtual key and the HTTPS origin your operator approved,
+   such as `https://litellm.example.com`. The gateway adds the API path.
+4. Save the subscription. Edit it to replace the key if its issuer expires or revokes it.
+
+The control plane encrypts credentials with the owner and the saved account ID.
+Workers receive a worker grant. The inference gateway receives the access token
+or API key for the bound account. Refresh tokens stay in the control plane.
+Keep the credential encryption key or keyring with database backups.
+
+**Subscription login file** imports a snapshot of a Codex or Claude Code login.
+For Claude, use an Anthropic API key or proxy token for ongoing gateway access.
+Snapshot imports require a fresh login file when the access token expires.
 
 In **Workers**, open the worker's **Settings**, then **Subscriptions**. Select an account for Codex, Claude, or both. A worker can load one account per provider. The same saved subscription
 can be used across multiple workers. Saving alone does not bind a worker.
@@ -92,6 +114,34 @@ inference available.
   }
 }
 ```
+
+For direct OpenAI API keys, add `api.openai.com` to the Codex provider's
+`network.allowed_hosts`. To allow a proxy, add its exact HTTPS origin to
+`proxy_origins` and its hostname to `network.allowed_hosts` for each provider.
+For example, this Codex policy supports subscription, API key, and LiteLLM access.
+
+```json
+{
+  "models": ["fixture"],
+  "subscriptions": {
+    "providers": {
+      "codex": {
+        "models": ["my-codex-model"],
+        "proxy_origins": ["https://litellm.example.com"],
+        "network": {
+          "allowed_hosts": ["chatgpt.com", "api.openai.com", "litellm.example.com"]
+        }
+      }
+    }
+  }
+}
+```
+
+Set the model name to one the destination serves. The proxy must accept the
+OpenAI Responses API for Codex or the Anthropic Messages API for Claude.
+For a private proxy, set `network.allow_private` and allow its address range
+in `network.allowed_cidrs`. When set, this range also applies to direct
+destinations for that provider.
 
 For Claude, add a `claude` provider with your approved model and
 `api.anthropic.com` as the allowed host. Set `INFERENCE_POLICY_FILE` in `.env` to

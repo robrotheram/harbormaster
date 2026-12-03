@@ -315,13 +315,17 @@ const messages: Record<string, string> = {
   SUBSCRIPTION_LIMIT_REACHED:
     "You have reached the limit of 50 saved subscriptions. Delete an unused account before adding another.",
   SUBSCRIPTION_INVALID:
-    "This login is invalid or expired for the selected provider. Sign in again and import a fresh ChatGPT or Claude login file.",
+    "Check the login file, API key, or proxy origin for the selected provider.",
   SUBSCRIPTION_IN_USE:
     "Another user has a subscription loaded for this provider in this worker. Its owner must unload it before you can load yours.",
   SUBSCRIPTION_NOT_CONFIGURED:
     "This deployment cannot load saved subscriptions yet. Ask an administrator to enable personal subscriptions on the inference gateway and control plane.",
   MODEL_NOT_ALLOWED:
     "This account cannot use the selected model. Refresh the model list and choose an available model.",
+  PROVIDER_REFRESH_UNAVAILABLE:
+    "The provider could not renew this login. Retry in 30 seconds.",
+  PROXY_NOT_CONFIGURED:
+    "The inference gateway has not approved this proxy origin for the selected provider.",
   PROVIDER_LOGIN_REQUIRED:
     "This worker needs a valid subscription for the selected provider. Load an account in Worker settings → Subscriptions. If the login expired, replace it in Connections, then retry.",
   AGENT_SELECTION_REQUIRED:

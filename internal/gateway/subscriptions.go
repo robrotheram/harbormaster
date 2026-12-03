@@ -9,11 +9,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
 
 type SubscriptionProvider struct {
+	ProxyOrigins   []string      `json:"proxy_origins,omitempty"`
 	Models         []string      `json:"models"`
 	DiscoverModels bool          `json:"discover_models,omitempty"`
 	Network        NetworkPolicy `json:"network"`
@@ -24,13 +26,16 @@ type SubscriptionConfig struct {
 	Providers    map[string]SubscriptionProvider `json:"providers"`
 }
 type subscriptionCredential struct {
+	LoginID     string `json:"login_id,omitempty"`
+	Mode        string `json:"mode,omitempty"`
+	ProxyOrigin string `json:"proxy_origin,omitempty"`
 	AccessToken string `json:"access_token"`
 	AccountID   string `json:"account_id,omitempty"`
 	ExpiresAt   int64  `json:"expires_at"`
 }
 
 func (c subscriptionCredential) valid() bool {
-	return c.AccessToken != "" && !strings.ContainsAny(c.AccessToken, " \r\n\t") && c.ExpiresAt > time.Now().Add(30*time.Second).Unix()
+	return c.AccessToken != "" && !strings.ContainsAny(c.AccessToken, " \r\n\t") && (c.Mode == "api_key" || (c.Mode == "" && c.ExpiresAt > time.Now().Add(30*time.Second).Unix()))
 }
 
 func registerSubscriptions(mux *http.ServeMux, c Config, catalog *codexCatalog) error {
@@ -49,6 +54,12 @@ func registerSubscriptions(mux *http.ServeMux, c Config, catalog *codexCatalog) 
 			origin = "https://api.anthropic.com"
 		default:
 			return ErrDenied
+		}
+		for _, raw := range policy.ProxyOrigins {
+			u, err := HTTPSOrigin(raw)
+			if err != nil || u.ForceQuery || u.String() != raw {
+				return ErrDenied
+			}
 		}
 		if len(policy.Models) == 0 {
 			return ErrDenied
@@ -99,6 +110,10 @@ func registerSubscriptions(mux *http.ServeMux, c Config, catalog *codexCatalog) 
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 			defer cancel()
 			cred, err := c.ResolveSubscription(ctx, id.WorkspaceID, provider, grant)
+			if errors.Is(err, errRefreshUnavailable) {
+				shared.Error(w, 503, "PROVIDER_REFRESH_UNAVAILABLE")
+				return
+			}
 			if err != nil || !cred.valid() {
 				shared.Error(w, 503, "PROVIDER_LOGIN_REQUIRED")
 				return
@@ -109,12 +124,37 @@ func registerSubscriptions(mux *http.ServeMux, c Config, catalog *codexCatalog) 
 					return
 				}
 			}
-			upstreamCtx, stop := context.WithDeadline(ctx, time.Unix(cred.ExpiresAt, 0))
+			destination := origin
+			deadline, _ := ctx.Deadline()
+			if cred.Mode == "api_key" {
+				destination = cred.ProxyOrigin
+				if destination == "" {
+					if provider == "codex" {
+						destination = "https://api.openai.com"
+					} else {
+						destination = "https://api.anthropic.com"
+					}
+				} else {
+					if !slices.Contains(policy.ProxyOrigins, destination) {
+						shared.Error(w, 503, "PROXY_NOT_CONFIGURED")
+						return
+					}
+					if !nativeProxyFields(fields) {
+						shared.Error(w, 400, "INVALID_REQUEST")
+						return
+					}
+				}
+				if provider == "codex" {
+					destination += "/v1"
+				}
+			} else if expiry := time.Unix(cred.ExpiresAt, 0); expiry.Before(deadline) {
+				deadline = expiry
+			}
+			upstreamCtx, stop := context.WithDeadline(ctx, deadline)
 			defer stop()
 			// Native generations may exceed the server's short default write
 			// timeout. Bound this response by its request/credential lifetime,
 			// otherwise a healthy long generation is truncated during streaming.
-			deadline, _ := upstreamCtx.Deadline()
 			if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
 				shared.Error(w, 503, "UPSTREAM_UNAVAILABLE")
 				return
@@ -129,7 +169,7 @@ func registerSubscriptions(mux *http.ServeMux, c Config, catalog *codexCatalog) 
 						return
 					case <-ticker.C:
 						current, err := c.ResolveSubscription(upstreamCtx, id.WorkspaceID, provider, grant)
-						if err != nil || current.AccessToken != cred.AccessToken || current.AccountID != cred.AccountID {
+						if err != nil || !current.valid() || (current != cred && (cred.LoginID == "" || current.LoginID != cred.LoginID)) {
 							stop()
 							return
 						}
@@ -137,7 +177,7 @@ func registerSubscriptions(mux *http.ServeMux, c Config, catalog *codexCatalog) 
 				}
 			}()
 			path := strings.TrimPrefix(r.URL.Path, "/"+provider)
-			upstream := origin + path
+			upstream := destination + path
 			if len(query) > 0 {
 				upstream += "?" + query.Encode()
 			}
@@ -148,23 +188,38 @@ func registerSubscriptions(mux *http.ServeMux, c Config, catalog *codexCatalog) 
 			}
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", r.Header.Get("Accept"))
-			req.Header.Set("Authorization", "Bearer "+cred.AccessToken)
+			if provider == "claude" && cred.Mode == "api_key" && cred.ProxyOrigin == "" {
+				req.Header.Set("X-Api-Key", cred.AccessToken)
+			} else {
+				req.Header.Set("Authorization", "Bearer "+cred.AccessToken)
+			}
 			if provider == "codex" {
-				if cred.AccountID == "" || strings.ContainsAny(cred.AccountID, "\r\n") {
-					shared.Error(w, 503, "PROVIDER_LOGIN_REQUIRED")
-					return
+				if cred.Mode != "api_key" {
+					if cred.AccountID == "" || strings.ContainsAny(cred.AccountID, "\r\n") {
+						shared.Error(w, 503, "PROVIDER_LOGIN_REQUIRED")
+						return
+					}
+					req.Header.Set("ChatGPT-Account-Id", cred.AccountID)
 				}
-				req.Header.Set("ChatGPT-Account-Id", cred.AccountID)
 				for _, key := range []string{"Originator", "Version", "Session_id", "OpenAI-Beta", "X-Codex-Turn-Metadata"} {
 					if v := r.Header.Get(key); v != "" {
 						req.Header.Set(key, v)
 					}
 				}
 			} else {
-				for _, key := range []string{"Anthropic-Version", "Anthropic-Beta", "User-Agent", "X-App"} {
+				for _, key := range []string{"Anthropic-Version", "User-Agent", "X-App"} {
 					if v := r.Header.Get(key); v != "" {
 						req.Header.Set(key, v)
 					}
+				}
+				betas := strings.Split(r.Header.Get("Anthropic-Beta"), ",")
+				if cred.Mode == "api_key" {
+					// The worker presents its grant as a Claude Code OAuth token.
+					// The upstream key uses standard Messages API authentication.
+					betas = slices.DeleteFunc(betas, func(beta string) bool { return strings.HasPrefix(strings.TrimSpace(beta), "oauth-") })
+				}
+				if beta := strings.Join(betas, ","); beta != "" {
+					req.Header.Set("Anthropic-Beta", beta)
 				}
 			}
 			res, err := client.Do(req)
@@ -212,4 +267,33 @@ func registerSubscriptions(mux *http.ServeMux, c Config, catalog *codexCatalog) 
 		}
 	}
 	return nil
+}
+
+// A proxy may interpret extra top-level fields as deployment or routing
+// options. Only forward native generation parameters to a custom origin.
+func nativeProxyFields(fields map[string]any) bool {
+	for key, value := range fields {
+		switch key {
+		case "model", "stream", "input", "instructions", "messages", "system",
+			"tools", "tool_choice", "parallel_tool_calls", "reasoning", "text",
+			"max_tokens", "max_output_tokens", "temperature", "top_p", "top_k",
+			"stop_sequences", "thinking", "output_config", "context_management",
+			"store", "include", "service_tier", "truncation", "prompt_cache_key",
+			"prompt_cache_retention", "previous_response_id", "client_metadata",
+			"stream_options", "cache_control":
+		case "metadata":
+			meta, ok := value.(map[string]any)
+			if !ok {
+				return false
+			}
+			for _, v := range meta {
+				if _, ok := v.(string); !ok {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }

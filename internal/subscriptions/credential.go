@@ -1,5 +1,4 @@
-// Package subscriptions handles user-owned ChatGPT access-token snapshots.
-// Refresh tokens and API keys are deliberately never persisted or distributed.
+// Package subscriptions handles encrypted, user-owned agent credentials.
 package subscriptions
 
 import (
@@ -11,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -19,24 +19,51 @@ import (
 var ErrInvalid = &shared.CodedError{Status: http.StatusBadRequest, Code: "SUBSCRIPTION_INVALID"}
 
 type Credential struct {
-	AccessToken string `json:"access_token"`
-	AccountID   string `json:"account_id"`
-	ExpiresAt   int64  `json:"expires_at"`
+	RefreshToken      string `json:"refresh_token,omitempty"`
+	RefreshLeaseUntil int64  `json:"refresh_lease_until,omitempty"`
+	RetryAfter        int64  `json:"retry_after,omitempty"`
+	LoginID           string `json:"login_id,omitempty"`
+	Mode              string `json:"mode,omitempty"`
+	ProxyOrigin       string `json:"proxy_origin,omitempty"`
+	AccessToken       string `json:"access_token"`
+	AccountID         string `json:"account_id"`
+	ExpiresAt         int64  `json:"expires_at"`
+}
+
+func (c Credential) Expired(now time.Time) bool {
+	return c.Mode != "api_key" && c.ExpiresAt <= now.Add(time.Minute).Unix()
 }
 
 func Parse(data []byte, now time.Time) (Credential, error) {
 	var file struct {
 		AuthMode string  `json:"auth_mode"`
+		Renew    bool    `json:"auto_renew"`
 		APIKey   *string `json:"OPENAI_API_KEY"`
 		Tokens   struct {
-			AccessToken string `json:"access_token"`
-			AccountID   string `json:"account_id"`
+			RefreshToken string `json:"refresh_token"`
+			AccessToken  string `json:"access_token"`
+			AccountID    string `json:"account_id"`
 		} `json:"tokens"`
 	}
 	if len(data) > 64<<10 || json.Unmarshal(data, &file) != nil || file.AuthMode != "chatgpt" || (file.APIKey != nil && *file.APIKey != "") {
 		return Credential{}, ErrInvalid
 	}
 	c := Credential{AccessToken: file.Tokens.AccessToken, AccountID: file.Tokens.AccountID}
+	if file.Renew {
+		if !validToken(file.Tokens.RefreshToken) {
+			return Credential{}, ErrInvalid
+		}
+		c.RefreshToken = file.Tokens.RefreshToken
+		c.LoginID = shared.NewID("login_")
+	}
+	return validateCodex(c, now)
+}
+
+func validToken(token string) bool {
+	return len(token) > 0 && len(token) <= 16384 && strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) < 0
+}
+
+func validateCodex(c Credential, now time.Time) (Credential, error) {
 	parts := strings.Split(c.AccessToken, ".")
 	if len(parts) != 3 || len(c.AccountID) == 0 || len(c.AccountID) > 256 || strings.ContainsAny(c.AccessToken+c.AccountID, " \t\r\n\x00") {
 		return Credential{}, ErrInvalid
@@ -112,10 +139,30 @@ func Binding(owner, id string) string {
 }
 func ValidProvider(provider string) bool { return provider == "codex" || provider == "claude" }
 func ParseProvider(provider string, data []byte, now time.Time) (Credential, error) {
+	var key struct {
+		Mode   string `json:"auth_mode"`
+		Token  string `json:"api_key"`
+		Origin string `json:"proxy_origin"`
+	}
+	if !ValidProvider(provider) || len(data) > 64<<10 || json.Unmarshal(data, &key) != nil {
+		return Credential{}, ErrInvalid
+	}
+	if key.Mode == "api_key" {
+		if !validToken(key.Token) {
+			return Credential{}, ErrInvalid
+		}
+		if key.Origin != "" {
+			u, err := url.Parse(key.Origin)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || key.Origin != "https://"+u.Host {
+				return Credential{}, ErrInvalid
+			}
+		}
+		return Credential{Mode: key.Mode, AccessToken: key.Token, ProxyOrigin: key.Origin}, nil
+	}
 	if provider == "codex" {
 		return Parse(data, now)
 	}
-	if provider != "claude" || len(data) > 64<<10 {
+	if key.Mode != "" {
 		return Credential{}, ErrInvalid
 	}
 	var file struct {

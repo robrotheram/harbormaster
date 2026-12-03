@@ -19,6 +19,7 @@ import (
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
+	"agent-workbench/internal/subscriptions"
 	"agent-workbench/internal/workspacesvc"
 )
 
@@ -51,6 +52,7 @@ type Config struct {
 	HealthEndpoints             map[string]string
 }
 type Server struct {
+	refreshCodex    func(context.Context, subscriptions.Credential, time.Time) (subscriptions.Credential, error)
 	coordination    *coordination.Service
 	schedulerCursor orchestration.Cursor
 	workReady       chan struct{}
@@ -98,7 +100,7 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	tokens := map[string]string{}
 	maps.Copy(tokens, c.ProjectTokens)
 	c.ProjectTokens = tokens
-	server := &Server{Store: s, Runtime: rt, cfg: c, now: func() time.Time { return time.Now().UTC() }, health: map[string]map[string]any{}, workReady: make(chan struct{}, 1)}
+	server := &Server{refreshCodex: subscriptions.RefreshCodex, Store: s, Runtime: rt, cfg: c, now: func() time.Time { return time.Now().UTC() }, health: map[string]map[string]any{}, workReady: make(chan struct{}, 1)}
 	server.coordination = &coordination.Service{DB: s.DB, Blobs: server.projectBlobStore}
 	return server
 }

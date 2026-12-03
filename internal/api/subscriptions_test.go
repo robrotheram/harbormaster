@@ -1,12 +1,16 @@
 package api
 
 import (
+	"agent-workbench/internal/store"
+	"agent-workbench/internal/subscriptions"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +52,7 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 		return v.ID
 	}
 	a := create("user_alice", "Personal", "codex", codex)
-	b := create("user_alice", "Work", "codex", codex)
+	b := create("user_alice", "Work", "codex", strings.Replace(strings.Replace(codex, `"auth_mode"`, `"auto_renew":true,"auth_mode"`, 1), `"access_token"`, `"refresh_token":"stay-private","access_token"`, 1))
 	c := create("user_alice", "Claude", "claude", claude)
 	d := create("user_alice", "Claude Work", "claude", claude)
 	other := create("user_bob", "Other", "codex", codex)
@@ -113,7 +117,7 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 	if got := resolve("codex", "revoked"); got.Code != 401 {
 		t.Fatal("resolver accepted a revoked workspace grant")
 	}
-	if resolve("codex", "live").Code != 200 || resolve("claude", "live").Code != 200 {
+	if got := resolve("codex", "live"); got.Code != 200 || strings.Contains(got.Body.String(), "stay-private") || strings.Contains(got.Body.String(), "refresh_token") || resolve("claude", "live").Code != 200 {
 		t.Fatal("provider resolution failed")
 	}
 	res := call("GET", "/v1/subscriptions", "user_alice", "")
@@ -142,6 +146,15 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 	if res := call("POST", "/v1/subscriptions/"+b, "user_alice", `{"name":"Changed","provider":"claude"}`); res.Code != 400 {
 		t.Fatal("provider changed")
 	}
+	if res := call("POST", "/v1/subscriptions/"+b, "user_alice", `{"name":"Proxy","auth":{"auth_mode":"api_key","api_key":"private-proxy-token","proxy_origin":"https://litellm.test"}}`); res.Code != 200 {
+		t.Fatal("replace bound login with API key", res.Code)
+	}
+	if got := resolve("codex", "live"); got.Code != 200 || !strings.Contains(got.Body.String(), "private-proxy-token") || !strings.Contains(got.Body.String(), "https://litellm.test") {
+		t.Fatal("bound worker did not pick up proxy")
+	}
+	if got := call("GET", "/v1/subscriptions", "user_alice", ""); got.Code != 200 || strings.Contains(got.Body.String(), "private-proxy-token") || !strings.Contains(got.Body.String(), `"mode":"api_key"`) {
+		t.Fatal("API key listing")
+	}
 	if res := call("POST", "/v1/subscriptions/"+a+"/delete", "user_alice", "{}"); res.Code != 200 {
 		t.Fatal("delete unused")
 	}
@@ -159,5 +172,120 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 	}
 	if load("user_bob", other) != 200 {
 		t.Fatal("binding not released")
+	}
+}
+
+func TestSubscriptionRenewalAcrossControllers(t *testing.T) {
+	s, rt := setup(t)
+	other := New(s.Store, rt, s.cfg)
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	other.now = s.now
+	const owner = "user_alice"
+	c := subscriptions.Credential{AccountID: "account", RefreshToken: "one-time", LoginID: "login_one", ExpiresAt: now.Add(-time.Hour).Unix()}
+	sealed, err := s.sealSubscription(owner, "sub_one", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := store.AgentSubscription{ID: "sub_one", Provider: "codex", Name: "Dedicated", Credential: sealed}
+	if err := s.Store.SaveAgentSubscription(t.Context(), owner, saved, true); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	started := make(chan struct{})
+	resume := make(chan struct{})
+	s.refreshCodex = func(ctx context.Context, c subscriptions.Credential, now time.Time) (subscriptions.Credential, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+		}
+		select {
+		case <-resume:
+		case <-ctx.Done():
+			return c, ctx.Err()
+		}
+		c.RefreshToken = "rotated"
+		c.AccessToken = "valid"
+		c.RefreshLeaseUntil = 0
+		c.ExpiresAt = now.Add(time.Hour).Unix()
+		return c, nil
+	}
+	other.refreshCodex = s.refreshCodex
+	results := make(chan error, 2)
+	resolve := func(server *Server) {
+		got, err := server.validSubscription(t.Context(), owner, saved.ID, "codex")
+		if err == nil && got.AccessToken != "valid" {
+			err = errors.New("stale token")
+		}
+		results <- err
+	}
+	go resolve(s)
+	<-started
+	go resolve(other)
+	saved.Name = "Renamed"
+	saved.Credential = ""
+	if err := s.Store.SaveAgentSubscription(t.Context(), owner, saved, false); err != nil {
+		t.Fatal(err)
+	}
+	close(resume)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := s.Store.AgentSubscription(t.Context(), owner, saved.ID)
+	if err != nil || v.Name != "Renamed" || calls.Load() != 1 {
+		t.Fatal("concurrent refresh or lost rename", err)
+	}
+	got, err := s.openSubscription(owner, v.ID, v.Credential)
+	if err != nil || got.RefreshToken != "rotated" {
+		t.Fatal("rotation lost", err)
+	}
+	now = now.Add(2 * time.Hour)
+	s.refreshCodex = func(context.Context, subscriptions.Credential, time.Time) (subscriptions.Credential, error) {
+		return subscriptions.Credential{}, subscriptions.ErrRefreshUnavailable
+	}
+	if _, err := s.validSubscription(t.Context(), owner, v.ID, "codex"); !errors.Is(err, subscriptions.ErrRefreshUnavailable) {
+		t.Fatal("transient failure lost", err)
+	}
+	now = now.Add(time.Minute)
+	s.refreshCodex = func(context.Context, subscriptions.Credential, time.Time) (subscriptions.Credential, error) {
+		return subscriptions.Credential{}, subscriptions.ErrInvalid
+	}
+	if _, err := s.validSubscription(t.Context(), owner, v.ID, "codex"); !errors.Is(err, subscriptionRequired) {
+		t.Fatal("revocation ignored", err)
+	}
+	v, err = s.Store.AgentSubscription(t.Context(), owner, v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.openSubscription(owner, v.ID, v.Credential)
+	if err != nil || got.RefreshToken != "" || !got.Expired(now) {
+		t.Fatal("revoked login still renewable", err)
+	}
+}
+
+func TestLocalOperatorSubscriptionOwner(t *testing.T) {
+	s, _ := setup(t)
+	s.cfg.DashboardLocalOperatorToken = "local-operator-token"
+	owner := shared.SubscriptionIdentity("local", "operator")
+	for _, id := range []string{owner, "user_other"} {
+		sealed, err := s.sealSubscription(id, "sub_one", subscriptions.Credential{AccessToken: "test", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = s.Store.SaveAgentSubscription(t.Context(), id, store.AgentSubscription{ID: "sub_one", Name: id, Provider: "codex", Credential: sealed}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, header := range []string{"", "user_other"} {
+		req := httptest.NewRequest("GET", "/v1/subscriptions", nil)
+		req.Header.Set("Authorization", "Bearer "+s.cfg.DashboardLocalOperatorToken)
+		req.Header.Set(subscriptionUserHeader, header)
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, req)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), owner) || strings.Contains(w.Body.String(), "user_other") {
+			t.Fatalf("wrong local subscription list: HTTP %d", w.Code)
+		}
 	}
 }

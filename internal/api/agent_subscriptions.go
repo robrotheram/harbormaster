@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 	"unicode"
 
 	"agent-workbench/internal/shared"
@@ -43,7 +42,7 @@ func (s *Server) registerAgentSubscriptions(mux *http.ServeMux) {
 				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
 				return
 			}
-			items = append(items, map[string]any{"id": v.ID, "name": v.Name, "provider": v.Provider, "account_id": c.AccountID, "expires_at": c.ExpiresAt, "expired": c.ExpiresAt <= s.now().Add(time.Minute).Unix(), "workers": workers, "default": defaults[v.Provider] == v.ID})
+			items = append(items, map[string]any{"id": v.ID, "name": v.Name, "provider": v.Provider, "mode": c.Mode, "proxy_origin": c.ProxyOrigin, "account_id": c.AccountID, "expires_at": c.ExpiresAt, "auto_renew": c.LoginID != "", "expired": c.RefreshToken == "" && c.Expired(s.now()), "workers": workers, "default": defaults[v.Provider] == v.ID})
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
 	})
@@ -107,9 +106,9 @@ func (s *Server) registerAgentSubscriptions(mux *http.ServeMux) {
 				return
 			}
 			if *input.Default {
-				cred, err := s.openSubscription(owner, v.ID, v.Credential)
-				if err != nil || cred.ExpiresAt <= s.now().Add(time.Minute).Unix() {
-					shared.Error(w, 409, "PROVIDER_LOGIN_REQUIRED")
+				_, err := s.validSubscription(r.Context(), owner, v.ID, v.Provider)
+				if err != nil {
+					workError(w, err)
 					return
 				}
 			}
@@ -126,6 +125,7 @@ func (s *Server) registerAgentSubscriptions(mux *http.ServeMux) {
 			return
 		}
 		v.Name = input.Name
+		v.Credential = "" // A rename must preserve the latest rotated credential.
 		if create || len(input.Auth) > 0 {
 			c, err := subscriptions.ParseProvider(v.Provider, input.Auth, s.now())
 			if err != nil {
