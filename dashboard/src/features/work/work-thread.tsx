@@ -62,6 +62,7 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   RotateCcw,
   CircleAlert,
   Server,
@@ -77,6 +78,13 @@ import {
   Paperclip,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -140,12 +148,14 @@ export function WorkConversation({
   message,
   setMessage,
   onArchiveChange,
+  mobileThreadSwitch,
   owner,
 }: {
   project: Project;
   id: string;
   title?: string;
   owner?: string;
+  mobileThreadSwitch?: ReactNode;
   message: string;
   onArchiveChange: (archived: boolean) => void;
   setMessage: Dispatch<SetStateAction<string>>;
@@ -190,6 +200,7 @@ export function WorkConversation({
   const workspaceVisible = useRef(workspaceOpen);
   workspaceVisible.current = workspaceOpen || reviewOpen;
   const [unreadReply, setUnreadReply] = useState(false);
+  const focusUnreadOnMenuClose = useRef(false);
   const observedReplies = useRef(new Map<string, string>());
   const [reply, setReply] = useState({
     attempt: "",
@@ -704,6 +715,9 @@ export function WorkConversation({
   if (itemQuery.isError)
     return (
       <section className="conversation-main">
+        {mobileThreadSwitch && (
+          <div className="thread-mobile-bar">{mobileThreadSwitch}</div>
+        )}
         <ErrorNotice
           error={itemQuery.error}
           onRetry={() => void itemQuery.refetch()}
@@ -713,8 +727,11 @@ export function WorkConversation({
     );
   if (!item)
     return (
-      <section className="conversation-main" role="status">
-        Loading conversation…
+      <section className="conversation-main">
+        {mobileThreadSwitch && (
+          <div className="thread-mobile-bar">{mobileThreadSwitch}</div>
+        )}
+        <p role="status">Loading conversation…</p>
       </section>
     );
   const emptyThread =
@@ -847,59 +864,244 @@ export function WorkConversation({
         )}
       </div>
     ) : null;
-  const viewSwitch = (
-    <div className="thread-view-switch" role="group" aria-label="Thread view">
+  const threadTitle = (
+    <div className="conversation-heading-title">
+      <div className="thread-heading-summary min-w-0">
+        <div className="flex min-w-0 items-center gap-1">
+          {" "}
+          <h2 title={title} className="line-clamp-2">
+            {title || `${label(item.kind)} conversation`}
+          </h2>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Rename thread"
+            title="Rename thread"
+            onClick={() => setRenaming(true)}
+          >
+            <Pencil size={16} />
+          </Button>
+          {renaming && (
+            <RenameThread
+              project={project.id}
+              id={id}
+              title={title}
+              onClose={() => setRenaming(false)}
+            />
+          )}
+        </div>
+        {item.state !== "closed" && workStage(item.state) !== "review" && (
+          <div className="thread-heading-state">
+            <State value={workStatus(item.state)} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+  const runPicker = filesOpen && attempts.length > 1 && latest && (
+    <NativeSelect
+      aria-label="File changes by run"
+      size="sm"
+      value={route.attempt ?? ""}
+      onChange={(event) =>
+        void navigate({
+          to: "/projects/$projectId/$section",
+          params: { projectId: project.id, section: "work" },
+          search: {
+            work: id,
+            attempt: event.target.value || undefined,
+            view: "files",
+          },
+        })
+      }
+    >
+      <option value="">Latest changes</option>
+      {attempts
+        .map((run, index) => (
+          <option key={run.id} value={run.id}>
+            Run {index + 1}
+            {run.id === latest.id ? " (latest)" : ""}
+          </option>
+        ))
+        .reverse()}
+    </NativeSelect>
+  );
+  const workspaceTools = (
+    <div
+      className="thread-workspace-tools"
+      inert={!workspaceOpen}
+      style={workspaceOpen ? undefined : { visibility: "hidden" }}
+      role="group"
+      aria-label="Workspace tools"
+    >
       <Button
-        type="button"
         variant="ghost"
         size="sm"
-        aria-pressed={!workspaceOpen && !reviewOpen}
-        onClick={() => showConversation(unreadReply)}
-      >
-        <MessageSquare size={15} />{" "}
-        <span className="thread-view-label">Conversation</span>
-        <span
-          className="thread-unread-dot"
-          data-unread={unreadReply}
-          aria-hidden="true"
-        />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-pressed={workspaceOpen}
-        onClick={reopenWorkspace}
-      >
-        <PanelRightOpen size={15} />{" "}
-        <span className="thread-view-label">Workspace</span>
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-label="Review"
-        aria-pressed={reviewOpen}
+        aria-pressed={!filesOpen && !datasetsOpen && !reportOpen}
         onClick={() => {
-          if (workspaceOpen)
-            lastWorkspaceTool.current = route.view
-              ? {
-                  view: route.view,
-                  artifact: route.artifact,
-                  dataset: route.dataset,
-                }
-              : undefined;
-          void showWorkspace("review", true);
+          if (filesOpen || datasetsOpen || reportOpen) {
+            void showWorkspace("workspace");
+          } else if (!dataScience && !desktop) setPreviewView("web");
         }}
       >
-        <GitPullRequest size={15} />
-        <span className="thread-view-label">Review</span>
-        {reviewOpen && reviewStatus.data?.uncommitted && (
-          <span className="text-xs tabular-nums">
-            {reviewStatus.data.files?.length}
-          </span>
-        )}
+        <PanelRightOpen size={15} /> {dataScience ? "Analysis" : "Preview"}
       </Button>
+      {dataScience && (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={datasetsOpen}
+            onClick={() => void showWorkspace("datasets")}
+          >
+            <Database size={15} /> Datasets
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={reportOpen}
+            onClick={() => void showWorkspace("report")}
+          >
+            <FileText size={15} /> Report
+          </Button>
+        </>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-pressed={filesOpen}
+        onClick={() => void showWorkspace("files")}
+      >
+        <FileText size={15} /> Files
+      </Button>
+      {!mobileThreadSwitch && runPicker}
+    </div>
+  );
+  const views = {
+    conversation: {
+      label: "Conversation",
+      icon: MessageSquare,
+      select: () => showConversation(unreadReply),
+    },
+    workspace: {
+      label: "Workspace",
+      icon: PanelRightOpen,
+      select: reopenWorkspace,
+    },
+    review: {
+      label: "Review",
+      icon: GitPullRequest,
+      select: () => {
+        if (workspaceOpen)
+          lastWorkspaceTool.current = route.view
+            ? {
+                view: route.view,
+                artifact: route.artifact,
+                dataset: route.dataset,
+              }
+            : undefined;
+        void showWorkspace("review", true);
+      },
+    },
+  };
+  const { label: currentView, icon: CurrentViewIcon } = reviewOpen
+    ? views.review
+    : workspaceOpen
+      ? views.workspace
+      : views.conversation;
+  const viewOptions = Object.values(views);
+  const viewSwitch = (
+    <div
+      className={
+        mobileThreadSwitch ? "thread-view-picker" : "thread-view-switch"
+      }
+      role="group"
+      aria-label="Thread view"
+    >
+      {mobileThreadSwitch ? (
+        <>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-[34px] w-[7.5rem] justify-start gap-0.5 rounded-[6px] px-1.5 text-xs"
+                aria-label={`Thread view: ${currentView}`}
+              >
+                <CurrentViewIcon className="size-3.5" aria-hidden="true" />
+                {currentView}
+                <ChevronDown className="ml-auto size-3" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              sideOffset={6}
+              collisionPadding={8}
+              className="min-w-44 rounded-[8px]"
+              onCloseAutoFocus={(event) => {
+                if (focusUnreadOnMenuClose.current) {
+                  focusUnreadOnMenuClose.current = false;
+                  event.preventDefault();
+                  feed.current?.focus({ preventScroll: true });
+                }
+              }}
+            >
+              <DropdownMenuRadioGroup
+                value={currentView}
+                onValueChange={(label) => {
+                  if (label === currentView) return;
+                  focusUnreadOnMenuClose.current =
+                    label === "Conversation" && unreadReply;
+                  viewOptions.find((view) => view.label === label)?.select();
+                }}
+              >
+                {viewOptions.map(({ label, icon: Icon }) => (
+                  <DropdownMenuRadioItem
+                    key={label}
+                    value={label}
+                    indicator="trailing-check"
+                    className="min-h-11 rounded-[5px] data-[state=checked]:bg-muted data-[state=checked]:font-medium focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+                  >
+                    <span className="relative inline-flex">
+                      <Icon />
+                      {label === "Conversation" && unreadReply && (
+                        <span
+                          className="thread-unread-dot"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </span>
+                    {label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {unreadReply && (
+            <span className="thread-unread-dot" aria-hidden="true" />
+          )}
+        </>
+      ) : (
+        viewOptions.map(({ label, icon: Icon, select }) => (
+          <Button
+            key={label}
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-pressed={currentView === label}
+            onClick={select}
+          >
+            <span className="relative inline-flex">
+              <Icon size={15} />
+              {label === "Conversation" && unreadReply && (
+                <span className="thread-unread-dot" aria-hidden="true" />
+              )}
+            </span>
+            <span>{label}</span>
+          </Button>
+        ))
+      )}
       <span className="sr-only" role="status">
         {unreadReply ? "New agent message" : ""}
       </span>
@@ -920,41 +1122,16 @@ export function WorkConversation({
       )}
       <div className="conversation-main">
         <header ref={attachHeader} className="conversation-thread-heading">
-          <div className="conversation-heading-title">
-            <div className="thread-heading-summary min-w-0">
-              <div className="flex min-w-0 items-center gap-1">
-                {" "}
-                <h2 title={title} className="line-clamp-2">
-                  {title || `${label(item.kind)} conversation`}
-                </h2>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Rename thread"
-                  title="Rename thread"
-                  onClick={() => setRenaming(true)}
-                >
-                  <Pencil size={16} />
-                </Button>
-                {renaming && (
-                  <RenameThread
-                    project={project.id}
-                    id={id}
-                    title={title}
-                    onClose={() => setRenaming(false)}
-                  />
-                )}
-              </div>
-              {item.state !== "closed" &&
-                workStage(item.state) !== "review" && (
-                  <div className="thread-heading-state">
-                    <State value={workStatus(item.state)} />
-                  </div>
-                )}
-            </div>
-          </div>
-          <div className="thread-header-controls">
-            {viewSwitch}
+          {!mobileThreadSwitch && threadTitle}
+          <div
+            className={
+              mobileThreadSwitch
+                ? "thread-header-controls thread-mobile-bar"
+                : "thread-header-controls"
+            }
+          >
+            {mobileThreadSwitch}
+            {mobileThreadSwitch ? threadTitle : viewSwitch}
             <Responsibility
               item={item}
               running={running}
@@ -1114,6 +1291,12 @@ export function WorkConversation({
               {owner && <p>Task assignee: {owner}</p>}
             </Responsibility>
           </div>
+          {mobileThreadSwitch && (
+            <div className="thread-mobile-navigation">
+              {workspaceTools}
+              {viewSwitch}
+            </div>
+          )}
         </header>
         {reviewOpen && (
           <section
@@ -1237,83 +1420,7 @@ export function WorkConversation({
               )}
           </section>
         )}
-        {workspaceOpen && (
-          <div
-            className="thread-workspace-tools"
-            role="group"
-            aria-label="Workspace tools"
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-pressed={!filesOpen && !datasetsOpen && !reportOpen}
-              onClick={() => {
-                if (filesOpen || datasetsOpen || reportOpen) {
-                  void showWorkspace("workspace");
-                } else if (!dataScience && !desktop) setPreviewView("web");
-              }}
-            >
-              <PanelRightOpen size={15} />{" "}
-              {dataScience ? "Analysis" : "Preview"}
-            </Button>
-            {dataScience && (
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={datasetsOpen}
-                  onClick={() => void showWorkspace("datasets")}
-                >
-                  <Database size={15} /> Datasets
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={reportOpen}
-                  onClick={() => void showWorkspace("report")}
-                >
-                  <FileText size={15} /> Report
-                </Button>
-              </>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-pressed={filesOpen}
-              onClick={() => void showWorkspace("files")}
-            >
-              <FileText size={15} /> Files
-            </Button>
-            {filesOpen && attempts.length > 1 && latest && (
-              <NativeSelect
-                aria-label="File changes by run"
-                size="sm"
-                value={route.attempt ?? ""}
-                onChange={(event) =>
-                  void navigate({
-                    to: "/projects/$projectId/$section",
-                    params: { projectId: project.id, section: "work" },
-                    search: {
-                      work: id,
-                      attempt: event.target.value || undefined,
-                      view: "files",
-                    },
-                  })
-                }
-              >
-                <option value="">Latest changes</option>
-                {attempts
-                  .map((run, index) => (
-                    <option key={run.id} value={run.id}>
-                      Run {index + 1}
-                      {run.id === latest.id ? " (latest)" : ""}
-                    </option>
-                  ))
-                  .reverse()}
-              </NativeSelect>
-            )}
-          </div>
-        )}
+        {!mobileThreadSwitch && workspaceOpen && workspaceTools}
         {((workspaceOpen &&
           fileAttempt?.review_state === "changes_requested") ||
           displayedAttempt?.review_feedback) && (
@@ -1655,6 +1762,9 @@ export function WorkConversation({
         )}
         {filesOpen && (
           <div className="thread-workspace">
+            {mobileThreadSwitch && runPicker && (
+              <div className="shrink-0 border-b px-3 py-1">{runPicker}</div>
+            )}
             <WorkFiles
               key={project.id + ":" + item.id + ":" + item.workspace_id}
               project={project.id}

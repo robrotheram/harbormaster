@@ -66,7 +66,7 @@ export function WorkerRow({
                   Update available
                 </Link>
               )}
-            <div className="mt-1.5 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+            <div className="mt-1.5 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground max-sm:mt-0">
               <span className="shrink-0">
                 {kind === "hermes"
                   ? "Hermes"
@@ -109,7 +109,7 @@ export function WorkerRow({
             <span className="mx-1 text-muted-foreground">/</span>{" "}
             {bytes(workspace.memory_limit_bytes)}
           </div>
-          <div className="mt-1.5 text-[11px] text-muted-foreground">
+          <div className="mt-1.5 text-[11px] text-muted-foreground max-sm:mt-0">
             {workspace.runtime_type === "firecracker"
               ? "Firecracker"
               : workspace.runtime_type || "Runtime unreported"}
@@ -119,32 +119,32 @@ export function WorkerRow({
           </div>
         </TableCell>
         <TableCell className="worker-connections-cell">
-          <div className="flex items-center gap-1.5 text-xs font-medium">
+          <div className="flex items-center gap-1.5 text-xs font-medium max-sm:items-start">
             {open ? (
-              <Globe className="size-3.5 text-amber-600" />
+              <Globe className="size-3.5 text-amber-600 max-sm:mt-px max-sm:shrink-0" />
             ) : (
-              <Network className="size-3.5 text-muted-foreground" />
+              <Network className="size-3.5 text-muted-foreground max-sm:mt-px max-sm:shrink-0" />
             )}
             <span
-              className="max-w-44 truncate"
+              className="max-w-44 truncate max-sm:max-w-none max-sm:wrap-anywhere max-sm:whitespace-normal"
               title={connectionLabel(workspace)}
             >
               {linked?.name || connectionLabel(workspace)}
             </span>
           </div>
-          <div className="mt-1.5 text-[11px] text-muted-foreground">
+          <div className="mt-1.5 text-[11px] text-muted-foreground max-sm:mt-0.5 max-sm:ps-5">
             {workspace.connection_profile_id
               ? `Global profile · v${workspace.connection_profile_revision}`
               : "Worker-specific"}
           </div>
           {pending && (
-            <div className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+            <div className="mt-1.5 text-[11px] text-amber-700 max-sm:mt-0.5 max-sm:ps-5 dark:text-amber-400">
               Profile update pending
             </div>
           )}
         </TableCell>
         <TableCell className="worker-power-cell pr-5">
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 max-sm:[&>button]:min-h-9">
             <WorkerPower worker={workspace} project={projectID} compact />
           </div>
         </TableCell>

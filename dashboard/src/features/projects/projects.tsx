@@ -236,11 +236,21 @@ function ProjectRow({ project }: { project: Project }) {
         )}
       </div>
       <span className="project-worker-count">
-        {workers.isError
-          ? "Unavailable"
-          : workers.isPending
-            ? "Loading…"
-            : `${workers.data?.filter((w) => w.ready).length ?? 0} / ${workers.data?.length ?? 0} ready`}
+        {workers.isError ? (
+          "Unavailable"
+        ) : workers.isPending ? (
+          "Loading…"
+        ) : (
+          <>
+            {workers.data?.filter((w) => w.ready).length ?? 0} /{" "}
+            {workers.data?.length ?? 0}
+            <span className="sm:hidden">
+              {" "}
+              {workers.data?.length === 1 ? "worker" : "workers"}
+            </span>{" "}
+            ready
+          </>
+        )}
       </span>
       <ArrowUpRight size={15} className="text-muted-foreground" />
     </Link>

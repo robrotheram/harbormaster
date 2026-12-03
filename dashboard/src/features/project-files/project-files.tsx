@@ -41,7 +41,9 @@ export function ProjectFiles({
   repositories?: ProjectRepository[];
   projectName: string;
 }) {
-  const [navOpen, setNavOpen] = useState(true);
+  const [navOpen, setNavOpen] = useState(
+    () => window.matchMedia("(min-width: 48rem)").matches,
+  );
   const [sections, setSections] = useState({
     worktrees: false,
     commits: false,

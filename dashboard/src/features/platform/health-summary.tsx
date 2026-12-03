@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { HeartPulse } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { Popover } from "radix-ui";
+import { label } from "@/shared/format";
+import { useMediaQuery } from "@/shared/use-media-query";
 import { State } from "@/shared/components";
 import { healthOptions } from "./api";
 
@@ -13,6 +15,37 @@ export function HealthSummary() {
   const status = health.isError
     ? "unavailable"
     : (health.data?.status ?? "checking");
+  const tapForDetails = useMediaQuery("(width < 40rem), (hover: none)");
+  const version = health.data?.version
+    ? `Platform version ${health.data.version}`
+    : "Platform version unavailable";
+
+  if (tapForDetails) {
+    return (
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label={`Platform health: ${label(status)}`}
+            className="inline-flex min-h-11 items-center rounded-md focus-visible:outline-ring"
+          >
+            <State value={status} />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            aria-label="Platform health"
+            side="bottom"
+            sideOffset={4}
+            collisionPadding={8}
+            className="z-50 max-w-(--radix-popover-content-available-width) rounded-md border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-md [overflow-wrap:anywhere]"
+          >
+            {version}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    );
+  }
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -22,14 +55,11 @@ export function HealthSummary() {
           tabIndex={0}
           className="flex items-center gap-1 text-xs text-muted-foreground"
         >
-          <HeartPulse className="size-3.5 sm:hidden" aria-hidden="true" />
           <State value={status} />
         </div>
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={4}>
-        {health.data?.version
-          ? `Platform version ${health.data.version}`
-          : "Platform version unavailable"}
+        {version}
       </TooltipContent>
     </Tooltip>
   );

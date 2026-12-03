@@ -249,9 +249,15 @@ test("all application pages preserve readable controls and fit narrow screens", 
       for (const input of await searches.all())
         expect((await input.boundingBox())!.height).toBe(32);
       if (key === "board") {
+        if (width === 320)
+          await page
+            .getByRole("button", { name: "Filters", exact: true })
+            .click();
         const assignee = await page.getByLabel("Filter by owner").boundingBox();
-        expect(assignee!.height).toBe(32);
-        expect(assignee!.width).toBeGreaterThanOrEqual(144);
+        expect(assignee!.height).toBe(width === 320 ? 40 : 32);
+        expect(assignee!.width).toBeGreaterThanOrEqual(
+          width === 320 ? 120 : 144,
+        );
       }
       if (key === "infrastructure") {
         const controls = page.locator(

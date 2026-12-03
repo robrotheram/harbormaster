@@ -442,7 +442,16 @@ export function ProjectShell({
                 <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
               </>
             )}
-            <span className="truncate font-medium">{heading}</span>
+            <div className="min-w-0">
+              <span className="block truncate font-medium" title={heading}>
+                {heading}
+              </span>
+              {inProject && selected && (
+                <span className="block truncate text-xs text-muted-foreground sm:hidden">
+                  {selected.label}
+                </span>
+              )}
+            </div>
             {inProject && selected && (
               <>
                 <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />

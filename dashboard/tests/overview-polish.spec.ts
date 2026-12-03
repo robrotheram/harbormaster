@@ -390,6 +390,8 @@ test("all open tasks stay discoverable and actions fit at desktop and phone size
     owner_id: "alice",
   });
   Object.assign(fixture.cards[0], { owner: "alice@example.com", owner_id: "" });
+  const longOwner = "developer-a@demo-api.integration.example.com";
+  fixture.cards[1].owner = longOwner;
   fixture.cards[0].work.state = "in_progress";
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/app/projects/A/team");
@@ -400,8 +402,8 @@ test("all open tasks stay discoverable and actions fit at desktop and phone size
   await expect(page.locator(".team-table")).toContainText("Ready to start");
   await expect(
     page.getByLabel("Filter by owner").locator("option"),
-  ).toHaveCount(3);
-  for (const width of [1440, 1280, 1024, 390]) {
+  ).toHaveCount(4);
+  for (const width of [1440, 1280, 1024, 320, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const row of await rows.all()) {
       const button = row.getByRole("button", {
@@ -412,6 +414,13 @@ test("all open tasks stay discoverable and actions fit at desktop and phone size
       const start = await button.boundingBox();
       expect(start).not.toBeNull();
       expect(start!.x + start!.width).toBeLessThanOrEqual(width);
+    }
+    if (width <= 390) {
+      const assignee = rows.getByText(longOwner, { exact: true });
+      await expect(assignee).toBeVisible();
+      expect(
+        await assignee.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
     }
     expect(
       await page.evaluate(
@@ -428,7 +437,11 @@ test("all open tasks stay discoverable and actions fit at desktop and phone size
     .include(".overview-page")
     .analyze();
   expect(audit.violations).toEqual([]);
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.click();
   await page.getByLabel("Filter by owner").selectOption("alice@example.com");
+  await page.getByRole("button", { name: "Filters (1)", exact: true }).click();
   await expect(rows).toHaveCount(2);
 });
 

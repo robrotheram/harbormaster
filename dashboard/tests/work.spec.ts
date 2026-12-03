@@ -8,8 +8,20 @@ async function previewTool(page: Page, name: string) {
     .click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
+async function selectThreadView(
+  page: Page,
+  name: "Conversation" | "Workspace" | "Review",
+) {
+  if (page.viewportSize()!.width < 640) {
+    await page.getByRole("button", { name: /^Thread view:/ }).click();
+    await page.getByRole("menuitemradio", { name, exact: true }).click();
+  } else {
+    await page.getByRole("button", { name, exact: true }).click();
+  }
+}
+
 async function conversationTool(page: Page, name: string) {
-  await page.getByRole("button", { name: "Workspace", exact: true }).click();
+  await selectThreadView(page, "Workspace");
   await page
     .getByRole("group", { name: "Workspace tools" })
     .getByRole("button", { name, exact: true })
@@ -525,7 +537,9 @@ test("conversation is scoped to the selected task and project and fits narrow sc
   for (const width of [1440, 1024, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(
-      page.getByRole("button", { name: "Workspace", exact: true }),
+      width < 640
+        ? page.getByRole("button", { name: /^Thread view:/ })
+        : page.getByRole("button", { name: "Workspace", exact: true }),
     ).toBeVisible();
     if (width >= 1024) {
       await expect
@@ -778,11 +792,11 @@ test("desktop development opens directly to the worker desktop and keeps it on m
     port: 6080,
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Conversation", exact: true }).click();
+  await selectThreadView(page, "Conversation");
   await expect(
     page.getByRole("complementary", { name: "Preview workspace" }),
   ).toBeHidden();
-  await page.getByRole("button", { name: "Workspace", exact: true }).click();
+  await selectThreadView(page, "Workspace");
   await expect(
     page.frameLocator('iframe[title="Workspace desktop"]').getByRole("heading"),
   ).toBeVisible();
@@ -1508,7 +1522,7 @@ test("thread list shows types and can be hidden and restored", async ({
   await page.setViewportSize({ width: 1366, height: 650 });
   await expect(hide).toBeHidden();
   await expect(collapsed).toHaveCSS("width", "48px");
-  const switchThread = collapsed.getByRole("button", { name: "Switch thread" });
+  const switchThread = page.getByRole("button", { name: "Switch thread" });
   await expect(switchThread).toHaveCSS("width", "36px");
   await expect(switchThread).toHaveCSS("height", "36px");
   await expect(compactDesktop).toHaveCSS("height", "44px");
@@ -1516,18 +1530,24 @@ test("thread list shows types and can be hidden and restored", async ({
   await expect(compactDesktop).toHaveAttribute("aria-pressed", "true");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(switchThread).toHaveCSS("width", "36px");
-  await expect(switchThread).toHaveCSS("height", "36px");
-  const switchBounds = (await switchThread.boundingBox())!;
-  const railBounds = (await collapsed.boundingBox())!;
-  expect(switchBounds.x - railBounds.x).toBeGreaterThan(5);
-  expect(
-    railBounds.x + railBounds.width - switchBounds.x - switchBounds.width,
-  ).toBeGreaterThan(5);
-  await page.mouse.click(
-    switchBounds.x - 3,
-    switchBounds.y + switchBounds.height / 2,
+  await expect(compactGallery).toHaveCount(0);
+  await expect(switchThread).toHaveText("");
+  await expect(switchThread).toHaveCSS("height", "34px");
+  const menuIcon = (await page
+    .getByRole("button", { name: "Open navigation" })
+    .locator("svg")
+    .boundingBox())!;
+  const switchIcon = (await switchThread.locator("svg").boundingBox())!;
+  expect(switchIcon.x + switchIcon.width / 2).toBe(
+    menuIcon.x + menuIcon.width / 2,
   );
+  const phoneBar = page.locator(".thread-mobile-bar");
+  await expect(phoneBar.getByRole("heading")).toBeVisible();
+  await expect(
+    phoneBar.getByRole("button", { name: "Task settings" }),
+  ).toBeInViewport({ ratio: 1 });
+  expect((await session.boundingBox())!.width).toBe(390);
+  await switchThread.click();
   await expect(gallery).toBeVisible();
   await expectControlHeight("44px");
   await create.click();
@@ -1535,7 +1555,7 @@ test("thread list shows types and can be hidden and restored", async ({
     page.getByRole("heading", { name: "New thread", exact: true }),
   ).toBeVisible();
   await expect(switchThread).toBeFocused();
-  await expect(compactGallery).toBeVisible();
+  await expect(compactGallery).toHaveCount(0);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await expect(hide).toBeVisible();
   await expect(resize).toHaveAttribute("aria-valuenow", "200");
@@ -2195,7 +2215,10 @@ test("work navigation keeps controls local and presents a readable conversation"
   );
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expectHeaderControls();
+  const titleBox = (await threadHeader.getByRole("heading").boundingBox())!;
+  expect((await viewSwitch.boundingBox())!.y).toBeGreaterThanOrEqual(
+    titleBox.y + titleBox.height,
+  );
   const switcher = page.getByRole("button", {
     name: "Switch thread",
     exact: true,
@@ -2982,13 +3005,14 @@ test("workspace marks new replies on the Conversation button without interruptin
     (await new AxeBuilder({ page }).include(".conversation-session").analyze())
       .violations,
   ).toEqual([]);
-  await threadView
-    .getByRole("button", { name: "Conversation", exact: true })
-    .click();
+  await selectThreadView(page, "Conversation");
   await expect(page.getByText(f.state.reply, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Conversation and agent activity" }),
+  ).toBeFocused();
   await expect(unread).toBeEmpty();
   await expect(composer).toHaveValue("Make the welcome page easier to scan.");
-  await page.getByRole("button", { name: "Workspace", exact: true }).click();
+  await selectThreadView(page, "Workspace");
   await expect(unread).toBeEmpty();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(
@@ -3058,7 +3082,10 @@ test("Workspace and Conversation keep the same layout across viewports", async (
     laptop,
     { width: 1856, height: 917 },
     { width: 1600, height: 1000 },
+    { width: 620, height: 844 },
     { width: 390, height: 844 },
+    { width: 361, height: 700 },
+    { width: 320, height: 568 },
   ]) {
     await page.setViewportSize(viewport);
     const docked = viewport.width === 1600;
@@ -3069,6 +3096,69 @@ test("Workspace and Conversation keep the same layout across viewports", async (
       expect(bounds.height).toBeGreaterThan(viewport.height * 0.6);
     }
     const workspaceLayout = await sharedLayout();
+    const switcher = page.getByRole("group", { name: "Thread view" });
+    const phone = viewport.width < 640;
+    const picker = switcher.getByRole("button", { name: /^Thread view:/ });
+    const viewButtons = phone ? picker : switcher.getByRole("button");
+    const buttonBounds = () =>
+      viewButtons.evaluateAll((buttons) =>
+        buttons.map((b) => b.getBoundingClientRect().toJSON()),
+      );
+    await expect(switcher).toHaveCSS("height", "34px");
+
+    const workspaceButtons = await buttonBounds();
+    await expect
+      .poll(() => switcher.evaluate((el) => el.scrollWidth - el.clientWidth), {
+        message: `View switcher fits at ${viewport.width}px`,
+      })
+      .toBeLessThanOrEqual(0);
+    if (phone) {
+      await expect(picker).toHaveText("Workspace");
+      await picker.press("Enter");
+      const menu = page.getByRole("menu");
+      await expect(menu.getByRole("menuitemradio")).toHaveText([
+        "Conversation",
+        "Workspace",
+        "Review",
+      ]);
+      await expect(
+        menu.getByRole("menuitemradio", { name: "Workspace" }),
+      ).toBeChecked();
+      await page.keyboard.press("Escape");
+      await expect(picker).toBeFocused();
+    } else await expect(viewButtons.locator("svg:visible")).toHaveCount(3);
+    await selectThreadView(page, "Review");
+    if (phone) await expect(picker).toHaveText("Review");
+    else
+      await expect(
+        switcher.getByRole("button", { name: "Review", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+    expect(await buttonBounds()).toEqual(workspaceButtons);
+    expect(
+      await page.locator(".conversation-thread-heading").boundingBox(),
+    ).toEqual(workspaceLayout[0]);
+    await selectThreadView(page, "Workspace");
+    if (viewport.width < 640) {
+      const row = page.locator(".thread-mobile-navigation");
+      await expect(
+        row.getByRole("group", { name: "Thread view" }),
+      ).toBeVisible();
+      const tools = row.getByRole("group", { name: "Workspace tools" });
+      await expect(row.getByRole("group").first()).toHaveAccessibleName(
+        "Workspace tools",
+      );
+      const filesGroup = (await tools.boundingBox())!;
+      const views = (await switcher.boundingBox())!;
+      expect(filesGroup.x + filesGroup.width).toBeLessThanOrEqual(views.x);
+      expect(filesGroup.y).toBe(views.y);
+      await expect(row).toHaveCSS("padding", "4px 8px");
+      await expect(
+        row.getByRole("button", { name: "Preview", exact: true }),
+      ).toBeVisible();
+      await expect(
+        row.getByRole("button", { name: "Files", exact: true }),
+      ).toBeVisible();
+    }
     await expect(
       page
         .locator(".conversation-thread-heading")
@@ -3079,12 +3169,14 @@ test("Workspace and Conversation keep the same layout across viewports", async (
         .locator(".conversation-thread-heading")
         .getByRole("group", { name: "Thread view" }),
     ).toBeVisible();
-    await conversation.click();
-    await expect(conversation).toHaveAttribute("aria-pressed", "true");
+    await selectThreadView(page, "Conversation");
+    if (phone) await expect(picker).toHaveText("Conversation");
+    else await expect(conversation).toHaveAttribute("aria-pressed", "true");
     await expect(rail).toBeVisible({ visible: docked });
     await expect(
       page.getByRole("group", { name: "Workspace tools" }),
     ).toHaveCount(0);
+    expect(await buttonBounds()).toEqual(workspaceButtons);
     expect(await sharedLayout()).toEqual(workspaceLayout);
     await conversationTool(page, "Preview");
   }
@@ -4716,6 +4808,22 @@ test("selecting Research / Data Science starts in the analysis workspace", async
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const datasetList = page.getByRole("region", { name: "Worker datasets" });
   const tools = page.getByRole("group", { name: "Workspace tools" });
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const picker = page.getByRole("button", { name: /^Thread view:/ });
+    await expect(picker).toHaveText("Workspace");
+    await expect(picker).toHaveCSS("height", "34px");
+    await expect(page.locator(".thread-mobile-navigation")).toHaveCSS(
+      "height",
+      "42px",
+    );
+    await expect
+      .poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth), {
+        message: `Workspace tools fit at ${width}px`,
+      })
+      .toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
   const analysis = tools.getByRole("button", { name: "Analysis", exact: true });
   await expect(analysis).toHaveAttribute("aria-pressed", "true");
   await expect(

@@ -112,7 +112,10 @@ test("board and review use real work and bind decisions to the inspected attempt
     .click();
   await expect(page.getByText("Review output", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Open thread", exact: true }).click();
-  await page.getByRole("button", { name: "Workspace", exact: true }).click();
+  await page.getByRole("button", { name: /^Thread view:/ }).click();
+  await page
+    .getByRole("menuitemradio", { name: "Workspace", exact: true })
+    .click();
   await expect(
     page.getByRole("region", { name: "Task workspace" }),
   ).toBeVisible();

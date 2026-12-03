@@ -851,7 +851,9 @@ test("global links, platform tabs and header health are available on desktop and
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(
-      header.getByRole("group", { name: "Platform health" }),
+      header.getByRole(width < 640 ? "button" : "group", {
+        name: /^Platform health/,
+      }),
     ).toBeInViewport();
     await expect(docs).toBeInViewport();
     const docBounds = (await docs.boundingBox())!;
@@ -880,6 +882,36 @@ test("global links, platform tabs and header health are available on desktop and
     header.getByRole("button", { name: "Switch to dark theme" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test.describe("phone tooltips", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 } });
+
+  test("platform health details fit the screen and dismiss by touch", async ({
+    page,
+  }) => {
+    await fixture(page);
+    const version = "v1.0-" + "a".repeat(80);
+    await page.route("**/dashboard-api/v1/health", (route) =>
+      route.fulfill({ json: { status: "healthy", version } }),
+    );
+    await page.goto("/app/");
+    const badge = page.getByRole("button", {
+      name: "Platform health: Healthy",
+    });
+    const details = page.getByRole("dialog", { name: "Platform health" });
+    await badge.tap();
+    await expect(details).toHaveText(`Platform version ${version}`);
+    await expect(details).toBeInViewport({ ratio: 1 });
+    expect(
+      await details.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await badge.tap();
+    await expect(details).toBeHidden();
+    await badge.tap();
+    await page.getByRole("textbox", { name: "Search projects" }).tap();
+    await expect(details).toBeHidden();
+  });
 });
 
 test("health badge reports healthy and unknown observations without guessing", async ({

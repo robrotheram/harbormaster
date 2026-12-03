@@ -8,9 +8,7 @@ import {
   useEffect,
   type CSSProperties,
   useCallback,
-  useMemo,
   useRef,
-  useSyncExternalStore,
   type SetStateAction,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,6 +41,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ErrorNotice, Form, useRequestKey } from "@/shared/components";
+import { useMediaQuery } from "@/shared/use-media-query";
 import { date, label } from "@/shared/format";
 import type { Project } from "@/shared/types";
 import { workspaceOptions } from "@/features/workspaces/api";
@@ -72,26 +71,6 @@ const maxRailWidth = 280;
 const clampRailWidth = (width: number) =>
   Math.max(minRailWidth, Math.min(maxRailWidth, width));
 
-function useThreadDrawer(hasConversation: boolean) {
-  const media = useMemo(
-    () =>
-      window.matchMedia(
-        hasConversation
-          ? "(width < 1600px), (width <= 1920px) and (height <= 920px)"
-          : "(width < 1200px)",
-      ),
-    [hasConversation],
-  );
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      media.addEventListener("change", onChange);
-      return () => media.removeEventListener("change", onChange);
-    },
-    [media],
-  );
-  return useSyncExternalStore(subscribe, () => media.matches);
-}
-
 export function Work({ project }: { project: Project }) {
   return <ProjectConversations key={project.id} project={project} />;
 }
@@ -108,7 +87,12 @@ function ProjectConversations({ project }: { project: Project }) {
     "thread-panel",
     "shown",
   );
-  const usesDrawer = useThreadDrawer(Boolean(selected));
+  const phone = useMediaQuery("(width < 40rem)");
+  const usesDrawer = useMediaQuery(
+    selected
+      ? "(width < 1600px), (width <= 1920px) and (height <= 920px)"
+      : "(width < 1200px)",
+  );
   const compactRail = usesDrawer || panel === "hidden";
   const hidePanelButton = useRef<HTMLButtonElement>(null);
   const showPanelButton = useRef<HTMLButtonElement>(null);
@@ -451,6 +435,21 @@ function ProjectConversations({ project }: { project: Project }) {
     </aside>
   );
   const showThreadsLabel = usesDrawer ? "Switch thread" : "Show thread panel";
+  const switchButton = (
+    <Button
+      ref={showPanelButton}
+      className="thread-switch-button"
+      variant="outline"
+      size="icon-lg"
+      aria-label={showThreadsLabel}
+      title={usesDrawer ? "Threads" : showThreadsLabel}
+      aria-haspopup={usesDrawer ? "dialog" : undefined}
+      aria-expanded={usesDrawer && worklist}
+      onClick={usesDrawer ? () => setWorklist(true) : togglePanel}
+    >
+      <MessagesSquare size={16} />
+    </Button>
+  );
   return (
     <div
       className="work-page"
@@ -466,41 +465,30 @@ function ProjectConversations({ project }: { project: Project }) {
         data-thread-rail-compact={compactRail}
         data-thread-drawer={usesDrawer}
       >
-        {compactRail ? (
+        {phone && selected ? null : compactRail ? (
           <aside
             className="conversation-thread-rail thread-rail-collapsed"
             aria-label="Thread panel"
           >
-            <div className="thread-rail-heading">
-              <Button
-                ref={showPanelButton}
-                variant="outline"
-                size="icon-lg"
-                aria-label={showThreadsLabel}
-                title={usesDrawer ? "Threads" : showThreadsLabel}
-                aria-haspopup={usesDrawer ? "dialog" : undefined}
-                aria-expanded={usesDrawer && worklist}
-                onClick={usesDrawer ? () => setWorklist(true) : togglePanel}
-              >
-                <MessagesSquare size={16} />
-              </Button>
-            </div>
+            <div className="thread-rail-heading">{switchButton}</div>
 
-            <div className="conversation-work-items">
-              {visible.map((item) => renderThread(item, true))}
-              {visible.length < matches.length && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={usesDrawer ? "size-11" : undefined}
-                  aria-label="Show more threads"
-                  title="Show more threads"
-                  onClick={() => setVisibleLimit((limit) => limit + 20)}
-                >
-                  <ChevronDown size={16} />
-                </Button>
-              )}
-            </div>
+            {!phone && (
+              <div className="conversation-work-items">
+                {visible.map((item) => renderThread(item, true))}
+                {visible.length < matches.length && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={usesDrawer ? "size-11" : undefined}
+                    aria-label="Show more threads"
+                    title="Show more threads"
+                    onClick={() => setVisibleLimit((limit) => limit + 20)}
+                  >
+                    <ChevronDown size={16} />
+                  </Button>
+                )}
+              </div>
+            )}
           </aside>
         ) : (
           <div className="conversation-thread-rail" ref={rail}>
@@ -564,6 +552,7 @@ function ProjectConversations({ project }: { project: Project }) {
         </Sheet>
         {selected ? (
           <WorkConversation
+            mobileThreadSwitch={phone ? switchButton : undefined}
             key={selected}
             project={project}
             id={selected}

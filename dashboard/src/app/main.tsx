@@ -8,6 +8,19 @@ import { router } from "./routes";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "@/styles.css";
+
+if (
+  import.meta.env.PROD &&
+  "serviceWorker" in navigator &&
+  window.isSecureContext
+) {
+  navigator.serviceWorker
+    .register(`${import.meta.env.BASE_URL}sw.js`)
+    .catch((error) => {
+      console.warn("Workbench offline support is unavailable.", error);
+    });
+}
+
 const client = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 5000, retry: 1, refetchOnWindowFocus: true },

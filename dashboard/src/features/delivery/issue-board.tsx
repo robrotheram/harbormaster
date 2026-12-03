@@ -113,6 +113,9 @@ function Board({ project }: { project: Project }) {
     [taskEntry, setTaskEntry] = useState<TaskEntry>("details"),
     [selected, setSelected] = useState(route.work || "");
   const [sort, setSort] = useState("priority");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount =
+    Number(!!owner) + Number(flagged) + Number(sort !== "priority");
   const returnFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     setSelected(route.work || "");
@@ -281,45 +284,60 @@ function Board({ project }: { project: Project }) {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <NativeSelect
-          size="sm"
-          aria-label="Filter by owner"
-          value={owner}
-          onChange={(e) => setOwner(e.target.value)}
-        >
-          <option value="">All assignees</option>
-          <option value="unassigned">Unassigned</option>
-          {[
-            ...new Map(
-              cards
-                .filter((c) => c.owner)
-                .map((c) => [assigneeKey(c), c.owner!]),
-            ).entries(),
-          ].map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </NativeSelect>
         <Button
-          variant={flagged ? "secondary" : "ghost"}
-          aria-pressed={flagged}
-          onClick={() => setFlagged(!flagged)}
+          className="hidden max-sm:inline-flex"
+          variant="outline"
+          aria-expanded={filtersOpen}
+          aria-controls="overview-filters"
+          onClick={() => setFiltersOpen(!filtersOpen)}
         >
-          <AlertTriangle size={14} />
-          Needs attention
+          <SlidersHorizontal /> Filters{filterCount > 0 && ` (${filterCount})`}
         </Button>
-        <div className="overview-sort">
-          <SlidersHorizontal size={14} />
+        <div
+          id="overview-filters"
+          className="overview-filters"
+          data-open={filtersOpen}
+        >
           <NativeSelect
             size="sm"
-            aria-label="Sort tasks"
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            aria-label="Filter by owner"
+            value={owner}
+            onChange={(e) => setOwner(e.target.value)}
           >
-            <option value="priority">Priority first</option>
-            <option value="updated">Recently updated</option>
+            <option value="">All assignees</option>
+            <option value="unassigned">Unassigned</option>
+            {[
+              ...new Map(
+                cards
+                  .filter((c) => c.owner)
+                  .map((c) => [assigneeKey(c), c.owner!]),
+              ).entries(),
+            ].map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
           </NativeSelect>
+          <Button
+            variant={flagged ? "secondary" : "ghost"}
+            aria-pressed={flagged}
+            onClick={() => setFlagged(!flagged)}
+          >
+            <AlertTriangle size={14} />
+            Needs attention
+          </Button>
+          <div className="overview-sort">
+            <SlidersHorizontal size={14} />
+            <NativeSelect
+              size="sm"
+              aria-label="Sort tasks"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+            >
+              <option value="priority">Priority first</option>
+              <option value="updated">Recently updated</option>
+            </NativeSelect>
+          </div>
         </div>
       </div>
       {importing && (

@@ -85,6 +85,9 @@ func TestHostedPreviewConnection(t *testing.T) {
 		t.Fatal("dashboard blocks hosted preview frames", shell.Code, shell.Header())
 	}
 	shellPolicy := shell.Header().Get("Content-Security-Policy")
+	if !strings.Contains(shellPolicy, "manifest-src 'self';") {
+		t.Fatal("dashboard blocks its web app manifest", shellPolicy)
+	}
 	if !strings.Contains(shellPolicy, "script-src 'self' 'wasm-unsafe-eval';") || strings.Contains(shellPolicy, "'unsafe-eval'") {
 		t.Fatal("unexpected dashboard script policy", shellPolicy)
 	}

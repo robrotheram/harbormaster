@@ -63,6 +63,9 @@ test("checkout files and project uploads share a filter, folder tree and preview
 
   await page.goto("/app/projects/audit/files");
   await expect(
+    page.getByRole("button", { name: "Collapse Explorer" }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expect(
     page.getByRole("button", { name: "Saved files", exact: true }),
   ).toHaveCount(0);
   const items = page.getByRole("list", { name: "Folder contents" });
@@ -247,6 +250,15 @@ test("Git browsing uses the same preview and keeps the displayed commit", async 
   });
 
   await page.goto("/app/projects/audit/files");
+  const expand = page.getByRole("button", { name: "Expand Explorer" });
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    page.getByRole("list", { name: "Folder contents" }),
+  ).toBeHidden();
+  await expect(
+    page.getByRole("region", { name: "Repository overview" }),
+  ).toBeVisible();
+  await expand.click();
   await page
     .getByRole("button", { name: "team/docs (office)", exact: true })
     .click();
