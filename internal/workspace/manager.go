@@ -617,6 +617,7 @@ func (m *Manager) Handler() http.Handler {
 	api.HandleFunc("GET /v1/matrix/status", m.matrixStatus)
 	api.HandleFunc("POST /v1/console/enable", m.enableConsole)
 	api.HandleFunc("GET /v1/models", m.models)
+	api.HandleFunc("POST /v1/design-question", m.analysisActivity(m.designQuestion))
 	api.HandleFunc("POST /v1/tasks/{id}/context", m.conversationContext)
 	api.HandleFunc("POST /v1/files/read", m.handoff)
 	api.HandleFunc("POST /v1/files/write-new", m.handoff)

@@ -15,7 +15,7 @@ export default defineConfig({
     // Preserve the browser Host so the trusted ingress can enforce matching Origin.
     proxy: {
       "/auth": { target: proxyTarget, changeOrigin: false },
-      "/ui-api": { target: proxyTarget, changeOrigin: false },
+      "/ui-api": { ws: true, target: proxyTarget, changeOrigin: false },
       "/dashboard-api": { target: proxyTarget, changeOrigin: false },
     },
   },

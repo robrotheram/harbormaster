@@ -126,7 +126,7 @@ function DropdownMenuRadioItem({
   indicator = "leading-dot",
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
-  indicator?: "leading-dot" | "trailing-check";
+  indicator?: "leading-dot" | "trailing-check" | "none";
 }) {
   const trailing = indicator === "trailing-check";
   return (
@@ -134,23 +134,27 @@ function DropdownMenuRadioItem({
       data-slot="dropdown-menu-radio-item"
       className={cn(
         "relative flex cursor-default items-center gap-2 rounded-sm py-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        trailing ? "ps-2.5 pe-8" : "ps-8 pe-2",
+        indicator === "leading-dot" && "ps-8 pe-2",
+        trailing && "ps-2.5 pe-8",
+        indicator === "none" && "px-2.5",
         className,
       )}
       {...props}
     >
-      <DropdownMenuPrimitive.ItemIndicator
-        className={cn(
-          "pointer-events-none absolute flex size-3.5 items-center justify-center",
-          trailing ? "end-2.5" : "start-2",
-        )}
-      >
-        {trailing ? (
-          <CheckIcon className="size-3.5" />
-        ) : (
-          <CircleIcon className="size-2 fill-current" />
-        )}
-      </DropdownMenuPrimitive.ItemIndicator>
+      {indicator !== "none" && (
+        <DropdownMenuPrimitive.ItemIndicator
+          className={cn(
+            "pointer-events-none absolute flex size-3.5 items-center justify-center",
+            trailing ? "end-2.5" : "start-2",
+          )}
+        >
+          {trailing ? (
+            <CheckIcon className="size-3.5" />
+          ) : (
+            <CircleIcon className="size-2 fill-current" />
+          )}
+        </DropdownMenuPrimitive.ItemIndicator>
+      )}
       {children}
     </DropdownMenuPrimitive.RadioItem>
   );

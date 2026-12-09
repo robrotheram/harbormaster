@@ -16,6 +16,9 @@ import (
 
 const DockerAddressPoolExhausted = "DOCKER_ADDRESS_POOL_EXHAUSTED"
 
+// The worker is running but the controller cannot reach it on its private network.
+const WorkspaceNetworkUnreachable = "WORKSPACE_NETWORK_UNREACHABLE"
+
 // APIError is an unsuccessful response from a provider API, not a workspace error.
 type APIError struct{ Status int }
 
@@ -51,6 +54,8 @@ func AllowedAgentPath(method, path string) bool {
 			return len(partsFactory) == 4 && partsFactory[2] == "blobs" && shared.ValidID(partsFactory[3]) && (method == "GET" || method == "POST")
 		case "setup":
 			return len(partsFactory) == 2 && (method == "GET" || method == "POST")
+		case "design-question":
+			return len(partsFactory) == 2 && method == "POST"
 		case "models", "ports":
 			return len(partsFactory) == 2 && method == "GET"
 		case "services":
@@ -146,6 +151,9 @@ func AgentQuery(method, path, raw string) (string, error) {
 }
 
 func AgentBodyLimit(path string) int64 {
+	if path == "/v1/design-question" {
+		return 256 << 10
+	}
 	if path == shared.AnalysisUploadPath {
 		return shared.AnalysisUploadLimit
 	}

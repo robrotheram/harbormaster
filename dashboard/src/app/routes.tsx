@@ -31,10 +31,22 @@ const projectRoute = createRoute({
     search: Record<string, unknown>,
   ): {
     work?: string;
+    page?: string;
+    proposal?: string;
+    thread?: string;
+    pane?: "document" | "tickets";
     attempt?: string;
     artifact?: string;
     dataset?: string;
-    view?: "workspace" | "files" | "datasets" | "report" | "review";
+    view?:
+      | "workspace"
+      | "files"
+      | "datasets"
+      | "report"
+      | "review"
+      | "tickets"
+      | "suggestions"
+      | "conversation";
     worker?: string;
     tab?: "general" | "hermes" | "audit";
   } => ({
@@ -43,6 +55,9 @@ const projectRoute = createRoute({
       search.view === "files" ||
       search.view === "datasets" ||
       search.view === "report" ||
+      search.view === "conversation" ||
+      search.view === "tickets" ||
+      search.view === "suggestions" ||
       search.view === "review"
         ? search.view
         : search.view === "saved" || search.view === "visualizations"
@@ -62,10 +77,54 @@ const projectRoute = createRoute({
       typeof search.artifact === "string"
         ? search.artifact
         : undefined,
+    pane:
+      search.view === "report" &&
+      (search.pane === "document" || search.pane === "tickets")
+        ? search.pane
+        : undefined,
+    page: typeof search.page === "string" ? search.page : undefined,
+    thread:
+      typeof search.thread === "string" &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(search.thread)
+        ? search.thread
+        : undefined,
+    proposal:
+      (search.view === "conversation" ||
+        search.view === "report" ||
+        search.view === "tickets" ||
+        search.view === "suggestions") &&
+      typeof search.proposal === "string" &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(search.proposal)
+        ? search.proposal
+        : undefined,
     work: typeof search.work === "string" ? search.work : undefined,
     worker: typeof search.worker === "string" ? search.worker : undefined,
   }),
   beforeLoad: ({ params, search }) => {
+    if (
+      ((params.section === "team" || params.section === "board") &&
+        search.view === "suggestions" &&
+        !search.work) ||
+      (params.section === "design" &&
+        (search.view === "tickets" ||
+          (search.view === "report" &&
+            !search.page &&
+            (search.pane === "tickets" ||
+              (search.proposal && search.pane !== "document")))))
+    )
+      throw redirect({
+        to: "/projects/$projectId/$section",
+        params: { projectId: params.projectId, section: "design" },
+        search: { view: "conversation", proposal: search.proposal },
+        replace: true,
+      });
+    if (params.section === "documentation")
+      throw redirect({
+        to: "/projects/$projectId/$section",
+        params: { projectId: params.projectId, section: "design" },
+        search: { view: "report", page: search.page },
+        replace: true,
+      });
     if (params.section === "overview")
       throw redirect({ to: "/platform", replace: true });
     if (params.section === "reviews" || params.section === "factory")

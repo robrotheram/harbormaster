@@ -1,15 +1,9 @@
 import { useId, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import {
-  ChartNoAxesCombined,
-  Check,
-  Copy,
-  Map as MapIcon,
-  Table2,
-} from "lucide-react";
+import { ChartNoAxesCombined, Map as MapIcon, Table2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { ReportSnippets } from "./report-snippets";
 import { ErrorNotice } from "@/shared/components";
 import { DataError } from "./data-state";
 import { MarkdownEditor } from "./markdown-editor";
@@ -50,12 +44,6 @@ export function ReportBuilder({
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [copyStatus, setCopyStatus] = useState<{
-    ref: string;
-    message: string;
-    snippet?: string;
-  }>();
-
   const items = (catalog.data?.items ?? []).map((item) => ({
     ...item,
     worker_id: worker,
@@ -179,77 +167,37 @@ export function ReportBuilder({
                 <p className="text-xs text-muted-foreground">
                   Paste the copied snippet on a blank line in your report.
                 </p>
-                <ul
-                  aria-label="Visualizations"
-                  className="divide-y rounded-md border"
-                >
-                  {items.map((item) => {
+                <ReportSnippets
+                  label="Visualizations"
+                  items={items.map((item) => {
                     const Icon = icons[item.type];
-                    const ref = reportReference(item);
-                    const copied =
-                      copyStatus?.ref === ref && !copyStatus.snippet;
-                    return (
-                      <li
-                        key={ref}
-                        className="flex items-center gap-2 py-1.5 pr-1.5 pl-3"
-                      >
-                        <Icon
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                        <Link
-                          className="min-w-0 flex-1 break-words underline-offset-2 hover:underline focus-visible:underline"
-                          to="/projects/$projectId/$section"
-                          params={{ projectId: project, section: "work" }}
-                          search={{
-                            work,
-                            view: "workspace",
-                            artifact: item.artifact_id,
-                          }}
-                        >
-                          {item.title}
-                        </Link>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Copy Markdown for ${item.title}`}
-                          title="Copy Markdown"
-                          onClick={async () => {
-                            const snippet = reportSnippet(item);
-                            try {
-                              await navigator.clipboard.writeText(snippet);
-                              setCopyStatus({
-                                ref,
-                                message: `Copied Markdown for ${item.title}.`,
-                              });
-                            } catch {
-                              setCopyStatus({
-                                ref,
-                                message: "Select and copy this snippet.",
-                                snippet,
-                              });
-                            }
-                          }}
-                        >
-                          {copied ? <Check /> : <Copy />}
-                        </Button>
-                      </li>
-                    );
+                    return {
+                      id: reportReference(item),
+                      title: item.title,
+                      snippet: reportSnippet(item),
+                      content: (
+                        <>
+                          <Icon
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-muted-foreground"
+                          />
+                          <Link
+                            className="min-w-0 flex-1 break-words underline-offset-2 hover:underline focus-visible:underline"
+                            to="/projects/$projectId/$section"
+                            params={{ projectId: project, section: "work" }}
+                            search={{
+                              work,
+                              view: "workspace",
+                              artifact: item.artifact_id,
+                            }}
+                          >
+                            {item.title}
+                          </Link>
+                        </>
+                      ),
+                    };
                   })}
-                </ul>
-                <p role="status" className="text-xs text-muted-foreground">
-                  {copyStatus?.message}
-                </p>
-                {copyStatus?.snippet && (
-                  <Textarea
-                    aria-label="Markdown snippet"
-                    readOnly
-                    rows={3}
-                    value={copyStatus.snippet}
-                    onFocus={(event) => event.target.select()}
-                  />
-                )}
+                />
               </>
             )}
           </div>

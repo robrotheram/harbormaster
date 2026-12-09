@@ -24,6 +24,7 @@ Everything you do with an agent belongs to a project. The project name in the si
 | Page | What you can do |
 | --- | --- |
 | **Overview** | Add tasks to the project plan, check progress, or open an existing task. |
+| **Design room** | Sketch with the team, discuss designs, publish project documentation, and review implementation tickets. |
 | **Workspace** | Start a thread, give an agent instructions, and review its reply and files. |
 | **Project files** | Browse project and task checkouts or save a file version for offline review. |
 | **Workers** | See where agents run. Start or stop a worker and inspect its activity. |
@@ -32,6 +33,48 @@ Everything you do with an agent belongs to a project. The project name in the si
 The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
 
 A **thread** keeps the messages and revisions for a piece of work. An **agent** executes your instructions. A **worker** is the environment where the agent runs and where its files live. The APIs also call this environment a workspace.
+
+## Project documentation
+
+Open **Design room** in the project sidebar and select **Documentation**. The **Design plan** page shows the shared plan and architecture diagrams. Edit the plan from its toolbar. Switch to **Whiteboard** or **Conversation** and return to continue an open page draft.
+
+Use **New page** to write a runbook, record a decision, or document a project workflow. Give the page a title, write its Markdown, and select **Publish page**. Copy the page URL to share it with a teammate. Select **Edit page** to publish a new version.
+
+To remove a wiki page, open it and select the **Delete page** trash icon in the document toolbar. Confirm the page name to remove it from the wiki and the current project files. On the built-in **Design plan** page, **Delete design plan** clears the document so you can write a new plan.
+
+The page list includes Markdown files under `docs/` in **Project files**, including subfolders. Find a page by name or folder. New pages are stored as `docs/<page title>.md`. Link between pages with relative Markdown links, for example `[Deployment](Deployment.md)`. On a small screen, select **Pages** to open the index.
+
+## Design together before implementation
+
+1. Open **Design room** in the project sidebar. Share the page URL with project members to work on the same board. Use the links under **Design room** to switch between **Whiteboard**, **Conversation**, and **Documentation**. The message field sits below the board, conversation, and design document. Press Enter to send or Shift+Enter for a new line.
+2. Describe what you want to design in the message field. The assistant chooses a diagram format for your question. You can also ask for a specific view, such as a sequence diagram or a C4 container diagram. Select a component to focus the conversation. To edit the Mermaid text directly, select **Edit source** beside **Notes**.
+3. Review the preview and select **Publish diagram**. Other open rooms receive the shared revision. Independent line edits merge into open drafts. If edits overlap, compare the shared source before publishing yours.
+4. Open **Design room settings** to choose a ready project worker. Choose an available model in the message field. Use **Update whiteboard** to ask the assistant to revise the drawing. To convert the current board, name the format in your request. For example, “Show the components inside the review API as a C4 component diagram.”
+5. Open **Conversation** to ask a question about the design. Open **Documentation** and select **Design plan** to read the document with its diagrams.
+
+In **Conversation**, select **New thread** to start a new discussion. The first message supplies its title. Use the pencil beside the title to rename it. To branch at an exchange, hover or focus the message and select **Fork from here**. Touch devices show the fork icon beside the speaker. The fork includes messages through that exchange and appears below its source in the thread list. On wide screens, **Hide thread panel** collapses the list to a rail of thread icons. Select an icon to open its conversation, or use **Show thread panel** to restore the names and search field. Drag the panel edge to resize it. On smaller screens, **Switch thread** opens the list in a drawer. Share a thread’s URL to bring a teammate into the discussion. Each thread has its own discussion and design brief. Diagrams and published documents are shared across the project.
+
+Hover over a thread in the list to show its archive icon. With a keyboard, focus the thread and press Tab to reach the icon. On a touchscreen, tap the icon beside the thread. To restore a thread, choose **Archived threads** and select its restore icon. To delete the open thread, select **Delete current thread** below the expanded thread list. Deletion requires confirmation. Existing forks keep their inherited messages. Archiving or deleting **Main conversation** starts a fresh main conversation.
+
+The original drawing is **Overview**. To keep several views of the same system, ask the assistant to add a separate diagram, or use **New diagram** to name a blank view and describe it in the message field. For example, ask “Keep the overview and add separate diagrams for the checkout sequence and the order data model.” Select a diagram name in the whiteboard toolbar to switch views. To rename the active diagram, select the pencil beside its name, enter the new name, and press Enter. Each teammate can look at a different diagram. Source edits, notes, and laser pointers belong to the selected diagram. The design conversation, brief, and tickets are shared across views.
+
+To delete a diagram, select its tab and choose the **Delete diagram** trash icon beside the pencil. Confirm the diagram name to remove the drawing and its pinned notes. Documents that reference the drawing will show that the diagram is unavailable.
+
+Your laser pointer and new notes share a personal color. Use the toolbar swatch to change it. The browser remembers your choice across diagrams and visits. Select **Laser** and hold down on the board to point in your color for everyone in the room. Release to clear the pointer. Use **Note** and click a component or an open spot to pin a sketch note. To draw the arrow yourself, drag from where you want the note to its target, then type your note. A note is saved as soon as you place it, even if you leave it blank. You can open it later from the board or the **Notes** sidebar. Text edits save automatically. Click outside or press Enter to finish, or use Shift+Enter for a new line. Drag a saved note or focus it and use the arrow keys to move its text. Drag the small circle on the arrowhead to point at a different component or an open spot. You can also focus the arrowhead and move it with the arrow keys. Select the color swatch in the whiteboard toolbar to choose a preset or adjust its hue. Choosing a color while editing a note also recolors that note for everyone. The **Notes** sidebar lists each saved note with its author and color. Select a note to open it on the board. Use **Notes** in the toolbar to hide or show the list. Notes stay on the board across reloads and are available to the assistant when you request a diagram update.
+
+### Write a design document
+
+While writing a design plan or wiki page, place the cursor where you want a figure. Select **Insert diagram** and choose a published whiteboard diagram. To paste the reference elsewhere, use its **Copy Markdown** button. The figure follows changes to the drawing and its title. The design plan lists the remaining drawings under **Architecture diagrams**, in whiteboard order. **Export** downloads a PDF or standalone HTML file with the drawings. The Markdown download includes their editable Mermaid source.
+
+In **Design plan**, select **Draft from room** to draft a Markdown document using the shared brief, diagrams and discussion. To request a particular focus, use the message field. For example, ask “Explain how recovery works and how we’ll test it.” The draft opens for review. Select **Write** to edit it. Use the formatting tools above the document, then select **Preview** to review your changes or **Save** to share them. To request a revision to a saved document, describe the change in the message field.
+
+Select **Write document** to start without a worker. The outline covers scope, architecture and data flows, decisions, security, operations, rollout, verification and open questions. Record what the team knows, what it plans to test, and what still needs a decision.
+
+### Create tasks from a design
+
+In **Design room → Conversation**, select **Suggest tasks** to ask the assistant for work based on the shared design. Each suggestion appears in the conversation with its scope. Select **Reply** to discuss a suggestion with teammates. Replies work even when the project has no running worker.
+
+When the team is ready, select **Create task** on a suggestion. **Open task in Overview** takes you to the planned task. Its **Design source** links back to the suggestion and the design plan.
 
 ## Plan a task
 

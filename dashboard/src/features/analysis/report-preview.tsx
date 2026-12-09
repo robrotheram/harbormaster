@@ -101,17 +101,27 @@ function ReportVisual({ part }: { part: ReportPart }) {
   );
 }
 
+type RenderBlock = (language: string, value: string) => React.ReactNode;
+
 const ReportEmbeds = createContext<{
+  renderBlock?: RenderBlock;
   worker: string;
   preparing: boolean;
   parts: Map<string, ReportPart>;
 }>({ worker: "", preparing: false, parts: new Map() });
 
 function ReportCode({ children }: { children?: React.ReactNode }) {
-  const { worker, preparing, parts } = useContext(ReportEmbeds);
+  const { worker, preparing, parts, renderBlock } = useContext(ReportEmbeds);
   const code = isValidElement(children)
     ? (children as ReactElement<{ className?: string; children?: string }>)
     : undefined;
+  if (renderBlock && code?.props.className?.startsWith("language-")) {
+    const block = renderBlock(
+      code.props.className.slice("language-".length),
+      String(code.props.children ?? "").trimEnd(),
+    );
+    if (block != null) return <>{block}</>;
+  }
   if (code?.props.className !== "language-harbormaster-visualization")
     return <pre>{children}</pre>;
   const reference = visualizationReference(
@@ -140,13 +150,23 @@ export function ReportPreview({
   report,
   source,
   preparing = false,
-  versionPicker,
+  resolveLink,
+  toolbarStart,
+  renderToolbar,
+  renderBlock,
+  downloadMarkdown,
+  appendix,
   onEdit,
 }: {
   report: ReportDocument;
   source: { path: string; worker: string };
   preparing?: boolean;
-  versionPicker?: React.ReactNode;
+  resolveLink?: (href: string) => string;
+  toolbarStart?: React.ReactNode;
+  renderToolbar?: (exportMenu: React.ReactNode) => React.ReactNode;
+  renderBlock?: RenderBlock;
+  downloadMarkdown?: string;
+  appendix?: React.ReactNode;
   onEdit?: () => void;
 }) {
   const article = useRef<HTMLElement>(null);
@@ -155,13 +175,14 @@ export function ReportPreview({
   const filename = reportFilename(report.title);
   const embeds = useMemo(
     () => ({
+      renderBlock,
       worker: source.worker,
       preparing,
       parts: new Map(
         report.parts.map((part) => [reportReference(part.item), part]),
       ),
     }),
-    [source.worker, preparing, report.parts],
+    [source.worker, preparing, report.parts, renderBlock],
   );
   useEffect(() => {
     article.current?.focus({ preventScroll: true });
@@ -182,58 +203,70 @@ export function ReportPreview({
     }
   }
 
+  const exportMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" size="sm" disabled={exporting}>
+          <FileDown /> {exporting ? "Exporting…" : "Export"} <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          disabled={preparing}
+          onSelect={() => void exportPDF()}
+        >
+          Download PDF
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={preparing}
+          onSelect={() => {
+            if (article.current)
+              downloadReport(
+                filename + ".html",
+                reportHTML(report.title, article.current),
+                "text/html;charset=utf-8",
+              );
+          }}
+        >
+          Download HTML
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            downloadReport(
+              filename + ".md",
+              downloadMarkdown ?? report.markdown,
+              "text/markdown;charset=utf-8",
+            )
+          }
+        >
+          Download Markdown
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-5 pb-4 sm:px-6">
-        {versionPicker && <div className="mr-auto">{versionPicker}</div>}
-        <div className="flex items-center gap-2">
-          {onEdit && (
-            <Button type="button" size="sm" variant="outline" onClick={onEdit}>
-              <Pencil /> Edit
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" size="sm" disabled={exporting}>
-                <FileDown /> {exporting ? "Exporting…" : "Export"}{" "}
-                <ChevronDown />
+      {renderToolbar ? (
+        renderToolbar(exportMenu)
+      ) : (
+        <header className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-5 pb-4 sm:px-6">
+          {toolbarStart && <div className="mr-auto">{toolbarStart}</div>}
+          <div className="flex items-center gap-2">
+            {onEdit && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onEdit}
+              >
+                <Pencil /> Edit
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                disabled={preparing}
-                onSelect={() => void exportPDF()}
-              >
-                Download PDF
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={preparing}
-                onSelect={() => {
-                  if (article.current)
-                    downloadReport(
-                      filename + ".html",
-                      reportHTML(report.title, article.current),
-                      "text/html;charset=utf-8",
-                    );
-                }}
-              >
-                Download HTML
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() =>
-                  downloadReport(
-                    filename + ".md",
-                    report.markdown,
-                    "text/markdown;charset=utf-8",
-                  )
-                }
-              >
-                Download Markdown
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </header>
+            )}
+            {exportMenu}
+          </div>
+        </header>
+      )}
       {error !== undefined && (
         <div className="shrink-0 px-4 pb-3 sm:px-6">
           <ErrorNotice error={error} message="Could not export the PDF." />
@@ -242,14 +275,14 @@ export function ReportPreview({
       <div
         role="region"
         aria-label="Report body"
-        className="min-h-0 flex-1 overflow-auto overscroll-contain px-4 pb-5 sm:px-6"
+        className="report-body min-h-0 flex-1 overflow-auto overscroll-contain px-4 pb-5 sm:px-6"
       >
         {report.parts.some((part) => part.unavailable) && (
           <p role="status" className="mb-3 text-sm text-muted-foreground">
             The report marks any results it could not load.
           </p>
         )}
-        <div className="bg-muted/40 p-2 sm:p-5">
+        <div className="report-page-frame bg-muted/40 p-2 sm:p-5">
           <article
             aria-label="Report content"
             tabIndex={-1}
@@ -260,10 +293,20 @@ export function ReportPreview({
               <Markdown
                 skipHtml
                 remarkPlugins={[remarkGfm]}
-                components={markdownComponents}
+                components={
+                  resolveLink
+                    ? {
+                        ...markdownComponents,
+                        a: ({ href, children }) => (
+                          <a href={href && resolveLink(href)}>{children}</a>
+                        ),
+                      }
+                    : markdownComponents
+                }
               >
                 {report.markdown}
               </Markdown>
+              {appendix}
             </ReportEmbeds.Provider>
           </article>
         </div>

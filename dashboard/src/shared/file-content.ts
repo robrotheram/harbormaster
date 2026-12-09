@@ -48,3 +48,13 @@ export function sourceSectionEnds(text: string) {
   }
   return ends;
 }
+
+export async function readFilePreview(url: string, signal: AbortSignal) {
+  const response = await fetch(url, { signal, cache: "no-store" });
+  if (response.status === 409)
+    throw new Error("The branch moved. Browse the branch again to continue.");
+  if (response.status === 413)
+    throw new Error("Repository files up to 16 MiB can be opened here.");
+  if (!response.ok) throw new Error("The file could not be opened.");
+  return decodeFilePreview(new Uint8Array(await response.arrayBuffer()));
+}

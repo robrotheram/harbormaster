@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import {
   Bold,
   Code,
@@ -66,9 +66,17 @@ const lineFormats = [
 
 export function MarkdownEditor({
   value,
+  label = "Findings (Markdown)",
+  renderFormatting,
+  renderInsert,
+  disabled,
   onChange,
 }: {
   value: string;
+  label?: string;
+  renderFormatting?: (formatting: ReactNode) => ReactNode;
+  renderInsert?: (insert: (block: string) => void) => ReactNode;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   const id = useId();
@@ -88,90 +96,127 @@ export function MarkdownEditor({
     });
   }
 
+  const formatting = (
+    <div
+      role="group"
+      aria-label="Markdown formatting"
+      className="flex flex-wrap gap-1 border-b bg-muted/50 p-1"
+    >
+      {lineFormats.map(({ label, Icon, prefix, placeholder }) => (
+        <Button
+          key={label}
+          type="button"
+          disabled={disabled}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          title={label}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            const { selectionStart, selectionEnd } = input.current!;
+            const start = selectionStart
+              ? value.lastIndexOf("\n", selectionStart - 1) + 1
+              : 0;
+            const newline = value.indexOf(
+              "\n",
+              Math.max(selectionStart, selectionEnd - 1),
+            );
+            const end = newline < 0 ? value.length : newline;
+            const lines = (value.slice(start, end) || placeholder).split("\n");
+            const inserted = lines
+              .map((line, index) => prefix(index) + line)
+              .join("\n");
+            replace(
+              start,
+              end,
+              inserted,
+              start + prefix(0).length,
+              start + inserted.length,
+            );
+          }}
+        >
+          <Icon />
+        </Button>
+      ))}
+      <span className="mx-0.5 self-stretch border-l" aria-hidden="true" />
+      {inlineFormats.map(({ label, Icon, before, after, placeholder }) => (
+        <Button
+          key={label}
+          type="button"
+          disabled={disabled}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          title={label}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            const { selectionStart: start, selectionEnd: end } = input.current!;
+            const selected = value.slice(start, end) || placeholder;
+            const textStart = start + before.length;
+            replace(
+              start,
+              end,
+              before + selected + after,
+              textStart,
+              textStart + selected.length,
+            );
+          }}
+        >
+          <Icon />
+        </Button>
+      ))}
+      {renderInsert?.((block) => {
+        const field = input.current;
+        if (!field || disabled) return;
+        const start = field.selectionStart,
+          end = field.selectionEnd;
+        const before = value.slice(0, start),
+          after = value.slice(end);
+        const prefix =
+          !before || before.endsWith("\n\n")
+            ? ""
+            : before.endsWith("\n")
+              ? "\n"
+              : "\n\n";
+        const suffix = after.startsWith("\n\n")
+          ? ""
+          : after.startsWith("\n")
+            ? "\n"
+            : "\n\n";
+        const inserted = prefix + block + suffix;
+        const caret = start + prefix.length + block.length + 2;
+        replace(start, end, inserted, caret, caret);
+      })}
+    </div>
+  );
+  const field = (
+    <Textarea
+      id={id}
+      ref={input}
+      aria-label={renderFormatting ? label : undefined}
+      autoFocus={!!renderFormatting}
+      disabled={disabled}
+      rows={15}
+      value={value}
+      className="min-h-64 resize-y rounded-none border-0 px-3 py-3 font-mono text-sm leading-6 shadow-none focus-visible:ring-0"
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+  if (renderFormatting)
+    return (
+      <>
+        {renderFormatting(formatting)}
+        {field}
+      </>
+    );
   return (
     <div className="grid gap-2">
       <label htmlFor={id} className="text-sm font-medium">
-        Findings (Markdown)
+        {label}
       </label>
       <div className="overflow-hidden rounded-md border border-input focus-within:border-ring">
-        <div
-          role="group"
-          aria-label="Markdown formatting"
-          className="flex flex-wrap gap-1 border-b bg-muted/50 p-1"
-        >
-          {lineFormats.map(({ label, Icon, prefix, placeholder }) => (
-            <Button
-              key={label}
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={label}
-              title={label}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                const { selectionStart, selectionEnd } = input.current!;
-                const start = selectionStart
-                  ? value.lastIndexOf("\n", selectionStart - 1) + 1
-                  : 0;
-                const newline = value.indexOf(
-                  "\n",
-                  Math.max(selectionStart, selectionEnd - 1),
-                );
-                const end = newline < 0 ? value.length : newline;
-                const lines = (value.slice(start, end) || placeholder).split(
-                  "\n",
-                );
-                const inserted = lines
-                  .map((line, index) => prefix(index) + line)
-                  .join("\n");
-                replace(
-                  start,
-                  end,
-                  inserted,
-                  start + prefix(0).length,
-                  start + inserted.length,
-                );
-              }}
-            >
-              <Icon />
-            </Button>
-          ))}
-          <span className="mx-0.5 self-stretch border-l" aria-hidden="true" />
-          {inlineFormats.map(({ label, Icon, before, after, placeholder }) => (
-            <Button
-              key={label}
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={label}
-              title={label}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                const { selectionStart: start, selectionEnd: end } =
-                  input.current!;
-                const selected = value.slice(start, end) || placeholder;
-                const textStart = start + before.length;
-                replace(
-                  start,
-                  end,
-                  before + selected + after,
-                  textStart,
-                  textStart + selected.length,
-                );
-              }}
-            >
-              <Icon />
-            </Button>
-          ))}
-        </div>
-        <Textarea
-          id={id}
-          ref={input}
-          rows={15}
-          value={value}
-          className="min-h-64 resize-y rounded-none border-0 px-3 py-3 font-mono text-sm leading-6 shadow-none focus-visible:ring-0"
-          onChange={(event) => onChange(event.target.value)}
-        />
+        {formatting}
+        {field}
       </div>
     </div>
   );

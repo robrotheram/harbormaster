@@ -1,3 +1,4 @@
+import { alignThreadRail } from "./thread-panel";
 import { SheetClose } from "@/components/ui/sheet";
 import type { VisualizationRevision } from "@/features/analysis/api";
 import {
@@ -41,7 +42,9 @@ import { Link, useSearch, useNavigate } from "@tanstack/react-router";
 import { useCompletedReports } from "./completed-report";
 import { replyOutputs } from "./reply-outputs";
 import { instructionOptions } from "./conversation-title";
-import { composerKeyDown } from "./composer-keydown";
+import { ThreadComposer } from "./thread-composer";
+import { ThreadViewSwitch } from "./thread-view-switch";
+import { ThreadMessage } from "./thread-message";
 import {
   lazy,
   Suspense,
@@ -61,8 +64,6 @@ import {
   Archive,
   ArchiveRestore,
   ArrowDown,
-  ArrowUp,
-  ChevronDown,
   RotateCcw,
   CircleAlert,
   Server,
@@ -78,22 +79,9 @@ import {
   Paperclip,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  ErrorNotice,
-  Form,
-  Modal,
-  State,
-  useRequestKey,
-} from "@/shared/components";
+import { ErrorNotice, Modal, State, useRequestKey } from "@/shared/components";
 import { APIError } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
 import { date, label } from "@/shared/format";
@@ -161,22 +149,6 @@ export function WorkConversation({
   setMessage: Dispatch<SetStateAction<string>>;
 }) {
   const client = useQueryClient();
-  const attachHeader = useCallback((header: HTMLElement | null) => {
-    const workbench = header?.closest<HTMLElement>(".conversation-workbench");
-    if (!header || !workbench) return;
-    const alignRail = () =>
-      workbench.style.setProperty(
-        "--thread-header-height",
-        `${header.getBoundingClientRect().height}px`,
-      );
-    alignRail();
-    const observer = new ResizeObserver(alignRail);
-    observer.observe(header);
-    return () => {
-      observer.disconnect();
-      workbench.style.removeProperty("--thread-header-height");
-    };
-  }, []);
   const [renaming, setRenaming] = useState(false);
   const [discardAttempt, setDiscardAttempt] = useState<string>();
   const key = useRequestKey();
@@ -200,7 +172,6 @@ export function WorkConversation({
   const workspaceVisible = useRef(workspaceOpen);
   workspaceVisible.current = workspaceOpen || reviewOpen;
   const [unreadReply, setUnreadReply] = useState(false);
-  const focusUnreadOnMenuClose = useRef(false);
   const observedReplies = useRef(new Map<string, string>());
   const [reply, setReply] = useState({
     attempt: "",
@@ -1004,108 +975,20 @@ export function WorkConversation({
       },
     },
   };
-  const { label: currentView, icon: CurrentViewIcon } = reviewOpen
-    ? views.review
-    : workspaceOpen
-      ? views.workspace
-      : views.conversation;
-  const viewOptions = Object.values(views);
   const viewSwitch = (
-    <div
-      className={
-        mobileThreadSwitch ? "thread-view-picker" : "thread-view-switch"
+    <ThreadViewSwitch
+      current={
+        reviewOpen
+          ? views.review
+          : workspaceOpen
+            ? views.workspace
+            : views.conversation
       }
-      role="group"
-      aria-label="Thread view"
-    >
-      {mobileThreadSwitch ? (
-        <>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-[34px] w-[7.5rem] justify-start gap-0.5 rounded-[6px] px-1.5 text-xs"
-                aria-label={`Thread view: ${currentView}`}
-              >
-                <CurrentViewIcon className="size-3.5" aria-hidden="true" />
-                {currentView}
-                <ChevronDown className="ml-auto size-3" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              sideOffset={6}
-              collisionPadding={8}
-              className="min-w-44 rounded-[8px]"
-              onCloseAutoFocus={(event) => {
-                if (focusUnreadOnMenuClose.current) {
-                  focusUnreadOnMenuClose.current = false;
-                  event.preventDefault();
-                  feed.current?.focus({ preventScroll: true });
-                }
-              }}
-            >
-              <DropdownMenuRadioGroup
-                value={currentView}
-                onValueChange={(label) => {
-                  if (label === currentView) return;
-                  focusUnreadOnMenuClose.current =
-                    label === "Conversation" && unreadReply;
-                  viewOptions.find((view) => view.label === label)?.select();
-                }}
-              >
-                {viewOptions.map(({ label, icon: Icon }) => (
-                  <DropdownMenuRadioItem
-                    key={label}
-                    value={label}
-                    indicator="trailing-check"
-                    className="min-h-11 rounded-[5px] data-[state=checked]:bg-muted data-[state=checked]:font-medium focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
-                  >
-                    <span className="relative inline-flex">
-                      <Icon />
-                      {label === "Conversation" && unreadReply && (
-                        <span
-                          className="thread-unread-dot"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </span>
-                    {label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {unreadReply && (
-            <span className="thread-unread-dot" aria-hidden="true" />
-          )}
-        </>
-      ) : (
-        viewOptions.map(({ label, icon: Icon, select }) => (
-          <Button
-            key={label}
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-pressed={currentView === label}
-            onClick={select}
-          >
-            <span className="relative inline-flex">
-              <Icon size={15} />
-              {label === "Conversation" && unreadReply && (
-                <span className="thread-unread-dot" aria-hidden="true" />
-              )}
-            </span>
-            <span>{label}</span>
-          </Button>
-        ))
-      )}
-      <span className="sr-only" role="status">
-        {unreadReply ? "New agent message" : ""}
-      </span>
-    </div>
+      viewOptions={Object.values(views)}
+      compact={!!mobileThreadSwitch}
+      unreadReply={unreadReply}
+      onFocusUnread={() => feed.current?.focus({ preventScroll: true })}
+    />
   );
   return (
     <section
@@ -1121,7 +1004,7 @@ export function WorkConversation({
         />
       )}
       <div className="conversation-main">
-        <header ref={attachHeader} className="conversation-thread-heading">
+        <header ref={alignThreadRail} className="conversation-thread-heading">
           {!mobileThreadSwitch && threadTitle}
           <div
             className={
@@ -1810,192 +1693,173 @@ export function WorkConversation({
                 />
               </div>
             )}
-            <Form
-              onSubmit={() => {
-                if (canSend) mutation.mutate("continue");
+            <ThreadComposer
+              label="Message to your agent"
+              canSend={canSend}
+              sending={mutation.isPending}
+              onSend={() => mutation.mutate("continue")}
+              field={{
+                ref: composer,
+                id: "work-followup",
+                value: message,
+                "aria-invalid": messageTooLong || undefined,
+                "aria-describedby": messageTooLong
+                  ? "work-followup-error"
+                  : undefined,
+                onChange: (e) => setMessage(e.target.value),
+                placeholder: running
+                  ? "Draft your next instruction…"
+                  : revision
+                    ? "Describe what to change…"
+                    : dataScience
+                      ? "Ask a question about your data or describe a chart…"
+                      : "Tell the agent what to do next…",
+                disabled:
+                  (!emptyThread && !item.latest_attempt_id) ||
+                  mutation.isPending,
               }}
-            >
-              <label className="sr-only" htmlFor="work-followup">
-                Message to your agent
-              </label>
-              <div className="conversation-compose-input">
-                {controlsAgent && shots.length > 0 && (
-                  <ReviewScreenshots
-                    shots={shots}
-                    disabled={running || mutation.isPending || readingImage}
-                    onRemove={(index) =>
-                      updateShots(shots.filter((_, i) => i !== index))
-                    }
-                    onEdit={(index, trigger) =>
-                      setScreenshotEditor({ index, trigger })
-                    }
-                  />
-                )}
-                {(imageError || shots.length > screenshotLimit) && (
-                  <p
-                    role="alert"
-                    className="px-3 pt-2 text-xs text-destructive"
-                  >
-                    {imageError ||
-                      "Remove a screenshot to make room for the annotated preview."}
-                  </p>
-                )}
-                {analysisOpen &&
-                  !route.attempt &&
-                  !revision &&
-                  !destination &&
-                  analysisDataset && (
-                    <p className="truncate px-3 pt-2 text-xs text-muted-foreground">
-                      Dataset: {analysisDataset.name}
+              beforeField={
+                <>
+                  {controlsAgent && shots.length > 0 && (
+                    <ReviewScreenshots
+                      shots={shots}
+                      disabled={running || mutation.isPending || readingImage}
+                      onRemove={(index) =>
+                        updateShots(shots.filter((_, i) => i !== index))
+                      }
+                      onEdit={(index, trigger) =>
+                        setScreenshotEditor({ index, trigger })
+                      }
+                    />
+                  )}
+                  {(imageError || shots.length > screenshotLimit) && (
+                    <p
+                      role="alert"
+                      className="px-3 pt-2 text-xs text-destructive"
+                    >
+                      {imageError ||
+                        "Remove a screenshot to make room for the annotated preview."}
                     </p>
                   )}
-                {revision && (
-                  <div className="px-3 pt-2">
-                    <div className="flex w-fit max-w-full items-center gap-1 rounded-md border px-2 text-xs">
-                      <span className="min-w-0 truncate">
-                        Editing {revision.title}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label="Clear visualization edit"
-                        onClick={clearEditRevision}
-                        disabled={mutation.isPending}
-                      >
-                        <X />
-                      </Button>
-                    </div>
-                    {!revisionOnWorker && (
-                      <p
-                        role="status"
-                        className="pt-1 text-xs text-muted-foreground"
-                      >
-                        Open a task on the original worker to request this edit.
+                  {analysisOpen &&
+                    !route.attempt &&
+                    !revision &&
+                    !destination &&
+                    analysisDataset && (
+                      <p className="truncate px-3 pt-2 text-xs text-muted-foreground">
+                        Dataset: {analysisDataset.name}
                       </p>
                     )}
-                  </div>
-                )}
-                <div className="thread-message-field">
-                  {controlsAgent && latest && (
-                    <>
-                      <input
-                        ref={attachmentInput}
-                        hidden
-                        type="file"
-                        accept="image/png,image/jpeg"
-                        onChange={(event) => {
-                          const file = event.currentTarget.files?.[0];
-                          event.currentTarget.value = "";
-                          if (file) void attachImage(file);
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        className="thread-attach"
-                        size="icon"
-                        variant="ghost"
-                        aria-label="Attach screenshot"
-                        title={
-                          shots.length >= screenshotLimit
-                            ? "Screenshot limit reached"
-                            : "Attach screenshot"
-                        }
-                        disabled={
-                          running ||
-                          mutation.isPending ||
-                          readingImage ||
-                          shots.length >= screenshotLimit
-                        }
-                        onClick={() => attachmentInput.current?.click()}
-                      >
-                        <Paperclip />
-                      </Button>
-                    </>
-                  )}
-                  <Textarea
-                    ref={composer}
-                    id="work-followup"
-                    aria-invalid={messageTooLong || undefined}
-                    aria-describedby={
-                      messageTooLong ? "work-followup-error" : undefined
-                    }
-                    rows={1}
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    onKeyDown={(e) => composerKeyDown(e, canSend)}
-                    placeholder={
-                      running
-                        ? "Draft your next instruction…"
-                        : revision
-                          ? "Describe what to change…"
-                          : dataScience
-                            ? "Ask a question about your data or describe a chart…"
-                            : "Tell the agent what to do next…"
-                    }
-                    disabled={
-                      (!emptyThread && !item.latest_attempt_id) ||
-                      mutation.isPending
-                    }
-                  />
-                </div>
-                <div className="thread-composer-footer">
-                  <div className="thread-message-controls">
-                    <AgentSelection
-                      compact
-                      workspace={destination || item.workspace_id}
-                      provider={selection?.provider ?? item.provider ?? ""}
-                      model={selection?.model ?? item.model ?? ""}
-                      reasoning={
-                        selection
-                          ? selection.reasoning_effort || ""
-                          : item.reasoning_effort || ""
-                      }
-                      onReasoning={(effort, provider, model) =>
-                        setSelection({
-                          provider,
-                          model,
-                          reasoning_effort: effort,
-                        })
-                      }
-                      disabled={running || mutation.isPending}
-                    />
-                    <div className="conversation-compose-actions">
-                      {running ? (
+                  {revision && (
+                    <div className="px-3 pt-2">
+                      <div className="flex w-fit max-w-full items-center gap-1 rounded-md border px-2 text-xs">
+                        <span className="min-w-0 truncate">
+                          Editing {revision.title}
+                        </span>
                         <Button
                           type="button"
-                          variant="outline"
-                          size="default"
-                          aria-label="Stop task"
-                          disabled={
-                            mutation.isPending ||
-                            latest?.state === "cancel_requested"
-                          }
-                          onClick={() => mutation.mutate("cancel")}
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Clear visualization edit"
+                          onClick={clearEditRevision}
+                          disabled={mutation.isPending}
                         >
-                          <Square size={14} />
-                          {latest?.state === "cancel_requested"
-                            ? "Stopping…"
-                            : "Stop"}
+                          <X />
                         </Button>
-                      ) : (
-                        <Button
-                          disabled={!canSend}
-                          size="icon"
-                          aria-label="Send"
-                          title="Send"
+                      </div>
+                      {!revisionOnWorker && (
+                        <p
+                          role="status"
+                          className="pt-1 text-xs text-muted-foreground"
                         >
-                          {mutation.isPending ? (
-                            <Loader2 size={16} className="loading-spinner" />
-                          ) : (
-                            <ArrowUp size={16} />
-                          )}
-                        </Button>
+                          Open a task on the original worker to request this
+                          edit.
+                        </p>
                       )}
                     </div>
-                  </div>
-                </div>
-              </div>
+                  )}
+                </>
+              }
+              attachment={
+                controlsAgent &&
+                latest && (
+                  <>
+                    <input
+                      ref={attachmentInput}
+                      hidden
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = "";
+                        if (file) void attachImage(file);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      className="thread-attach"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Attach screenshot"
+                      title={
+                        shots.length >= screenshotLimit
+                          ? "Screenshot limit reached"
+                          : "Attach screenshot"
+                      }
+                      disabled={
+                        running ||
+                        mutation.isPending ||
+                        readingImage ||
+                        shots.length >= screenshotLimit
+                      }
+                      onClick={() => attachmentInput.current?.click()}
+                    >
+                      <Paperclip />
+                    </Button>
+                  </>
+                )
+              }
+              controls={
+                <AgentSelection
+                  compact
+                  workspace={destination || item.workspace_id}
+                  provider={selection?.provider ?? item.provider ?? ""}
+                  model={selection?.model ?? item.model ?? ""}
+                  reasoning={
+                    selection
+                      ? selection.reasoning_effort || ""
+                      : item.reasoning_effort || ""
+                  }
+                  onReasoning={(effort, provider, model) =>
+                    setSelection({
+                      provider,
+                      model,
+                      reasoning_effort: effort,
+                    })
+                  }
+                  disabled={running || mutation.isPending}
+                />
+              }
+              alternateAction={
+                running ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="default"
+                    aria-label="Stop task"
+                    disabled={
+                      mutation.isPending || latest?.state === "cancel_requested"
+                    }
+                    onClick={() => mutation.mutate("cancel")}
+                  >
+                    <Square size={14} />
+                    {latest?.state === "cancel_requested"
+                      ? "Stopping…"
+                      : "Stop"}
+                  </Button>
+                ) : undefined
+              }
+            >
               {running && (
                 <p className="thread-composer-hint">
                   Stop the run to send new instructions.
@@ -2011,7 +1875,7 @@ export function WorkConversation({
                   separate messages.
                 </p>
               )}
-            </Form>
+            </ThreadComposer>
           </div>
         </footer>
       </div>
@@ -2278,57 +2142,61 @@ function RunConversation({
             record.kind === "assistant.progress"
           )
             return (
-              <article
+              <ThreadMessage
                 key={record.id}
-                className={`conversation-message ${record.kind === "user.message" ? "is-user" : "is-agent"}`}
+                user={record.kind === "user.message"}
+                speaker={
+                  <>
+                    {record.kind === "user.message"
+                      ? "You"
+                      : label(record.source)}
+                    <time title={date(record.at)}>
+                      {new Date(record.at).toLocaleTimeString(undefined, {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </time>
+                  </>
+                }
+                footer={
+                  <>
+                    {!attempt.error_code &&
+                      !result.data?.content &&
+                      record.id === lastMessage?.id &&
+                      action}
+                    {record.truncated && (
+                      <p className="conversation-muted">
+                        This recorded message was shortened.
+                      </p>
+                    )}
+                  </>
+                }
               >
-                <div className="conversation-speaker">
-                  {record.kind === "user.message"
-                    ? "You"
-                    : label(record.source)}
-                  <time title={date(record.at)}>
-                    {new Date(record.at).toLocaleTimeString(undefined, {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </time>
-                </div>
-                <div className="conversation-message-body">
-                  {record.kind === "user.message" ? (
-                    <>
-                      {reviewMessageText(
-                        userMessage(record.content || "", attempt),
-                      )}
-                      {reviewImage && (
-                        <WorkspaceImage
-                          src={reviewImage}
-                          alt="Sent annotated preview"
-                          project={project}
-                          attempt={attempt}
-                          availableWhileRunning
-                        />
-                      )}
-                    </>
-                  ) : (
-                    <MessageContent
-                      content={record.content || ""}
-                      project={project}
-                      attempt={attempt}
-                      onAsk={onAsk}
-                      editVisualizations={editVisualizations}
-                    />
-                  )}
-                </div>
-                {!attempt.error_code &&
-                  !result.data?.content &&
-                  record.id === lastMessage?.id &&
-                  action}
-                {record.truncated && (
-                  <p className="conversation-muted">
-                    This recorded message was shortened.
-                  </p>
+                {record.kind === "user.message" ? (
+                  <>
+                    {reviewMessageText(
+                      userMessage(record.content || "", attempt),
+                    )}
+                    {reviewImage && (
+                      <WorkspaceImage
+                        src={reviewImage}
+                        alt="Sent annotated preview"
+                        project={project}
+                        attempt={attempt}
+                        availableWhileRunning
+                      />
+                    )}
+                  </>
+                ) : (
+                  <MessageContent
+                    content={record.content || ""}
+                    project={project}
+                    attempt={attempt}
+                    onAsk={onAsk}
+                    editVisualizations={editVisualizations}
+                  />
                 )}
-              </article>
+              </ThreadMessage>
             );
           if (record.kind === "tool.call" || record.kind === "tool.result")
             return (

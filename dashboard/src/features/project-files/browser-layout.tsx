@@ -1,4 +1,4 @@
-import { decodeFilePreview, previewExcerpt } from "@/shared/file-content";
+import { previewExcerpt } from "@/shared/file-content";
 import { ExplorerFrame } from "./explorer-frame";
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import {
@@ -484,12 +484,4 @@ export function formatBytes(bytes: number) {
     : `${(bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KB`;
 }
 
-export async function readFilePreview(url: string, signal: AbortSignal) {
-  const response = await fetch(url, { signal, cache: "no-store" });
-  if (response.status === 409)
-    throw new Error("The branch moved. Browse the branch again to continue.");
-  if (response.status === 413)
-    throw new Error("Repository files up to 16 MiB can be opened here.");
-  if (!response.ok) throw new Error("The file could not be opened.");
-  return decodeFilePreview(new Uint8Array(await response.arrayBuffer()));
-}
+export { readFilePreview } from "@/shared/file-content";

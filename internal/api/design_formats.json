@@ -1,0 +1,215 @@
+[
+  {
+    "id": "flowchart",
+    "label": "Flowchart",
+    "aliases": ["flow chart"],
+    "headers": ["flowchart", "graph", "flowchart-elk"],
+    "lines": [
+      "flowchart LR",
+      "  idea[\"Idea\"] --> review[\"Team review\"]"
+    ]
+  },
+  {
+    "id": "C4",
+    "label": "C4 component",
+    "aliases": ["c4 model", "c4 diagram"],
+    "headers": ["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"],
+    "lines": [
+      "C4Component",
+      "  title Components of the review API",
+      "  Person(reviewer, \"Reviewer\", \"Reviews proposed designs\")",
+      "  ContainerDb(records, \"Design records\", \"PostgreSQL\", \"Stores decisions\")",
+      "  Container_Boundary(api, \"Review API\") {",
+      "    Component(decisions, \"Decision handler\", \"HTTP\", \"Accepts review decisions\")",
+      "  }",
+      "  Rel(reviewer, decisions, \"Submits a decision\", \"HTTPS\")",
+      "  Rel(decisions, records, \"Saves the decision\", \"SQL\")"
+    ]
+  },
+  {
+    "id": "block",
+    "label": "Block",
+    "aliases": ["block diagram"],
+    "headers": ["block", "block-beta"],
+    "lines": [
+      "block",
+      "  columns 2",
+      "  draft[\"Draft\"] review[\"Review\"]",
+      "  draft --> review"
+    ]
+  },
+  {
+    "id": "erDiagram",
+    "label": "Entity relationship",
+    "aliases": ["entity relations", "entity relationships", "entity relation diagram", "entity relationship diagram", "entity-relationship diagram", "ERD", "ER diagram", "enterity releations"],
+    "headers": ["erDiagram"],
+    "lines": [
+      "erDiagram",
+      "  PROJECT ||--o{ DESIGN : contains",
+      "  PROJECT {",
+      "    string id PK",
+      "  }",
+      "  DESIGN {",
+      "    string id PK",
+      "    string project_id FK",
+      "  }"
+    ],
+    "guidance": "Declare entity attributes as type then name. Show cardinality and a verb on each relationship."
+  },
+  {
+    "id": "eventmodeling",
+    "label": "Event modeling",
+    "aliases": ["event modelling", "event model"],
+    "headers": ["eventmodeling"],
+    "lines": [
+      "eventmodeling",
+      "timeframe 01 ui ReviewForm",
+      "timeframe 02 command SubmitReview",
+      "timeframe 03 event ReviewSubmitted"
+    ],
+    "guidance": "Use one timeframe per numbered step. Use ui, command, event or processor followed by an identifier."
+  },
+  {
+    "id": "packet",
+    "label": "Packet",
+    "aliases": ["packet diagram", "packet layout"],
+    "headers": ["packet", "packet-beta"],
+    "lines": [
+      "packet",
+      "0-3: \"Version\"",
+      "4-7: \"Flags\"",
+      "8-15: \"Length\""
+    ],
+    "guidance": "Use the specified bit positions and widths. Each field has an inclusive range followed by a quoted label."
+  },
+  {
+    "id": "requirementDiagram",
+    "label": "Requirement",
+    "aliases": ["requirements diagram", "requirement diagram", "requirements"],
+    "headers": ["requirementDiagram"],
+    "lines": [
+      "requirementDiagram",
+      "  requirement review_required {",
+      "    id: R1",
+      "    text: \"A reviewer must approve the design.\"",
+      "    risk: medium",
+      "    verifymethod: test",
+      "  }",
+      "  element review_service {",
+      "    type: \"service\"",
+      "  }",
+      "  review_service - satisfies -> review_required"
+    ],
+    "guidance": "Quote element type and requirement text strings. In particular, use type: \"test\" for a test element. Leave the verifymethod enum unquoted."
+  },
+  {
+    "id": "sequenceDiagram",
+    "label": "Sequence",
+    "aliases": ["sequence diagram", "sequence chart"],
+    "headers": ["sequenceDiagram"],
+    "lines": [
+      "sequenceDiagram",
+      "  participant Team",
+      "  participant Agent",
+      "  Team->>Agent: Propose an idea",
+      "  Agent-->>Team: Suggest a design"
+    ]
+  },
+  {
+    "id": "stateDiagram-v2",
+    "label": "State",
+    "aliases": ["state diagram", "state machine diagram", "state machine", "stateDiagram"],
+    "headers": ["stateDiagram-v2"],
+    "lines": [
+      "stateDiagram-v2",
+      "  [*] --> Draft",
+      "  Draft --> Approved: approve",
+      "  Draft --> Draft: revise",
+      "  Approved --> [*]"
+    ]
+  },
+  {
+    "id": "timeline",
+    "label": "Timeline",
+    "aliases": [],
+    "headers": ["timeline"],
+    "lines": [
+      "timeline",
+      "  title Design review",
+      "  Draft : Record the proposal",
+      "  Review : Discuss alternatives",
+      "  Decision : Publish the design"
+    ]
+  },
+  {
+    "id": "agentflow-beta",
+    "label": "Agentflow",
+    "aliases": ["agentflow", "agent flow"],
+    "headers": ["agentflow-beta"],
+    "lines": [
+      "agentflow-beta TB",
+      "  flow review[\"Design review\"]",
+      "    receive[\"Receive draft\"]@{ shape: input }",
+      "    check[\"Review draft\"]@{ shape: task }",
+      "    receive --> check",
+      "  end"
+    ],
+    "guidance": "Put steps in a flow id[\"Label\"] ... end block. Declare shapes with @{ shape: task } or @{ shape: input }."
+  },
+  {
+    "id": "architecture-beta",
+    "label": "Architecture",
+    "aliases": ["architecture diagram", "architecture view", "mermaid architecture"],
+    "headers": ["architecture-beta"],
+    "lines": [
+      "architecture-beta",
+      "  group app(cloud)[Review service]",
+      "  service api(server)[API] in app",
+      "  service db(database)[Records] in app",
+      "  api:R --> L:db"
+    ],
+    "guidance": "Use simple labels in brackets with built-in icons such as server, database or cloud. Each connection has a port on both ends, for example api:R --> L:db."
+  },
+  {
+    "id": "railroad-beta",
+    "label": "Railroad",
+    "aliases": ["railroad", "railroad diagram", "syntax diagram"],
+    "headers": ["railroad-beta", "railroad-ebnf-beta", "railroad-abnf-beta", "railroad-peg-beta"],
+    "lines": [
+      "railroad-beta",
+      "title \"Review command\"",
+      "command = sequence(terminal(\"review\"), choice(terminal(\"approve\"), terminal(\"revise\")));"
+    ],
+    "guidance": "Use railroad-beta with terminal(), sequence(), choice() and semicolons. For an explicitly named EBNF, ABNF or PEG dialect, use the matching railroad directive and grammar syntax."
+  },
+  {
+    "id": "swimlane-beta",
+    "label": "Swimlane",
+    "aliases": ["swimlane", "swim lane", "swimlane diagram"],
+    "headers": ["swimlane-beta"],
+    "lines": [
+      "swimlane-beta LR",
+      "  subgraph Author",
+      "    draft[Draft proposal]",
+      "  end",
+      "  subgraph Reviewer",
+      "    review[Review proposal]",
+      "  end",
+      "  draft --> review"
+    ],
+    "guidance": "Create one subgraph per participant, close each with end, then connect the step IDs across lanes."
+  },
+  {
+    "id": "xychart-beta",
+    "label": "XY chart",
+    "aliases": ["xychart", "xy chart"],
+    "headers": ["xychart-beta", "xychart"],
+    "lines": [
+      "xychart-beta",
+      "  title \"Example measurements\"",
+      "  x-axis [A, B, C]",
+      "  y-axis \"Value\" 0 --> 10",
+      "  bar [3, 7, 5]"
+    ]
+  }
+]

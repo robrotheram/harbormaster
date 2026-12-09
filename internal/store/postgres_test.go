@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -55,9 +56,10 @@ func TestPostgresMetadataContract(t *testing.T) {
 		}
 	}()
 	var count, version int
-	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != 8 || version != 8 {
-		t.Fatal("expected PostgreSQL schema version 8", count, version, err)
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != 21 || version != 21 {
+		t.Fatal("expected PostgreSQL schema version 21", count, version, err)
 	}
+	t.Run("design thread forks", func(t *testing.T) { testDesignThreads(t, s) })
 	t.Run("task observations", func(t *testing.T) { testObservedTasks(t, s) })
 
 	now := time.Now().UTC()
@@ -65,6 +67,175 @@ func TestPostgresMetadataContract(t *testing.T) {
 	if err = s.CreateProject(ctx, project, "create-project"); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("shared design revision", func(t *testing.T) {
+		if changed, err := s.SaveDesignRoom(ctx, project.ID, 0, []byte("[]")); err != nil || !changed {
+			t.Fatal(changed, err)
+		}
+		if changed, err := s.SaveDesignRoom(ctx, project.ID, 0, []byte("[]")); err != nil || changed {
+			t.Fatal(changed, err)
+		}
+		if err := s.RecordDesignHandoff(ctx, project.ID, 1, "work_design", "user_alice"); err != nil {
+			t.Fatal(err)
+		}
+		if revision, err := s.SaveDesignReport(ctx, project.ID, 0, "# Plan"); err != nil || revision != 2 {
+			t.Fatal(revision, err)
+		}
+		if _, err := s.SaveDesignReport(ctx, project.ID, 0, "stale"); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal(err)
+		}
+		room, err := s.DesignRoom(ctx, project.ID, -1)
+		if err != nil || room.Revision != 2 || room.Report != "# Plan" || room.WorkID != "work_design" {
+			t.Fatal(room, err)
+		}
+		// Keep sketch edits made during inference, but reject a competing reply.
+		reply := shared.DesignReply{Proposal: "Use a queue.", Brief: "Queue visit reports.", Diagram: &shared.DesignDiagram{
+			Title: "Report queue", Nodes: []shared.DesignNode{{ID: "queue", Kind: "store", Label: "Visit reports"}},
+		}}
+		turn, err := s.SaveDesignTurn(ctx, project.ID, 1, "alice", "How do reports sync?", reply, true)
+		if err != nil || turn.Revision != 3 || turn.BaseRevision != 1 {
+			t.Fatal(turn, err)
+		}
+		if _, err = s.SaveDesignTurn(ctx, project.ID, 1, "bob", "Competing turn", reply, true); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("stale reply", err)
+		}
+		room, err = s.DesignRoom(ctx, project.ID, -1)
+		if err != nil || room.Revision != 3 || room.Report != "# Plan" || len(room.Turns) != 1 || room.Brief != reply.Brief || room.Turns[0].Board.Status != "applied" {
+			t.Fatal(room, err)
+		}
+		if room.Architecture != nil || !slices.Equal(room.Turns[0].Board.Elements, []string{"queue"}) {
+			t.Fatal(room)
+		}
+		if _, err = s.ApplyDesignDiagram(ctx, project.ID, 3, nil); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("duplicate edit", err)
+		}
+		label := shared.BoardLabelPoint{BoardPoint: shared.BoardPoint{X: .8, Y: .3, Paper: true}, FromCorner: true}
+		note := shared.BoardNote{LabelPoint: &label, ID: "note_review", Text: "Keep this queue", Author: "alice", Point: shared.BoardPoint{X: .2, Y: .7, Anchor: "queue"}}
+		if ok, err := s.SaveDesignNote(ctx, project.ID, note.Author, shared.BoardNoteEdit{ID: note.ID, Point: &note.Point, LabelPoint: &label, Text: &note.Text}); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		notes, err := s.DesignNotes(ctx, project.ID)
+		if err != nil || len(notes) != 1 || notes[0].Version != 1 || notes[0].Color != defaultNoteColor || notes[0].Point != note.Point || notes[0].LabelPoint == nil || *notes[0].LabelPoint != label {
+			t.Fatal(notes, err)
+		}
+		color := "#63abde"
+		tip := shared.BoardPoint{X: .4, Y: .5, Anchor: "worker"}
+		if ok, err := s.SaveDesignNote(ctx, project.ID, "bob", shared.BoardNoteEdit{ID: note.ID, Version: 1, Point: &tip, Color: &color}); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		notes, err = s.DesignNotes(ctx, project.ID)
+		if err != nil || len(notes) != 1 || notes[0].Version != 2 || notes[0].Color != color || notes[0].Point != tip || notes[0].LabelPoint == nil || *notes[0].LabelPoint != label || notes[0].Text != note.Text {
+			t.Fatal(notes, err)
+		}
+		source := "sequenceDiagram\nTeam->>Worker: Discuss the queue"
+		sourceReply := shared.DesignReply{Proposal: "Sketched the discussion.", Brief: reply.Brief, Source: &source}
+		if _, err = s.SaveDesignTurn(ctx, project.ID, 3, "alice", "Show the interaction", sourceReply, true); err != nil {
+			t.Fatal(err)
+		}
+		comment, err := s.PostDesignComment(ctx, project.ID, "bob", "Use this design.", "")
+		if err != nil || comment.Revision != 5 {
+			t.Fatal(comment, err)
+		}
+		if _, err = s.SaveDesignTurn(ctx, project.ID, 4, "alice", "Stale change", sourceReply, true); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("stale source reply", err)
+		}
+		room, err = s.DesignRoom(ctx, project.ID, -1)
+		if err != nil || room.Revision != comment.Revision || MermaidSource(room.Elements) != source || room.Report != "# Plan" || len(room.Turns) != 3 || room.Turns[2].Question != comment.Question {
+			t.Fatal(room, err)
+		}
+		if _, err = s.SaveDesignTickets(ctx, project.ID, room.Revision, "alice", "Suggest tasks", []DesignTicket{{Title: "Persist an event", Description: "Restore the event after a restart."}}, ""); err != nil {
+			t.Fatal(err)
+		}
+		tickets, err := s.DesignTickets(ctx, project.ID)
+		if err != nil || len(tickets) != 1 {
+			t.Fatal(tickets, err)
+		}
+		review := DesignTicket{ID: "suggest_review", Author: "alice", Title: "Recover the checkpoint", Description: "Verify recovery", Section: "Recovery"}
+		if err := s.SaveDesignProposal(ctx, project.ID, review); err != nil {
+			t.Fatal(err)
+		}
+		c := DesignTicketComment{ID: "comment_one", Author: "bob", Text: "Time a restore"}
+		if err := s.CommentDesignTicket(ctx, project.ID, review.ID, c, ""); err != nil {
+			t.Fatal(err)
+		}
+		discussion, err := s.DesignDiscussion(ctx, project.ID, room.Revision+10)
+		if err != nil || len(discussion) != 5 || len(discussion[3].SuggestedTasks) != 1 || discussion[3].SuggestedTasks[0] != tickets[0].ID || discussion[4].ReplyToTask == nil || discussion[4].ReplyToTask.ID != review.ID || discussion[4].Question != c.Text {
+			t.Fatal(discussion, err)
+		}
+		if _, err = s.SaveDesignTurn(ctx, project.ID, discussion[4].Revision-1, "alice", "Continue", shared.DesignReply{Proposal: "Stale reply"}, false); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("accepted a reply based on history before the task comment", err)
+		}
+		review.Version = 1
+		review.Description = "Time the restore after restarting"
+		if err := s.SaveDesignProposal(ctx, project.ID, review); err != nil {
+			t.Fatal(err)
+		}
+		reviewed, err := s.DesignTickets(ctx, project.ID)
+		if err != nil || len(reviewed) != 2 || len(reviewed[1].Comments) != 1 || reviewed[1].Comments[0] != c || reviewed[1].Version != 2 {
+			t.Fatal(reviewed, err)
+		}
+		type promotion struct {
+			id  string
+			err error
+		}
+		results := make(chan promotion, 2)
+		for _, actor := range []string{"alice", "bob"} {
+			go func() {
+				id, err := s.CreateDesignTicket(ctx, project.ID, tickets[0].ID, actor, now, nil)
+				results <- promotion{id, err}
+			}()
+		}
+		first, second := <-results, <-results
+		if first.err != nil || second.err != nil || first.id == "" || first.id != second.id {
+			t.Fatal("concurrent ticket creation", first, second)
+		}
+		if _, err := s.SaveDesignTickets(ctx, project.ID, room.Revision, "alice", "Suggest tasks", nil, ""); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("accepted stale suggestions", err)
+		}
+	})
+
+	t.Run("named design diagram", func(t *testing.T) {
+		room, err := s.DesignRoom(ctx, project.ID, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := s.SaveDesignView(ctx, project.ID, room.Revision, "", "Failure recovery", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const source = "stateDiagram-v2\n  Retry --> Ready"
+		if _, err = s.SaveDesignView(ctx, project.ID, room.Revision+1, id, "", source); err != nil {
+			t.Fatal(err)
+		}
+		note := shared.BoardNoteEdit{DiagramID: id, ID: "note_recovery", Point: &shared.BoardPoint{X: 0.5, Y: 0.5}}
+		text := "Test recovery"
+		note.Text = &text
+		if ok, err := s.SaveDesignNote(ctx, project.ID, "alice", note); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		after, err := s.DesignRoom(ctx, project.ID, -1)
+		if err != nil || len(after.Diagrams) != 1 || after.Diagrams[0].Source != source || string(room.Elements) != string(after.Elements) {
+			t.Fatal(after, err)
+		}
+		if err := s.DeleteDesignView(ctx, project.ID, room.Revision, id); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("stale delete", err)
+		}
+		if err := s.DeleteDesignView(ctx, project.ID, after.Revision, id); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.SaveDesignNote(ctx, project.ID, "alice", note); err != nil || ok {
+			t.Fatal("created note for deleted diagram", ok, err)
+		}
+		notes, err := s.DesignNotes(ctx, project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range notes {
+			if n.DiagramID == id {
+				t.Fatal("orphaned note", n.ID)
+			}
+		}
+	})
+
 	w := shared.Workspace{ID: "ws_test", ProjectID: project.ID, HomeID: "home_test", AgentKind: "codex", State: "STOPPED", CreatedAt: now, UpdatedAt: now}
 	if err = s.Create(ctx, w, "create-workspace"); err != nil {
 		t.Fatal(err)

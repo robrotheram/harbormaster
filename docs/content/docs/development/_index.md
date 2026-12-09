@@ -64,7 +64,7 @@ Format changed Go files with `gofmt`. For frontend changes, use `npm --prefix da
 
 ### Run browser tests
 
-Run `npm --prefix dashboard run test:browser:install` to install Chromium. Run `make browser-check` from the repository root. See [browser suites](frontend.md#browser-suites) for system dependencies, individual specs, and the dashboard connection-page suite.
+Run `npm --prefix dashboard run test:browser:install` to install Chromium and Firefox. Run `make browser-check` from the repository root. See [browser suites](frontend.md#browser-suites) for system dependencies, individual specs, and the dashboard connection-page suite.
 
 ### Check PostgreSQL and the running platform
 

@@ -585,7 +585,11 @@ func (k *Kubernetes) UploadDataset(ctx context.Context, id, path string, body io
 }
 
 func (k *Kubernetes) Agent(ctx context.Context, id, method, path string, b []byte) (int, []byte, error) {
-	return k.agentForWorkspace(ctx, id, method, path, bytes.NewReader(b), k.agentHTTP)
+	client := *k.agentHTTP
+	if path == "/v1/design-question" {
+		client.Timeout = shared.DesignAnswerTimeout + 3*time.Second
+	}
+	return k.agentForWorkspace(ctx, id, method, path, bytes.NewReader(b), &client)
 }
 
 func (k *Kubernetes) agentForWorkspace(ctx context.Context, id, method, path string, body io.Reader, client *http.Client) (int, []byte, error) {

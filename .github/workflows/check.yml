@@ -99,7 +99,7 @@ jobs:
         run: make go-vuln-check
       - name: Install browser
         working-directory: dashboard
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox
       - name: Browser interactions
         run: make browser-check
       - name: Validate development deployment

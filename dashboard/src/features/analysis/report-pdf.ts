@@ -86,7 +86,10 @@ function figure(element: HTMLElement): Content[] {
   const img = element.querySelector("img");
   const source = img?.getAttribute("src") ?? "";
   const size = {
-    fit: [487, 310] as [number, number],
+    fit: [487, img?.hasAttribute("data-rasterize") ? 620 : 310] as [
+      number,
+      number,
+    ],
     alignment: "center" as const,
   };
   const image: Content | undefined = source.startsWith(svgPrefix)
@@ -225,6 +228,26 @@ export async function downloadReportPDF(
   article: HTMLElement,
   filename: string,
 ) {
+  const snapshot = article.cloneNode(true) as HTMLElement;
+  // These SVGs rely on browser CSS layout and variables. Preserve their appearance in PDF.
+  for (const image of snapshot.querySelectorAll<HTMLImageElement>(
+    "img[data-rasterize]",
+  )) {
+    await image.decode();
+    const scale = Math.min(
+      3,
+      2000 / Math.max(image.naturalWidth, image.naturalHeight),
+    );
+    const canvas = window.document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare a diagram for the PDF.");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.src = canvas.toDataURL("image/png");
+  }
   const heading: Style = { bold: true, color: "#172635" };
   const document: TDocumentDefinitions = {
     info: { title },
@@ -253,7 +276,7 @@ export async function downloadReportPDF(
       !!node.headlineLevel &&
       !container.getFollowingNodesOnPage().length &&
       !!container.getNodesOnNextPage().length,
-    content: blocks(article),
+    content: blocks(snapshot),
   };
   await pdfMake.createPdf(document).download(filename);
 }

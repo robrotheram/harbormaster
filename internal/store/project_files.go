@@ -171,3 +171,14 @@ func (s *Store) SaveProjectFile(ctx context.Context, project, actor, key, finger
 	}
 	return tx.Commit()
 }
+
+// Remove the current file entry. Immutable versions can still be read by version ID.
+func (s *Store) DeleteProjectFile(ctx context.Context, project, path, version string) error {
+	parent, name := splitProjectFile(path)
+	var removed string
+	err := s.DB.QueryRowContext(ctx, `DELETE FROM project_file_entries WHERE project_id=$1 AND parent=$2 AND name=$3 AND kind='file' AND version=$4 RETURNING version`, project, parent, name, version).Scan(&removed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrProjectFileConflict
+	}
+	return err
+}

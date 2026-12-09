@@ -4,10 +4,13 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"time"
 )
 
 var proxyTransport = &http.Transport{Proxy: nil, ResponseHeaderTimeout: 30 * time.Second, IdleConnTimeout: 30 * time.Second}
+
+var designProxyTransport = &http.Transport{Proxy: nil, ResponseHeaderTimeout: DesignAnswerTimeout + 8*time.Second, IdleConnTimeout: 30 * time.Second}
 
 // Set by the loopback desktop ingress from native client Authorization only.
 // Management hops use their own credentials; the workspace restores this one.
@@ -33,7 +36,11 @@ func proxyAuthorization(w http.ResponseWriter, r *http.Request, origin, path, au
 		Error(w, 503, "CONSOLE_UNAVAILABLE")
 		return
 	}
-	proxy := &httputil.ReverseProxy{FlushInterval: -1, Transport: proxyTransport, Rewrite: func(p *httputil.ProxyRequest) {
+	transport := proxyTransport
+	if r.Method == http.MethodPost && strings.HasPrefix(path, "/v1/projects/") && (strings.HasSuffix(path, "/design-room/ask") || strings.HasSuffix(path, "/design-room/suggest-tickets") || strings.HasSuffix(path, "/design-room/draft-document")) {
+		transport = designProxyTransport
+	}
+	proxy := &httputil.ReverseProxy{FlushInterval: -1, Transport: transport, Rewrite: func(p *httputil.ProxyRequest) {
 		p.Out.URL.Scheme = target.Scheme
 		p.Out.URL.Host = target.Host
 		p.Out.URL.Path = path

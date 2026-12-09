@@ -21,6 +21,7 @@ import (
 func (s *Server) registerProjectFiles(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/projects/{id}/files", s.listProjectFiles)
 	mux.HandleFunc("POST /v1/projects/{id}/files", s.saveProjectFile)
+	mux.HandleFunc("POST /v1/projects/{id}/files/delete", s.deleteProjectFile)
 	mux.HandleFunc("GET /v1/projects/{id}/file-versions/{version}/content", s.projectFileContent)
 }
 
@@ -85,6 +86,28 @@ func (s *Server) listProjectFiles(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	shared.JSON(w, 200, map[string]any{"items": files, "next": next})
+}
+
+func (s *Server) deleteProjectFile(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.projectFileActor(w, r); !ok {
+		return
+	}
+	var in struct {
+		Path string `json:"path"`
+		Base string `json:"base_version"`
+	}
+	if !decodeRouteBody(w, r, &in) {
+		return
+	}
+	if !validProjectFilePath(in.Path) || !shared.ValidID(in.Base) {
+		shared.Error(w, 400, "INVALID_PROJECT_FILE")
+		return
+	}
+	if err := s.Store.DeleteProjectFile(r.Context(), r.PathValue("id"), in.Path, in.Base); err != nil {
+		projectFileError(w, err)
+		return
+	}
+	shared.JSON(w, 200, map[string]bool{"deleted": true})
 }
 
 func (s *Server) saveProjectFile(w http.ResponseWriter, r *http.Request) {

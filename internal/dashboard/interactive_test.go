@@ -134,3 +134,30 @@ func TestForgePaginationQueryIsScoped(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+func TestBoardPresenceQueryReachesLiveRoute(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/projects/default/design-room/live" || r.URL.RawQuery != "presence=1" {
+			t.Errorf("unexpected upstream route %s", r.URL.RequestURI())
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, status := range map[string]int{
+		"/ui-api/projects/default/design-room/live?presence=1":            http.StatusNoContent,
+		"/ui-api/projects/default/design-room?presence=1":                 http.StatusBadRequest,
+		"/ui-api/projects/default/design-room/live?presence=1&presence=2": http.StatusBadRequest,
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Host = "127.0.0.1:8080"
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Errorf("%s: got %d, want %d", path, w.Code, status)
+		}
+	}
+}

@@ -1,6 +1,6 @@
 import { OpenFilesProvider } from "./file-tabs";
 import { ExplorerSources } from "./explorer-frame";
-import { UploadFilesDialog, encodeFile, type SavedEntry } from "./upload-files";
+import { UploadFilesDialog } from "./upload-files";
 import { useMemo, useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
@@ -20,7 +20,7 @@ import { useCheckouts } from "./checkout-browser";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { ErrorNotice, useRequestKey } from "@/shared/components";
 import { request } from "@/shared/http";
-import { privateContentOptions } from "@/shared/private-content";
+import { projectFileTreeOptions, encodeFile, type SavedEntry } from "./api";
 import { ProjectUploads, uploadKey } from "./project-uploads";
 import {
   ProjectRepositorySettings,
@@ -29,7 +29,6 @@ import {
 } from "./git-browser";
 
 type Entry = SavedEntry;
-type Page = { items: Entry[]; next: string };
 type VersionTarget = { trigger: HTMLButtonElement; entry: Entry };
 
 export function ProjectFiles({
@@ -70,24 +69,7 @@ export function ProjectFiles({
     : `local/${sharedOnly ? "" : source.name}`;
   const nested = !sharedOnly && sources.length > 1;
   const prefix = nested ? source.name + "/" : "";
-  const uploaded = useQuery({
-    ...privateContentOptions,
-    queryKey: ["project", project, "files", "tree"],
-    queryFn: async ({ signal }) => {
-      const entries: Entry[] = [];
-      let after = "";
-      do {
-        const page = await request<Page>(
-          `/projects/${encodeURIComponent(project)}/files?${new URLSearchParams({ view: "tree", after })}`,
-          undefined,
-          signal,
-        );
-        entries.push(...page.items);
-        after = page.next;
-      } while (after);
-      return entries;
-    },
-  });
+  const uploaded = useQuery(projectFileTreeOptions(project));
   const [revealed, setRevealed] = useState<Entry>();
   const items = useMemo(() => {
     return (uploaded.data ?? []).flatMap((entry) => {

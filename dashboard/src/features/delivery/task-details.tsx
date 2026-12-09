@@ -424,6 +424,33 @@ export function TaskDetails({
               </p>
             )}
           </section>
+          {card.design_ticket_id && (
+            <section>
+              <h3>Design source</h3>
+              <Link
+                className="task-inline-action"
+                to="/projects/$projectId/$section"
+                params={{ projectId: card.project_id, section: "design" }}
+                search={{ view: "report" }}
+              >
+                Open design plan
+              </Link>
+              {!card.design_thread_deleted && (
+                <Link
+                  className="task-inline-action"
+                  to="/projects/$projectId/$section"
+                  params={{ projectId: card.project_id, section: "design" }}
+                  search={{
+                    view: "conversation",
+                    proposal: card.design_ticket_id,
+                    thread: card.design_thread_id,
+                  }}
+                >
+                  View in conversation
+                </Link>
+              )}
+            </section>
+          )}
           <TaskRunDetails card={card} memberLabel={memberLabel} />
           {card.source && (
             <section className="task-repository">

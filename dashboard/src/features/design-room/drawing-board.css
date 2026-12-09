@@ -1,0 +1,867 @@
+.pele-board {
+  container-type: inline-size;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  --note-paper: #fff1ac;
+  --note-fold: #ecd47e;
+  --note-ink: #342d23;
+  --note-rule: #8d733b;
+  --note-arrow: #77511d;
+  --pele-bg: var(--background);
+  --pele-surface: var(--muted);
+  --pele-fg: var(--foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: var(--muted-foreground);
+  --pele-border: var(--muted-foreground);
+  --pele-accent: var(--primary);
+  --pele-font: inherit;
+}
+.dark .pele-board {
+  --note-paper: #393222;
+  --note-fold: #5a492b;
+  --note-ink: #f8ebbd;
+  --note-rule: #bba367;
+  --note-arrow: #ecd189;
+}
+.board-bar,
+.board-source {
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.board-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.board-paper {
+  min-height: clamp(18rem, 53vh, 44rem);
+  display: grid;
+  align-items: center;
+  background-image: radial-gradient(var(--border) 0.8px, transparent 0.8px);
+  background-size: 16px 16px;
+  padding: 1rem;
+}
+.board-svg {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.board-svg [role="button"] {
+  cursor: pointer;
+}
+.board-svg .board-selected {
+  filter: drop-shadow(0 0 3px var(--primary));
+}
+.board-start {
+  text-align: center;
+  padding: 2rem 0.5rem;
+}
+.board-start h2 {
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+.board-start p {
+  color: var(--muted-foreground);
+  margin: 0.5rem auto 1rem;
+}
+.board-source {
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 0.6rem;
+}
+.board-source textarea,
+.board-source pre {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+.board-source textarea {
+  min-height: 9rem;
+}
+.board-source pre {
+  overflow: auto;
+  max-height: 14rem;
+  padding: 0.5rem;
+}
+
+.board-svg [role="button"]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.annotation-tools {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.28rem 0.75rem;
+}
+.annotation-tools [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.annotation-tools button svg {
+  width: 1rem;
+  height: 1rem;
+}
+.note-color-control {
+  display: block;
+  width: 1.75rem;
+  height: 1.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  cursor: pointer;
+}
+.note-color-control [data-part="swatch"] {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.note-color-control:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.note-picker-positioner {
+  z-index: 70;
+}
+.note-picker-popover {
+  width: min(16rem, calc(100vw - 1rem));
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  color: var(--popover-foreground);
+  background: var(--popover);
+  box-shadow: 0 0.5rem 1.75rem #0003;
+}
+.note-picker-thumb {
+  width: 0.95rem;
+  height: 0.95rem;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #0009;
+}
+.note-picker-popover :is(button, [role="slider"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.note-picker-channel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.note-picker-slider {
+  height: 0.85rem;
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+.note-picker-slider [data-part="channel-slider-track"] {
+  height: 100%;
+  border-radius: inherit;
+}
+.note-picker-slider .note-picker-thumb {
+  transform: translate(-50%, -50%);
+}
+.note-picker-presets {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.35rem;
+  border-top: 1px solid var(--border);
+  margin-top: 0.8rem;
+  padding-top: 0.7rem;
+}
+.note-picker-presets button {
+  width: 1.65rem;
+  height: 1.65rem;
+  display: grid;
+  place-items: center;
+  color: #24211d;
+  background: var(--color);
+  border-radius: 0.3rem;
+  cursor: pointer;
+}
+.board-view-actions {
+  margin-inline-start: auto;
+}
+.board-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.board-workspace[data-sidebar="true"] {
+  grid-template-columns: minmax(0, 1fr) clamp(11rem, 22%, 15rem);
+}
+.board-note-sidebar {
+  contain: size;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-inline-start: 1px solid var(--border);
+  background: var(--background);
+}
+.board-note-sidebar h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.8rem 0.85rem 0.55rem;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.board-note-sidebar h3 span,
+.board-note-sidebar small,
+.board-note-sidebar p {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.board-note-sidebar p {
+  padding: 0.2rem 0.85rem 0.8rem;
+}
+.board-note-sidebar ul {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0 0.35rem 0.35rem;
+}
+.board-note-sidebar li + li {
+  border-top: 1px solid var(--border);
+}
+.board-note-sidebar button {
+  display: grid;
+  grid-template-columns: 0.65rem minmax(0, 1fr);
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.65rem 0.5rem;
+  text-align: start;
+  border-radius: 0.25rem;
+}
+.board-note-sidebar button:is(:hover, [aria-current="true"]) {
+  background: var(--muted);
+}
+.board-note-sidebar button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.note-list-dot {
+  margin-top: 0.33rem;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 25%, transparent);
+}
+.note-list-copy {
+  display: grid;
+  gap: 0.2rem;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.note-list-copy > span {
+  white-space: pre-wrap;
+}
+@container (max-width: 42rem) {
+  .board-workspace[data-sidebar="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-note-sidebar {
+    contain: none;
+    border-inline-start: 0;
+    border-top: 1px solid var(--border);
+  }
+  .board-note-sidebar ul {
+    flex: auto;
+    max-height: 13rem;
+  }
+}
+@container (max-width: 32rem) {
+  .annotation-tool-name {
+    display: none;
+  }
+  .annotation-tools {
+    gap: 0.45rem;
+  }
+}
+@container (max-width: 23rem) {
+  .board-source-label {
+    display: none;
+  }
+}
+.note-tinted {
+  --note-paper: color-mix(in srgb, var(--note-color) 38%, white);
+  --note-ink: color-mix(in srgb, var(--note-color) 12%, #181818);
+  --note-fold: color-mix(in srgb, var(--note-color) 63%, white);
+  --note-rule: color-mix(in srgb, var(--note-color) 52%, #333);
+  --note-arrow: color-mix(in srgb, var(--note-color) 55%, #242424);
+}
+.dark .note-tinted {
+  --note-paper: color-mix(in srgb, var(--note-color) 22%, #151515);
+  --note-ink: color-mix(in srgb, var(--note-color) 15%, white);
+  --note-fold: color-mix(in srgb, var(--note-color) 36%, #242424);
+  --note-rule: color-mix(in srgb, var(--note-color) 59%, #ccc);
+  --note-arrow: color-mix(in srgb, var(--note-color) 60%, white);
+}
+.board-paper {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+}
+.board-paper[data-tool="Laser"],
+.board-paper[data-tool="Note"],
+.board-paper:not([data-tool="Select"]) .board-svg [role="button"] {
+  cursor: crosshair;
+}
+.board-paper:not([data-tool="Select"]) {
+  touch-action: none;
+}
+.annotation-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  /* A growing textarea must not scroll the board's coordinate system. */
+  overflow: clip;
+}
+.sketch-arrow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--note-arrow);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.note-arrow-handle {
+  position: absolute;
+  z-index: 3;
+  translate: -50% -50%;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.note-arrow-handle::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--note-arrow);
+  border-radius: 50%;
+  background: transparent;
+}
+.note-arrow-handle:is(:hover, :focus-visible, :active)::before {
+  background: var(--note-paper);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--note-arrow) 30%, transparent);
+}
+.note-arrow-handle:active {
+  cursor: grabbing;
+}
+.note-arrow-handle:disabled {
+  pointer-events: none;
+  visibility: hidden;
+}
+.sketch-note {
+  position: absolute;
+  z-index: 1;
+  width: max-content;
+  min-width: min(4.5rem, 48%);
+  max-width: min(13rem, 48%);
+  color: var(--note-ink);
+  font:
+    400 1.1rem/1.25 Kalam,
+    cursive;
+}
+.sketch-note[data-editing="true"] {
+  z-index: 2;
+}
+.annotation-sticky,
+.annotation-editor {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0.62rem 1.8rem 0.65rem 0.8rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  pointer-events: auto;
+}
+.annotation-sticky {
+  position: relative;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+/* The same text sets the paper size while the textarea occupies its place. */
+.sketch-note[data-editing="true"] .annotation-sticky {
+  visibility: hidden;
+}
+.annotation-sticky:active {
+  cursor: grabbing;
+}
+.sketch-paper {
+  opacity: var(--note-opacity, 1);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(1px 2px 1px #0002);
+}
+.sketch-paper path {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--note-rule);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.sketch-sheet {
+  fill: var(--note-paper);
+}
+.sketch-fold {
+  fill: var(--note-fold);
+}
+.sketch-pencil {
+  fill: none;
+  opacity: 0.35;
+}
+.board-paper:not([data-tool="Select"])
+  :is(.annotation-sticky, .note-arrow-handle) {
+  pointer-events: none;
+}
+.annotation-sticky span {
+  position: relative;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.annotation-sticky span::after {
+  content: "\200b";
+}
+.annotation-sticky:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.annotation-laser {
+  z-index: 2;
+  position: absolute;
+  width: 0.65rem;
+  height: 0.65rem;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: var(--laser-color);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--laser-color) 30%, transparent),
+    0 0 12px color-mix(in srgb, var(--laser-color) 50%, transparent);
+  pointer-events: none;
+}
+.annotation-laser span {
+  position: absolute;
+  top: 0.65rem;
+  left: 0.6rem;
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--laser-color) 38%, #151515);
+  color: white;
+  border-radius: 0.25rem;
+  padding: 0.12rem 0.35rem;
+  white-space: nowrap;
+  font-size: 0.7rem;
+}
+.annotation-editor {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.board-paper > .board-svg,
+.board-paper > .board-start {
+  grid-area: 1/1;
+}
+.annotation-editor textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  border-radius: 0;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: none;
+}
+.annotation-editor textarea::placeholder,
+.annotation-editor .note-delete {
+  color: color-mix(in srgb, var(--note-ink) 75%, var(--note-paper));
+}
+.annotation-editor .note-delete {
+  position: absolute;
+  right: 0.25rem;
+  top: 0.35rem;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.annotation-editor .note-delete:hover {
+  color: var(--destructive);
+  background: var(--note-fold);
+}
+
+/* The room uses the thread shell. Only the active workspace scrolls. */
+.work-page.design-room .design-room-header {
+  display: flex;
+  padding: 0.6rem var(--thread-gutter);
+}
+.design-room-header h1 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.design-room .design-board-pane > .pele-board {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+}
+.design-room .board-workspace {
+  flex: 1;
+}
+.design-implementation-link {
+  font-size: 0.8125rem;
+  text-decoration: underline;
+}
+.design-report-pane {
+  container-type: inline-size;
+  --plan-page-width: 56rem;
+  --plan-inset: clamp(0.625rem, 2.5vw, 2rem);
+  overflow: hidden;
+}
+.plan-command-bar,
+.plan-toolbar,
+.plan-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.plan-command-bar {
+  flex: none;
+  min-height: 3.25rem;
+  padding: 0.5rem var(--thread-gutter);
+  gap: 0.5rem var(--thread-gutter);
+  border-bottom: 1px solid var(--border);
+}
+.plan-page-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 550;
+  font-size: 0.875rem;
+}
+.plan-page-title svg {
+  width: 1rem;
+  height: 1rem;
+}
+@container (min-width:55rem) {
+  .plan-command-bar:has(.plan-formatting) {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+  .plan-command-bar:has(.plan-formatting) .plan-toolbar {
+    display: grid;
+    grid-column: 2/-1;
+    grid-template-columns: subgrid;
+  }
+  .plan-command-bar:has(.plan-formatting) .plan-toolbar-actions {
+    justify-self: end;
+  }
+}
+.plan-toolbar {
+  flex: 1 1 max-content;
+  min-width: 0;
+  justify-content: flex-end;
+  gap: 0.5rem 1rem;
+}
+.plan-toolbar-actions {
+  justify-content: flex-end;
+}
+.plan-save-actions {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+.plan-toolbar button {
+  min-height: 2rem;
+}
+.plan-formatting {
+  margin-inline: auto;
+  max-width: 100%;
+}
+.plan-formatting [role="group"] {
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.plan-formatting button:not(.report-insert-diagram) {
+  width: 2.125rem;
+  height: 2.125rem;
+}
+.plan-formatting [role="group"] > span[aria-hidden="true"] {
+  align-self: center;
+  height: 1.125rem;
+}
+.plan-document-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+.plan-document-pane {
+  background: color-mix(in srgb, var(--muted) 35%, var(--background));
+}
+.plan-document-pane:has(.design-plan[data-writing="true"]) {
+  scrollbar-gutter: auto;
+}
+.plan-document-pane:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.design-plan {
+  min-width: 0;
+}
+.plan-document > :is(p, .space-y-2),
+.design-implementation-link {
+  margin: 0.75rem var(--thread-gutter);
+}
+.design-plan[data-writing="true"] {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.design-plan[data-writing="true"] .plan-document {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.plan-document > textarea {
+  flex: 1;
+  field-sizing: fixed;
+  min-height: 8rem;
+  resize: none;
+  padding: 1.25rem var(--thread-gutter);
+  border: 0;
+  border-radius: 0;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+  tab-size: 2;
+  scrollbar-gutter: stable;
+}
+.plan-document > textarea:focus-visible {
+  box-shadow: inset 2px 0 var(--ring);
+}
+/* Wheel and touch input anywhere on a page scroll the document pane. */
+.plan-document .report-body {
+  overflow: visible;
+  overscroll-behavior: auto;
+  padding: 0;
+}
+.plan-document .report-page-frame {
+  padding: var(--plan-inset) var(--plan-inset) 0;
+  background: transparent;
+}
+.plan-document .analysis-report-document {
+  max-width: var(--plan-page-width);
+  padding: clamp(1.25rem, 4vw, 3.5rem);
+  margin-inline: auto;
+  border: 1px solid var(--border);
+}
+@container (max-width: 54rem) {
+  .plan-formatting {
+    margin-inline: 0 auto;
+  }
+}
+@container (max-width: 40rem) {
+  .plan-document > textarea {
+    padding-block: 1rem;
+    font-size: 1rem;
+  }
+}
+@container (max-width: 26rem) {
+  .plan-toolbar {
+    justify-content: space-between;
+    column-gap: 0.375rem;
+  }
+  .plan-toolbar-actions {
+    margin-inline-start: auto;
+    gap: 0.375rem;
+  }
+  .plan-formatting {
+    width: 100%;
+  }
+  .plan-action-context {
+    display: none;
+  }
+  .plan-toolbar > button,
+  .plan-toolbar .plan-toolbar-actions button {
+    padding-inline: 0.375rem;
+  }
+  .plan-formatting [role="group"] {
+    gap: 0.125rem;
+    justify-content: space-between;
+  }
+  .plan-formatting button:not(.report-insert-diagram) {
+    width: 2rem;
+  }
+}
+.design-room .thread-footer {
+  max-height: 45dvh;
+  overflow-y: auto;
+  align-items: start;
+}
+.design-room .conversation-message-body .file-markdown {
+  padding: 0;
+}
+@media (max-width: 48rem) {
+  .design-room-header .conversation-heading-title {
+    display: grid;
+    gap: 0.125rem;
+  }
+}
+.design-board-pane .board-svg {
+  align-self: stretch;
+  contain: size;
+  display: grid;
+  place-items: center;
+}
+.design-board-pane .board-svg > svg.pele {
+  max-height: 100%;
+}
+@container (max-width: 42rem) {
+  .design-board-pane .board-workspace[data-sidebar="true"] {
+    grid-template-rows: minmax(min-content, 1fr) 6.5rem;
+  }
+  .design-board-pane .board-note-sidebar {
+    contain: size;
+  }
+  .design-board-pane .board-note-sidebar ul {
+    flex: 1;
+  }
+}
+
+.diagram-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.diagram-navigation,
+.diagram-strip,
+.diagram-item,
+.diagram-tab,
+.diagram-name-form {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.diagram-navigation,
+.diagram-name-form {
+  max-width: 100%;
+  gap: 0.3rem;
+}
+.diagram-strip {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: 0.25rem;
+}
+.diagram-item {
+  flex: none;
+  border-radius: 0.4rem;
+  color: var(--muted-foreground);
+}
+.diagram-item[data-active="true"] {
+  background: var(--muted);
+  color: var(--foreground);
+  box-shadow: inset 0 -2px var(--primary);
+}
+.diagram-tab,
+.diagram-pencil {
+  height: 2.1rem;
+  cursor: pointer;
+}
+.diagram-tab {
+  gap: 0.42rem;
+  padding: 0 0.65rem;
+  font-size: 0.84rem;
+  font-weight: 550;
+}
+.diagram-tab span {
+  max-width: min(24ch, 34vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diagram-pencil {
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  color: var(--muted-foreground);
+}
+.diagram-item button:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.diagram-item button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.diagram-item button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.diagram-name-form {
+  flex-wrap: wrap;
+}
+.diagram-name-form input {
+  width: min(24ch, 45vw);
+}
+.diagram-name-form small {
+  flex-basis: 100%;
+}
+@container (max-width:40rem) {
+  .diagram-navigation [data-diagram-action="new"] span {
+    display: none;
+  }
+}

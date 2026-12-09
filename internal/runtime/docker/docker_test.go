@@ -183,6 +183,33 @@ func TestFixedExecutionProfileAndGrantRevocation(t *testing.T) {
 	}
 }
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+
+func TestUnreachableRunningWorkerRequestsNetworkRepair(t *testing.T) {
+	c, _ := controller(t, false)
+	const path = "/v1/workspaces/ws_test"
+	if w := controllerRequest(c, "POST", path+"/start", c.cfg.Token, `{"home_id":"home_test"}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, reachable := range []bool{false, true} {
+		c.agentHTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			deadline, ok := r.Context().Deadline()
+			if !ok || time.Until(deadline) > 3*time.Second {
+				t.Error("unbounded activity probe")
+			}
+			if !reachable {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})
+		w := controllerRequest(c, "GET", path, c.cfg.Token, "")
+		var o shared.Observation
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &o) != nil || o.Ready || !o.Running ||
+			(o.StartupReason == protocol.WorkspaceNetworkUnreachable) == reachable {
+			t.Fatal(reachable, w.Code, w.Body)
+		}
+	}
+}
+
 func TestVMRequiredModeFailsBeforeAllocation(t *testing.T) {
 	c, engine := controller(t, true)
 	r := controllerRequest(c, "POST", "/v1/workspaces/ws_test/start", c.cfg.Token, `{"home_id":"home_test"}`)

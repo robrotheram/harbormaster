@@ -1,12 +1,16 @@
-import { usePersonalWork, useLayoutPreference } from "./personal-work";
+import { usePersonalWork } from "./personal-work";
+import {
+  ThreadPanelLayout,
+  ThreadRowTooltip,
+  ThreadListControls,
+} from "./thread-panel";
 import { AgentSelection } from "./agent-selection";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { conversationTitle } from "./conversation-title";
 import { useThreadTitles } from "./thread-titles";
 import {
   useState,
   useEffect,
-  type CSSProperties,
+  type ReactNode,
   useCallback,
   useRef,
   type SetStateAction,
@@ -14,10 +18,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
-  Plus,
-  Search,
   MessageSquare,
-  MessagesSquare,
   ChevronDown,
   FlaskConical,
   Globe,
@@ -25,12 +26,6 @@ import {
   Newspaper,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   DropdownMenu,
@@ -41,7 +36,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ErrorNotice, Form, useRequestKey } from "@/shared/components";
-import { useMediaQuery } from "@/shared/use-media-query";
 import { date, label } from "@/shared/format";
 import type { Project } from "@/shared/types";
 import { workspaceOptions } from "@/features/workspaces/api";
@@ -66,11 +60,6 @@ const threadFilters = [
 ] as const;
 type ThreadFilter = WorkStage | "archived";
 
-const minRailWidth = 200;
-const maxRailWidth = 280;
-const clampRailWidth = (width: number) =>
-  Math.max(minRailWidth, Math.min(maxRailWidth, width));
-
 export function Work({ project }: { project: Project }) {
   return <ProjectConversations key={project.id} project={project} />;
 }
@@ -79,24 +68,6 @@ function ProjectConversations({ project }: { project: Project }) {
   const search = useSearch({ strict: false });
   const personal = usePersonalWork();
   const selected = search.work ?? personal.lastThread;
-  const [railWidth, setRailWidth] = useLayoutPreference<number>(
-    "thread-width",
-    252,
-  );
-  const [panel, setPanel] = useLayoutPreference<"shown" | "hidden">(
-    "thread-panel",
-    "shown",
-  );
-  const phone = useMediaQuery("(width < 40rem)");
-  const usesDrawer = useMediaQuery(
-    selected
-      ? "(width < 1600px), (width <= 1920px) and (height <= 920px)"
-      : "(width < 1200px)",
-  );
-  const compactRail = usesDrawer || panel === "hidden";
-  const hidePanelButton = useRef<HTMLButtonElement>(null);
-  const showPanelButton = useRef<HTMLButtonElement>(null);
-  const rail = useRef<HTMLDivElement>(null);
   useEffect(() => {
     personal.setLastThread(selected);
   }, [selected]);
@@ -176,11 +147,6 @@ function ProjectConversations({ project }: { project: Project }) {
         : items.filter((item) => matchesStage(item, id)).length;
     return `${label} (${count})`;
   };
-  const togglePanel = () => {
-    const nextFocus = compactRail ? hidePanelButton : showPanelButton;
-    setPanel(compactRail ? "shown" : "hidden");
-    requestAnimationFrame(() => nextFocus.current?.focus());
-  };
   const renderThread = (item: WorkItem, compact = false) => {
     const title = titles.get(item.id) || conversationTitle(item);
     const owner = titleState.owners.get(item.id);
@@ -255,64 +221,41 @@ function ProjectConversations({ project }: { project: Project }) {
       </button>
     );
     return compact ? (
-      <Tooltip key={item.id}>
-        <TooltipTrigger asChild>{button}</TooltipTrigger>
-        <TooltipContent
-          side="right"
-          sideOffset={8}
-          className="thread-tooltip w-64 max-w-xs border border-border bg-popover p-0 text-popover-foreground"
-          aria-label={[
-            details,
-            owner && `Assigned to ${owner}`,
-            date(item.created_at),
-          ]
-            .filter(Boolean)
-            .join(". ")}
-        >
-          <div className="thread-row">
+      <ThreadRowTooltip
+        key={item.id}
+        description={[
+          details,
+          owner && `Assigned to ${owner}`,
+          date(item.created_at),
+        ]
+          .filter(Boolean)
+          .join(". ")}
+        details={
+          <>
             {icon}
             {rowDetails}
-          </div>
-        </TooltipContent>
-      </Tooltip>
+          </>
+        }
+      >
+        {button}
+      </ThreadRowTooltip>
     ) : (
       button
     );
   };
-  const renderWorkList = (docked = false) => (
+  const renderWorkList = (hideButton?: ReactNode) => (
     <aside className="conversation-worklist" aria-label="Threads">
-      <div className="thread-list-actions">
-        <Button className="h-9 flex-1" onClick={() => select("")}>
-          <Plus size={14} /> New thread
-        </Button>
-        {docked && (
-          <Button
-            ref={hidePanelButton}
-            className="size-9"
-            variant="outline"
-            size="icon"
-            aria-label="Hide thread panel"
-            title="Hide thread panel"
-            aria-expanded="true"
-            onClick={togglePanel}
-          >
-            <MessagesSquare size={16} />
-          </Button>
-        )}
-      </div>
-      <div className="conversation-search">
-        <Search size={14} />
-        <Input
-          className="h-9 pl-8 text-xs"
-          aria-label="Search threads"
-          placeholder="Find a thread…"
-          value={filter}
-          onChange={(e) => {
+      <ThreadListControls
+        onNew={() => select("")}
+        hideButton={hideButton}
+        searchProps={{
+          value: filter,
+          onChange: (e) => {
             setFilter(e.target.value);
             setVisibleLimit(20);
-          }}
-        />
-      </div>
+          },
+        }}
+      />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -434,150 +377,63 @@ function ProjectConversations({ project }: { project: Project }) {
       </div>
     </aside>
   );
-  const showThreadsLabel = usesDrawer ? "Switch thread" : "Show thread panel";
-  const switchButton = (
-    <Button
-      ref={showPanelButton}
-      className="thread-switch-button"
-      variant="outline"
-      size="icon-lg"
-      aria-label={showThreadsLabel}
-      title={usesDrawer ? "Threads" : showThreadsLabel}
-      aria-haspopup={usesDrawer ? "dialog" : undefined}
-      aria-expanded={usesDrawer && worklist}
-      onClick={usesDrawer ? () => setWorklist(true) : togglePanel}
-    >
-      <MessagesSquare size={16} />
-    </Button>
-  );
   return (
-    <div
-      className="work-page"
-      style={
-        {
-          "--thread-rail-width": `${clampRailWidth(railWidth)}px`,
-        } as CSSProperties
-      }
-    >
+    <div className="work-page">
       <h1 className="sr-only">Project work</h1>
-      <div
-        className={`conversation-workbench ${selected ? "has-conversation" : ""}`}
-        data-thread-rail-compact={compactRail}
-        data-thread-drawer={usesDrawer}
-      >
-        {phone && selected ? null : compactRail ? (
-          <aside
-            className="conversation-thread-rail thread-rail-collapsed"
-            aria-label="Thread panel"
-          >
-            <div className="thread-rail-heading">{switchButton}</div>
-
-            {!phone && (
-              <div className="conversation-work-items">
-                {visible.map((item) => renderThread(item, true))}
-                {visible.length < matches.length && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className={usesDrawer ? "size-11" : undefined}
-                    aria-label="Show more threads"
-                    title="Show more threads"
-                    onClick={() => setVisibleLimit((limit) => limit + 20)}
-                  >
-                    <ChevronDown size={16} />
-                  </Button>
-                )}
-              </div>
+      <ThreadPanelLayout
+        hasConversation={!!selected}
+        preference="thread"
+        worklist={worklist}
+        setWorklist={setWorklist}
+        renderList={renderWorkList}
+        renderCompact={(usesDrawer) => (
+          <>
+            {visible.map((item) => renderThread(item, true))}
+            {visible.length < matches.length && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className={usesDrawer ? "size-11" : undefined}
+                aria-label="Show more threads"
+                title="Show more threads"
+                onClick={() => setVisibleLimit((limit) => limit + 20)}
+              >
+                <ChevronDown size={16} />
+              </Button>
             )}
-          </aside>
-        ) : (
-          <div className="conversation-thread-rail" ref={rail}>
-            <div id="thread-sidebar" className="conversation-rail-expanded">
-              {renderWorkList(true)}
-            </div>
-            <div
-              className="thread-resizer"
-              role="separator"
-              aria-label="Resize thread list"
-              aria-orientation="vertical"
-              aria-valuemin={minRailWidth}
-              aria-valuemax={maxRailWidth}
-              aria-valuenow={clampRailWidth(railWidth)}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Home" || e.key === "End") {
-                  e.preventDefault();
-                  setRailWidth(e.key === "Home" ? minRailWidth : maxRailWidth);
-                } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                  e.preventDefault();
-                  setRailWidth((w) =>
-                    clampRailWidth(w + (e.key === "ArrowRight" ? 4 : -4)),
-                  );
-                }
-              }}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.currentTarget.setPointerCapture(e.pointerId);
-              }}
-              onPointerMove={(e) => {
-                if (
-                  e.currentTarget.hasPointerCapture(e.pointerId) &&
-                  rail.current
-                )
-                  setRailWidth(
-                    clampRailWidth(
-                      e.clientX - rail.current.getBoundingClientRect().left,
-                    ),
-                  );
-              }}
-              onPointerUp={(e) =>
-                e.currentTarget.releasePointerCapture(e.pointerId)
-              }
-            />
-          </div>
+          </>
         )}
-        <Sheet open={worklist} onOpenChange={setWorklist}>
-          <SheetContent
-            side="left"
-            className="conversation-thread-drawer w-[320px] max-w-[calc(100vw-24px)] p-4"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              (showPanelButton.current ?? hidePanelButton.current)?.focus();
-            }}
-            aria-describedby={undefined}
-          >
-            <SheetTitle>Threads</SheetTitle>
-            {renderWorkList()}
-          </SheetContent>
-        </Sheet>
-        {selected ? (
-          <WorkConversation
-            mobileThreadSwitch={phone ? switchButton : undefined}
-            key={selected}
-            project={project}
-            id={selected}
-            title={titles.get(selected)}
-            owner={titleState.owners.get(selected)}
-            onArchiveChange={(archived) => {
-              if (archived) select("");
-              else setStage("all");
-            }}
-            message={drafts[selected] || ""}
-            setMessage={setThreadDraft}
-          />
-        ) : (
-          <div className="new-thread-surface">
-            <NewConversation
+      >
+        {(mobileSwitch) =>
+          selected ? (
+            <WorkConversation
+              mobileThreadSwitch={mobileSwitch}
+              key={selected}
               project={project}
-              onCreated={(item) => {
-                personal.focusComposer.current = item.id;
-                if (stage === "archived") setStage("all");
-                select(item.id, startsInWorkspace(item.kind));
+              id={selected}
+              title={titles.get(selected)}
+              owner={titleState.owners.get(selected)}
+              onArchiveChange={(archived) => {
+                if (archived) select("");
+                else setStage("all");
               }}
+              message={drafts[selected] || ""}
+              setMessage={setThreadDraft}
             />
-          </div>
-        )}
-      </div>
+          ) : (
+            <div className="new-thread-surface">
+              <NewConversation
+                project={project}
+                onCreated={(item) => {
+                  personal.focusComposer.current = item.id;
+                  if (stage === "archived") setStage("all");
+                  select(item.id, startsInWorkspace(item.kind));
+                }}
+              />
+            </div>
+          )
+        }
+      </ThreadPanelLayout>
     </div>
   );
 }

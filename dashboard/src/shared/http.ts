@@ -1,4 +1,36 @@
 const messages: Record<string, string> = {
+  INVALID_BOARD_NOTE:
+    "Enter a note of up to 600 characters at a point on the diagram.",
+  BOARD_NOTE_CHANGED:
+    "A teammate changed or removed this note. Your draft is still here. Reopen the note to see its latest version.",
+  INVALID_TICKET_SUGGESTIONS:
+    "The worker could not format the suggested tickets. Try suggesting tickets again.",
+  INVALID_DESIGN_PROPOSAL:
+    "Enter a single-line title and a description within the proposal limits.",
+  INVALID_DESIGN_COMMENT: "Enter a comment of up to 4,000 bytes.",
+  DESIGN_SUGGESTION_CHANGED:
+    "A teammate changed this proposal. Review the latest version before continuing.",
+  DESIGN_PLAN_REQUIRED:
+    "Add a brief, diagram, or plan before suggesting tickets.",
+  INVALID_PLAN_REPORT: "Keep the design plan under 24,000 bytes.",
+  PLAN_REPORT_CHANGED:
+    "Another participant saved the plan. Compare their version with your draft before saving.",
+  INVALID_DESIGN_DOCUMENT:
+    "The worker could not draft a structured design document. Try again or write it in Markdown.",
+  INVALID_DESIGN_REPLY:
+    "The model returned an incomplete design. Your message is still here. Send it again to retry.",
+  DESIGN_THREAD_CONFLICT:
+    "This conversation changed. Check the current thread and try again.",
+  DESIGN_ROOM_CHANGED:
+    "The board changed. Review the latest revision and try again.",
+  DESIGN_CONTEXT_TOO_LARGE:
+    "This sketch exceeds the worker instruction limit. Simplify the drawing or select a smaller part for your question.",
+  INVALID_DESIGN_SCENE:
+    "The board supports shapes, lines, frames, freehand drawings and text, up to 4,000 elements.",
+  DESIGN_WORKER_REJECTED_REQUEST:
+    "The worker rejected the design request. Your message is still here. Check that the worker image supports this version of Design room.",
+  DESIGN_ASSISTANT_UNAVAILABLE:
+    "The worker could not return a design proposal. Check that it is running, has a model connection and uses an image with design room support.",
   INVALID_DATASET:
     "DuckDB could not read this file. Check the CSV or Parquet format.",
   INVALID_DATASET_UPLOAD: "Choose a CSV or Parquet file of at most 1 GiB.",

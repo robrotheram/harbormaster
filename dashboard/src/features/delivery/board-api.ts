@@ -8,6 +8,9 @@ export const columns = [
 ] as const;
 export type BoardStage = (typeof columns)[number]["id"] | "archived";
 export type BoardCard = {
+  design_ticket_id?: string;
+  design_thread_id?: string;
+  design_thread_deleted?: boolean;
   number?: number;
   owner_id?: string;
   owner?: string;

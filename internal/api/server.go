@@ -52,6 +52,7 @@ type Config struct {
 	HealthEndpoints             map[string]string
 }
 type Server struct {
+	designEvents    designSubscribers
 	refreshCodex    func(context.Context, subscriptions.Credential, time.Time) (subscriptions.Credential, error)
 	coordination    *coordination.Service
 	schedulerCursor orchestration.Cursor
@@ -204,6 +205,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerConsoleUpgrade(secured)
 	s.registerDomains(secured)
 	s.registerProjectFiles(secured)
+	s.registerDesignRoom(secured)
 	s.registerProjectRepositories(secured)
 	s.registerProjectNamespaces(secured)
 	s.registerHermes(secured)
@@ -542,6 +544,13 @@ func (s *Server) Reconcile(ctx context.Context) {
 		}
 		ws := &current
 		if e = s.refresh(ctx, ws); e == nil {
+			if ws.State == "STARTING" && ws.StartupReason == protocol.WorkspaceNetworkUnreachable {
+				// Restore the saved policy before reconnecting the controller
+				// and gateways. The next observation verifies worker readiness.
+				if s.lifecycle().ConfigureConnections(ctx, *ws) == nil {
+					_ = s.Runtime.Reconcile(ctx, ws.ID)
+				}
+			}
 			if ws.Ready {
 				s.syncHistory(ctx, *ws, 4, time.Second)
 				status, b, err := s.Runtime.Agent(ctx, ws.ID, "GET", "/v1/tasks", nil)

@@ -4,7 +4,7 @@ import { FilePlus2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { privateContentOptions } from "@/shared/private-content";
 import { FilePreview, formatBytes, readFilePreview } from "./browser-layout";
-import type { SavedEntry } from "./upload-files";
+import type { SavedEntry } from "./api";
 
 export type TreeUpload = { path: string; entry: SavedEntry };
 export const uploadKey = (entry: SavedEntry) => "\0" + entry.path;

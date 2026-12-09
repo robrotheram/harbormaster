@@ -13,13 +13,7 @@ import {
 import { request } from "@/shared/http";
 import { formatBytes } from "./browser-layout";
 
-export type SavedEntry = {
-  name: string;
-  path: string;
-  kind: "file";
-  version: string;
-  size: number;
-};
+import { encodeFile, type SavedEntry } from "./api";
 
 type UploadItem = {
   file: File;
@@ -184,15 +178,4 @@ export function UploadFilesDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-export async function encodeFile(file: File) {
-  if (file.size > 1_048_576)
-    throw new Error("Choose a file of 1 MiB or smaller.");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
-  }
-  return btoa(chunks.join(""));
 }

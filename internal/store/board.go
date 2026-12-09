@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 
-	"agent-workbench/internal/jsonmetadata"
 	"agent-workbench/internal/shared"
 )
 
@@ -15,6 +14,9 @@ var ErrBoardConflict = errors.New("board revision conflict")
 // BoardItem stores user-visible planning metadata separately from execution.
 // Mutable ticket descriptions are separate from immutable execution instructions.
 type BoardItem struct {
+	DesignThreadDeleted bool         `json:"design_thread_deleted,omitempty"`
+	DesignThreadID      string       `json:"design_thread_id,omitempty"`
+	DesignTicketID      string       `json:"design_ticket_id,omitempty"`
 	Number              int          `json:"number,omitempty"`
 	OwnerID             string       `json:"owner_id,omitempty"`
 	Owner               string       `json:"owner,omitempty"`
@@ -91,7 +93,20 @@ func (b BoardItem) Dirty() bool {
 	return b.Source != nil && (b.Title != b.Source.Title || b.RemoteState() != b.Source.State || (b.Description != nil && (b.Source.Description == nil || *b.Description != *b.Source.Description)))
 }
 func (s *Store) BoardItem(ctx context.Context, project, id string) (BoardItem, error) {
-	item, err := jsonmetadata.Get[BoardItem](ctx, s.DB, `SELECT metadata FROM board_items WHERE project_id=$1 AND id=$2`, project, id)
+	var item BoardItem
+	var metadata []byte
+	var ticketID, thread string
+	var deleted bool
+	err := s.DB.QueryRowContext(ctx, `SELECT b.metadata,COALESCE(t.id,''),COALESCE(t.thread_id,''),COALESCE(d.state='deleted',false) FROM board_items b
+		LEFT JOIN design_tickets t ON t.project_id=b.project_id AND t.work_id=b.id AND t.work_id<>''
+		LEFT JOIN design_threads d ON d.project_id=t.project_id AND d.id=t.thread_id
+		WHERE b.project_id=$1 AND b.id=$2`, project, id).Scan(&metadata, &ticketID, &thread, &deleted)
+	if err == nil {
+		err = json.Unmarshal(metadata, &item)
+		item.DesignTicketID = ticketID
+		item.DesignThreadID = thread
+		item.DesignThreadDeleted = deleted
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		number, e := s.workReference(ctx, project, id)
 		return BoardItem{ID: id, ProjectID: project, Number: number}, e

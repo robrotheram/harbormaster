@@ -36,84 +36,11 @@ func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Re
 	s.registerWorkFiles(mux, repo)
 	s.registerWorkReports(mux, repo)
 	mux.HandleFunc("POST /v1/work-items/{id}/run", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			ProjectID string             `json:"project_id"`
-			Key       string             `json:"idempotency_key"`
-			Selection *shared.AgentModel `json:"selection,omitempty"`
-		}
+		var in workRunInput
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
 			return
 		}
-		unlock := s.operations.Lock("work:" + r.PathValue("id"))
-		defer unlock()
-		if !s.authorizeWorkController(w, r, in.ProjectID, r.PathValue("id"), repo) {
-			return
-		}
-		if !shared.ValidKey(in.Key) || !validExplicitSelection(in.Selection) {
-			workError(w, orchestration.ErrInvalidWork)
-			return
-		}
-		id := r.PathValue("id")
-		if existing, err := repo.AttemptByDeliveryKey(r.Context(), in.ProjectID, id, in.Key); err == nil {
-			if in.Selection != nil && (existing.Provider != in.Selection.Provider || existing.Model != in.Selection.Model || existing.ReasoningEffort != in.Selection.ReasoningEffort) {
-				workError(w, orchestration.ErrConflict)
-				return
-			}
-			shared.JSON(w, 202, existing)
-			return
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			workError(w, err)
-			return
-		}
-		item, err := repo.Work(r.Context(), in.ProjectID, id)
-		if err != nil {
-			workError(w, err)
-			return
-		}
-		if item.SpecificationPath == "" {
-			workError(w, orchestration.ErrConflict)
-			return
-		}
-		card, err := s.Store.BoardItem(r.Context(), in.ProjectID, item.ID)
-		if err != nil {
-			workError(w, err)
-			return
-		}
-		if !s.checkWorkDependencies(w, r, repo, card) {
-			return
-		}
-		provider := item.Provider
-		if in.Selection != nil {
-			provider = in.Selection.Provider
-		}
-		if err = s.prepareWorkSubscription(r, item.WorkspaceID, provider); err != nil {
-			workError(w, err)
-			return
-		}
-		if in.Selection != nil {
-			release := s.operations.Lock(item.WorkspaceID)
-			defer release()
-			ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
-			if err != nil || !s.workspaceInProject(ws, in.ProjectID) {
-				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-				return
-			}
-			if err := s.start(r.Context(), &ws); err != nil {
-				apiError(w, err)
-				return
-			}
-			if err := s.checkAgentSelection(r.Context(), ws.ID, in.Selection); err != nil {
-				apiError(w, err)
-				return
-			}
-		}
-		a, err := repo.RunWorkWithSelection(r.Context(), in.ProjectID, id, in.Key, in.Selection, s.now())
-		if err != nil {
-			workError(w, err)
-			return
-		}
-		s.notifyWorkReady()
-		shared.JSON(w, 202, a)
+		s.runWork(w, r, repo, r.PathValue("id"), in)
 	})
 	mux.HandleFunc("GET /v1/work-items/{id}/attempts", func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
@@ -287,4 +214,83 @@ func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Re
 		}
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 	})
+}
+
+type workRunInput struct {
+	ProjectID string             `json:"project_id"`
+	Key       string             `json:"idempotency_key"`
+	Selection *shared.AgentModel `json:"selection,omitempty"`
+}
+
+func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestration.Repository, id string, in workRunInput) {
+	unlock := s.operations.Lock("work:" + id)
+	defer unlock()
+	if !s.authorizeWorkController(w, r, in.ProjectID, id, repo) {
+		return
+	}
+	if !shared.ValidKey(in.Key) || !validExplicitSelection(in.Selection) {
+		workError(w, orchestration.ErrInvalidWork)
+		return
+	}
+
+	if existing, err := repo.AttemptByDeliveryKey(r.Context(), in.ProjectID, id, in.Key); err == nil {
+		if in.Selection != nil && (existing.Provider != in.Selection.Provider || existing.Model != in.Selection.Model || existing.ReasoningEffort != in.Selection.ReasoningEffort) {
+			workError(w, orchestration.ErrConflict)
+			return
+		}
+		shared.JSON(w, 202, existing)
+		return
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		workError(w, err)
+		return
+	}
+	item, err := repo.Work(r.Context(), in.ProjectID, id)
+	if err != nil {
+		workError(w, err)
+		return
+	}
+	if item.SpecificationPath == "" {
+		workError(w, orchestration.ErrConflict)
+		return
+	}
+	card, err := s.Store.BoardItem(r.Context(), in.ProjectID, item.ID)
+	if err != nil {
+		workError(w, err)
+		return
+	}
+	if !s.checkWorkDependencies(w, r, repo, card) {
+		return
+	}
+	provider := item.Provider
+	if in.Selection != nil {
+		provider = in.Selection.Provider
+	}
+	if err = s.prepareWorkSubscription(r, item.WorkspaceID, provider); err != nil {
+		workError(w, err)
+		return
+	}
+	if in.Selection != nil {
+		release := s.operations.Lock(item.WorkspaceID)
+		defer release()
+		ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
+		if err != nil || !s.workspaceInProject(ws, in.ProjectID) {
+			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+			return
+		}
+		if err := s.start(r.Context(), &ws); err != nil {
+			apiError(w, err)
+			return
+		}
+		if err := s.checkAgentSelection(r.Context(), ws.ID, in.Selection); err != nil {
+			apiError(w, err)
+			return
+		}
+	}
+	a, err := repo.RunWorkWithSelection(r.Context(), in.ProjectID, id, in.Key, in.Selection, s.now())
+	if err != nil {
+		workError(w, err)
+		return
+	}
+	s.notifyWorkReady()
+	shared.JSON(w, 202, a)
 }

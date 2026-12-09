@@ -713,6 +713,10 @@ func (f *Firecracker) agent(ctx context.Context, v *fcVM, method, path string, b
 	t := f.transport(v)
 	defer t.CloseIdleConnections()
 	c := &http.Client{Transport: t, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if path == "/v1/design-question" {
+		c.Timeout = shared.DesignAnswerTimeout + 3*time.Second
+		t.ResponseHeaderTimeout = c.Timeout
+	}
 	if strings.HasPrefix(path, shared.AnalysisUploadPath+"?") {
 		c.Timeout = shared.AnalysisUploadTimeout
 	}

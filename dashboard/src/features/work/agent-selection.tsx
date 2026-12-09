@@ -18,26 +18,8 @@ type Catalog = {
   items: AgentModel[];
   reasoning_efforts?: Record<string, string[]>;
 };
-export function AgentSelection({
-  workspace,
-  provider,
-  model,
-  reasoning = "",
-  onReasoning,
-  disabled = false,
-  compact = false,
-  requireModel = false,
-}: {
-  workspace?: string;
-  provider: string;
-  model: string;
-  reasoning?: string;
-  onReasoning: (effort: string, provider: string, model: string) => void;
-  disabled?: boolean;
-  compact?: boolean;
-  requireModel?: boolean;
-}) {
-  const query = useQuery({
+export function useAgentModels(workspace?: string) {
+  return useQuery({
     queryKey: ["worker-models", workspace],
     queryFn: async ({ signal }) => {
       const data = await request<Catalog>(
@@ -53,6 +35,35 @@ export function AgentSelection({
     refetchInterval: 30000,
     retry: false,
   });
+}
+
+type SelectionProps = {
+  workspace?: string;
+  provider: string;
+  model: string;
+  reasoning?: string;
+  onReasoning: (effort: string, provider: string, model: string) => void;
+  disabled?: boolean;
+  compact?: boolean;
+  requireModel?: boolean;
+};
+
+export function AgentSelection(props: SelectionProps) {
+  const query = useAgentModels(props.workspace);
+  return <AgentModelPicker {...props} query={query} />;
+}
+
+export function AgentModelPicker({
+  query,
+  workspace,
+  provider,
+  model,
+  reasoning = "",
+  onReasoning,
+  disabled = false,
+  compact = false,
+  requireModel = false,
+}: SelectionProps & { query: ReturnType<typeof useAgentModels> }) {
   const options = query.data?.items || [];
   const value = provider && model ? JSON.stringify([provider, model]) : "";
   const defaultAvailable = options.some(

@@ -179,7 +179,11 @@ func (c *Client) Inspect(ctx context.Context, id string) (shared.Observation, er
 	return o, e
 }
 func (c *Client) Agent(ctx context.Context, id, method, path string, b []byte) (int, []byte, error) {
-	return c.do(ctx, method, "/v1/workspaces/"+id+"/agent"+path, b)
+	client := *c.HTTP
+	if path == "/v1/design-question" {
+		client.Timeout = shared.DesignAnswerTimeout + 5*time.Second
+	}
+	return c.doReader(ctx, method, "/v1/workspaces/"+id+"/agent"+path, bytes.NewReader(b), &client)
 }
 
 func (c *Client) ConfigureConnections(ctx context.Context, id string, policy shared.ConnectionPolicy) error {

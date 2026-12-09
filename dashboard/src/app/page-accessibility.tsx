@@ -43,11 +43,11 @@ export function PageAccessibility() {
           subtree: true,
           characterData: true,
         });
-        // Keep focus in controls opened or edited while the page loaded.
+        // Preserve focus placed on a deep link target or a control during navigation.
         if (
           overlay ||
           document.activeElement?.matches(
-            "input, textarea, select, [contenteditable=true]",
+            "input, textarea, select, [contenteditable=true], [data-route-focus]",
           )
         )
           return;

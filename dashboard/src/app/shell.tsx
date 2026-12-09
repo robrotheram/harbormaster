@@ -21,6 +21,7 @@ import {
   Factory as FactoryIcon,
   Settings2,
   Layers3,
+  Presentation,
   ListChecks,
   Bot,
   X,
@@ -57,7 +58,9 @@ import { usePlatformAdmin } from "@/features/auth/session";
 import type { PlatformTab } from "@/features/platform/platform-page";
 import { cn } from "@/lib/utils";
 import { UserProfileMenu } from "@/features/auth/user-profile";
+import type { DesignSidebarHost } from "@/features/design-room/sidebar";
 import type { Project, Section } from "@/shared/types";
+const DesignRoom = lazy(() => import("@/features/design-room/design-room"));
 const ProjectFiles = lazy(() =>
   import("@/features/project-files/project-files").then((m) => ({
     default: m.ProjectFiles,
@@ -109,6 +112,7 @@ const Connections = lazy(() =>
 );
 const sections = [
   { id: "team", label: "Overview", icon: Layers3 },
+  { id: "design", label: "Design room", icon: Presentation },
   { id: "work", label: "Workspace", icon: ListChecks },
   { id: "files", label: "Project files", icon: Files },
   { id: "workspaces", label: "Workers", icon: Boxes },
@@ -139,6 +143,9 @@ export function ProjectShell({
   const navigate = useNavigate();
   const [create, setCreate] = useState(false);
   const [mobile, setMobile] = useState(false);
+  const [designSidebar, setDesignSidebar] = useState<HTMLDivElement | null>(
+    null,
+  );
   const mobileTrigger = useRef<HTMLButtonElement>(null);
   const pathname = useLocation({ select: (location) => location.pathname });
   const mobileOpenedAt = useRef(pathname);
@@ -355,30 +362,46 @@ export function ProjectShell({
             </DropdownMenu>
           </div>
           <nav aria-label="Project navigation" className="project-section-list">
-            {sections.map((item) => (
-              <SidebarTooltip
-                key={item.id}
-                label={item.label}
-                enabled={sidebarTooltips}
-              >
-                <Link
-                  to="/projects/$projectId/$section"
-                  params={{ projectId: navigationProject.id, section: item.id }}
-                  className={cn(
-                    "factory-nav project-section-nav",
-                    inProject && section === item.id && "is-active",
-                  )}
-                  aria-label={item.label}
-                  aria-current={
-                    inProject && section === item.id ? "page" : undefined
-                  }
-                  onClick={() => setMobile(false)}
+            {sections.map((item) =>
+              item.id === "design" && inProject && section === "design" ? (
+                <div className="design-nav-section" key={item.id}>
+                  <h2 className="design-nav-heading">
+                    <item.icon aria-hidden="true" size={16} />
+                    <span className="rail-label">{item.label}</span>
+                    {sidebarTooltips && (
+                      <span className="sr-only">{item.label}</span>
+                    )}
+                  </h2>
+                  <div ref={setDesignSidebar} />
+                </div>
+              ) : (
+                <SidebarTooltip
+                  key={item.id}
+                  label={item.label}
+                  enabled={sidebarTooltips}
                 >
-                  <item.icon size={16} />
-                  <span className="rail-label">{item.label}</span>
-                </Link>
-              </SidebarTooltip>
-            ))}
+                  <Link
+                    to="/projects/$projectId/$section"
+                    params={{
+                      projectId: navigationProject.id,
+                      section: item.id,
+                    }}
+                    className={cn(
+                      "factory-nav project-section-nav",
+                      inProject && section === item.id && "is-active",
+                    )}
+                    aria-label={item.label}
+                    aria-current={
+                      inProject && section === item.id ? "page" : undefined
+                    }
+                    onClick={() => setMobile(false)}
+                  >
+                    <item.icon size={16} />
+                    <span className="rail-label">{item.label}</span>
+                  </Link>
+                </SidebarTooltip>
+              ),
+            )}
           </nav>
         </>
       ) : null}
@@ -605,7 +628,13 @@ export function ProjectShell({
                   <ProjectView
                     key={project.id}
                     project={project}
+                    theme={dark ? "dark" : "light"}
                     section={selected.id}
+                    designSidebar={{
+                      element: designSidebar,
+                      tooltips: sidebarTooltips,
+                      close: () => setMobile(false),
+                    }}
                   />
                 )}
               </PersonalWorkProvider>
@@ -690,12 +719,20 @@ function ProjectListNotice({
   );
 }
 function ProjectView({
+  designSidebar,
+  theme,
   project,
   section,
 }: {
+  designSidebar: DesignSidebarHost;
   project: Project;
   section: Section;
+  theme: "light" | "dark";
 }) {
+  if (section === "design")
+    return (
+      <DesignRoom project={project.id} theme={theme} sidebar={designSidebar} />
+    );
   if (section === "team") return <Delivery project={project} />;
   if (section === "settings") return <ProjectSettings project={project} />;
   if (section === "work") return <Work project={project} />;

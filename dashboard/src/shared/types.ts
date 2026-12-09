@@ -95,6 +95,7 @@ export interface Pairing {
   expires_at: string;
 }
 export type Section =
+  | "design"
   | "team"
   | "board"
   | "work"

@@ -2810,6 +2810,39 @@
 .project-section-nav.is-active {
   border-left-color: var(--primary);
 }
+.design-nav-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.5rem;
+  padding-inline: 0.625rem;
+  font-weight: 600;
+}
+.design-nav-heading svg {
+  flex-shrink: 0;
+}
+.design-view-links {
+  margin: 0 0 0.375rem 1.125rem;
+  padding-inline-start: 0.5rem;
+  border-inline-start: 1px solid var(--border);
+}
+.design-view-link {
+  min-height: 2.25rem;
+  color: var(--muted-foreground);
+}
+.design-view-link.is-active {
+  box-shadow: inset 2px 0 var(--primary);
+}
+@media (min-width: 1024px) {
+  .factory-app[data-sidebar-collapsed="true"] .design-nav-heading {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .factory-app[data-sidebar-collapsed="true"] .design-view-links {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+  }
+}
 .project-section-nav.is-unavailable {
   opacity: 0.45;
   cursor: default;
@@ -2854,7 +2887,8 @@
   padding: 0;
 }
 .work-page,
-.project-files-page {
+.project-files-page,
+.project-wiki {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -5142,6 +5176,9 @@
 .thread-header-controls {
   gap: 8px;
 }
+.thread-view-picker {
+  position: relative;
+}
 .thread-header-controls [data-slot="button"],
 .thread-view-switch > [data-slot="button"] {
   @apply transition-colors;
@@ -6208,7 +6245,6 @@
     content: none;
   }
   .thread-view-picker {
-    position: relative;
     flex: none;
     margin-inline-start: auto;
   }

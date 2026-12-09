@@ -355,10 +355,16 @@ func (c *Controller) observe(ctx context.Context, id string) (shared.Observation
 	if c.cfg.RequireVerified {
 		return o, nil
 	}
-	status, b, e := c.agent(ctx, info, "GET", "/v1/activity", nil)
+	// A missing private bridge can drop packets. Bound this probe so a single
+	// detached worker cannot use the entire fleet reconciliation deadline.
+	probe, done := context.WithTimeout(ctx, 2*time.Second)
+	status, b, e := c.agent(probe, info, "GET", "/v1/activity", nil)
+	done()
 	if e == nil && status == 200 && json.Unmarshal(b, &o.Activity) == nil {
 		o.Activity.ProjectWorktrees = o.Activity.ProjectWorktrees && info.Config.Labels["workbench.project-checkouts"] != ""
 		o.Ready = true
+	} else if e != nil && ctx.Err() == nil {
+		o.StartupReason = protocol.WorkspaceNetworkUnreachable
 	}
 	// Metrics describe the complete container, including guest/runtime overhead.
 	var stats struct {
@@ -598,7 +604,11 @@ func (c *Controller) uploadDataset(ctx context.Context, id, path string, body io
 }
 
 func (c *Controller) proxyAgent(ctx context.Context, id, method, path string, body []byte) (int, []byte, *protocol.ControllerError) {
-	return c.proxyAgentReader(ctx, id, method, path, bytes.NewReader(body), c.agentHTTP)
+	client := *c.agentHTTP
+	if path == "/v1/design-question" {
+		client.Timeout = shared.DesignAnswerTimeout + 3*time.Second
+	}
+	return c.proxyAgentReader(ctx, id, method, path, bytes.NewReader(body), &client)
 }
 
 func (c *Controller) proxyAgentReader(ctx context.Context, id, method, path string, body io.Reader, client *http.Client) (int, []byte, *protocol.ControllerError) {

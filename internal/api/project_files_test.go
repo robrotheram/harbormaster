@@ -130,7 +130,27 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &tree) != nil || len(tree.Items) != 1 || tree.Items[0].Path != "summaries/b.txt" {
 		t.Fatalf("tree cursor: %d %s", w.Code, w.Body)
 	}
-
+	remove := func(version string, want int) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"path": first.Path, "base_version": version})
+		w := request(t, s, "POST", endpoint+"/delete", string(body))
+		if w.Code != want {
+			t.Fatalf("delete %s: %d %s", version, w.Code, w.Body)
+		}
+	}
+	remove("", 400)
+	remove(first.Version, 409)
+	remove(second.Version, 200)
+	remove(second.Version, 409)
+	w = request(t, s, "GET", endpoint+"?view=tree", "")
+	if json.Unmarshal(w.Body.Bytes(), &tree) != nil || len(tree.Items) != 1 || tree.Items[0].Path != "summaries/b.txt" {
+		t.Fatalf("tree after delete: %s", w.Body)
+	}
+	if w := request(t, s, "GET", "/v1/projects/default/file-versions/"+second.Version+"/content", ""); w.Code != 200 || w.Body.String() != "hello" {
+		t.Fatalf("deleted page's immutable version: %d %s", w.Code, w.Body)
+	}
+	save(first.Path, "recreate-page", "", 201)
+	remove(second.Version, 409)
 }
 
 func TestRustFSProjectFileRoundTrip(t *testing.T) {
@@ -201,5 +221,9 @@ func TestProjectFilesRequireCurrentHumanMembership(t *testing.T) {
 	}
 	if w := humanRequest(t, s, "reader@example.com", "GET", root+suffix, ""); w.Code != 404 {
 		t.Fatalf("revoked member could fetch version: %d %s", w.Code, w.Body)
+	}
+	body, _ := json.Marshal(map[string]string{"path": saved.Path, "base_version": saved.Version})
+	if w := humanRequest(t, s, "reader@example.com", "POST", root+"/files/delete", string(body)); w.Code != 404 {
+		t.Fatalf("revoked member could delete page: %d %s", w.Code, w.Body)
 	}
 }

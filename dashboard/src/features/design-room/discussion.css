@@ -1,0 +1,244 @@
+.design-room[data-view="conversation"] {
+  --discussion-width: 46rem;
+}
+.design-discussion-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.design-discussion-pane .conversation-feed {
+  overscroll-behavior-y: contain;
+  padding: 1.25rem var(--thread-gutter) 3rem;
+}
+.design-room[data-view="conversation"] .conversation-timeline,
+.design-room[data-view="conversation"] .conversation-composer {
+  max-width: var(--discussion-width);
+  margin-inline: auto;
+}
+.design-discussion-pane .conversation-timeline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+}
+.design-discussion-pane .conversation-timeline > button {
+  justify-self: center;
+}
+.design-discussion-pane [data-turn] {
+  grid-template-columns: minmax(0, 1fr);
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.design-room .design-discussion-pane .conversation-message {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.design-room .design-discussion-pane .conversation-message.is-user {
+  justify-self: start;
+  background: transparent;
+}
+.design-discussion-pane .conversation-speaker {
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.design-discussion-pane .conversation-speaker .design-speaker-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.design-discussion-pane .is-agent .design-speaker-mark {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.design-discussion-pane .conversation-message-body {
+  margin-inline-start: 1.95rem;
+}
+.design-discussion-pane .is-user .conversation-message-body {
+  padding: 0.5rem 0.8rem;
+  border-radius: 0 0.65rem 0.65rem;
+  background: var(--muted);
+}
+.design-task-reference,
+.design-board-receipt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.design-task-reference {
+  display: block;
+  text-align: start;
+  margin-bottom: 0.25rem;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.design-task-reference svg {
+  display: inline;
+}
+.design-board-receipt {
+  margin-top: 0.75rem;
+}
+.design-board-receipt button {
+  white-space: normal;
+  height: auto;
+  min-height: 1.75rem;
+}
+.design-follow-up {
+  margin-top: 0.85rem;
+  border-inline-start: 2px solid var(--ring);
+  padding-inline-start: 0.75rem;
+  font-weight: 500;
+}
+.design-latest {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0.5rem;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.design-latest button {
+  pointer-events: auto;
+  border-radius: 2rem;
+  background: var(--background);
+  box-shadow: 0 2px 8px #0002;
+}
+.design-discussion-empty {
+  margin-block: clamp(1rem, 9vh, 6rem);
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+}
+.design-discussion-empty > svg,
+.design-discussion-empty p {
+  color: var(--muted-foreground);
+}
+.design-discussion-empty h2 {
+  font-size: clamp(1.25rem, 3vw, 1.65rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.design-prompt-options {
+  margin-top: 0.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+@media (max-width: 40rem) {
+  .design-room .design-discussion-pane .conversation-feed {
+    scrollbar-gutter: auto;
+  }
+  .design-discussion-pane .conversation-message-body {
+    margin-inline-start: 0;
+  }
+  .design-discussion-pane .conversation-timeline {
+    gap: 1.25rem;
+  }
+}
+
+.design-thread-title button {
+  color: var(--muted-foreground);
+}
+.design-room[data-view="conversation"] .design-room-header {
+  min-height: 3rem;
+}
+.design-thread-title,
+.design-thread-title-edit {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.design-thread-title h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.91rem;
+  font-weight: 600;
+}
+.design-thread-title-edit {
+  width: min(30rem, 100%);
+}
+.design-thread-title-edit input {
+  min-width: 0;
+}
+.design-discussion-pane .design-fork-action {
+  color: var(--muted-foreground);
+}
+@media (hover: hover) and (pointer: fine) {
+  .design-discussion-pane
+    [data-turn]:not(:hover, :focus-within)
+    .design-fork-action {
+    opacity: 0;
+  }
+}
+.design-room .design-discussion-pane .conversation-message.is-user {
+  justify-self: end;
+  max-width: min(86%, 38rem);
+}
+.design-discussion-pane .is-user .conversation-speaker {
+  justify-content: flex-end;
+  font-weight: 450;
+  color: var(--muted-foreground);
+}
+.design-discussion-pane .is-user .design-speaker-mark {
+  display: none;
+}
+.design-discussion-pane .is-user .conversation-message-body {
+  margin: 0;
+  border-radius: 0.85rem 0.25rem 0.85rem 0.85rem;
+  padding: 0.65rem 0.95rem;
+}
+@media (max-width: 56rem) {
+  .design-room[data-view="conversation"] .conversation-heading-title {
+    display: block;
+  }
+}
+
+.design-thread-row {
+  position: relative;
+  display: grid;
+}
+.design-thread-row .thread-row {
+  padding-inline-end: 2.5rem;
+}
+.design-thread-archive {
+  position: absolute;
+  inset-inline-end: 0.375rem;
+  top: calc(50% - 1.5px);
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+}
+.design-thread-row:is(:hover, :focus-within)
+  .conversation-work-item:not(.is-selected) {
+  background: var(--muted);
+}
+.conversation-thread-drawer .design-thread-row .thread-row {
+  padding-inline-end: 3rem;
+}
+.conversation-thread-drawer .design-thread-archive {
+  width: 44px;
+  inset-inline-end: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .design-thread-row:not(:hover, :focus-within):not(:has([aria-current="page"]))
+    .design-thread-archive {
+    opacity: 0;
+    pointer-events: none;
+  }
+}

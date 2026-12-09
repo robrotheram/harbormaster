@@ -307,7 +307,7 @@ function WorkspaceReportPreview({
       }}
       source={source}
       preparing={items.length > 0 && parts.isPending}
-      versionPicker={versionPicker}
+      toolbarStart={versionPicker}
       onEdit={onEdit}
     />
   );
