@@ -19,7 +19,7 @@
     "@deck.gl/aggregation-layers": "^9.4.1",
     "@deck.gl/core": "^9.4.1",
     "@deck.gl/layers": "^9.4.1",
-    "@deck.gl/maplibre": "^9.4.1",
+    "@deck.gl/maplibre": "^9.4.2",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
