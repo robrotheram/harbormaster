@@ -117,3 +117,24 @@ The server dry run requires the cluster's operators, server APIs and admission
 rules. Review the diff before applying the overlay. The example provisions project application namespaces named `hm-prj-*` and uses separate `hm-wrk-*` namespaces for isolated workers with private ReadWriteOncePod storage. Workspace policies and admission enforce
 restricted pods, scoped gateway access and project ownership. See the
 [Kubernetes operations guide](../k3s.md) for acceptance and recovery.
+
+
+## Configure core egress and database TLS
+
+Supply a PostgreSQL URL with `sslmode=verify-full` for the control plane.
+Mount the CA certificate and set `sslrootcert` to its path when the server
+certificate uses a private CA. The production control plane validates the
+database URL before opening storage.
+
+The base isolates core egress. Its policies allow cluster DNS, named platform
+dependencies, and public HTTPS for services that contact external providers.
+Before rollout, configure the exact addresses and ports used by your database,
+object store, OAuth proxy, Vault, and provider endpoints. Allow the Kubernetes
+API address seen by the CNI for the runtime and agent-sandbox controllers.
+Clusters using host-network API servers or NodeLocal DNS need explicit address
+rules for those endpoints. Keep worker pods outside the core rules.
+
+The static default worker lives in `hm-wrk-default`. Install the registry pull
+secret in that namespace. When upgrading an existing installation, stop the
+old worker and migrate its persistent data before switching the binding.
+Kubernetes volumes and Secrets do not move between namespaces automatically.

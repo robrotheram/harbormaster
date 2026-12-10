@@ -17,10 +17,11 @@ spec:
         workbench.project: default
         workbench.role: gateway
     spec:
+      enableServiceLinks: false
       automountServiceAccountToken: false
       containers:
       - name: inference-gateway
-        image: ghcr.io/robrotheram/harbormaster/inference-gateway
+        image: ghcr.io/robrotheram/harbormaster/inference-gateway@sha256:c11fd5a7e1e4aed34ca8b112a3c8791ac362b03386636f40eea58e39c33c031b
         ports:
         - containerPort: 8080
         env:

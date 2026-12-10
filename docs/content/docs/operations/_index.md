@@ -113,7 +113,7 @@ If startup reports an incompatible pre-release schema, create fresh metadata and
 
 ## Security release upgrade
 
-Run `make bootstrap` before restarting Compose. Bootstrap creates the local dashboard read and operator credentials if they are missing. Set `DOCKER_SOCKET_GID` for direct Compose invocations if the Docker socket uses a different group.
+Run `make bootstrap` before restarting Compose. Bootstrap creates the local dashboard read and operator credentials if they are missing. Set `DOCKER_SOCKET_GID` to the numeric socket group before running Compose directly.
 
 If the database contains credentials encrypted with the former control token, rotate `CONTROL_TOKEN`. Supply the previous value to the control plane as `CREDENTIAL_LEGACY_DECRYPTION_KEY_FILE`. Keep the active encryption key configured. Re-save the affected integration credentials before removing the legacy key.
 

@@ -11,8 +11,10 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -20,6 +22,27 @@ import (
 	"syscall"
 	"time"
 )
+
+func validProductionDatabase(dsn string) bool {
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
+		return false
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(q["sslmode"]) != 1 || q.Get("sslmode") != "verify-full" {
+		return false
+	}
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil || strings.HasPrefix(config.Host, "/") || config.TLSConfig == nil || config.TLSConfig.InsecureSkipVerify {
+		return false
+	}
+	for _, fallback := range config.Fallbacks {
+		if strings.HasPrefix(fallback.Host, "/") || fallback.TLSConfig == nil || fallback.TLSConfig.InsecureSkipVerify {
+			return false
+		}
+	}
+	return true
+}
 
 func main() {
 	token, e := shared.Secret("CONTROL_TOKEN")
@@ -35,6 +58,10 @@ func main() {
 	dsn, e := shared.Secret("DATABASE_URL")
 	if e != nil || dsn == "" {
 		slog.Error("database connection required")
+		os.Exit(1)
+	}
+	if os.Getenv("HARBORMASTER_PRODUCTION") == "true" && !validProductionDatabase(dsn) {
+		slog.Error("production requires a PostgreSQL URL with sslmode=verify-full")
 		os.Exit(1)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
