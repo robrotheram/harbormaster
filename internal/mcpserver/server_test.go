@@ -93,10 +93,9 @@ func TestSDKTools(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(list.Tools) != 37 {
-		t.Fatalf("tools=%d", len(list.Tools))
-	}
+	advertised := make(map[string]bool)
 	for _, tool := range list.Tools {
+		advertised[tool.Name] = true
 		if tool.Name == "agent_home_list" || strings.HasPrefix(tool.Name, "factory_job_") {
 			t.Fatalf("retired tool advertised: %s", tool.Name)
 		}
@@ -123,6 +122,9 @@ func TestSDKTools(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if !advertised[tc.name] {
+				t.Fatalf("missing tool %s", tc.name)
+			}
 			r := call(t, s, tc.name, tc.args)
 			if r.IsError || r.StructuredContent == nil {
 				t.Fatalf("result: %+v", r)
@@ -323,7 +325,7 @@ func TestNoRetryConflict(t *testing.T) {
 	c.client = up.Client()
 	var out Workspace
 	e := c.do(context.Background(), "POST", "/v1/workspaces", map[string]string{"idempotency_key": "key"}, &out)
-	if e == nil || e.Error() != "IDEMPOTENCY_CONFLICT" || calls != 1 {
+	if detail, ok := shared.ErrorDetails(e); !ok || detail.Code != "IDEMPOTENCY_CONFLICT" || calls != 1 {
 		t.Fatalf("error=%v calls=%d", e, calls)
 	}
 }

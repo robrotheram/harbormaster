@@ -41,7 +41,7 @@ func TestRedirectAndErrorRedaction(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, 302) }))
 	defer server.Close()
 	_, err := (Client{Host: Host{Provider: "github", APIURL: server.URL, Token: "secret"}}).List(context.Background(), "team/repo", 1)
-	if err == nil || err.Error() != "FORGE_HTTP_302" {
+	if !hasCode(err, "FORGE_HTTP_302") {
 		t.Fatal(err)
 	}
 }
