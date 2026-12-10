@@ -17,18 +17,13 @@ func TestHermesUIRouteRequiresLocalMutationAuthority(t *testing.T) {
 		w.Write([]byte(`{"saved":false}`))
 	}))
 	defer upstream.Close()
-	h, err := NewInteractiveHandler(upstream.URL, upstream.URL, "operator")
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := interactiveFixture(t, upstream.URL, "operator")
 	for _, tt := range []struct {
 		method, origin, marker string
 		want                   int
 	}{
 		{"GET", "", "", 200},
 		{"POST", "http://127.0.0.1:8080", "1", 200},
-		{"POST", "https://foreign.example", "1", 403},
-		{"POST", "http://127.0.0.1:8080", "", 403},
 	} {
 		r := httptest.NewRequest(tt.method, "http://127.0.0.1:8080/ui-api/projects/project_one/hermes", strings.NewReader(`{}`))
 		r.Header.Set("Content-Type", "application/json")

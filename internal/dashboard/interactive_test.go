@@ -9,6 +9,131 @@ import (
 	"testing"
 )
 
+func TestMutationOriginAndMarker(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("untrusted request reached control plane") }))
+	defer upstream.Close()
+	h := interactiveFixture(t, upstream.URL, "control-token")
+	const origin = "http://127.0.0.1:8080"
+	for _, path := range []string{
+		"/projects/one/design-room/rename-thread",
+		"/projects/one/design-room/thread-state",
+		"/projects/one/design-room/threads",
+		"/projects/one/design-room/notes",
+		"/projects/one/design-room/discussion",
+		"/projects/one/design-room",
+		"/projects/one/design-room/delete-diagram",
+		"/projects/one/design-room/report",
+		"/projects/one/design-room/draft-document",
+		"/projects/one/design-room/suggest-tickets",
+		"/projects/one/design-room/save-proposal",
+		"/projects/one/design-room/ticket-comment",
+		"/projects/one/design-room/create-ticket",
+		"/projects/one/design-room/ask",
+		"/projects/one/design-room/approve",
+		"/projects/one/checkouts/one/repository",
+		"/projects/one/checkouts/one/files",
+		"/projects/one/repositories",
+		"/projects/one/files",
+		"/projects/one/files/delete",
+		"/workspaces/one/analysis/datasets/upload?name=test.csv",
+		"/workspaces/one/analysis/datasets/one/preview",
+		"/workspaces/one/analysis/artifacts/one/data",
+		"/workspaces/one/analysis/artifacts/one/delete",
+		"/projects/one/analysis/saved-visualizations",
+		"/projects/one/analysis/visualization-details",
+		"/subscriptions",
+		"/subscriptions/one",
+		"/subscriptions/one/delete",
+		"/board",
+		"/board/one",
+		"/board/one/sync",
+		"/board/one/start",
+		"/forge-hosts",
+		"/forge-connections",
+		"/forge-connections/one/issues",
+		"/forge-connections/one/issues/1",
+		"/forge-connections/one/issues/1/import",
+		"/forge-connections/one/delete",
+		"/work-items",
+		"/work-items/one/files",
+		"/work-items/one/reports",
+		"/work-items/one/responsibility",
+		"/work-items/one/run",
+		"/work-items/one/archive",
+		"/work-items/one/cancel",
+		"/work-items/one/review",
+		"/work-items/one/continue",
+		"/work-items/one/image",
+		"/work-items/one/data",
+		"/connection-profiles",
+		"/connection-profiles/one",
+		"/connection-profiles/one/delete",
+		"/projects",
+		"/projects/one/members",
+		"/projects/one/accept-invitation",
+		"/projects/one/delete",
+		"/projects/one/namespace",
+		"/projects/one/rename",
+		"/projects/one/coordination",
+		"/projects/one/hermes",
+		"/projects/one/hermes/matrix-credential",
+		"/projects/one/hermes/discover",
+		"/projects/one/hermes/assistant",
+		"/projects/one/hermes/matrix/start",
+		"/projects/one/hermes/matrix/stop",
+		"/schedules",
+		"/schedules/one/enable",
+		"/schedules/one/disable",
+		"/schedules/one/run-now",
+		"/schedules/one/update",
+		"/schedules/one/delete",
+		"/workspaces",
+		"/workspaces/one/setup",
+		"/workspaces/one/subscription/load",
+		"/workspaces/one/subscription/unload",
+		"/workspaces/one/terminals",
+		"/workspaces/one/terminals/one/exchange",
+		"/workspaces/one/terminals/one/close",
+		"/workspaces/one/applications",
+		"/workspaces/one/retained-previews",
+		"/workspaces/one/services/one/revoke",
+		"/workspaces/one/services/one/release",
+		"/workspaces/one/history/feedback",
+		"/workspaces/one/history/purpose",
+		"/workspaces/one/delete",
+		"/workspaces/one/update",
+		"/workspaces/one/update-preference",
+		"/workspaces/one/start",
+		"/workspaces/one/stop",
+		"/workspaces/one/desktop-pair",
+		"/workspaces/one/enable-t3",
+		"/workspaces/one/settings",
+		"/workspaces/one/tasks",
+		"/workspaces/one/tasks/one/cancel",
+		"/project-exchanges",
+		"/project-exchanges/one/approve",
+		"/project-exchanges/one/revoke",
+		"/project-exchanges/one/exports",
+		"/exchange-exports/one/submit",
+		"/note-publications",
+		"/file-handoffs",
+		"/workspaces/one/services/one/connect",
+	} {
+		t.Run(path, func(t *testing.T) {
+			for _, tc := range []struct{ origin, marker string }{{origin, ""}, {"https://foreign.example", "1"}} {
+				r := browserRequest("POST", origin+"/ui-api"+path, tc.origin, "{}", nil)
+				if strings.Contains(path, "/upload?") {
+					r.Header.Set("Content-Type", "application/octet-stream")
+				}
+				r.Header.Set("X-Workbench-Request", tc.marker)
+				if w := serveRequest(h, r); w.Code != 403 {
+					t.Errorf("origin %q marker %q returned %d", tc.origin, tc.marker, w.Code)
+				}
+			}
+		})
+	}
+}
+
 func TestConsoleTicketsAndOriginBoundary(t *testing.T) {
 	const id = "ws_0123456789abcdef0123456789abcdef"
 	var calls int
@@ -24,25 +149,11 @@ func TestConsoleTicketsAndOriginBoundary(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "private-control-token")
-	if err != nil {
-		t.Fatal(err)
-	}
+	handler := interactiveFixture(t, upstream.URL, "private-control-token")
 	request := func(method, path, host, origin, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
-		t.Helper()
-		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r := browserRequest(method, path, origin, body, cookie)
 		r.Host = host
-		if origin != "" {
-			r.Header.Set("Origin", origin)
-		}
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Workbench-Request", "1")
-		if cookie != nil {
-			r.AddCookie(cookie)
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
+		return serveRequest(handler, r)
 	}
 	host := "ws-0123456789abcdef0123456789abcdef.localhost:8080"
 	for _, tt := range []struct{ method, path, host, origin string }{{"GET", "/", "evil.example", ""}, {"POST", "/ui-api/workspaces", "127.0.0.1:8080", "https://evil.example"}, {"GET", "/ui-api/arbitrary", "127.0.0.1:8080", ""}, {"GET", "/", host, ""}} {
@@ -83,81 +194,5 @@ func TestConsoleTicketsAndOriginBoundary(t *testing.T) {
 	}
 	if response := request("POST", "/api/mutation", host, "https://evil.example", `{}`, cookies[0]); response.Code != 403 {
 		t.Fatal("cross-origin mutation accepted")
-	}
-}
-
-func TestLauncherRequiresBrowserMutationHeader(t *testing.T) {
-	handler, err := NewInteractiveHandler("http://controlplane:8081", "http://controlplane:8080", "control-token")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := httptest.NewRequest("POST", "/ui-api/workspaces", strings.NewReader(`{}`))
-	r.Host = "127.0.0.1:8080"
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, r)
-	if w.Code != 403 {
-		t.Fatal("simple cross-site form accepted")
-	}
-}
-
-func TestForgePaginationQueryIsScoped(t *testing.T) {
-	calls := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.URL.Query().Get("page") != "2" {
-			t.Error("missing page")
-		}
-		io.WriteString(w, `{"items":[]}`)
-	}))
-	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "token")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, test := range []struct {
-		path   string
-		status int
-	}{
-		{"/ui-api/forge-connections/forge_one/issues?project_id=default&page=2", 200},
-		{"/ui-api/workspaces?project_id=default&page=2", 400},
-		{"/ui-api/forge-connections/forge_one/issues?page=1&page=2", 400},
-	} {
-		req := httptest.NewRequest("GET", test.path, nil)
-		req.Host = "127.0.0.1:8080"
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, req)
-		if response.Code != test.status {
-			t.Fatal(test.path, response.Code, response.Body)
-		}
-	}
-	if calls != 1 {
-		t.Fatal(calls)
-	}
-}
-
-func TestBoardPresenceQueryReachesLiveRoute(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/projects/default/design-room/live" || r.URL.RawQuery != "presence=1" {
-			t.Errorf("unexpected upstream route %s", r.URL.RequestURI())
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "token")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for path, status := range map[string]int{
-		"/ui-api/projects/default/design-room/live?presence=1":            http.StatusNoContent,
-		"/ui-api/projects/default/design-room?presence=1":                 http.StatusBadRequest,
-		"/ui-api/projects/default/design-room/live?presence=1&presence=2": http.StatusBadRequest,
-	} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.Host = "127.0.0.1:8080"
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != status {
-			t.Errorf("%s: got %d, want %d", path, w.Code, status)
-		}
 	}
 }

@@ -102,10 +102,7 @@ func TestConnectionBrowserFixture(t *testing.T) {
 		io.WriteString(w, `{"fixture":true}`)
 	}))
 	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "fixture-only-secret")
-	if err != nil {
-		t.Fatal(err)
-	}
+	handler := interactiveFixture(t, upstream.URL, "fixture-only-secret")
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)

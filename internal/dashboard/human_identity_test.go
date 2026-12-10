@@ -20,10 +20,7 @@ func TestHumanIngressUsesVerifiedPrincipalNotBrowserHeaders(t *testing.T) {
 		w.Write([]byte(`{"items":[]}`))
 	}))
 	defer upstream.Close()
-	h, err := NewInteractiveHandler(upstream.URL, upstream.URL, "control")
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := interactiveFixture(t, upstream.URL, "control")
 	r := httptest.NewRequest("GET", "http://localhost/ui-api/projects", nil)
 	r.Header.Set("Authorization", "Bearer browser-token")
 	r.Header.Set("X-Workbench-Subscription-User", "user_forged")
@@ -40,7 +37,7 @@ func TestHumanHealthSummaryExcludesGlobalOperatorData(t *testing.T) {
 		w.Write([]byte(`{"version":"v0.6.3","generated_at":"2026-11-17T10:00:00Z","workspaces":{"items":[{"id":"private-worker"}]},"usage":{"cpu_allocated":999},"active_tasks":["private-task"],"services":{"items":[{"name":"Control plane","status":"healthy","reason_code":"PROCESS_READY"},{"name":"MCP","status":"unknown","reason_code":"private-address"},{"name":"private-project","status":"healthy"}]}}`))
 	}))
 	defer upstream.Close()
-	h, _ := NewInteractiveHandler(upstream.URL, upstream.URL, "control")
+	h := interactiveFixture(t, upstream.URL, "control")
 	r := withHumanIdentity(httptest.NewRequest("GET", "http://localhost/dashboard-api/v1/snapshot", nil), "test", "alice", "alice@example.com")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -85,10 +82,7 @@ func TestHumanOverviewRoutesPreserveIdentityAndTaskStartPath(t *testing.T) {
 				w.Write([]byte(`{"ok":true}`))
 			}))
 			defer upstream.Close()
-			h, err := NewInteractiveHandler(upstream.URL, upstream.URL, "control")
-			if err != nil {
-				t.Fatal(err)
-			}
+			h := interactiveFixture(t, upstream.URL, "control")
 			r := httptest.NewRequest(tc.method, "http://localhost/ui-api"+tc.path, strings.NewReader(tc.body))
 			r.Header.Set("Origin", "http://localhost")
 			r.Header.Set("Content-Type", "application/json")
