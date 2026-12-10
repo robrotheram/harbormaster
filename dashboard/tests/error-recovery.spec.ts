@@ -237,7 +237,7 @@ test("a project-list outage preserves an open work draft and recovers without su
   );
   const status = page.getByRole("region", { name: "Project list status" });
   await expect(
-    status.getByRole("heading", { name: "Couldn’t refresh projects" }),
+    status.getByRole("heading", { name: "Could not refresh projects" }),
   ).toBeVisible();
   expect(projectReads).toBeGreaterThan(1);
   expect((await status.boundingBox())!.height).toBeLessThanOrEqual(280);
@@ -306,7 +306,9 @@ test("help remains available and can retry failed project navigation", async ({
   ).toBeVisible();
   const status = page.getByRole("region", { name: "Project list status" });
   await expect(status).toContainText("You can continue using this page");
-  const title = status.getByRole("heading", { name: "Couldn’t load projects" });
+  const title = status.getByRole("heading", {
+    name: "Could not load projects",
+  });
   const retry = status.getByRole("button", { name: "Try again" });
   const titleBox = (await title.boundingBox())!;
   const retryBox = (await retry.boundingBox())!;

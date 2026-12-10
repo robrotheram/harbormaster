@@ -155,7 +155,7 @@ test("a failed stop appears below the worker and support details stay on the lis
   const height = (await row.boundingBox())!.height;
   await button.click();
   const alert = page.getByRole("alert");
-  await expect(alert).toContainText(`Couldn’t stop ${worker.name}`);
+  await expect(alert).toContainText(`Could not stop ${worker.name}`);
   expect(
     Math.abs((await row.boundingBox())!.height - height),
   ).toBeLessThanOrEqual(1);

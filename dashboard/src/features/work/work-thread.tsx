@@ -555,7 +555,7 @@ export function WorkConversation({
       const url = await readScreenshot(file);
       updateShots([...shots, { url, note: "" }]);
     } catch (e) {
-      setImageError(e instanceof Error ? e.message : "Unable to attach image.");
+      setImageError(e instanceof Error ? e.message : "Could not attach image.");
     } finally {
       setReadingImage(false);
     }

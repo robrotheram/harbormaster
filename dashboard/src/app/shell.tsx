@@ -700,7 +700,9 @@ function ProjectListNotice({
     >
       <ErrorNotice
         title={
-          hasCachedList ? "Couldn’t refresh projects" : "Couldn’t load projects"
+          hasCachedList
+            ? "Could not refresh projects"
+            : "Could not load projects"
         }
         message={
           hasCachedList
