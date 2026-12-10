@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -211,8 +213,12 @@ func TestSnapshotUsesExplicitPublicWorkspaceFields(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &value); err != nil {
 		t.Fatal(err)
 	}
-	if len(value.Workspaces.Items) != 1 || len(value.Workspaces.Items[0]) != 17 {
-		t.Fatalf("unexpected public workspace fields: %s", w.Body.String())
+	if len(value.Workspaces.Items) != 1 {
+		t.Fatalf("unexpected workspaces: %s", w.Body)
+	}
+	want := []string{"active_runs", "background_jobs", "cpu_cores", "cpu_limit", "created_at", "id", "idle_stop_at", "isolation_status", "memory_bytes", "memory_limit_bytes", "network_status", "observed_at", "project_id", "ready", "runtime_type", "state", "updated_at"}
+	if got := slices.Sorted(maps.Keys(value.Workspaces.Items[0])); !slices.Equal(got, want) {
+		t.Fatalf("public workspace fields = %v, want %v", got, want)
 	}
 }
 
@@ -335,7 +341,7 @@ func snapshotRequest(s *Server) *http.Request {
 func TestDashboardHealthSummary(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
-	s.cfg.Version = "v0.6.3"
+	s.cfg.Version = "test-version"
 	h := s.DashboardHandler()
 	check := func(want string) {
 		t.Helper()
@@ -343,7 +349,11 @@ func TestDashboardHealthSummary(t *testing.T) {
 		r.URL.Path = "/dashboard-api/v1/health"
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"`+want+`","version":"v0.6.3"}` {
+		var health struct{ Status, Version string }
+		if err := json.Unmarshal(w.Body.Bytes(), &health); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != 200 || health.Status != want || health.Version != s.cfg.Version {
 			t.Fatalf("health summary: %d %s", w.Code, w.Body)
 		}
 	}
