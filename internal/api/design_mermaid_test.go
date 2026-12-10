@@ -152,9 +152,7 @@ func TestC4ConversionRepairsWorkerReplyBeforePublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	const path = "/v1/projects/default/design-room"
-	if w := request(t, s, "POST", path, `{"revision":0,"elements":[{"id":"app","type":"rectangle","text":"Review","version":1,"x":0,"y":0,"width":80,"height":40}]}`); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, `{"revision":0,"elements":[{"id":"app","type":"rectangle","text":"Review","version":1,"x":0,"y":0,"width":80,"height":40}]}`), 200)
 	ask := func(rev int) int {
 		body := fmt.Sprintf(`{"workspace_id":%q,"board_format":"mermaid","edit_board":true,"revision":%d,"question":"Show me a C4 component diagram"}`, ws.ID, rev)
 		return request(t, s, "POST", path+"/ask", body).Code
@@ -197,9 +195,7 @@ func TestAssistantChoosesFirstDiagramFromDesignQuestion(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"workspace_id":%q,"board_format":"mermaid","edit_board":true,"revision":0,"question":%q}`, ws.ID, question)
 	w := request(t, s, "POST", "/v1/projects/default/design-room/ask", body)
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, w, 200)
 	room, err := s.Store.DesignRoom(t.Context(), "default", -1)
 	if err != nil || store.MermaidSource(room.Elements) != source {
 		t.Fatal("assistant's diagram was not published", room, err)

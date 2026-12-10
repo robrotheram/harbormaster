@@ -54,20 +54,12 @@ func TestSharedWorkspaceReusedAcrossProjectsAndRetries(t *testing.T) {
 			t.Fatalf("new project cannot select shared workspace: %d %s", response.Code, response.Body)
 		}
 	}
-	if response := request(t, s, "GET", "/v1/agent-homes", ""); response.Code != 404 {
-		t.Fatal("retired home catalog remains available", response.Code)
-	}
+	checkStatus(t, request(t, s, "GET", "/v1/agent-homes", ""), 404)
 	for _, body := range []string{`{"idempotency_key":"branch","parent_id":"ws_shared","branch":"feature"}`, `{"idempotency_key":"other","agent_kind":"codex"}`} {
-		if response := request(t, s, "POST", "/v1/workspaces", body); response.Code != 409 {
-			t.Fatal("created another worker", response.Code)
-		}
+		checkStatus(t, request(t, s, "POST", "/v1/workspaces", body), 409)
 	}
-	if response := request(t, s, "POST", "/v1/workspaces/ws_shared/delete", `{"confirm_id":"ws_shared"}`); response.Code != 409 {
-		t.Fatal("shared worker deletion admitted", response.Code)
-	}
-	if response := request(t, s, "POST", "/v1/projects/"+projects[0]+"/delete", fmt.Sprintf(`{"confirm_id":%q}`, projects[0])); response.Code != 200 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/ws_shared/delete", `{"confirm_id":"ws_shared"}`), 409)
+	checkStatus(t, request(t, s, "POST", "/v1/projects/"+projects[0]+"/delete", fmt.Sprintf(`{"confirm_id":%q}`, projects[0])), 200)
 	if _, err := s.Store.Workspace(context.Background(), "ws_shared"); err != nil {
 		t.Fatal("project deletion removed shared workspace", err)
 	}
@@ -208,22 +200,16 @@ func TestDeletedSharedProjectCannotDispatchQueuedOrFutureWork(t *testing.T) {
 		t.Fatal(response.Code, response.Body)
 	}
 	response = request(t, s, "POST", "/v1/work-items/"+item.ID+"/run", fmt.Sprintf(`{"project_id":%q,"idempotency_key":"run"}`, project.ID))
-	if response.Code != 202 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, response, 202)
 	// Deletion cannot race a busy or unobservable shared runtime.
 	for _, unknown := range []bool{false, true} {
 		rt.jobs, rt.unknown = 1, unknown
 		response = request(t, s, "POST", "/v1/projects/"+project.ID+"/delete", fmt.Sprintf(`{"confirm_id":%q}`, project.ID))
-		if response.Code != 409 {
-			t.Fatal("busy deletion admitted", response.Code, response.Body)
-		}
+		checkStatus(t, response, 409)
 	}
 	rt.jobs, rt.unknown = 0, false
 	response = request(t, s, "POST", "/v1/projects/"+project.ID+"/delete", fmt.Sprintf(`{"confirm_id":%q}`, project.ID))
-	if response.Code != 200 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, response, 200)
 	for i := 0; i < 2; i++ {
 		s.tickOrchestration(ctx)
 	}

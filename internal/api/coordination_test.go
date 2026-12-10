@@ -109,9 +109,7 @@ func testExchangeWorkRequest(t *testing.T, inline bool) {
 	var stable string
 	for i := 0; i < 2; i++ {
 		w := call("dest-token", "/v1/exchange-exports/"+x.ID+"/submit", `{"project_id":"`+dest.ID+`"}`)
-		if w.Code != 200 {
-			t.Fatal(w.Code, w.Body.String())
-		}
+		checkStatus(t, w, 200)
 		var item struct {
 			ID string `json:"id"`
 		}

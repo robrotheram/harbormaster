@@ -39,12 +39,8 @@ func TestDesignRoomRevisionAndApproval(t *testing.T) {
 	if w := domainRequest(t, s, "agent", "POST", path, scene); w.Code != 404 {
 		t.Fatal("agent wrote shared design", w.Code)
 	}
-	if w := request(t, s, "POST", path, scene); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	if w := request(t, s, "POST", path, scene); w.Code != 409 {
-		t.Fatal("stale edit", w.Code)
-	}
+	checkStatus(t, request(t, s, "POST", path, scene), 200)
+	checkStatus(t, request(t, s, "POST", path, scene), 409)
 	if w := request(t, s, "GET", path+"?after=1", ""); w.Code != 200 || strings.Contains(w.Body.String(), "checkpoint") {
 		t.Fatal("unchanged poll", w.Code, w.Body.String())
 	}
@@ -63,13 +59,9 @@ func TestDesignRoomRevisionAndApproval(t *testing.T) {
 	}
 	edited := strings.Replace(string(applied.Elements), "Keep the checkpoint", "Manually labelled queue", 1)
 	editScene := fmt.Sprintf(`{"revision":2,"elements":%s}`, edited)
-	if w := request(t, s, "POST", path, editScene); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, editScene), 200)
 	follow := strings.Replace(strings.Replace(ask, `"revision":1`, `"revision":3`, 1), "How should we handle retries?", "Only network failures.", 1)
-	if w := request(t, s, "POST", path+"/ask", follow); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path+"/ask", follow), 200)
 	if w := request(t, s, "POST", path+"/ask", follow); w.Code != 409 || calls != 2 {
 		t.Fatal("stale turn repeated inference", w.Code, calls)
 	}
@@ -84,9 +76,7 @@ func TestDesignRoomRevisionAndApproval(t *testing.T) {
 		t.Fatal("foreign member read room", w.Code)
 	}
 	action := fmt.Sprintf(`{"revision":4,"workspace_id":%q,"selected":["choice"]}`, ws.ID)
-	if w := request(t, s, "POST", path+"/approve", strings.Replace(action, `"revision":4`, `"revision":0`, 1)); w.Code != 409 {
-		t.Fatal("stale approval", w.Code)
-	}
+	checkStatus(t, request(t, s, "POST", path+"/approve", strings.Replace(action, `"revision":4`, `"revision":0`, 1)), 409)
 	var attempt shared.WorkAttempt
 	for i := 0; i < 2; i++ {
 		w := request(t, s, "POST", path+"/approve", action)
@@ -109,9 +99,7 @@ func TestDesignRoomRevisionAndApproval(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	edit := fmt.Sprintf(`{"revision":4,"workspace_id":%q,"question":"Draw the retry limit.","edit_board":true}`, ws.ID)
-	if w := request(t, s, "POST", path+"/ask", edit); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path+"/ask", edit), 200)
 	w = request(t, s, "GET", path, "")
 	if json.Unmarshal(w.Body.Bytes(), &room) != nil || len(room.Turns) != 3 || room.Turns[2].Board.Status != "unchanged" || room.Architecture != nil {
 		t.Fatal("explicit drawing request returned only discussion", w.Body.String())
@@ -134,9 +122,7 @@ func TestPlanReportSharesRevisionWithBoard(t *testing.T) {
 	if got := save(0, "lost update"); got != 409 {
 		t.Fatal(got)
 	}
-	if w := request(t, s, "POST", path, `{"revision":1,"elements":[{"id":"shape","type":"rectangle","x":0,"y":0,"width":10,"height":10,"version":1}]}`); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, `{"revision":1,"elements":[{"id":"shape","type":"rectangle","x":0,"y":0,"width":10,"height":10,"version":1}]}`), 200)
 	if got := save(1, "# Reviewed plan"); got != 200 {
 		t.Fatal(got)
 	}

@@ -93,14 +93,9 @@ func TestMCPToWorkspaceThroughInferenceGateway(t *testing.T) {
 	}
 	var task shared.Task
 	call("task_submit", map[string]any{"workspace_id": ws.ID, "idempotency_key": "integration-task", "instruction": "private-input-marker"}, &task)
-	deadline := time.Now().Add(2 * time.Second)
-	for shared.Active(task.State) && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	waitTask(t, &task, func() {
 		call("task_status", map[string]any{"workspace_id": ws.ID, "task_id": task.ID}, &task)
-	}
-	if task.State != "succeeded" {
-		t.Fatalf("task: %+v", task)
-	}
+	})
 	var result struct {
 		Content string `json:"content"`
 	}

@@ -48,9 +48,7 @@ func TestStartRestoresPersistedConsoleAndWaitsForReadiness(t *testing.T) {
 			rt := &consoleRestoreRuntime{embeddedRuntime: base, unready: 1}
 			s.Runtime = rt
 			w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"restore"}`)
-			if w.Code != 200 {
-				t.Fatal(w.Code, w.Body.String())
-			}
+			checkStatus(t, w, 200)
 			if rt.enables != 1 || rt.probes != 2 || base.starts != 1 {
 				t.Fatalf("console wasn't reconciled before return: enables=%d probes=%d starts=%d", rt.enables, rt.probes, base.starts)
 			}

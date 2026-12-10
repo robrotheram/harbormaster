@@ -45,11 +45,9 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 	create := func(user, name, provider, auth string) string {
 		t.Helper()
 		res := call("POST", "/v1/subscriptions", user, fmt.Sprintf(`{"name":%q,"provider":%q,"auth":%s}`, name, provider, auth))
-		if res.Code != 200 {
-			t.Fatal(res.Code, res.Body)
-		}
+		checkStatus(t, res, 200)
 		var v struct{ ID string }
-		json.Unmarshal(res.Body.Bytes(), &v)
+		decodeResponse(t, res, &v)
 		return v.ID
 	}
 	a := create("user_alice", "Personal", "codex", codex)
@@ -88,9 +86,7 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 	}
 	for _, id := range []string{a, b, c, d} {
 		res := call("POST", "/v1/subscriptions/"+id, "user_bob", `{"name":"stolen"}`)
-		if res.Code != 404 {
-			t.Fatal("cross-owner update", res.Code)
-		}
+		checkStatus(t, res, 404)
 		if res = call("POST", "/v1/subscriptions/"+id+"/delete", "user_bob", "{}"); res.Code != 404 {
 			t.Fatal("cross-owner delete", res.Code)
 		}
@@ -131,7 +127,7 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 			Workers []string
 		}
 	}
-	json.Unmarshal(res.Body.Bytes(), &listed)
+	decodeResponse(t, res, &listed)
 	if len(listed.Items) != 4 {
 		t.Fatal("missing subscriptions")
 	}

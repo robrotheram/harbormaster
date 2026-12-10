@@ -37,9 +37,7 @@ func TestSavedVisualizationsArePersonalAndWorkerScoped(t *testing.T) {
 	for _, name := range []string{"alice", "bob"} {
 		email := name + "@example.com"
 		invite := fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)
-		if got := request(t, s, "POST", path+"/members", invite); got.Code != 200 {
-			t.Fatal(got.Code, got.Body)
-		}
+		checkStatus(t, request(t, s, "POST", path+"/members", invite), 200)
 		if got := humanRequest(t, s, email, "POST", path+"/accept-invitation", `{"revision":1}`); got.Code != 200 {
 			t.Fatal(got.Code, got.Body)
 		}
@@ -61,12 +59,8 @@ func TestSavedVisualizationsArePersonalAndWorkerScoped(t *testing.T) {
 	s.Runtime = analysisRuntime{rt, controllerclient.NewClient(controller.URL, "runtime-token")}
 	s.cfg.ProjectTokens = map[string]string{"project-token": project.ID}
 
-	if got := request(t, s, "POST", "/v1/projects/"+other.ID+"/analysis/saved-visualizations", input); got.Code != 404 {
-		t.Fatal("foreign worker", got.Code, got.Body)
-	}
-	if got := request(t, s, "POST", "/v1/projects/"+other.ID+"/analysis/saved-visualizations", rename("Foreign title")); got.Code != 404 {
-		t.Fatal("foreign worker can be renamed", got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/projects/"+other.ID+"/analysis/saved-visualizations", input), 404)
+	checkStatus(t, request(t, s, "POST", "/v1/projects/"+other.ID+"/analysis/saved-visualizations", rename("Foreign title")), 404)
 	if got := domainRequest(t, s, "project-token", "GET", saved, ""); got.Code != 403 {
 		t.Fatal("project credential can read personal saves", got.Code, got.Body)
 	}

@@ -67,9 +67,7 @@ func TestSharedHumanRouteParity(t *testing.T) {
 			if tc.allowed {
 				want = http.StatusNoContent
 			}
-			if w.Code != want {
-				t.Fatalf("status = %d, want %d", w.Code, want)
-			}
+			checkStatus(t, w, want)
 		})
 	}
 }

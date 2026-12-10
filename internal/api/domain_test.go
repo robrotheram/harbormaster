@@ -24,9 +24,7 @@ func domainRequest(t *testing.T, s *Server, token, method, path, body string) *h
 func domainProject(t *testing.T, s *Server, name string) shared.Project {
 	t.Helper()
 	w := request(t, s, "POST", "/v1/projects", `{"name":"`+name+`","idempotency_key":"project-`+name+`"}`)
-	if w.Code != 201 {
-		t.Fatalf("project create: %d %s", w.Code, w.Body)
-	}
+	checkStatus(t, w, 201)
 	var p shared.Project
 	if json.Unmarshal(w.Body.Bytes(), &p) != nil || p.ID == "" {
 		t.Fatal("missing project")
@@ -74,26 +72,18 @@ func TestProjectCredentialsFenceEveryWorkspaceRoute(t *testing.T) {
 		{"POST", "/v1/workspaces/" + wb.ID + "/tasks/task_test/cancel", `{"idempotency_key":"deny"}`},
 	} {
 		w := domainRequest(t, s, "project-a-credential", tt.method, tt.path, tt.body)
-		if w.Code != 404 {
-			t.Fatalf("cross-project %s %s: %d", tt.method, tt.path, w.Code)
-		}
+		checkStatus(t, w, 404)
 	}
 	force := domainRequest(t, s, "project-a-credential", "POST", "/v1/workspaces/"+wa.ID+"/force-stop", `{"idempotency_key":"deny"}`)
-	if force.Code != 403 {
-		t.Fatalf("project credential forced a workspace stop: %d", force.Code)
-	}
+	checkStatus(t, force, 403)
 	settings := domainRequest(t, s, "project-a-credential", "POST", "/v1/workspaces/"+wa.ID+"/settings", `{"idle_timeout_minutes":60,"connections":{"mode":"open","destinations":[]}}`)
-	if settings.Code != 403 {
-		t.Fatalf("project credential changed inline policy: %d", settings.Code)
-	}
+	checkStatus(t, settings, 403)
 	if rt.starts != 0 {
 		t.Fatal("denied operations started a workspace")
 	}
 	for _, route := range []string{"/v1/workspaces", "/v1/projects"} {
 		w := domainRequest(t, s, "project-a-credential", "GET", route, "")
-		if w.Code != 200 {
-			t.Fatalf("scoped list: %d", w.Code)
-		}
+		checkStatus(t, w, 200)
 		if strings.Contains(w.Body.String(), b.ID) || strings.Contains(w.Body.String(), wb.ID) || strings.Contains(w.Body.String(), wb.HomeID) {
 			t.Fatal("foreign metadata leaked through " + route)
 		}
@@ -120,13 +110,9 @@ func TestHumanCannotSeedOrHandoffAcrossProjects(t *testing.T) {
 	wa := domainWorkspace(t, s, "control-token", a.ID, "a")
 	wb := domainWorkspace(t, s, "control-token", b.ID, "b")
 	req := `{"project_id":"` + b.ID + `","parent_id":"` + wa.ID + `","branch":"pr-1","idempotency_key":"cross-seed"}`
-	if w := request(t, s, "POST", "/v1/workspaces", req); w.Code != 404 {
-		t.Fatal("human cross-project seed accepted")
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces", req), 404)
 	req = `{"source_id":"` + wa.ID + `","source_path":"report.md","destination_id":"` + wb.ID + `","destination_path":"report.md"}`
-	if w := request(t, s, "POST", "/v1/file-handoffs", req); w.Code != 403 {
-		t.Fatalf("human cross-project handoff: %d %s", w.Code, w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/file-handoffs", req), 403)
 	if rt.starts != 0 {
 		t.Fatal("denial touched runtime")
 	}
@@ -149,9 +135,7 @@ func TestProjectUsageDoesNotIncludeOtherProjects(t *testing.T) {
 	wa := domainWorkspace(t, s, "control-token", a.ID, "a")
 	wb := domainWorkspace(t, s, "control-token", b.ID, "b")
 	for _, id := range []string{wa.ID, wb.ID} {
-		if w := request(t, s, "POST", "/v1/workspaces/"+id+"/start", `{"idempotency_key":"start"}`); w.Code != 200 {
-			t.Fatal("start failed")
-		}
+		checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+id+"/start", `{"idempotency_key":"start"}`), 200)
 	}
 	w := domainRequest(t, s, "project-a-credential", "GET", "/v1/usage", "")
 	var usage struct {
@@ -185,9 +169,7 @@ func TestIssuedProjectAccessCannotEscalateOrSurviveExpiry(t *testing.T) {
 		t.Fatal("project credential minted another credential")
 	}
 	for _, ttl := range []string{"1", "-1", "604801"} {
-		if w := request(t, s, "POST", "/v1/projects/"+a.ID+"/agent-access", `{"ttl_seconds":`+ttl+`}`); w.Code != 400 {
-			t.Fatal("unbounded credential TTL accepted")
-		}
+		checkStatus(t, request(t, s, "POST", "/v1/projects/"+a.ID+"/agent-access", `{"ttl_seconds":`+ttl+`}`), 400)
 	}
 	for _, token := range []string{access.Token + "tampered", access.Token[:len(access.Token)-1]} {
 		if w := domainRequest(t, s, token, "GET", "/v1/workspaces", ""); w.Code != 401 {
