@@ -1,8 +1,8 @@
 +++
-title = "Kubernetes Hermes v0.23"
+title = "Run Hermes on Kubernetes"
 +++
 
-Hermes is opt-in. The controller requires `KUBERNETES_HERMES_V023_APPROVED_IMAGE`
+Hermes on Kubernetes is [experimental](operations/_index.md#support-status). The controller requires `KUBERNETES_HERMES_V023_APPROVED_IMAGE`
 to equal `WORKSPACE_IMAGE` exactly (registry digest, no tags), plus `HERMES_MODEL`.
 That operator approval asserts compatibility with workspace/hermes-runtime.json and
 its source's frozen uv.lock. It is not VM attestation. With

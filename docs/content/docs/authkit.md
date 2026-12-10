@@ -90,8 +90,7 @@ state binding and replay, signature/issuer/expiry checks, verified email access,
 route protection, CSRF, logout replay, and refresh serialization/failure handling.
 `cd dashboard && npx playwright test tests/authkit.spec.ts tests/user-profile.spec.ts`
 checks signed-out gating, account display, logout, retry, expiry and local mode.
-These use a synthetic WorkOS service; an actual hosted sign-in must also be
-completed after configuring the WorkOS environment.
+After configuring WorkOS, sign in with an approved account and confirm you can open its projects.
 
 References: [AuthKit sessions](https://workos.com/docs/authkit/sessions) and
 [authorization URLs](https://workos.com/docs/reference/authkit/authentication/get-authorization-url).

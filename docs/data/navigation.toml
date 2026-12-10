@@ -5,7 +5,7 @@ pages = [
   ['/docs/user-guide', 'Get started in the dashboard'],
   ['/docs/work-conversations', 'Run your first agent task'],
   ['/docs/issue-board', 'Plan and track work'],
-  ['/docs/reviews', 'Review a result'],
+  ['/docs/reviews', 'Review a task in Workspace'],
   ['/docs/application-previews', 'Preview an application'],
   ['/docs/data-science-workbench', 'Analyze data'],
   ['/docs/interactive-workspaces', 'Use interactive workers'],
@@ -43,12 +43,17 @@ pages = [
   ['/docs/operations/kubernetes', 'Kubernetes setup'],
   ['/docs/operations/cluster-dependencies', 'Cluster dependencies'],
   ['/docs/k3s', 'Kubernetes operations'],
-  ['/docs/k3s-hermes', 'Kubernetes Hermes'],
   ['/docs/firecracker', 'Firecracker setup'],
-  ['/docs/authkit', 'Hosted sign-in'],
+  ['/docs/authkit', 'WorkOS AuthKit operator sign-in'],
   ['/docs/operations/gateway-configuration', 'Gateway configuration'],
-  ['/docs/operations/hermes', 'Hermes setup'],
   ['/docs/container-publishing', 'Container publishing'],
+]
+
+[[groups]]
+title = 'Hermes (experimental)'
+pages = [
+  ['/docs/k3s-hermes', 'Run Hermes on Kubernetes'],
+  ['/docs/operations/hermes', 'Hermes setup'],
 ]
 
 [[groups]]
@@ -56,10 +61,10 @@ title = 'Project administration'
 pages = [
   ['/docs/repository-connections', 'Repository connections'],
   ['/docs/subscription-agents', 'Subscription credentials'],
-  ['/docs/project-workbench', 'Project MCP and schedules'],
+  ['/docs/project-workbench', 'Connect an external agent and schedule work'],
   ['/docs/assistant-handoffs', 'Assistant handoffs'],
   ['/docs/workspace-logging', 'Activity logs'],
-  ['/docs/workspace-history', 'Private history'],
+  ['/docs/workspace-history', 'Agent history and evaluation export'],
 ]
 
 [[groups]]

@@ -8,7 +8,7 @@ title = "Deploy Harbormaster"
 - Use [Kubernetes with Agent Sandbox and Kata](#install-the-kubernetes-reference-deployment) for the reference deployment.
 - Use [Firecracker](firecracker.md) for experimental microVM testing on a dedicated host.
 
-See [backend support](architecture/_index.md#backend-support) for network policies and isolation requirements.
+See [support status](operations/_index.md#support-status) for network policies and isolation requirements.
 
 ## Start the local Compose deployment
 
