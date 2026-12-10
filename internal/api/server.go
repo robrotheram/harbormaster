@@ -24,6 +24,8 @@ import (
 )
 
 type Config struct {
+	ForgeConfigPath             string
+	ForgeHTTP                   *http.Client
 	ProjectFiles                projectfiles.Blobs
 	RequireScopedCredentials    bool
 	Version                     string

@@ -12,6 +12,7 @@ import (
 )
 
 func TestCloseWorkWithoutApproval(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "close-review")
 	var item shared.WorkItem

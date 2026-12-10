@@ -107,6 +107,7 @@ func createSchedule(t *testing.T, s *Server, token, project, workspace, key stri
 	return schedule
 }
 func TestSchedulerProjectCredentialsFenceCreateListsAndActions(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	a, b := domainProject(t, s, "scheduler-A"), domainProject(t, s, "scheduler-B")
 	s.cfg.ProjectTokens = map[string]string{"project-A-access": a.ID, "project-B-access": b.ID}
@@ -198,6 +199,7 @@ func assertNoInstructionInMetadata(t *testing.T, s *Server, marker string) {
 	}
 }
 func TestDueScheduleWakesStoppedWorkspaceAndKeepsPromptWorkspaceLocal(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	project := domainProject(t, s, "scheduled")
 	ws := domainWorkspace(t, s, "control-token", project.ID, "scheduled-home")
@@ -234,6 +236,7 @@ func TestDueScheduleWakesStoppedWorkspaceAndKeepsPromptWorkspaceLocal(t *testing
 	assertNoInstructionInMetadata(t, s, marker)
 }
 func TestLostScheduleAcknowledgementRetriesSameAcceptanceAfterControlRestart(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	project := domainProject(t, s, "lost-ack")
 	ws := domainWorkspace(t, s, "control-token", project.ID, "lost-ack-home")
@@ -266,6 +269,7 @@ func TestLostScheduleAcknowledgementRetriesSameAcceptanceAfterControlRestart(t *
 }
 
 func TestHermesScheduleProviderRequiresHermesWorkspace(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	project := domainProject(t, s, "hermes-schedules")
 	s.Runtime = &hermesRuntime{embeddedRuntime: base}

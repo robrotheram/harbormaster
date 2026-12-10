@@ -32,6 +32,7 @@ func (mcpAuth) RoundTrip(r *http.Request) (*http.Response, error) {
 // This runs real Go handlers and durable workspace storage. The runtime is an
 // in-process test adapter; this deliberately makes no Docker/Kata/network claim.
 func TestMCPToWorkspaceThroughInferenceGateway(t *testing.T) {
+	t.Parallel()
 	rt := &embeddedRuntime{base: t.TempDir(), managers: map[string]*workspace.Manager{}, servers: map[string]*httptest.Server{}}
 	defer rt.Close()
 	verify := func(ctx context.Context, token, audience string) (gateway.Identity, error) {

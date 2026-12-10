@@ -15,6 +15,7 @@ import (
 )
 
 func TestReviewScreenshotsDeliveredAndRetried(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "screenshots")
 	var item shared.WorkItem
@@ -88,6 +89,7 @@ func TestReviewScreenshotsDeliveredAndRetried(t *testing.T) {
 }
 
 func TestReviewScreenshotsValidation(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1, 1)))
 	good := reviewScreenshot{Content: buf.Bytes(), Note: "note"}

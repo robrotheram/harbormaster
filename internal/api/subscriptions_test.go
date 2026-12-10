@@ -18,6 +18,7 @@ import (
 )
 
 func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.CredentialKeys = CredentialKeys{
 		Active: "test-key",
@@ -176,6 +177,7 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 }
 
 func TestSubscriptionRenewalAcrossControllers(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	other := New(s.Store, rt, s.cfg)
 	now := time.Now()
@@ -265,6 +267,7 @@ func TestSubscriptionRenewalAcrossControllers(t *testing.T) {
 }
 
 func TestLocalOperatorSubscriptionOwner(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.DashboardLocalOperatorToken = "local-operator-token"
 	owner := shared.SubscriptionIdentity("local", "operator")

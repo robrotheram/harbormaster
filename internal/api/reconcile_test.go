@@ -19,6 +19,7 @@ func (r *reconcilingRuntime) Reconcile(context.Context, string) error {
 }
 
 func TestStartReadyWorkspaceReconcilesWithoutRestarting(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	reconciler := &reconcilingRuntime{embeddedRuntime: rt}
 	s.Runtime = reconciler
@@ -67,6 +68,7 @@ func (r *disconnectedRuntime) Reconcile(context.Context, string) error {
 }
 
 func TestReconcileRecoversDetachedWorkerWithItsSavedPolicy(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "detached")
 	stopped := create(t, s, "stay-stopped")

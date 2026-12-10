@@ -15,6 +15,7 @@ import (
 )
 
 func TestDesignLivePublishesCommittedSource(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
@@ -89,6 +90,7 @@ func TestDesignLivePublishesCommittedSource(t *testing.T) {
 }
 
 func TestBoardAnnotationsShareLaserAndPersistIndependentNotes(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()

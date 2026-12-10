@@ -13,6 +13,7 @@ import (
 )
 
 func TestDesignAssistantFollowsSelectedThread(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	const path = "/v1/projects/default/design-room"
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -14,6 +14,7 @@ import (
 )
 
 func TestDiagramFormatRequests(t *testing.T) {
+	t.Parallel()
 	for question, want := range map[string]string{
 		"Use an ERD with a sequence number for each record":           "erDiagram",
 		"Show the state of the service":                               "",
@@ -62,6 +63,7 @@ func TestDiagramFormatRequests(t *testing.T) {
 }
 
 func TestSharedDiagramTemplatesMatchWorkerFormats(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	const path = "/v1/projects/default/design-room"
 	var room struct{ Templates []diagramTemplate }
@@ -108,6 +110,7 @@ func TestSharedDiagramTemplatesMatchWorkerFormats(t *testing.T) {
 }
 
 func TestC4ConversionRepairsWorkerReplyBeforePublishing(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	var calls int
 	answer := shared.DesignReply{Proposal: "Here is a C4-style view.", Brief: "Review service"}
@@ -169,6 +172,7 @@ func TestC4ConversionRepairsWorkerReplyBeforePublishing(t *testing.T) {
 }
 
 func TestAssistantChoosesFirstDiagramFromDesignQuestion(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	const question = "How do customers, orders and line items relate?"
 	const source = "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE_ITEM : contains"

@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Server) forgeAccountSummaries(ctx context.Context) ([]store.ForgeAccount, error) {
-	external, err := forge.Hosts()
+	external, err := forge.Hosts(s.cfg.ForgeConfigPath)
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +32,7 @@ func (s *Server) forgeAccountSummaries(ctx context.Context) ([]store.ForgeAccoun
 	return accounts, nil
 }
 func (s *Server) forgeHosts(ctx context.Context) ([]forge.Host, error) {
-	hosts, err := forge.Hosts()
+	hosts, err := forge.Hosts(s.cfg.ForgeConfigPath)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (s *Server) registerForgeAccounts(mux *http.ServeMux) {
 			shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
 			return
 		}
-		if err = (forge.Client{Host: host}).Verify(r.Context()); err != nil {
+		if err = (forge.Client{Host: host, HTTP: s.cfg.ForgeHTTP}).Verify(r.Context()); err != nil {
 			writeForgeError(w, http.StatusBadGateway, err)
 			return
 		}

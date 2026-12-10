@@ -23,6 +23,7 @@ import (
 )
 
 func TestHealthProbesReuseConnections(t *testing.T) {
+	t.Parallel()
 	var connections atomic.Int32
 	endpoint := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		shared.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -218,6 +219,7 @@ func create(t *testing.T, s *Server, key string) shared.Workspace {
 	return ws
 }
 func TestUnauthorizedAndConcurrentStart(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	r := httptest.NewRequest("POST", "/v1/workspaces", strings.NewReader(`{"idempotency_key":"no"}`))
 	w := httptest.NewRecorder()
@@ -251,6 +253,7 @@ func TestUnauthorizedAndConcurrentStart(t *testing.T) {
 	}
 }
 func TestTaskPersistenceAndMetadataBoundary(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "content")
 	body := `{"instruction":"sensitive-instruction-marker","idempotency_key":"task1"}`
@@ -315,6 +318,7 @@ func TestTaskPersistenceAndMetadataBoundary(t *testing.T) {
 	}
 }
 func TestIdleStopUnknownActivityAndQuota(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	s.cfg.IdleTimeout = 15 * time.Minute
 	s.cfg.MaxRunning = 1

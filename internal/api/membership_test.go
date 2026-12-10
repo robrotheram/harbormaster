@@ -20,6 +20,7 @@ func humanRequest(t *testing.T, s *Server, email, method, path, body string) *ht
 	return domainRequest(t, s, token, method, path, body)
 }
 func TestExplicitMembershipInvitationAcceptanceAndRevocation(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "members")
 	path := "/v1/projects/" + project.ID
@@ -69,6 +70,7 @@ func TestExplicitMembershipInvitationAcceptanceAndRevocation(t *testing.T) {
 	}
 }
 func TestHumanProjectCreationIsOwnedAndRetriesAreIdentityScoped(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	body := `{"name":"Private project","idempotency_key":"same-key"}`
 	ids := map[string]string{}
@@ -99,6 +101,7 @@ func TestHumanProjectCreationIsOwnedAndRetriesAreIdentityScoped(t *testing.T) {
 }
 
 func TestMembersCannotExecuteInCrossProjectSharedWorkerMode(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	for _, path := range []string{"/v1/workspaces/ws_shared/start", "/v1/work-items/work_one/continue", "/v1/board/work_one/start", "/v1/projects/default/hermes/assistant"} {
@@ -110,6 +113,7 @@ func TestMembersCannotExecuteInCrossProjectSharedWorkerMode(t *testing.T) {
 }
 
 func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	root := "/v1/work-items/" + work.ID
@@ -178,6 +182,7 @@ func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
 }
 
 func TestSharedWorkerMembersManageOnlyTheirOwnSubscriptions(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	body := fmt.Sprintf(`{"name":"Personal Claude","provider":"claude","auth":{"claudeAiOauth":{"accessToken":"sk-ant-oat-test-secret","expiresAt":%d,"scopes":["user:inference"]}}}`, s.now().Add(time.Hour).UnixMilli())
@@ -221,6 +226,7 @@ func TestSharedWorkerMembersManageOnlyTheirOwnSubscriptions(t *testing.T) {
 }
 
 func TestHostedPlatformAdmin(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	const admin = "operator@example.com"
 	s.cfg.PlatformAdminEmails = map[string]bool{admin: true}

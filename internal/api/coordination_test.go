@@ -13,6 +13,7 @@ import (
 )
 
 func TestExchangeRoutesSubmitThroughFactory(t *testing.T) {
+	t.Parallel()
 	for _, inline := range []bool{false, true} {
 		t.Run(fmt.Sprint(inline), func(t *testing.T) { testExchangeWorkRequest(t, inline) })
 	}

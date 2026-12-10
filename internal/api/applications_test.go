@@ -7,6 +7,7 @@ import (
 )
 
 func TestApplicationAdmissionBeforeWorkspaceStart(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "preview-admission")
 	path := "/v1/workspaces/" + ws.ID + "/applications"

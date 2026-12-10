@@ -23,6 +23,7 @@ func (r *projectNamespaceFake) EnsureProjectNamespace(_ context.Context, id stri
 	return shared.ProjectNamespace(id), nil
 }
 func TestProjectNamespaceFailureKeepsCreationIdentityAndSharedWorkspace(t *testing.T) {
+	t.Parallel()
 	s, embedded := setup(t)
 	rt := &projectNamespaceFake{embeddedRuntime: embedded, fail: true}
 	s.Runtime = rt

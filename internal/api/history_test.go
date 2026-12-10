@@ -49,6 +49,7 @@ func (rt *historyFixtureRuntime) Agent(ctx context.Context, id, method, path str
 	return 200, out, nil
 }
 func TestHistorySnapshotExportFeedbackAndScope(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "history")
 	before := rt.starts
@@ -132,6 +133,7 @@ func TestHistorySnapshotExportFeedbackAndScope(t *testing.T) {
 }
 
 func TestHistoryPurposeUsesOperatorMetadataAndSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "history-purpose")
 	if w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-purpose"}`); w.Code != 200 {
@@ -204,6 +206,7 @@ func TestHistoryPurposeUsesOperatorMetadataAndSurvivesRestart(t *testing.T) {
 }
 
 func TestCachedHistoryBackfillsAndExportsOffline(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	ws := create(t, s, "cache-history")
 	path := "/v1/workspaces/" + ws.ID
@@ -240,6 +243,7 @@ func TestCachedHistoryBackfillsAndExportsOffline(t *testing.T) {
 }
 
 func TestProjectAuditScopesSharedWorkerEpisodes(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	s.cfg.SharedWorkspaceID = "ws_shared"

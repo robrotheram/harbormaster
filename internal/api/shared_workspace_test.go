@@ -16,6 +16,7 @@ import (
 )
 
 func TestSharedWorkspaceReusedAcrossProjectsAndRetries(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	projects := []string{}
@@ -73,6 +74,7 @@ func TestSharedWorkspaceReusedAcrossProjectsAndRetries(t *testing.T) {
 }
 
 func TestSharedExecutionDoesNotBroadenProjectMetadataAuthorization(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	for _, id := range []string{"project_a", "project_b"} {
@@ -110,6 +112,7 @@ func TestSharedExecutionDoesNotBroadenProjectMetadataAuthorization(t *testing.T)
 }
 
 func TestSharedModeCannotStartDedicatedWorker(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	dedicated := create(t, s, "dedicated")
 	s.cfg.SharedWorkspaceID = "ws_shared"
@@ -119,6 +122,7 @@ func TestSharedModeCannotStartDedicatedWorker(t *testing.T) {
 }
 
 func TestSharedInlineWorkAndSchedulesKeepLogicalProjects(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	if _, err := s.EnsureSharedWorkspace(context.Background()); err != nil {
@@ -161,6 +165,7 @@ func TestSharedInlineWorkAndSchedulesKeepLogicalProjects(t *testing.T) {
 }
 
 func TestSharedModePreservesStoppedDedicatedWorkerMetadata(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	dedicated := create(t, s, "dedicated")
 	s.cfg.SharedWorkspaceID = "ws_shared"
@@ -183,6 +188,7 @@ func TestSharedModePreservesStoppedDedicatedWorkerMetadata(t *testing.T) {
 }
 
 func TestDeletedSharedProjectCannotDispatchQueuedOrFutureWork(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	ctx := context.Background()

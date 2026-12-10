@@ -8,6 +8,7 @@ import (
 )
 
 func TestTeamCoordinationMetadataIsScopedAndRevisionChecked(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	path := "/v1/board/" + work.ID

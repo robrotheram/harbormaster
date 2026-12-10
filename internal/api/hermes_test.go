@@ -14,6 +14,7 @@ import (
 )
 
 func TestHermesStatusThroughControllerClient(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p := domainProject(t, s, "hermes-controller-status")
 	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,6 +54,7 @@ func (r *agentKindsRuntime) Capabilities(context.Context) (runtime.RuntimeCapabi
 }
 
 func TestHermesRuntimeCheckFailureIsNotMissingInstallation(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	p := domainProject(t, s, "hermes-status")
 	c := &agentKindsRuntime{embeddedRuntime: rt}
@@ -94,6 +96,7 @@ func (r *matrixCredentialRuntime) MatrixCredential(context.Context, string, shar
 	return nil
 }
 func TestMatrixCredentialCannotFollowAChangedHomeserver(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	p := domainProject(t, s, "matrix-credential-revision")
 	r := &matrixCredentialRuntime{hermesRuntime: &hermesRuntime{embeddedRuntime: rt}}
@@ -132,6 +135,7 @@ func (r *hermesRuntime) StartConfigured(ctx context.Context, id string, spec run
 }
 
 func TestHermesAdmissionRequiresInstalledEngineAndForwardsSavedSettings(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	p := domainProject(t, s, "hermes-runtime")
 	c := shared.HermesSetup{ProjectID: p.ID, Provider: "openai-codex", Mode: "both", Model: "approved-project-model", Matrix: &shared.HermesMatrix{Homeserver: "https://matrix.example.org", BotUserID: "@bot:example.org", RoomIDs: []string{"!room:example.org"}, SenderIDs: []string{"@alice:example.org"}}}
@@ -160,6 +164,7 @@ func TestHermesAdmissionRequiresInstalledEngineAndForwardsSavedSettings(t *testi
 }
 
 func TestHermesSettingsSaveAndRevisionFence(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	p := domainProject(t, s, "hermes")
 	path := "/v1/projects/" + p.ID + "/hermes"
@@ -199,6 +204,7 @@ func TestHermesSettingsSaveAndRevisionFence(t *testing.T) {
 }
 
 func TestHermesSettingsProjectIsolation(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "hermes-a"), domainProject(t, s, "hermes-b")
 	s.cfg.ProjectTokens = map[string]string{"project-a": a.ID}
@@ -217,6 +223,7 @@ func TestHermesSettingsProjectIsolation(t *testing.T) {
 }
 
 func TestHermesBothCanSaveWorkspaceBeforeMatrixDetails(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p := domainProject(t, s, "hermes-both")
 	c := shared.HermesSetup{ProjectID: p.ID, Mode: "both", Provider: "openai-codex", Model: "gpt-6.1-sol"}
@@ -228,6 +235,7 @@ func TestHermesBothCanSaveWorkspaceBeforeMatrixDetails(t *testing.T) {
 }
 
 func TestMatrixCredentialsAndConnectionAreOperatorOnly(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p := domainProject(t, s, "matrix-authority")
 	s.cfg.ProjectTokens = map[string]string{"project-token": p.ID}
@@ -240,6 +248,7 @@ func TestMatrixCredentialsAndConnectionAreOperatorOnly(t *testing.T) {
 }
 
 func TestHermesValidationRejectsSecretsAndUnsafeSettings(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p := domainProject(t, s, "validation")
 	path := "/v1/projects/" + p.ID + "/hermes"
@@ -306,6 +315,7 @@ func (r *matrixRestartRuntime) Agent(ctx context.Context, id, method, path strin
 	return r.embeddedRuntime.Agent(ctx, id, method, path, b)
 }
 func TestMatrixConnectAppliesSavedSettingsWithoutInterruptingWork(t *testing.T) {
+	t.Parallel()
 	for _, busy := range []bool{false, true} {
 		t.Run(map[bool]string{false: "idle", true: "busy"}[busy], func(t *testing.T) {
 			s, rt := setup(t)

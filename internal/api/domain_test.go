@@ -47,6 +47,7 @@ func domainWorkspace(t *testing.T, s *Server, token, project, key string) shared
 	return ws
 }
 func TestProjectCredentialsFenceEveryWorkspaceRoute(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	a, b := domainProject(t, s, "A"), domainProject(t, s, "B")
 	s.cfg.ProjectTokens = map[string]string{"project-a-credential": a.ID, "project-b-credential": b.ID}
@@ -113,6 +114,7 @@ func TestProjectCredentialsFenceEveryWorkspaceRoute(t *testing.T) {
 	}
 }
 func TestHumanCannotSeedOrHandoffAcrossProjects(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	a, b := domainProject(t, s, "A"), domainProject(t, s, "B")
 	wa := domainWorkspace(t, s, "control-token", a.ID, "a")
@@ -140,6 +142,7 @@ func TestHumanCannotSeedOrHandoffAcrossProjects(t *testing.T) {
 	}
 }
 func TestProjectUsageDoesNotIncludeOtherProjects(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "A"), domainProject(t, s, "B")
 	s.cfg.ProjectTokens = map[string]string{"project-a-credential": a.ID}
@@ -160,6 +163,7 @@ func TestProjectUsageDoesNotIncludeOtherProjects(t *testing.T) {
 }
 
 func TestIssuedProjectAccessCannotEscalateOrSurviveExpiry(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "A"), domainProject(t, s, "B")
 	wa := domainWorkspace(t, s, "control-token", a.ID, "signed-a")

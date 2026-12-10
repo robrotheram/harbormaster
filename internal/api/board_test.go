@@ -26,6 +26,7 @@ func boardWork(t *testing.T, s *Server) shared.WorkItem {
 	return work
 }
 func TestBoardMovesAreDurableAndDoNotRewriteExecution(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	response := request(t, s, "GET", "/v1/board?project_id=default", "")
@@ -61,6 +62,7 @@ func TestBoardMovesAreDurableAndDoNotRewriteExecution(t *testing.T) {
 	}
 }
 func TestBoardRenamePreservesStage(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	response := request(t, s, "POST", "/v1/board/"+work.ID, `{"project_id":"default","revision":0,"title":"My thread"}`)
@@ -71,6 +73,7 @@ func TestBoardRenamePreservesStage(t *testing.T) {
 }
 
 func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	remoteTitle, remoteState := "Original issue", "opened"
@@ -98,13 +101,11 @@ func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"iid": 12, "title": remoteTitle, "description": remoteBody, "state": remoteState, "web_url": "https://example.test/issues/12"})
 	}))
 	defer remote.Close()
-	prior := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = prior })
+	s.cfg.ForgeHTTP = remote.Client()
 	path := filepath.Join(t.TempDir(), "hosts.json")
 	b, _ := json.Marshal([]map[string]string{{"name": "office", "provider": "gitlab", "api_url": remote.URL, "token": "synthetic-token"}})
 	os.WriteFile(path, b, 0600)
-	t.Setenv("WORKBENCH_FORGE_CONFIG", path)
+	s.cfg.ForgeConfigPath = path
 	if err := s.Store.SaveForge(context.Background(), store.ForgeConnection{ID: "forge_sync", Host: "office", Repository: "team/repo"}); err != nil {
 		t.Fatal(err)
 	}
@@ -187,6 +188,7 @@ func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
 }
 
 func TestStandaloneBoardIssueCreateAndRetry(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "local-board")
 	body := `{"project_id":"` + project.ID + `","title":"Improve search","description":"Support partial matches","kind":"desktop","idempotency_key":"local-issue"}`

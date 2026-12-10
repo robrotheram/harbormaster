@@ -15,8 +15,12 @@ import (
 	"time"
 )
 
-func TestFactoryAPIRetainsSnapshotAfterCodingStop(t *testing.T) { testFactoryAPIRetention(t, false) }
+func TestFactoryAPIRetainsSnapshotAfterCodingStop(t *testing.T) {
+	t.Parallel()
+	testFactoryAPIRetention(t, false)
+}
 func TestFactoryAPIReconcilesExpiryAfterPlatformRestart(t *testing.T) {
+	t.Parallel()
 	testFactoryAPIRetention(t, true)
 }
 func testFactoryAPIRetention(t *testing.T, expire bool) {
@@ -164,6 +168,7 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 }
 
 func TestFactoryAPIProjectCredentialsCannotReachForeignEnvironments(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	a := domainProject(t, s, "factory-A")
 	b := domainProject(t, s, "factory-B")
@@ -190,6 +195,7 @@ func TestFactoryAPIProjectCredentialsCannotReachForeignEnvironments(t *testing.T
 }
 
 func TestFactoryEvidenceSurvivesColdStorage(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "cold-factory-evidence")
 	base := "/v1/workspaces/" + ws.ID

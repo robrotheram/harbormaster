@@ -11,6 +11,7 @@ import (
 )
 
 func TestScheduleEditingPreservesStateAndRejectsForeignStaleAndActiveChanges(t *testing.T) {
+	t.Parallel()
 	s, _ := schedulerSetup(t)
 	a, b := domainProject(t, s, "schedule-edit-a"), domainProject(t, s, "schedule-edit-b")
 	s.cfg.ProjectTokens = map[string]string{"a-access": a.ID, "b-access": b.ID}
@@ -67,6 +68,7 @@ func TestScheduleEditingPreservesStateAndRejectsForeignStaleAndActiveChanges(t *
 }
 
 func TestScheduleDeletionCancelsQueuedAndRetainsAcceptedRunsAndHistory(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	a, b := domainProject(t, s, "schedule-delete-a"), domainProject(t, s, "schedule-delete-b")
 	s.cfg.ProjectTokens = map[string]string{"a-access": a.ID, "b-access": b.ID}
@@ -138,6 +140,7 @@ func TestScheduleDeletionCancelsQueuedAndRetainsAcceptedRunsAndHistory(t *testin
 }
 
 func TestMissingScheduleWorkerCanBeDisabledAndReplaced(t *testing.T) {
+	t.Parallel()
 	s, _ := schedulerSetup(t)
 	p := domainProject(t, s, "missing-worker")
 	ws := domainWorkspace(t, s, "control-token", p.ID, "old")

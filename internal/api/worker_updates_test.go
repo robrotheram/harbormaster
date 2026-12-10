@@ -28,6 +28,7 @@ func (rt *imageRuntime) StartConfigured(ctx context.Context, id string, spec pro
 }
 
 func TestProjectMemberUpdatesOneWorker(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	ws := create(t, s, "worker-image")
 	rt := &imageRuntime{embeddedRuntime: base, version: shared.WorkerImageVersion{Current: "v1", Target: "v1"}}

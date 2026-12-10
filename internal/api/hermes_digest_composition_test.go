@@ -18,6 +18,7 @@ import (
 )
 
 func TestPinnedHermesDigestPublishesThroughRealMCPAndWorkspace(t *testing.T) {
+	t.Parallel()
 	source := os.Getenv("HERMES_SOURCE")
 	if source == "" {
 		t.Skip("requires pinned Hermes environment; set HERMES_SOURCE")
@@ -60,6 +61,7 @@ func TestPinnedHermesDigestPublishesThroughRealMCPAndWorkspace(t *testing.T) {
 }
 
 func TestPinnedHermesConsumerCreatesOneProjectWorkAttempt(t *testing.T) {
+	t.Parallel()
 	source := os.Getenv("HERMES_SOURCE")
 	if source == "" {
 		t.Skip("requires pinned Hermes environment; set HERMES_SOURCE")

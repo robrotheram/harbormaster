@@ -25,8 +25,7 @@ type Host struct {
 }
 
 // Hosts are operator-provisioned: a browser cannot redirect a credential to a new host.
-func Hosts() ([]Host, error) {
-	path := os.Getenv("WORKBENCH_FORGE_CONFIG")
+func Hosts(path string) ([]Host, error) {
 	if path == "" {
 		return []Host{}, nil
 	}

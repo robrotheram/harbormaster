@@ -15,6 +15,7 @@ import (
 )
 
 func TestDesignRoomRevisionAndApproval(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	var calls int
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +120,7 @@ func TestDesignRoomRevisionAndApproval(t *testing.T) {
 }
 
 func TestPlanReportSharesRevisionWithBoard(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	const path = "/v1/projects/default/design-room"
 	save := func(base int, markdown string) int {
@@ -162,6 +164,7 @@ func TestPlanReportSharesRevisionWithBoard(t *testing.T) {
 }
 
 func TestDesignRoomRecreatesDeletedComponents(t *testing.T) {
+	t.Parallel()
 	scene := json.RawMessage(`[{"id":"loans","type":"rectangle","version":1},{"id":"sender","type":"rectangle","version":2,"isDeleted":true},{"id":"notify","type":"arrow","version":2,"isDeleted":true}]`)
 	edit := shared.DesignDiagram{Nodes: []shared.DesignNode{{ID: "sender", Label: "Email sender", Kind: "service"}},
 		Flows: []shared.DesignFlow{{ID: "notify", From: "loans", To: "sender", Label: "Return confirmed"}}}

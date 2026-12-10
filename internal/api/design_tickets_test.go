@@ -15,6 +15,7 @@ import (
 )
 
 func TestDesignTicketsReviewedBeforeCreatingProjectWork(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	const path = "/v1/projects/default/design-room"
 	title := "Resume a worker"
@@ -99,6 +100,7 @@ func TestDesignTicketsReviewedBeforeCreatingProjectWork(t *testing.T) {
 }
 
 func TestDesignTicketProposalValidation(t *testing.T) {
+	t.Parallel()
 	for _, input := range []string{"", "Here are your tickets", "### ", "### Title", "### Same\nOne\n### SAME\nTwo", "### Too large " + strings.Repeat("x", 256) + "\nBody", strings.Repeat("### Task\nBody\n", 7), "### A\nBad\x00body"} {
 		if _, ok := parseDesignTickets(input); ok {
 			t.Errorf("accepted invalid proposal %q", input)
@@ -110,6 +112,7 @@ func TestDesignTicketProposalValidation(t *testing.T) {
 }
 
 func TestTeamProposalReview(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	const base = "/v1/projects/default/design-room"
 	readTickets := func() []store.DesignTicket {

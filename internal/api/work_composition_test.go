@@ -50,6 +50,7 @@ func (rt *lostWorkAckRuntime) Inspect(ctx context.Context, id string) (shared.Ob
 	return observation, err
 }
 func TestWorkLostAcknowledgementResolvesRealBusyWorkspaceReceipt(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	rt := &lostWorkAckRuntime{embeddedRuntime: base}
 	s.Runtime = rt
@@ -111,6 +112,7 @@ func TestWorkLostAcknowledgementResolvesRealBusyWorkspaceReceipt(t *testing.T) {
 }
 
 func TestInlineWorkPrivatePublicationRetry(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "inline-work")
 	body := `{"project_id":"` + project.ID + `","instruction":"private novel instruction","kind":"software","idempotency_key":"inline"}`
@@ -185,6 +187,7 @@ func (rt *lostPublicationRuntime) Agent(ctx context.Context, id, method, path st
 	return status, data, err
 }
 func TestInlineWorkReconcilesPartialPublication(t *testing.T) {
+	t.Parallel()
 	for _, lost := range []bool{false, true} {
 		t.Run(fmt.Sprint(lost), func(t *testing.T) {
 			s, base := setup(t)
@@ -220,6 +223,7 @@ func TestInlineWorkReconcilesPartialPublication(t *testing.T) {
 }
 
 func TestInlineWorkRetriesAfterWorkerBusy(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	rt := &lostPublicationRuntime{embeddedRuntime: base, busyBefore: true}
 	s.Runtime = rt
@@ -237,6 +241,7 @@ func TestInlineWorkRetriesAfterWorkerBusy(t *testing.T) {
 }
 
 func TestEmptyThreadRunsOnlyAfterFirstMessage(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "empty-conversation")
 	body := `{"project_id":"` + project.ID + `","empty_thread":true,"kind":"data-science","provider":"codex","model":"worker-model","idempotency_key":"empty-thread"}`
@@ -270,6 +275,7 @@ func TestEmptyThreadRunsOnlyAfterFirstMessage(t *testing.T) {
 }
 
 func TestInlineWorkRejectsForeignAndOversizedBeforeProvisioning(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "inline-a"), domainProject(t, s, "inline-b")
 	ws := domainWorkspace(t, s, "control-token", b.ID, "foreign")
@@ -290,6 +296,7 @@ func TestInlineWorkRejectsForeignAndOversizedBeforeProvisioning(t *testing.T) {
 }
 
 func TestInlineWorkQuotaIsObservableAndRetryable(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "inline-quota")
 	for i := 0; i < 100; i++ {

@@ -11,6 +11,7 @@ import (
 )
 
 func TestWorktreeReviewWriteAuthorization(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "worktree-review")
 	path := "/v1/projects/" + project.ID
@@ -84,6 +85,7 @@ func (rt *finishReviewRuntime) BrowseProject(_ context.Context, _ string, in sha
 }
 
 func TestFinishTaskAfterRepositoryAction(t *testing.T) {
+	t.Parallel()
 	for action, state := range map[string]string{"discard": "closed", "merge-complete": "completed", "approve": "completed"} {
 		t.Run(action, func(t *testing.T) {
 			s, rt := setup(t)

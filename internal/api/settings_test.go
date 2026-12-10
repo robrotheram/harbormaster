@@ -22,6 +22,7 @@ func (r *firecrackerSettingsRuntime) Inspect(ctx context.Context, id string) (sh
 	return o, err
 }
 func TestFirecrackerRefusesOpenSettingsBeforePersistingAndCanRecoverLegacyPolicy(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	s.Runtime = &firecrackerSettingsRuntime{rt}
 	ws := create(t, s, "sandbox-network-settings")
@@ -60,6 +61,7 @@ func (r *policyRuntime) ConfigureConnections(_ context.Context, _ string, policy
 	return nil
 }
 func TestSettingsAndReopenControlIdleShutdown(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	policy := &policyRuntime{embeddedRuntime: rt}
 	s.Runtime = policy
@@ -123,6 +125,7 @@ func TestSettingsAndReopenControlIdleShutdown(t *testing.T) {
 	}
 }
 func TestInvalidSettingsDoNotMutateWorkspace(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ws := create(t, s, "invalid-settings")
 	for _, body := range []string{`{}`, `{"idle_timeout_minutes":-1,"connections":{"mode":"blocked","destinations":[]}}`, `{"idle_timeout_minutes":1,"connections":{"mode":"blocked","destinations":[]}}`, `{"idle_timeout_minutes":1441,"connections":{"mode":"blocked","destinations":[]}}`, `{"idle_timeout_minutes":60,"connections":{"mode":"blocked","destinations":[]},"domains":["evil.test"]}`} {
@@ -134,6 +137,7 @@ func TestInvalidSettingsDoNotMutateWorkspace(t *testing.T) {
 }
 
 func TestOpenProfileRequiresStoppedWorkspaceAndPersistsAcrossRestart(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "open-policy")
 	path := "/v1/workspaces/" + ws.ID

@@ -55,9 +55,8 @@ func TestConfigAndRepositoryValidation(t *testing.T) {
 		t.Fatal("nested group validation")
 	}
 	path := filepath.Join(t.TempDir(), "hosts.json")
-	t.Setenv("WORKBENCH_FORGE_CONFIG", path)
 	os.WriteFile(path, []byte(`[{"name":"office","provider":"gitlab","api_url":"http://private/api/v4","token":"secret"}]`), 0600)
-	if _, err := Hosts(); err == nil {
+	if _, err := Hosts(path); err == nil {
 		t.Fatal("accepted plaintext credential transport")
 	}
 }

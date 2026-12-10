@@ -10,6 +10,7 @@ import (
 )
 
 func TestLogsPersistAndStayProjectScoped(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "logs-a"), domainProject(t, s, "logs-b")
 	makeWS := func(project, key string) shared.Workspace {
