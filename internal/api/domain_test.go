@@ -198,3 +198,29 @@ func TestIssuedProjectAccessCannotEscalateOrSurviveExpiry(t *testing.T) {
 		t.Fatal("expired project credential accepted")
 	}
 }
+
+func TestConnectionProfileSelection(t *testing.T) {
+	s, _ := setup(t)
+	project := domainProject(t, s, "Network")
+	s.cfg.ProjectTokens = map[string]string{"member": project.ID}
+	ws := domainWorkspace(t, s, "member", project.ID, "workspace")
+	for _, tc := range []struct {
+		token, profile   string
+		create, settings int
+	}{
+		{"member", "open", 403, 403},
+		{"control-token", "open", 201, 200},
+		{"member", "github", 201, 200},
+	} {
+		t.Run(tc.token+"-"+tc.profile, func(t *testing.T) {
+			create := domainRequest(t, s, tc.token, "POST", "/v1/workspaces", `{"project_id":"`+project.ID+`","idempotency_key":"`+tc.token+"-"+tc.profile+`","connection_profile_id":"`+tc.profile+`"}`)
+			if create.Code != tc.create {
+				t.Fatalf("create: %d %s", create.Code, create.Body)
+			}
+			settings := domainRequest(t, s, tc.token, "POST", "/v1/workspaces/"+ws.ID+"/settings", `{"idle_timeout_minutes":60,"connection_profile_id":"`+tc.profile+`"}`)
+			if settings.Code != tc.settings {
+				t.Fatalf("settings: %d %s", settings.Code, settings.Body)
+			}
+		})
+	}
+}

@@ -72,6 +72,12 @@ rejects private/loopback/link-local addresses and verifies a generation-bound gr
 HTTP redirects are returned to clients; each subsequent request is checked again.
 CONNECT checks the destination. Encrypted paths, methods, and payloads are opaque to the proxy. Private/LAN targets are excluded from custom allowlists.
 
+Only platform administrators can select a profile with Fully open policy. On a
+dedicated Linux Docker host using iptables, run
+`sudo ./deploy/docker/block-instance-metadata` after Docker starts and after
+each firewall reset. This drops traffic to the instance metadata address from
+Docker's user-defined bridges (`br-*`), including new workspace internet bridges.
+
 Fully open is an explicit per-workspace opt-out from destination restrictions. It
 adds a separate owned non-internal Docker bridge and normal external DNS; native
 tools use direct networking, including TCP/UDP, SSH, Internet and reachable LAN/host
