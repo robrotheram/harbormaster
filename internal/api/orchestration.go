@@ -14,107 +14,99 @@ import (
 func (s *Server) registerOrchestration(mux *shared.ManagementMux) {
 	repo := orchestration.Repository{DB: s.Store.DB}
 	s.registerScheduleManagement(mux, repo)
-	shared.GetSchedules.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetSchedules.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		items, err := repo.Schedules(r.Context(), project)
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
-	})
-	shared.GetRuns.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetRuns.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		items, err := repo.Runs(r.Context(), project)
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
-	})
-	shared.PostSchedules.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostSchedules.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var input scheduleInput
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		if !s.AuthorizeProject(w, r, input.ProjectID) {
-			return
+			return nil
 		}
 		if !input.valid() {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock("schedule-create:" + input.ProjectID)
 		defer unlock()
 		ws, err := s.Store.Workspace(r.Context(), input.WorkspaceID)
 		if err != nil || !s.workspaceInProject(ws, input.ProjectID) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		if input.Provider == "hermes" && ws.AgentKind != "hermes" {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		now := s.now()
 		schedule := shared.Schedule{ID: shared.NewID("schedule_"), CreatorID: shared.WorkspaceQuotaUser(r.Context()), ProjectID: input.ProjectID, WorkspaceID: input.WorkspaceID, Name: input.Name, InstructionPath: input.InstructionPath, Provider: input.Provider, Enabled: true, RunAt: input.RunAt.UTC(), IntervalSeconds: input.Interval, NextRunAt: input.RunAt.UTC(), CreatedAt: now}
 		stored, created, err := repo.CreateSchedule(r.Context(), schedule, input.Key)
 		if errors.Is(err, orchestration.ErrConflict) {
 			shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
-			return
+			return nil
 		}
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
-		status := 200
-		if created {
-			status = 201
-		}
-		shared.JSON(w, status, stored)
-	})
+		shared.JSON(w, createStatus(created), stored)
+		return nil
+	}))
 	for action, route := range map[string]shared.ManagementRoute{"enable": shared.PostScheduleEnable, "disable": shared.PostScheduleDisable, "run-now": shared.PostScheduleRunNow} {
-		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		route.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 			var input struct {
 				Key string `json:"idempotency_key"`
 			}
 			if !decodeRouteBody(w, r, &input) {
-				return
+				return nil
 			}
 			if !shared.ValidID(r.PathValue("id")) || !shared.ValidKey(input.Key) {
-				shared.Error(w, 400, "INVALID_REQUEST")
-				return
+				return invalidRequest
 			}
 			unlock := s.operations.Lock("schedule:" + r.PathValue("id"))
 			defer unlock()
 			schedule, err := repo.Schedule(r.Context(), r.PathValue("id"))
 			if err != nil || schedule.DeletedAt != nil {
 				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-				return
+				return nil
 			}
 			if !s.AuthorizeProject(w, r, schedule.ProjectID) {
-				return
+				return nil
 			}
 			if action != "disable" {
 				ws, err := s.Store.Workspace(r.Context(), schedule.WorkspaceID)
 				if err != nil || !s.workspaceInProject(ws, schedule.ProjectID) {
 					shared.Error(w, 409, "SCHEDULE_WORKSPACE_UNAVAILABLE")
-					return
+					return nil
 				}
 			}
 			if action == "run-now" {
 				run, err := repo.Enqueue(r.Context(), schedule, "manual:"+input.Key, s.now())
 				if err != nil {
-					shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-					return
+					return storageFailure.wrap(err)
 				}
 				shared.JSON(w, 202, run)
-				return
+				return nil
 			}
 			wasEnabled := schedule.Enabled
 			if action == "enable" && !schedule.Enabled {
@@ -129,12 +121,12 @@ func (s *Server) registerOrchestration(mux *shared.ManagementMux) {
 			if wasEnabled != schedule.Enabled {
 				schedule.Revision++
 			}
-			if repo.SaveSchedule(r.Context(), schedule) != nil {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-				return
+			if err := repo.SaveSchedule(r.Context(), schedule); err != nil {
+				return storageFailure.wrap(err)
 			}
 			shared.JSON(w, 200, schedule)
-		})
+			return nil
+		}))
 	}
 }
 

@@ -28,7 +28,7 @@ func (s *Server) workHistory(repo orchestration.Repository, live bool) http.Hand
 		ctx := r.Context()
 		attempt, err := repo.Attempt(ctx, project, r.PathValue("id"), r.PathValue("attempt"))
 		if err != nil {
-			workError(w, err)
+			workFailure.write(w, err)
 			return
 		}
 		if !shared.ValidID(attempt.TaskID) || !shared.ValidID(attempt.WorkspaceID) {
@@ -59,7 +59,7 @@ func (s *Server) streamWorkHistory(w http.ResponseWriter, r *http.Request, repo 
 	query := r.URL.Query()
 	for key, values := range query {
 		if (key != "after" && key != "project_id") || len(values) != 1 {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 	}
@@ -70,7 +70,7 @@ func (s *Server) streamWorkHistory(w http.ResponseWriter, r *http.Request, repo 
 		filter.After = max(filter.After, after)
 	}
 	if !valid {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 

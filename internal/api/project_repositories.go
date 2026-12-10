@@ -27,7 +27,7 @@ func (s *Server) listProjectRepositories(w http.ResponseWriter, r *http.Request)
 	}
 	items, err := s.Store.ProjectRepositories(r.Context(), r.PathValue("id"))
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	shared.JSON(w, 200, map[string]any{"items": items})
@@ -45,7 +45,7 @@ func (s *Server) setProjectRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !shared.ValidID(input.Connection) || input.Enabled == nil {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	err := s.Store.SetProjectRepository(r.Context(), r.PathValue("id"), input.Connection, *input.Enabled)
@@ -53,7 +53,7 @@ func (s *Server) setProjectRepository(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, store.ErrNotFound) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		} else {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, err)
 		}
 		return
 	}
@@ -66,7 +66,7 @@ func (s *Server) browseProjectRepository(w http.ResponseWriter, r *http.Request)
 	}
 	connection, err := s.Store.ProjectRepository(r.Context(), r.PathValue("id"), r.PathValue("repository"))
 	if err != nil {
-		projectFileError(w, err)
+		fileFailure.write(w, err)
 		return
 	}
 	q := r.URL.Query()
@@ -78,12 +78,12 @@ func (s *Server) browseProjectRepository(w http.ResponseWriter, r *http.Request)
 	name := q.Get("name")
 	file := strings.HasSuffix(r.Pattern, "/file")
 	if err != nil || !forge.ValidBrowsePath(folder) || (file && (name == "" || strings.Contains(name, "/") || !forge.ValidBrowsePath(name) || commit == "")) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	hosts, err := s.forgeHosts(r.Context())
 	if err != nil {
-		writeForgeError(w, 503, err)
+		forgeFailure.write(w, err)
 		return
 	}
 	for _, host := range hosts {
@@ -96,7 +96,7 @@ func (s *Server) browseProjectRepository(w http.ResponseWriter, r *http.Request)
 		if !file {
 			directory, err := client.Browse(ctx, connection.Repository, branch, folder, commit, page)
 			if err != nil {
-				writeForgeError(w, 502, err)
+				forgeGatewayFailure.write(w, err)
 				return
 			}
 			shared.JSON(w, 200, directory)
@@ -104,7 +104,7 @@ func (s *Server) browseProjectRepository(w http.ResponseWriter, r *http.Request)
 		}
 		data, err := client.BrowseFile(ctx, connection.Repository, branch, folder, commit, name, page)
 		if err != nil {
-			writeForgeError(w, 502, err)
+			forgeGatewayFailure.write(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")

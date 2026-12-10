@@ -7,23 +7,22 @@ import (
 )
 
 func (s *Server) registerConsoleUpgrade(mux *shared.ManagementMux) {
-	shared.PostWorkspaceEnableT3.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceEnableT3.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !mutationKey(w, r) {
-			return
+			return nil
 		}
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if ws.AgentKind != "codex" && ws.AgentKind != "t3" {
 			shared.Error(w, 409, "AGENT_PROTOCOL_UNAVAILABLE")
-			return
+			return nil
 		}
 		if err := s.start(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		status, _, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/console/enable", nil)
 		if err != nil || status != 200 {
@@ -32,13 +31,13 @@ func (s *Server) registerConsoleUpgrade(mux *shared.ManagementMux) {
 			} else {
 				shared.Error(w, 503, "CONSOLE_UPGRADE_REQUIRED")
 			}
-			return
+			return nil
 		}
 		ws.ConsoleEnabled = true
-		if s.Store.Save(r.Context(), ws) != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+		if err := s.Store.Save(r.Context(), ws); err != nil {
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, ws)
-	})
+		return nil
+	}))
 }

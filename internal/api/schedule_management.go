@@ -30,56 +30,53 @@ func (i *scheduleInput) valid() bool {
 }
 
 func (s *Server) registerScheduleManagement(mux *shared.ManagementMux, repo orchestration.Repository) {
-	shared.PostScheduleUpdate.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostScheduleUpdate.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var input scheduleInput
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		if !shared.ValidID(r.PathValue("id")) || !input.valid() {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock("schedule:" + r.PathValue("id"))
 		defer unlock()
 		current, err := repo.Schedule(r.Context(), r.PathValue("id"))
 		if err != nil || current.DeletedAt != nil {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		if !s.AuthorizeProject(w, r, current.ProjectID) {
-			return
+			return nil
 		}
 		if input.ProjectID != current.ProjectID {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		ws, err := s.Store.Workspace(r.Context(), input.WorkspaceID)
 		if err != nil || !s.workspaceInProject(ws, current.ProjectID) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		if input.Provider == "hermes" && ws.AgentKind != "hermes" {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		// Identical retries must not rewind a trigger already advanced by the scheduler.
 		unchanged := current.Name == input.Name && current.WorkspaceID == input.WorkspaceID && current.InstructionPath == input.InstructionPath && current.Provider == input.Provider && current.RunAt.Equal(input.RunAt) && current.IntervalSeconds == input.Interval
 		if unchanged {
 			shared.JSON(w, 200, current)
-			return
+			return nil
 		}
 		if current.Revision != input.Revision {
 			shared.Error(w, 409, "SCHEDULE_REVISION_CONFLICT")
-			return
+			return nil
 		}
 		active, err := repo.HasUnfinishedRuns(r.Context(), current.ID)
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		if active {
 			shared.Error(w, 409, "SCHEDULE_HAS_UNFINISHED_RUNS")
-			return
+			return nil
 		}
 		if !current.RunAt.Equal(input.RunAt) || current.IntervalSeconds != input.Interval {
 			current.NextRunAt = input.RunAt.UTC()
@@ -88,44 +85,43 @@ func (s *Server) registerScheduleManagement(mux *shared.ManagementMux, repo orch
 		current.InstructionPath, current.Provider = input.InstructionPath, input.Provider
 		current.RunAt, current.IntervalSeconds = input.RunAt.UTC(), input.Interval
 		current.Revision++
-		if repo.SaveSchedule(r.Context(), current) != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+		if err := repo.SaveSchedule(r.Context(), current); err != nil {
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, current)
-	})
-	shared.PostScheduleDelete.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostScheduleDelete.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var input struct {
 			Revision int    `json:"revision"`
 			Key      string `json:"idempotency_key"`
 		}
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		if !shared.ValidID(r.PathValue("id")) || !shared.ValidKey(input.Key) || input.Revision < 0 {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock("schedule:" + r.PathValue("id"))
 		defer unlock()
 		current, err := repo.Schedule(r.Context(), r.PathValue("id"))
 		if err != nil {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		if !s.AuthorizeProject(w, r, current.ProjectID) {
-			return
+			return nil
 		}
 		if current.DeletedAt == nil {
 			if current.Revision != input.Revision {
 				shared.Error(w, 409, "SCHEDULE_REVISION_CONFLICT")
-				return
+				return nil
 			}
-			if repo.DeleteSchedule(r.Context(), current, s.now()) != nil {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-				return
+			if err := repo.DeleteSchedule(r.Context(), current, s.now()); err != nil {
+				return storageFailure.wrap(err)
 			}
 		}
 		shared.JSON(w, 200, map[string]bool{"deleted": true})
-	})
+		return nil
+	}))
 }

@@ -17,7 +17,7 @@ func (s *Server) readDesignTickets(w http.ResponseWriter, r *http.Request) {
 	}
 	tickets, err := s.Store.DesignTickets(r.Context(), r.PathValue("id"))
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	if tickets == nil {
@@ -77,12 +77,12 @@ func (s *Server) suggestDesignTickets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Selection == nil && s.cfg.RequireAgentSelection {
-		workError(w, agentSelectionRequired)
+		workFailure.write(w, agentSelectionRequired)
 		return
 	}
 	section := strings.TrimSpace(in.Question)
 	if !validReviewSection(section) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	in.Question = ticketInstructions
@@ -95,7 +95,7 @@ func (s *Server) suggestDesignTickets(w http.ResponseWriter, r *http.Request) {
 	}
 	existing, err := s.Store.CoveredDesignTitles(r.Context(), in.room.Project, in.Thread, in.Revision+1)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	var covered strings.Builder
@@ -140,7 +140,7 @@ func (s *Server) suggestDesignTickets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(in.room.Project)
@@ -160,7 +160,7 @@ func (s *Server) createDesignTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !shared.ValidID(in.ID) || in.Version != nil && *in.Version < 1 {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	project := r.PathValue("id")
@@ -170,7 +170,7 @@ func (s *Server) createDesignTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		workError(w, err)
+		workFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(project)
@@ -236,7 +236,7 @@ func (s *Server) finishDesignReview(w http.ResponseWriter, project string, err e
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(project)

@@ -71,7 +71,7 @@ func (s *Server) serveHistoryPage(w http.ResponseWriter, r *http.Request, ws sha
 	}
 	filter, valid := historyFilter(q)
 	if !valid {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	for k := range q {
@@ -100,12 +100,12 @@ func (s *Server) serveHistoryPage(w http.ResponseWriter, r *http.Request, ws sha
 	}
 	ratings, err := s.Store.HistoryFeedback(r.Context(), ws.ID)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	purposes, err := s.Store.HistoryPurposes(r.Context(), ws.ID)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	for i := range page.Records {
@@ -137,29 +137,28 @@ func (s *Server) registerHistory(mux *shared.ManagementMux) {
 		}
 		s.serveHistoryPage(w, r, ws, ws.ProjectID, "")
 	})
-	shared.PostWorkspaceHistoryPurpose.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceHistoryPurpose.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) {
-			return
+			return nil
 		}
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		var in struct {
 			Episode string `json:"episode_id"`
 			Purpose string `json:"purpose"`
 		}
 		if !decodeRouteBody(w, r, &in) {
-			return
+			return nil
 		}
 		if !shared.ValidID(in.Episode) || (in.Purpose != "test" && in.Purpose != "normal") {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		page, _, e := s.readHistory(r.Context(), ws, url.Values{"episode": {in.Episode}}, store.HistoryFilter{Episode: in.Episode})
 		if e != nil {
 			shared.WriteHTTPError(w, e, historyUnavailable)
-			return
+			return nil
 		}
 		exists := false
 		for _, v := range page.Records {
@@ -167,68 +166,65 @@ func (s *Server) registerHistory(mux *shared.ManagementMux) {
 		}
 		if !exists {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
-		if s.Store.SaveHistoryPurpose(r.Context(), ws.ID, in.Episode, in.Purpose) != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+		if err := s.Store.SaveHistoryPurpose(r.Context(), ws.ID, in.Episode, in.Purpose); err != nil {
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, map[string]string{"episode_id": in.Episode, "purpose": in.Purpose})
-	})
-	shared.PostWorkspaceHistoryFeedback.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkspaceHistoryFeedback.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) {
-			return
+			return nil
 		}
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		var in struct {
 			Episode string `json:"episode_id"`
 			Rating  *int   `json:"rating"`
 		}
 		if !decodeRouteBody(w, r, &in) {
-			return
+			return nil
 		}
 		if !shared.ValidID(in.Episode) || in.Rating == nil || *in.Rating < -1 || *in.Rating > 1 {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		page, _, e := s.readHistory(r.Context(), ws, url.Values{"episode": {in.Episode}}, store.HistoryFilter{Episode: in.Episode})
 		if e != nil {
 			shared.WriteHTTPError(w, e, historyUnavailable)
-			return
+			return nil
 		}
 		if len(page.Records) == 0 {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		v, e := s.Store.SaveHistoryFeedback(r.Context(), ws.ID, in.Episode, *in.Rating)
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(e)
 		}
 		shared.JSON(w, 200, v)
-	})
-	shared.GetWorkspaceHistoryExport.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetWorkspaceHistoryExport.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		page, cache, e := s.readHistory(r.Context(), ws, url.Values{}, store.HistoryFilter{})
 		if e != nil {
 			shared.WriteHTTPError(w, e, historyUnavailable)
-			return
+			return nil
 		}
 		ratings, e := s.Store.HistoryFeedback(r.Context(), ws.ID)
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(e)
 		}
 		purposes, e := s.Store.HistoryPurposes(r.Context(), ws.ID)
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(e)
 		}
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+ws.ID+`-history.jsonl"`)
@@ -239,14 +235,14 @@ func (s *Server) registerHistory(mux *shared.ManagementMux) {
 		count := 0
 		digest := sha256.New()
 		if enc.Encode(map[string]any{"type": "manifest", "schema_version": 1, "export_id": shared.NewID("export_"), "workspace_id": ws.ID, "project_id": ws.ProjectID, "exported_at": time.Now().UTC(), "high_watermark": until, "capture_limited": page.CaptureLimited, "cache": cache, "bytes_used": page.BytesUsed, "private_reasoning_excluded": true, "redaction": "best_effort_known_credentials", "feedback_source": "local_operator_only", "purpose_source": "operator_annotation", "agent_kind": ws.AgentKind, "runtime_type": ws.RuntimeType, "branch": ws.Branch}) != nil {
-			return
+			return nil
 		}
 		for {
 			for _, v := range page.Records {
 				v.Purpose = purposes[v.EpisodeID]
 				if v.Seq <= after || v.Seq > until {
 					enc.Encode(map[string]any{"type": "export_error", "code": "HISTORY_CURSOR_INVALID"})
-					return
+					return nil
 				}
 				item := map[string]any{"type": "record", "schema_version": 1, "workspace_id": ws.ID, "project_id": ws.ProjectID, "record": v}
 				if rating, ok := ratings[v.EpisodeID]; ok {
@@ -255,7 +251,7 @@ func (s *Server) registerHistory(mux *shared.ManagementMux) {
 				b, _ := json.Marshal(item)
 				b = append(b, '\n')
 				if _, e = w.Write(b); e != nil {
-					return
+					return nil
 				}
 				digest.Write(b)
 				after = v.Seq
@@ -266,7 +262,7 @@ func (s *Server) registerHistory(mux *shared.ManagementMux) {
 			}
 			if page.NextAfter != after {
 				enc.Encode(map[string]any{"type": "export_error", "code": "HISTORY_CURSOR_INVALID"})
-				return
+				return nil
 			}
 			if cache != nil {
 				page, _, e = s.Store.CachedHistory(r.Context(), ws.ID, store.HistoryFilter{After: after, Until: until})
@@ -275,13 +271,14 @@ func (s *Server) registerHistory(mux *shared.ManagementMux) {
 			}
 			if e != nil {
 				enc.Encode(map[string]any{"type": "export_error", "code": "HISTORY_UNAVAILABLE"})
-				return
+				return nil
 			}
 		}
 		if after != until {
 			enc.Encode(map[string]any{"type": "export_error", "code": "HISTORY_CURSOR_INVALID"})
-			return
+			return nil
 		}
 		enc.Encode(map[string]any{"type": "export_complete", "records": count, "high_watermark": until, "sha256": hex.EncodeToString(digest.Sum(nil))})
-	})
+		return nil
+	}))
 }

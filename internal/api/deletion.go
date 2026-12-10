@@ -7,24 +7,23 @@ import (
 
 func (s *Server) registerDeletion(mux *shared.ManagementMux) {
 	for kind, route := range map[string]shared.ManagementRoute{"workspaces": shared.PostWorkspaceDelete, "projects": shared.PostProjectDelete} {
-		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		route.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 			if kind == "projects" {
 				if !s.projectAdmin(w, r, r.PathValue("id")) {
-					return
+					return nil
 				}
 			} else if !s.admin(w, r) {
-				return
+				return nil
 			}
 			var in struct {
 				Confirm string `json:"confirm_id"`
 			}
 			if !decodeRouteBody(w, r, &in) {
-				return
+				return nil
 			}
 			id := r.PathValue("id")
 			if !shared.ValidID(id) || in.Confirm != id {
-				shared.Error(w, 400, "INVALID_REQUEST")
-				return
+				return invalidRequest
 			}
 			s.createMu.Lock()
 			defer s.createMu.Unlock()
@@ -34,18 +33,17 @@ func (s *Server) registerDeletion(mux *shared.ManagementMux) {
 				// Shared mode uses the default project as the runtime owner.
 				if id == "default" && s.cfg.SharedWorkspaceID != "" {
 					shared.Error(w, 409, "DEFAULT_PROJECT_DELETE_UNSUPPORTED")
-					return
+					return nil
 				}
 				if !s.AuthorizeProject(w, r, id) {
-					return
+					return nil
 				}
 				project = id
 				unlockFiles := s.operations.Lock("project-files:" + project)
 				defer unlockFiles()
 				all, err := s.Store.Workspaces(r.Context())
 				if err != nil {
-					shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-					return
+					return storageFailure.wrap(err)
 				}
 				for _, ws := range all {
 					if ws.ProjectID == id {
@@ -55,11 +53,11 @@ func (s *Server) registerDeletion(mux *shared.ManagementMux) {
 			} else {
 				ws, ok := s.workspace(w, r)
 				if !ok {
-					return
+					return nil
 				}
 				if s.sharedWorkspace(ws) {
 					shared.Error(w, 409, "SHARED_WORKSPACE_ONLY")
-					return
+					return nil
 				}
 				targets = append(targets, ws)
 			}
@@ -78,7 +76,7 @@ func (s *Server) registerDeletion(mux *shared.ManagementMux) {
 				ws, err := s.Store.Workspace(r.Context(), s.cfg.SharedWorkspaceID)
 				if err != nil || s.lifecycle().Refresh(r.Context(), &ws) != nil || (ws.State != "STOPPED" && ws.State != "READY") {
 					shared.Error(w, 409, "WORKSPACE_BUSY")
-					return
+					return nil
 				}
 			}
 			stop := s.stop
@@ -90,21 +88,19 @@ func (s *Server) registerDeletion(mux *shared.ManagementMux) {
 				ws, err := s.Store.Workspace(r.Context(), old.ID)
 				if err != nil {
 					shared.Error(w, 409, "WORKSPACE_CHANGED")
-					return
+					return nil
 				}
 				if err = stop(r.Context(), &ws); err != nil {
-					apiError(w, err)
-					return
+					return runtimeFailure.wrap(err)
 				}
 				if ws.State != "STOPPED" {
 					shared.Error(w, 409, "STOP_WORKSPACE_FIRST")
-					return
+					return nil
 				}
 				targets[i] = ws
 			}
 			if err := s.Store.DeleteStopped(r.Context(), targets, project); err != nil {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-				return
+				return storageFailure.wrap(err)
 			}
 			s.eventsMu.Lock()
 			for _, ws := range targets {
@@ -112,6 +108,7 @@ func (s *Server) registerDeletion(mux *shared.ManagementMux) {
 			}
 			s.eventsMu.Unlock()
 			shared.JSON(w, 200, map[string]any{"id": id, "deleted": true, "private_disks": "retained"})
-		})
+			return nil
+		}))
 	}
 }

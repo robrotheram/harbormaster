@@ -124,18 +124,10 @@ func (s *Server) stop(ctx context.Context, w *shared.Workspace) error {
 
 var runtimeUnavailable = shared.CodedError{Status: http.StatusServiceUnavailable, Code: "RUNTIME_UNAVAILABLE"}
 
-func apiError(w http.ResponseWriter, err error) {
-	shared.WriteHTTPError(w, err, runtimeUnavailable)
-}
-
-func runtimeRequestError(err error) shared.CodedError {
-	return shared.ResolveHTTPError(err, runtimeUnavailable)
-}
-
 func (s *Server) workspace(w http.ResponseWriter, r *http.Request) (shared.Workspace, bool) {
 	id := r.PathValue("id")
 	if !shared.ValidID(id) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return shared.Workspace{}, false
 	}
 	ws, e := s.Store.Workspace(r.Context(), id)
@@ -165,7 +157,7 @@ func mutationKey(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if !shared.ValidKey(b.Key) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return false
 	}
 	return true
@@ -193,8 +185,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, c := context.WithTimeout(r.Context(), time.Second)
 		defer c()
-		if s.Store.DB.PingContext(ctx) != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		if err := s.Store.DB.PingContext(ctx); err != nil {
+			storageFailure.write(w, err)
 			return
 		}
 		shared.JSON(w, 200, map[string]string{"status": "ok"})
@@ -233,28 +225,27 @@ func (s *Server) Handler() http.Handler {
 		}
 		s.Runtime.Console(w, r, id, path)
 	}))
-	shared.PostWorkspaces.Register(secured, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaces.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var req workspaceCreate
 		if !decodeRouteBody(w, r, &req) {
-			return
+			return nil
 		}
-		actor, _ := r.Context().Value(principalKey{}).(principal)
+		actor := principalFrom(r)
 		ws, created, err := s.createWorkspace(r.Context(), actor, req)
 		if err != nil {
-			writeRequestError(w, err)
-			return
+			return requestFailure.wrap(err)
 		}
 		shared.JSON(w, createStatus(created), ws)
-	})
-	shared.GetWorkspaces.Register(secured, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetWorkspaces.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		items, e := s.Store.Workspaces(r.Context())
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(e)
 		}
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		filtered := []shared.Workspace{}
 		for i := range items {
@@ -275,7 +266,8 @@ func (s *Server) Handler() http.Handler {
 			unlock()
 		}
 		shared.JSON(w, 200, map[string]any{"items": filtered})
-	})
+		return nil
+	}))
 	shared.GetWorkspace.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
@@ -297,103 +289,99 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		shared.JSON(w, 200, s.lifecycle().StartReadiness(ctx, ws))
 	})
-	shared.PostWorkspaceStart.Register(secured, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceStart.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !mutationKey(w, r) {
-			return
+			return nil
 		}
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if e := s.resolveConnectionProfile(r.Context(), &ws); e != nil {
-			apiError(w, e)
-			return
+			return runtimeFailure.wrap(e)
 		}
 		if e := s.start(r.Context(), &ws); e != nil {
-			apiError(w, e)
-			return
+			return runtimeFailure.wrap(e)
 		}
 		shared.JSON(w, 200, ws)
-	})
-	shared.PostWorkspaceStop.Register(secured, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkspaceStop.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !mutationKey(w, r) {
-			return
+			return nil
 		}
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if e := s.stop(r.Context(), &ws); e != nil {
-			apiError(w, e)
-			return
+			return runtimeFailure.wrap(e)
 		}
 		shared.JSON(w, 200, ws)
-	})
-	shared.PostWorkspaceForceStop.Register(secured, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkspaceForceStop.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) || !mutationKey(w, r) {
-			return
+			return nil
 		}
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if err := s.lifecycle().ForceStop(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		shared.JSON(w, 200, ws)
-	})
+		return nil
+	}))
 
-	shared.PostWorkspaceTasks.Register(secured, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceTasks.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var req struct {
 			Instruction string `json:"instruction"`
 			Key         string `json:"idempotency_key"`
 			Provider    string `json:"provider,omitempty"`
 		}
 		if !decodeRouteBody(w, r, &req) {
-			return
+			return nil
 		}
 		if !shared.ValidKey(req.Key) || req.Instruction == "" || len(req.Instruction) > 64<<10 || (req.Provider != "" && req.Provider != "codex" && req.Provider != "claude" && req.Provider != "hermes") {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if ws.AgentKind == "hermes" {
 			req.Provider = "hermes"
 		} else if req.Provider == "hermes" {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		b, _ := json.Marshal(req)
 		if e := s.start(r.Context(), &ws); e != nil {
-			apiError(w, e)
-			return
+			return runtimeFailure.wrap(e)
 		}
 		s.forward(w, r, ws.ID, "POST", "/v1/tasks", b, true)
-	})
+		return nil
+	}))
 	shared.GetWorkspaceTask.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "", false) })
 	shared.GetWorkspaceTaskResult.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "/result", false) })
 	shared.PostWorkspaceTaskCancel.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "/cancel", true) })
-	shared.GetUsage.Register(secured, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetUsage.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		items, e := s.Store.Workspaces(r.Context())
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(e)
 		}
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		filtered := []shared.Workspace{}
 		for _, ws := range items {
@@ -402,14 +390,15 @@ func (s *Server) Handler() http.Handler {
 			}
 		}
 		shared.JSON(w, 200, s.usage(filtered))
-	})
+		return nil
+	}))
 	mux.Handle("/v1/", s.authenticate(secured))
 	return mux
 }
 func (s *Server) taskRoute(w http.ResponseWriter, r *http.Request, suffix string, mutation bool) {
 	id := r.PathValue("task")
 	if !shared.ValidID(id) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	var b []byte
@@ -421,7 +410,7 @@ func (s *Server) taskRoute(w http.ResponseWriter, r *http.Request, suffix string
 			return
 		}
 		if !shared.ValidKey(req.Key) {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 		b, _ = json.Marshal(req)
@@ -436,7 +425,7 @@ func (s *Server) taskRoute(w http.ResponseWriter, r *http.Request, suffix string
 				continue
 			}
 			if (k != "offset" && k != "limit") || len(vs) != 1 {
-				shared.Error(w, 400, "INVALID_REQUEST")
+				requestFailure.write(w, invalidRequest)
 				return
 			}
 			q.Set(k, vs[0])
@@ -453,7 +442,7 @@ func (s *Server) taskRoute(w http.ResponseWriter, r *http.Request, suffix string
 	}
 	if noStart {
 		if err := s.refresh(r.Context(), &ws); err != nil {
-			apiError(w, err)
+			runtimeFailure.write(w, err)
 			return
 		}
 		if !ws.Ready {
@@ -461,7 +450,7 @@ func (s *Server) taskRoute(w http.ResponseWriter, r *http.Request, suffix string
 			return
 		}
 	} else if e := s.lifecycle().ObserveTask(r.Context(), &ws); e != nil {
-		apiError(w, e)
+		runtimeFailure.write(w, e)
 		return
 	}
 	s.forward(w, r, ws.ID, r.Method, "/v1/tasks/"+id+suffix+query, b, suffix != "/result")
@@ -488,8 +477,8 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, id, method, pat
 			return
 		}
 		t.ErrorCode = shared.SanitizedTaskError(t.ErrorCode)
-		if s.Store.SaveTask(r.Context(), t) != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		if err := s.Store.SaveTask(r.Context(), t); err != nil {
+			storageFailure.write(w, err)
 			return
 		}
 		shared.JSON(w, status, t)
@@ -665,7 +654,7 @@ func (s *Server) DashboardHandler() http.Handler {
 	mux.HandleFunc("GET /dashboard-api/v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		items, e := s.Store.Workspaces(r.Context())
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, e)
 			return
 		}
 		if s.cfg.SharedWorkspaceID != "" {
@@ -680,7 +669,7 @@ func (s *Server) DashboardHandler() http.Handler {
 		}
 		tasks, e := s.Store.Tasks(r.Context())
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, e)
 			return
 		}
 		active := []shared.Task{}
@@ -811,7 +800,7 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "BRANCH_REQUIRED"}
 		}
 		if err = s.start(ctx, &parent); err != nil {
-			return shared.Workspace{}, false, runtimeRequestError(err)
+			return shared.Workspace{}, false, runtimeFailure.wrap(err)
 		}
 		if parent.State != "READY" || parent.ActiveRuns > 0 || parent.BackgroundJobs > 0 {
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "WORKSPACE_BUSY"}

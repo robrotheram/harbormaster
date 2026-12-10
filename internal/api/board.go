@@ -52,20 +52,18 @@ func (s *Server) boardForge(ctx context.Context, id string) (forge.Client, strin
 func (s *Server) registerBoard(mux *shared.ManagementMux) {
 	s.registerBoardStart(mux)
 	repo := orchestration.Repository{DB: s.Store.DB}
-	shared.PostBoard.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostBoard.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var in shared.BoardCreate
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
-			return
+			return nil
 		}
 		in.Title = strings.TrimSpace(in.Title)
 		if !shared.ValidID(in.ProjectID) || !shared.ValidKey(in.IdempotencyKey) || in.Title == "" || len(in.Title) > 256 || strings.ContainsAny(in.Title, "\r\n\x00") || !utf8.ValidString(in.Title+in.Description) || len(in.Description) > 60000 {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 
 		if !shared.ValidWorkKind(in.Kind) || strings.ContainsRune(in.Description, 0) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock("board-create:" + in.ProjectID + ":" + in.IdempotencyKey)
 		defer unlock()
@@ -75,52 +73,46 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 			if errors.Is(err, orchestration.ErrConflict) {
 				shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
 			} else {
-				workError(w, err)
+				workFailure.write(w, err)
 			}
-			return
+			return nil
 		}
-		p, _ := r.Context().Value(principalKey{}).(principal)
+		p := principalFrom(r)
 		work, created, err := s.Store.CreatePlannedTask(r.Context(), in, p.human.ID, nil, s.now())
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		b, err := s.Store.BoardItem(r.Context(), in.ProjectID, work.ID)
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
-		status := 200
-		if created {
-			status = 201
-		}
-		shared.JSON(w, status, newBoardCard(b, work))
-	})
-	shared.GetBoard.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		shared.JSON(w, createStatus(created), newBoardCard(b, work))
+		return nil
+	}))
+	shared.GetBoard.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		if project == "" {
 			shared.Error(w, 400, "PROJECT_REQUIRED")
-			return
+			return nil
 		}
 		work, err := repo.WorkItems(r.Context(), project)
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		cards := []boardCard{}
 		for _, item := range work {
 			b, err := s.Store.BoardItem(r.Context(), project, item.ID)
 			if err != nil {
-				workError(w, err)
-				return
+				return workFailure.wrap(err)
 			}
 			cards = append(cards, newBoardCard(b, item))
 		}
 		shared.JSON(w, 200, map[string]any{"items": cards})
-	})
+		return nil
+	}))
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			OwnerID             *string   `json:"owner_id"`
@@ -140,7 +132,7 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 			return
 		}
 		if in.ProjectID == "" || !shared.ValidID(r.PathValue("id")) || in.Revision < 0 {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 		sync := strings.HasSuffix(r.URL.Path, "/sync")
@@ -151,12 +143,12 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 		defer unlock()
 		work, err := repo.Work(r.Context(), in.ProjectID, r.PathValue("id"))
 		if err != nil {
-			workError(w, err)
+			workFailure.write(w, err)
 			return
 		}
 		b, err := s.Store.BoardItem(r.Context(), in.ProjectID, work.ID)
 		if err != nil {
-			workError(w, err)
+			workFailure.write(w, err)
 			return
 		}
 		b = b.Effective(work)
@@ -176,7 +168,7 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 				if errors.Is(err, store.ErrBoardConflict) {
 					shared.Error(w, 409, "BOARD_REVISION_CONFLICT")
 				} else {
-					workError(w, err)
+					workFailure.write(w, err)
 				}
 				return false
 			}
@@ -184,7 +176,7 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 			return true
 		}
 		if !sync && in.Description != nil && (len(*in.Description) > 60000 || !utf8.ValidString(*in.Description) || strings.ContainsRune(*in.Description, 0)) {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 		if !sync {
@@ -194,7 +186,7 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 				if b.OwnerID != "" {
 					members, err := s.Store.ProjectMembers(r.Context(), in.ProjectID)
 					if err != nil {
-						workError(w, err)
+						workFailure.write(w, err)
 						return
 					}
 					for _, member := range members {
@@ -251,7 +243,7 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 				b.Description = in.Description
 			}
 			if !store.ValidBoardStage(in.Stage) {
-				shared.Error(w, 400, "INVALID_REQUEST")
+				requestFailure.write(w, invalidRequest)
 				return
 			}
 			if in.Stage == "archived" && b.Stage != "archived" {
@@ -261,14 +253,14 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 			if in.Title != nil {
 				title := strings.TrimSpace(*in.Title)
 				if title == "" || len(title) > 256 || strings.ContainsAny(title, "\r\n\x00") {
-					shared.Error(w, 400, "INVALID_REQUEST")
+					requestFailure.write(w, invalidRequest)
 					return
 				}
 				b.Title = title
 			}
 		} else {
 			if b.Source == nil || (in.Direction != "pull" && in.Direction != "push") {
-				shared.Error(w, 400, "INVALID_REQUEST")
+				requestFailure.write(w, invalidRequest)
 				return
 			}
 			fail := func(code string, status int) {
@@ -339,7 +331,7 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 				if errors.Is(err, store.ErrBoardConflict) {
 					shared.Error(w, 409, "BOARD_REVISION_CONFLICT")
 				} else {
-					workError(w, err)
+					workFailure.write(w, err)
 				}
 				return
 			}

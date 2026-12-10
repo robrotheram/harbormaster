@@ -14,54 +14,53 @@ import (
 // They are intentionally separate from work-attempt projection/dispatch.
 func (s *Server) registerFactoryEnvironments(mux *shared.ManagementMux) {
 	s.registerApplications(mux)
-	shared.GetWorkspaceArtifacts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceArtifacts.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		unlock := s.operations.Lock(ws.ID)
 		defer unlock()
 		ws, ok = s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if err := s.lifecycle().ObserveTask(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		s.factoryForward(w, r, ws.ID, "/v1/artifacts", nil)
-	})
-	shared.GetWorkspaceArtifactContent.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetWorkspaceArtifactContent.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		id := r.PathValue("artifact")
 		if !shared.ValidID(id) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock(ws.ID)
 		defer unlock()
 		ws, ok = s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if err := s.lifecycle().ObserveTask(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		status, b, err := s.Runtime.Agent(r.Context(), ws.ID, "GET", "/v1/artifacts/"+id+"/content", nil)
 		if err != nil || status != 200 {
 			shared.Error(w, 503, "EVIDENCE_UNAVAILABLE")
-			return
+			return nil
 		}
 		if len(b) > 1<<20 {
 			shared.Error(w, 413, "EVIDENCE_READ_BUDGET_EXCEEDED")
-			return
+			return nil
 		}
 		shared.JSON(w, 200, map[string]any{"artifact_id": id, "content": b})
-	})
+		return nil
+	}))
 
 	shared.PostWorkspaceRetainedPreviews.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -127,31 +126,31 @@ func (s *Server) registerFactoryEnvironments(mux *shared.ManagementMux) {
 		w.WriteHeader(201)
 		w.Write(body)
 	})
-	shared.PostWorkspaceServiceRelease.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceServiceRelease.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		id := r.PathValue("service")
 		if !shared.ValidID(id) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock(ws.ID)
 		defer unlock()
 		ws, ok = s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		svc := previewsvc.Service{Runtime: s.Runtime, Lifecycle: s.lifecycle()}
 		if ws.State != "STOPPED" {
 			if err := svc.ReleaseExpired(r.Context(), &ws, id); err != nil {
 				shared.Error(w, 409, "PREVIEW_RELEASE_NOT_CONFIRMED")
-				return
+				return nil
 			}
 		}
 		shared.JSON(w, 200, map[string]string{"workspace_id": ws.ID, "state": ws.State})
-	})
+		return nil
+	}))
 	for _, route := range []struct {
 		pattern shared.ManagementRoute
 		suffix  string
@@ -160,15 +159,14 @@ func (s *Server) registerFactoryEnvironments(mux *shared.ManagementMux) {
 		{shared.PostWorkspaceServiceFetch, "/fetch"},
 		{shared.PostWorkspaceServiceRevoke, "/revoke"},
 	} {
-		route.pattern.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		route.pattern.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 			ws, ok := s.workspace(w, r)
 			if !ok {
-				return
+				return nil
 			}
 			id := r.PathValue("service")
 			if !shared.ValidID(id) {
-				shared.Error(w, 400, "INVALID_REQUEST")
-				return
+				return invalidRequest
 			}
 			var b []byte
 			if route.suffix == "/fetch" {
@@ -180,17 +178,17 @@ func (s *Server) registerFactoryEnvironments(mux *shared.ManagementMux) {
 					Body        []byte `json:"body,omitempty"`
 				}
 				if !decodeRouteBody(w, r, &in) {
-					return
+					return nil
 				}
 				if in.Path != "" && !shared.ValidProjectFile(strings.TrimSuffix(in.Path, "/")) {
-					shared.Error(w, 400, "INVALID_REQUEST")
-					return
+					return invalidRequest
 				}
 				b, _ = json.Marshal(in)
 			}
 			// Reads/revocation never restart stopped preview compute.
 			s.factoryForward(w, r, ws.ID, "/v1/services/"+id+route.suffix, b)
-		})
+			return nil
+		}))
 	}
 }
 func (s *Server) factoryForward(w http.ResponseWriter, r *http.Request, id, path string, b []byte) {

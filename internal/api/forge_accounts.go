@@ -54,28 +54,27 @@ func (s *Server) forgeHosts(ctx context.Context) ([]forge.Host, error) {
 	return hosts, nil
 }
 func (s *Server) registerForgeAccounts(mux *shared.ManagementMux) {
-	shared.PostForgeHosts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostForgeHosts.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) {
-			return
+			return nil
 		}
 		var input struct {
 			forge.Host
 			Revision int `json:"revision"`
 		}
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		host, err := forge.NormalizeHost(input.Host)
 		if err != nil || input.Revision < 0 {
 			shared.Error(w, 400, "FORGE_ACCOUNT_INVALID")
-			return
+			return nil
 		}
 		unlock := s.operations.Lock("forge-account:" + host.Name)
 		defer unlock()
 		summaries, err := s.forgeAccountSummaries(r.Context())
 		if err != nil {
-			writeForgeError(w, http.StatusServiceUnavailable, err)
-			return
+			return forgeFailure.wrap(err)
 		}
 		exists := false
 		for _, a := range summaries {
@@ -84,22 +83,21 @@ func (s *Server) registerForgeAccounts(mux *shared.ManagementMux) {
 				// Reauthentication never changes the destination of an existing account.
 				if !a.Managed || a.Revision != input.Revision || a.Provider != host.Provider || a.APIURL != host.APIURL {
 					shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
-					return
+					return nil
 				}
 			}
 		}
 		if !exists && input.Revision != 0 {
 			shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
-			return
+			return nil
 		}
 		if err = (forge.Client{Host: host, HTTP: s.cfg.ForgeHTTP}).Verify(r.Context()); err != nil {
-			writeForgeError(w, http.StatusBadGateway, err)
-			return
+			return forgeGatewayFailure.wrap(err)
 		}
 		sealed, err := s.sealForgeCredential(host)
 		if err != nil {
 			shared.Error(w, 503, "FORGE_CREDENTIAL_UNAVAILABLE")
-			return
+			return nil
 		}
 		account := store.ForgeAccount{Host: host, Revision: input.Revision + 1, Managed: true}
 		account.Token = ""
@@ -107,10 +105,11 @@ func (s *Server) registerForgeAccounts(mux *shared.ManagementMux) {
 			if errors.Is(err, store.ErrForgeAccountConflict) {
 				shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
 			} else {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+				storageFailure.write(w, err)
 			}
-			return
+			return nil
 		}
 		shared.JSON(w, 200, account)
-	})
+		return nil
+	}))
 }

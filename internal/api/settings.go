@@ -6,80 +6,76 @@ import (
 )
 
 func (s *Server) registerWorkspaceSettings(mux *shared.ManagementMux) {
-	shared.PostWorkspaceUpdate.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceUpdate.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !mutationKey(w, r) {
-			return
+			return nil
 		}
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if err := s.lifecycle().Update(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		shared.JSON(w, 200, ws)
-	})
-	shared.PostWorkspaceUpdatePreference.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkspaceUpdatePreference.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var input struct {
 			Enabled *bool `json:"enabled"`
 		}
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		if input.Enabled == nil {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if err := s.refresh(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		if ws.Shared || ws.WorkerImage == nil {
 			shared.Error(w, 409, "WORKER_UPDATE_UNAVAILABLE")
-			return
+			return nil
 		}
 		ws.AutoUpdateImage = *input.Enabled
 		if err := s.Store.Save(r.Context(), ws); err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, ws)
-	})
-	shared.PostWorkspaceSettings.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkspaceSettings.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var input struct {
 			IdleTimeoutMinutes  *int                     `json:"idle_timeout_minutes"`
 			Connections         *shared.ConnectionPolicy `json:"connections"`
 			ConnectionProfileID *string                  `json:"connection_profile_id"`
 		}
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		hasProfile := input.ConnectionProfileID != nil && *input.ConnectionProfileID != ""
 		if input.IdleTimeoutMinutes == nil || (input.Connections == nil && !hasProfile) || (input.Connections != nil && !input.Connections.Valid()) || (*input.IdleTimeoutMinutes != 0 && (*input.IdleTimeoutMinutes < 5 || *input.IdleTimeoutMinutes > 1440)) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if !hasProfile && !s.admin(w, r) {
-			return
+			return nil
 		}
 		if err := s.refresh(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		previous := ws
 		ws.IdleTimeoutMinutes = input.IdleTimeoutMinutes
@@ -87,7 +83,7 @@ func (s *Server) registerWorkspaceSettings(mux *shared.ManagementMux) {
 			ws.ConnectionProfileID = *input.ConnectionProfileID
 			if err := s.resolveConnectionProfile(r.Context(), &ws); err != nil {
 				shared.Error(w, 400, "INVALID_CONNECTION_PROFILE")
-				return
+				return nil
 			}
 		} else {
 			ws.ConnectionProfileID = ""
@@ -96,30 +92,27 @@ func (s *Server) registerWorkspaceSettings(mux *shared.ManagementMux) {
 
 		}
 		if err := s.checkConnectionTransition(ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		now := s.now()
 		ws.LastOpenedAt = &now
 		ws.UpdatedAt = now
 		if ws.State != "STOPPED" {
 			if err := s.lifecycle().ConfigureConnections(r.Context(), ws); err != nil {
-				apiError(w, err)
-				return
+				return runtimeFailure.wrap(err)
 			}
 		}
 		if err := s.refresh(r.Context(), &ws); err != nil {
 			_ = s.lifecycle().ConfigureConnections(r.Context(), previous)
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		if err := s.Store.Save(r.Context(), ws); err != nil {
 			if ws.State != "STOPPED" {
 				_ = s.lifecycle().ConfigureConnections(r.Context(), previous)
 			}
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, ws)
-	})
+		return nil
+	}))
 }

@@ -18,27 +18,25 @@ import (
 func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orchestration.Repository) {
 	shared.GetWorkItemAttemptHistory.Register(mux, s.workHistory(repo, false))
 	shared.GetWorkItemAttemptHistoryEvents.Register(mux, s.workHistory(repo, true))
-	shared.GetWorkItemInstruction.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkItemInstruction.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		if project == "" {
 			shared.Error(w, 400, "PROJECT_REQUIRED")
-			return
+			return nil
 		}
 		item, err := repo.Work(r.Context(), project, r.PathValue("id"))
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		ctx := r.Context()
 		workspaceID, path, digestHex, attemptID := item.WorkspaceID, item.SpecificationPath, item.SpecificationDigest, item.LatestAttemptID
 		if r.URL.Query().Get("revision") == "first" && attemptID != "" {
 			attempts, err := repo.Attempts(ctx, project, item.ID)
 			if err != nil {
-				workError(w, err)
-				return
+				return workFailure.wrap(err)
 			}
 			var first *shared.WorkAttempt
 			for i := range attempts {
@@ -65,31 +63,32 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 							if record.Kind == "user.message" {
 								w.Header().Set("Cache-Control", "private, no-store")
 								shared.JSON(w, 200, map[string]string{"project_id": project, "work_item_id": item.ID, "instruction": record.Content})
-								return
+								return nil
 							}
 						}
 					}
 				}
 			}
 			shared.Error(w, 409, "HISTORY_WORKSPACE_STOPPED")
-			return
+			return nil
 		}
 		body, _ := json.Marshal(shared.FileHandoff{Path: path})
 		status, data, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/files/read", body)
 		var file shared.FileHandoff
 		if err != nil || status != 200 || json.Unmarshal(data, &file) != nil || len(file.Content) > 65536 {
 			shared.Error(w, 503, "INSTRUCTION_UNAVAILABLE")
-			return
+			return nil
 		}
 		digest := sha256.Sum256(file.Content)
 		if hex.EncodeToString(digest[:]) != digestHex {
 			shared.Error(w, 409, "SPECIFICATION_DIGEST_MISMATCH")
-			return
+			return nil
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
 		shared.JSON(w, 200, map[string]string{"project_id": project, "work_item_id": item.ID, "instruction": string(file.Content)})
-	})
-	shared.PostWorkItemContinue.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkItemContinue.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
 			ProjectID         string             `json:"project_id"`
 			Instruction       string             `json:"instruction"`
@@ -101,23 +100,21 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 			Selection         *shared.AgentModel `json:"selection,omitempty"`
 		}
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
-			return
+			return nil
 		}
 		if (in.WorkspaceID != "" && !shared.ValidID(in.WorkspaceID)) || (in.Selection != nil && (!shared.ValidWorkSelection(in.Selection.Provider, in.Selection.Model) || !shared.ValidReasoningEffort(in.Selection.Provider, in.Selection.ReasoningEffort))) || (in.Presentation != "" && in.Presentation != "interactive-v1") || !shared.ValidID(in.ProjectID) || (in.ExpectedAttemptID != "" && !shared.ValidID(in.ExpectedAttemptID)) || !shared.ValidKey(in.Key) || strings.TrimSpace(in.Instruction) == "" || len(in.Instruction) > 16000 || !utf8.ValidString(in.Instruction) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		if !validReviewScreenshots(in.Screenshots) {
 			shared.Error(w, 400, "INVALID_SCREENSHOTS")
-			return
+			return nil
 		}
 		ctx := r.Context()
 		id := r.PathValue("id")
 		// The work lock and both worker locks follow the scheduler's stable order.
 		initial, err := repo.Work(ctx, in.ProjectID, id)
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		lockIDs := []string{"work:" + id, initial.WorkspaceID}
 		if in.WorkspaceID != "" {
@@ -126,12 +123,11 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 		unlock := s.operations.Lock(lockIDs...)
 		defer unlock()
 		if !s.authorizeWorkController(w, r, in.ProjectID, id, repo) {
-			return
+			return nil
 		}
 		item, err := repo.Work(ctx, in.ProjectID, id)
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		identity := sha256.Sum256([]byte(item.ID + "\x00" + in.Key))
 		key := "followup-" + hex.EncodeToString(identity[:])
@@ -142,49 +138,47 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 			if err == orchestration.ErrConflict {
 				shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
 			} else {
-				workError(w, err)
+				workFailure.write(w, err)
 			}
-			return
+			return nil
 		}
 		attempts, err := repo.Attempts(r.Context(), in.ProjectID, item.ID)
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		// Resolve an accepted retry before inspecting activity or publishing files.
 		for _, a := range attempts {
 			if a.SpecificationPath == path {
 				shared.JSON(w, 200, a)
-				return
+				return nil
 			}
 		}
 		if item.LatestAttemptID != in.ExpectedAttemptID || item.WorkspaceID != initial.WorkspaceID {
 			shared.Error(w, 409, "WORK_STATE_CONFLICT")
-			return
+			return nil
 		}
 		firstMessage := item.State == "draft" && item.LatestAttemptID == "" && item.SpecificationPath == "" && item.SpecificationDigest == "" && item.WorkspaceID != ""
 		switch item.State {
 		case "draft":
 			if !firstMessage || (in.WorkspaceID != "" && in.WorkspaceID != item.WorkspaceID) {
 				shared.Error(w, 409, "WORK_STATE_CONFLICT")
-				return
+				return nil
 			}
 		case "planned", "in_progress", "completed", "awaiting_review", "changes_requested", "failed", "cancelled":
 			if in.ExpectedAttemptID == "" {
 				shared.Error(w, 409, "WORK_STATE_CONFLICT")
-				return
+				return nil
 			}
 		default:
 			shared.Error(w, 409, "WORK_STATE_CONFLICT")
-			return
+			return nil
 		}
 		card, err := s.Store.BoardItem(r.Context(), in.ProjectID, item.ID)
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		if !s.checkWorkDependencies(w, r, repo, card) {
-			return
+			return nil
 		}
 		targetID := item.WorkspaceID
 		if in.WorkspaceID != "" {
@@ -193,13 +187,13 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 		ws, err := s.Store.Workspace(ctx, targetID)
 		if err != nil || !s.workspaceInProject(ws, in.ProjectID) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		moving := targetID != item.WorkspaceID
 		var handoff []byte
 		if moving {
 			if !s.allowHandoffDestination(w, r, ws) {
-				return
+				return nil
 			}
 			// Catch up the source if it is already running. A move never starts it.
 			if source, err := s.Store.Workspace(ctx, item.WorkspaceID); err == nil && s.workspaceInProject(source, in.ProjectID) && s.refresh(ctx, &source) == nil && source.Ready {
@@ -207,8 +201,7 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 			}
 			handoff, err = s.workHandoffContext(ctx, attempts, in.ExpectedAttemptID)
 			if err != nil {
-				shared.WriteHTTPError(w, err, storageUnavailable)
-				return
+				return requestFailure.wrap(err)
 			}
 		}
 		provider := item.Provider
@@ -216,34 +209,30 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 			provider = in.Selection.Provider
 		}
 		if err = s.prepareWorkSubscription(r, ws.ID, provider); err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		if err = s.start(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 
 		if in.Selection != nil {
 			if err := s.checkAgentSelection(r.Context(), ws.ID, in.Selection); err != nil {
-				apiError(w, err)
-				return
+				return runtimeFailure.wrap(err)
 			}
 		}
 		if moving && item.FileSpace == "worktree" && (!ws.ProjectWorktrees || ws.Shared || ws.ProjectID != in.ProjectID) {
 			shared.Error(w, 409, "WORKTREE_UNAVAILABLE")
-			return
+			return nil
 		}
 		contextPath := ""
 		if moving {
 			if !s.allowHandoffDestination(w, r, ws) {
-				return
+				return nil
 			}
 			digest := sha256.Sum256(handoff)
 			contextPath = "work-requests/context-" + hex.EncodeToString(digest[:]) + ".md"
 			if err := s.publishConversationFile(r.Context(), ws.ID, contextPath, handoff); err != nil {
-				writeRequestError(w, err)
-				return
+				return requestFailure.wrap(err)
 			}
 		} else {
 			for _, previous := range attempts {
@@ -257,7 +246,7 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 				}
 				if err != nil || status != 200 || json.Unmarshal(raw, &snapshot) != nil || snapshot.TaskID != previous.TaskID || !shared.ValidProjectFile(snapshot.Path) {
 					shared.Error(w, 503, "CONVERSATION_CONTEXT_UNAVAILABLE")
-					return
+					return nil
 				}
 				contextPath = snapshot.Path
 			}
@@ -265,7 +254,7 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 
 		screenshotContext, ok := s.publishReviewScreenshots(w, r, ws.ID, key, in.Screenshots)
 		if !ok {
-			return
+			return nil
 		}
 		presentation := ""
 		if in.Presentation == "interactive-v1" {
@@ -287,23 +276,21 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orches
 			instruction = "Before acting, read " + strconv.Quote(contextPath) + " and follow its earlier context references for the conversation's prior requests, decisions and agent replies. Continue from that context and the existing workspace files.\n\n" + instruction
 		}
 		if len(instruction) > 32768 {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		digest := sha256.Sum256([]byte(instruction))
 		hexDigest := hex.EncodeToString(digest[:])
 		if err := s.publishConversationFile(r.Context(), ws.ID, path, []byte(instruction)); err != nil {
-			writeRequestError(w, err)
-			return
+			return requestFailure.wrap(err)
 		}
 		a, err := repo.ContinueWork(r.Context(), in.ProjectID, item.ID, key, orchestration.WorkRevision{ExpectedAttemptID: in.ExpectedAttemptID, Path: path, Digest: hexDigest, WorkspaceID: ws.ID, Selection: in.Selection}, s.now())
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		s.notifyWorkReady()
 		shared.JSON(w, 202, a)
-	})
+		return nil
+	}))
 }
 
 func (s *Server) publishConversationFile(ctx context.Context, workspace, path string, content []byte) error {

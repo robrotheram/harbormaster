@@ -34,7 +34,7 @@ func (s *Server) deleteDesignDiagram(w http.ResponseWriter, r *http.Request) {
 	}
 	// The reserved overview ID makes its deletion explicit even when the request is incomplete.
 	if in.Revision == nil || *in.Revision < 0 || !shared.ValidID(in.ID) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	id := in.ID
@@ -51,7 +51,7 @@ func (s *Server) designViewResult(w http.ResponseWriter, r *http.Request, revisi
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(r.PathValue("id"))

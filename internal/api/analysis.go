@@ -35,7 +35,7 @@ func (s *Server) analysis(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, _ := r.Context().Value(principalKey{}).(principal)
+	p := principalFrom(r)
 	if strings.HasSuffix(r.URL.Path, "/delete") && !p.admin && p.human.ID == "" {
 		shared.Error(w, 403, "FORBIDDEN")
 		return
@@ -63,7 +63,7 @@ func (s *Server) analysis(w http.ResponseWriter, r *http.Request) {
 		var err error
 		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, shared.AnalysisRequestLimit))
 		if err != nil || !json.Valid(body) {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 	}

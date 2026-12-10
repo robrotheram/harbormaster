@@ -106,31 +106,31 @@ func (s *Server) registerCoordinationRuntime(mux *shared.ManagementMux) {
 	s.RegisterCoordination(mux, s.coordination, func(project, workspace string) (coordination.NotePublisher, error) {
 		return remoteProjectNotes{s, project, workspace}, nil
 	})
-	shared.PostProjectCoordination.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectCoordination.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) || !s.AuthorizeProject(w, r, r.PathValue("id")) {
-			return
+			return nil
 		}
 		var in struct {
 			WorkspaceID  string `json:"workspace_id"`
 			NotesEnabled bool   `json:"notes_enabled"`
 		}
 		if !decodeRouteBody(w, r, &in) {
-			return
+			return nil
 		}
 		workspace, err := s.Store.Workspace(r.Context(), in.WorkspaceID)
 		if err != nil || !s.workspaceInProject(workspace, r.PathValue("id")) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		bound, err := s.coordination.Bind(r.Context(), r.PathValue("id"), workspace.ID, in.NotesEnabled)
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		if !bound {
 			shared.Error(w, 409, "COORDINATION_BINDING_IMMUTABLE")
-			return
+			return nil
 		}
 		shared.JSON(w, 200, map[string]any{"project_id": r.PathValue("id"), "workspace_id": workspace.ID, "notes_enabled": in.NotesEnabled})
-	})
+		return nil
+	}))
 }
