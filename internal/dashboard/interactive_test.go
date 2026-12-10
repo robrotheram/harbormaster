@@ -161,3 +161,20 @@ func TestBoardPresenceQueryReachesLiveRoute(t *testing.T) {
 		}
 	}
 }
+
+func TestHostedAPIFailsClosedWithoutHumanIdentity(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("missing identity reached control plane")
+	}))
+	defer upstream.Close()
+	handler, err := NewHostedInteractiveHandler(upstream.URL, upstream.URL, strings.Repeat("r", 32), strings.Repeat("s", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "http://localhost/ui-api/projects", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatalf("status %d", w.Code)
+	}
+}
