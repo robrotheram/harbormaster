@@ -5,7 +5,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"agent-workbench/internal/jsonmetadata"
 	"agent-workbench/internal/shared"
@@ -19,14 +23,27 @@ type Store struct {
 
 func Open(ctx context.Context, dsn string) (*Store, error) {
 	driver := "sqlite"
+	maxOpen := 1
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		driver = "pgx"
+		maxOpen = 25
+		if raw := os.Getenv("POSTGRES_MAX_OPEN_CONNS"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 {
+				return nil, fmt.Errorf("POSTGRES_MAX_OPEN_CONNS must be a positive integer")
+			}
+			maxOpen = n
+		}
 	}
 	db, e := sql.Open(driver, dsn)
 	if e != nil {
 		return nil, e
 	}
-	db.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(maxOpen)
+	if driver == "pgx" {
+		db.SetMaxIdleConns(min(5, maxOpen))
+		db.SetConnMaxLifetime(30 * time.Minute)
+	}
 	s := &Store{DB: db}
 	if e = db.PingContext(ctx); e != nil {
 		db.Close()

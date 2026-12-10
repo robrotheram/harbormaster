@@ -117,3 +117,7 @@ If your previous deployment used Vault, follow the [credential migration steps](
 | Preview fails after hosted sign-in | Check wildcard DNS and TLS, ingress routing, and whether the preview service is still active. |
 
 For Compose diagnostics, start with `docker compose ps` and `make logs`. Service health checks report whether the service is reachable. Use the fixture test or the relevant live acceptance procedure to check actual work execution.
+
+## PostgreSQL connections
+
+The control plane opens up to 25 PostgreSQL connections per process. Set `POSTGRES_MAX_OPEN_CONNS` to a positive integer to change the limit. The pool keeps up to five idle connections and retires connections after 30 minutes. SQLite uses one connection.

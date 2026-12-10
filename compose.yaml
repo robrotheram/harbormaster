@@ -65,6 +65,7 @@ services:
       CREDENTIAL_ENCRYPTION_KEY_FILE: /run/secrets/credential_encryption_key
       PROJECT_SIGNING_KEY_FILE: /run/secrets/project_signing_key
       DATABASE_URL_FILE: /run/secrets/database_url
+      POSTGRES_MAX_OPEN_CONNS: ${POSTGRES_MAX_OPEN_CONNS:-25}
       PROJECT_FILES_ENDPOINT: http://rustfs:9000
       PROJECT_FILES_BUCKET: harbormaster-project-files
       PROJECT_FILES_ACCESS_KEY_FILE: /run/secrets/rustfs_access_key

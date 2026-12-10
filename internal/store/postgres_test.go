@@ -46,6 +46,7 @@ func TestPostgresMetadataContract(t *testing.T) {
 	q := u.Query()
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
+	t.Setenv("POSTGRES_MAX_OPEN_CONNS", "3")
 	s, err := Open(ctx, u.String())
 	if err != nil {
 		t.Fatal("migrate PostgreSQL metadata:", err)
@@ -55,6 +56,15 @@ func TestPostgresMetadataContract(t *testing.T) {
 			s.DB.Close()
 		}
 	}()
+	if got := s.DB.Stats().MaxOpenConnections; got != 3 {
+		t.Fatalf("open connection limit = %d, want 3", got)
+	}
+	// Reserve one connection while the contract exercises the rest of the pool.
+	held, err := s.DB.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
 	var count, version int
 	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != 21 || version != 21 {
 		t.Fatal("expected PostgreSQL schema version 21", count, version, err)
