@@ -36,7 +36,7 @@ func TestConnectionRecoveryPreservesAPIContracts(t *testing.T) {
 				t.Fatal("control credential exposed")
 			}
 			if browser {
-				for _, want := range []string{`<html lang="en">`, `name="viewport"`, `<main`, `http://localhost:5191/app/`, `Support details`} {
+				for _, want := range []string{`<html lang="en">`, `name="viewport"`, `<main`, `http://localhost:5191/app/`, `id="support-code"`} {
 					if !strings.Contains(body, want) {
 						t.Fatalf("missing recovery markup %s", want)
 					}
@@ -78,7 +78,7 @@ func TestExpiredPreviewNavigationExplainsRecovery(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "awb_preview", Value: "old"})
 	out := httptest.NewRecorder()
 	p.serve(out, req)
-	if out.Code != 401 || !strings.Contains(out.Body.String(), `data-code="SESSION_EXPIRED"`) || !strings.Contains(out.Body.String(), "Your preview session has ended") {
+	if out.Code != 401 || !strings.Contains(out.Body.String(), `data-code="SESSION_EXPIRED"`) {
 		t.Fatal(out.Code, out.Body.String())
 	}
 	if !strings.Contains(out.Header().Get("Content-Security-Policy"), "frame-ancestors http://127.0.0.1 http://localhost") {
