@@ -1,28 +1,20 @@
 package firecracker
 
 import (
-	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/runtime/internal/contracttest"
-	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 )
 
 func TestCapabilitiesThroughClient(t *testing.T) {
 	f := testFC()
-	server := httptest.NewServer(f.Handler())
-	defer server.Close()
-	caps, err := controllerclient.NewClient(server.URL, f.token).Capabilities(context.Background())
-	if err != nil || caps.ID != protocol.DevelopmentTemplate || caps.SchemaVersion != 1 || caps.Backend != "firecracker" || !slices.Equal(caps.NetworkModes, []string{"blocked", "allowlist"}) || caps.BranchSeed {
-		t.Fatalf("capabilities contract: %+v, %v", caps, err)
-	}
+	contracttest.Capabilities(t, f.Handler(), f.token, "firecracker", []string{"blocked", "allowlist"}, false)
 }
 func TestFirecrackerFailedTerminationKeepsCapacityAndRevokesAuthority(t *testing.T) {
 	f := testFC()

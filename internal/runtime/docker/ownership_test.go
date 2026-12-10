@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"agent-workbench/internal/runtime/internal/contracttest"
 	"agent-workbench/internal/runtime/protocol"
 	"context"
 	"strings"
@@ -23,11 +24,9 @@ func TestDockerProjectHomeBindingAndGrantIdentity(t *testing.T) {
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"project_id":"proj_alpha"`) {
 		t.Fatal("grant identity lost project binding")
 	}
-	for _, body := range []string{`{"project_id":"proj_beta","home_id":"home_alpha","agent_kind":"codex"}`, `{"project_id":"proj_alpha","home_id":"home_beta","agent_kind":"codex"}`} {
-		if controllerRequest(c, "POST", "/v1/workspaces/ws_test/start", c.cfg.Token, body).Code < 400 {
-			t.Fatal("existing runtime reassigned")
-		}
-	}
+	contracttest.RejectOwnershipChanges(t, protocol.WorkspaceSpec{ProjectID: "proj_alpha", HomeID: "home_alpha", AgentKind: "codex"}, func(spec protocol.WorkspaceSpec) bool {
+		return controllerRequest(c, "POST", "/v1/workspaces/ws_test/start", c.cfg.Token, string(mustJSON(spec))).Code < 400
+	})
 	if engine.createCount != 1 {
 		t.Fatal("ownership failure created another runtime")
 	}
