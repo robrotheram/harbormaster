@@ -556,11 +556,6 @@ test("conversation is scoped to the selected task and project and fits narrow sc
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
-      path: `artifacts/work-conversation-${width}.png`,
-      animations: "disabled",
-      fullPage: true,
-    });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByLabel("Message to your agent").fill("Private project draft");
@@ -1704,7 +1699,6 @@ test("large thread lists load on demand and search every title with honest failu
   await expect(
     rail.getByText("Showing 2 of 2 matches", { exact: true }),
   ).toBeVisible();
-  await page.screenshot({ path: "artifacts/thread-search-large.png" });
   await rail.getByRole("button", { name: "Clear filters" }).click();
   await expect(rail.locator(".conversation-work-item")).toHaveCount(20);
   expect(f.posts).toEqual([]);
@@ -2016,9 +2010,6 @@ test("switches threads without losing drafts and fills the viewport", async ({
       (element) => (element.scrollTop = element.scrollHeight),
     );
     await expect(input).toBeInViewport();
-    await page.screenshot({
-      path: `artifacts/thread-switcher-${viewport.width}.png`,
-    });
   }
   await page
     .getByRole("button", { name: "Switch thread", exact: true })
@@ -2139,10 +2130,6 @@ test("work navigation keeps controls local and presents a readable conversation"
       "border-radius",
       "0px",
     );
-    await page.screenshot({
-      path: `artifacts/work-shell-${collapsed ? "compact" : "expanded"}.png`,
-      animations: "disabled",
-    });
   }
   await page
     .getByRole("button", { name: "Expand sidebar", exact: true })
@@ -2155,10 +2142,6 @@ test("work navigation keeps controls local and presents a readable conversation"
   await expect(
     page.getByRole("link", { name: "Settings", exact: true }),
   ).toBeInViewport({ ratio: 1 });
-  await page.screenshot({
-    path: "artifacts/work-shell-1280.png",
-    animations: "disabled",
-  });
   await page.setViewportSize({ width: 1600, height: 1000 });
   await expect(
     page.getByRole("heading", { name: titles[0], exact: true }),
@@ -2203,7 +2186,6 @@ test("work navigation keeps controls local and presents a readable conversation"
         message.x,
     ),
   ).toBeLessThan(2);
-  await page.screenshot({ path: "artifacts/work-design-expanded.png" });
 
   await page.setViewportSize({ width: 2160, height: 1000 });
   await expectHeaderControls();
@@ -2225,7 +2207,6 @@ test("work navigation keeps controls local and presents a readable conversation"
   });
   await expect(switcher).toBeVisible();
   expect((await switcher.boundingBox())!.x).toBeLessThan(70);
-  await page.screenshot({ path: "artifacts/work-design-mobile.png" });
   await switcher.click();
   await expect(page.getByRole("dialog", { name: "Threads" })).toBeVisible();
   await expect
@@ -2234,10 +2215,6 @@ test("work navigation keeps controls local and presents a readable conversation"
         (await page.getByRole("dialog", { name: "Threads" }).boundingBox())!.x,
     )
     .toBeGreaterThanOrEqual(0);
-  await page.screenshot({
-    path: "artifacts/work-design-drawer.png",
-    animations: "disabled",
-  });
   await page.keyboard.press("Escape");
   await expect(switcher).toBeFocused();
   await conversationTool(page, "Preview");
@@ -2250,10 +2227,6 @@ test("work navigation keeps controls local and presents a readable conversation"
   await page
     .getByRole("button", { name: "Switch to light theme", exact: true })
     .click();
-  await page.screenshot({
-    path: "artifacts/work-design-light.png",
-    animations: "disabled",
-  });
   expect(f.errors).toEqual([]);
 });
 
@@ -2538,9 +2511,6 @@ test("retry is inside the task error and icon controls have accessible labels", 
       expect(send.y + send.height).toBeLessThanOrEqual(box.y + box.height);
     }
     await input.fill("");
-    await page.screenshot({
-      path: `artifacts/thread-failure-polish-${width}.png`,
-    });
   }
   await retry.click();
   await expect(
@@ -2860,10 +2830,6 @@ test("thread direction stays clear while settings and model controls preserve th
     (await new AxeBuilder({ page }).include(".thread-settings-sheet").analyze())
       .violations,
   ).toEqual([]);
-  await page.screenshot({
-    path: "artifacts/thread-settings.png",
-    animations: "disabled",
-  });
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
   await expect(
@@ -2872,11 +2838,6 @@ test("thread direction stays clear while settings and model controls preserve th
   await expect(composer).toHaveValue(
     "Keep this direction while I inspect settings.",
   );
-  await page.screenshot({
-    path: "artifacts/thread-direction-running.png",
-    fullPage: true,
-    animations: "disabled",
-  });
   await page.getByRole("button", { name: "Workspace", exact: true }).click();
   await expect(composer).toHaveValue(
     "Keep this direction while I inspect settings.",
@@ -2889,10 +2850,6 @@ test("thread direction stays clear while settings and model controls preserve th
     titleBox.x + titleBox.width <= actionsBox.x ||
       titleBox.y + titleBox.height <= actionsBox.y,
   ).toBe(true);
-  await page.screenshot({
-    path: "artifacts/thread-direction-split.png",
-    animations: "disabled",
-  });
   await page.getByRole("button", { name: "Conversation", exact: true }).click();
   expect(
     (await new AxeBuilder({ page }).include(".conversation-session").analyze())
@@ -2925,11 +2882,6 @@ test("thread direction stays clear while settings and model controls preserve th
       ),
     ).toBe(true);
   }
-  await page.screenshot({
-    path: "artifacts/thread-direction-mobile.png",
-    fullPage: true,
-    animations: "disabled",
-  });
   expect(f.posts.filter((p) => p.path.endsWith("/cancel"))).toHaveLength(1);
 });
 
@@ -2993,10 +2945,6 @@ test("workspace marks new replies on the Conversation button without interruptin
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
-      path: `artifacts/unified-workspace-${width}.png`,
-      animations: "disabled",
-    });
   }
   await expect(
     page.getByRole("button", { name: "Send", exact: true }),

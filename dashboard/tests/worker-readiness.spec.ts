@@ -213,7 +213,6 @@ test("worker startup is read-only until checks pass and the user starts it", asy
     dialog.getByRole("button", { name: "Start worker", exact: true }),
   ).toBeDisabled();
   expect(state.starts).toHaveLength(0);
-  await page.screenshot({ path: "artifacts/worker-start-blocked.png" });
   state.canStart = true;
   await dialog
     .getByRole("button", { name: "Check again", exact: true })
@@ -380,7 +379,6 @@ test("startup review fits mobile and cancellation never starts a worker", async 
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );
-  await page.screenshot({ path: "artifacts/worker-start-mobile.png" });
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(state.starts).toHaveLength(0);

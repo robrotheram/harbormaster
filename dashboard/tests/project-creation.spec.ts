@@ -119,7 +119,6 @@ test("large project portfolios remain searchable and keyboard reachable", async 
   await page
     .getByRole("button", { name: "Next page", exact: true })
     .scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "artifacts/project-pagination-phone.png" });
   await page.setViewportSize({ width: 1440, height: 900 });
   const search = page.getByRole("textbox", {
     name: "Search projects",

@@ -278,10 +278,6 @@ test("all application pages preserve readable controls and fit narrow screens", 
           .boundingBox();
         expect(name!.x - table!.x).toBeGreaterThanOrEqual(20);
       }
-      await page.screenshot({
-        path: `artifacts/audit-${key}-${width}.png`,
-        fullPage: true,
-      });
     }
   }
   expect(errors).toEqual([]);
@@ -373,10 +369,6 @@ test("all pages reflow with increased text spacing", async ({ page }) => {
       expect
         .soft(dimensions.document, `${title} text spacing at ${width}px`)
         .toBeLessThanOrEqual(dimensions.viewport);
-      await page.screenshot({
-        path: `artifacts/spacing-${key}-${width}.png`,
-        fullPage: true,
-      });
     }
   }
 });
@@ -421,10 +413,6 @@ test("all main pages reflow with a doubled base font size", async ({
           `${title} enlarged base text at ${width}px`,
         )
         .toBeLessThanOrEqual(width);
-      await page.screenshot({
-        path: `artifacts/enlarged-${key}-${width}.png`,
-        fullPage: true,
-      });
     }
   }
 });
