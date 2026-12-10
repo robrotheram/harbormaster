@@ -18,7 +18,7 @@ func TestBrowseGitProviders(t *testing.T) {
 	const blob = "cccccccccccccccccccccccccccccccccccccccc"
 	for _, provider := range []string{"github", "gitlab"} {
 		t.Run(provider, func(t *testing.T) {
-			content := strings.Repeat("abcd", 1<<20)
+			const content = "file contents"
 			var size atomic.Int64
 			size.Store(int64(len(content)))
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

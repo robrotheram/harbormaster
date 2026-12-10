@@ -95,7 +95,7 @@ func TestTerminalInteractiveLifecycle(t *testing.T) {
 }
 
 func TestTerminalBoundsExpiryAndAuthentication(t *testing.T) {
-	m, err := New(Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
+	m, err := New(Config{terminalSweepInterval: 10 * time.Millisecond, ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	if err != nil {
 		t.Fatal(err)
 	}
