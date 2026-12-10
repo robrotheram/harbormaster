@@ -15,13 +15,13 @@ import (
 )
 
 func main() {
-	if len(os.Args) == 3 && os.Args[1] == "project-browse" {
+	if len(os.Args) == 3 && (os.Args[1] == "project-browse" || os.Args[1] == "project-browse-read" || os.Args[1] == "project-browse-prepare") {
 		var input shared.ProjectBrowseRequest
 		if json.Unmarshal([]byte(os.Args[2]), &input) != nil || !input.Valid() {
 			os.Exit(2)
 		}
 		output := httptest.NewRecorder()
-		workspace.BrowseProject("/project", input, output)
+		workspace.BrowseProjectMode("/project", os.Args[1], input, output)
 		if err := json.NewEncoder(os.Stdout).Encode(struct {
 			Status int             `json:"status"`
 			Body   json.RawMessage `json:"body"`
