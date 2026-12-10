@@ -52,20 +52,24 @@ jobs:
     timeout-minutes: 20
     outputs:
       images: ${{ steps.changes.outputs.images }}
+      go: ${{ steps.changes.outputs.go }}
+      dashboard: ${{ steps.changes.outputs.dashboard }}
+      hermes: ${{ steps.changes.outputs.hermes }}
+      deploy: ${{ steps.changes.outputs.deploy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Detect image inputs
+      - name: Detect changed inputs
         id: changes
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
         run: bash .github/scripts/image-inputs-changed.sh "$BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   go:
     needs: inputs
-    if: ${{ !cancelled() && needs.inputs.result == 'success' }}
+    if: ${{ !cancelled() && needs.inputs.outputs.go == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -135,7 +139,7 @@ jobs:
 
   frontend:
     needs: inputs
-    if: ${{ !cancelled() && needs.inputs.result == 'success' }}
+    if: ${{ !cancelled() && needs.inputs.outputs.dashboard == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -193,7 +197,7 @@ jobs:
 
   hermes:
     needs: inputs
-    if: ${{ !cancelled() && needs.inputs.result == 'success' }}
+    if: ${{ !cancelled() && needs.inputs.outputs.hermes == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -218,10 +222,14 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           jq -e '
+            . as $jobs |
             if .["release-source"].result == "success" and .["release-source"].outputs["run-id"] != "" then
               del(.["release-source"]) | all(.[]; .result == "skipped")
             else
-              del(.["release-source"]) | all(.[]; .result == "success")
+              .inputs.outputs as $paths |
+              .inputs.result == "success" and .lint.result == "success" and
+              all(["go", "go"], ["frontend", "dashboard"], ["browser", "dashboard"], ["hermes", "hermes"];
+                . as $job | $jobs[$job[0]].result == (if $paths[$job[1]] == "true" then "success" else "skipped" end))
             end
           ' <<< "$RESULTS"
 
