@@ -779,9 +779,6 @@ test("sidebar recovers from a removed project and keeps its layout when none exi
     sidebar.getByRole("button", { name: "Switch project: Atlas platform" }),
   ).toBeVisible();
   await expect(sidebar.locator('a[href*="removed-project"]')).toHaveCount(0);
-  const globals = (await sidebar
-    .locator(".project-global-links")
-    .boundingBox())!;
   await page.route("**/ui-api/projects", (route) =>
     route.fulfill({ json: { items: [] } }),
   );
