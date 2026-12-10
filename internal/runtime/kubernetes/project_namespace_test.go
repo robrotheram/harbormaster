@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"io"
@@ -17,7 +18,7 @@ func TestApplicationNamespaceProvisioningRetriesAndRejectsForeignOwnership(t *te
 	objects := map[string]map[string]any{}
 	posts := 0
 	unavailable := true
-	k.apiHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	k.apiHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		status := 200
 		var body any
 		path := r.URL.Path

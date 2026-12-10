@@ -18,7 +18,7 @@ import (
 
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
-	"agent-workbench/internal/store"
+	"agent-workbench/internal/store/storetest"
 	"agent-workbench/internal/workspace"
 )
 
@@ -194,11 +194,7 @@ func setup(t *testing.T) (*Server, *embeddedRuntime) {
 		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"sensitive-result-marker"}}]}`)
 	}))
 	t.Cleanup(upstream.Close)
-	db, e := store.Open(context.Background(), filepath.Join(t.TempDir(), "metadata.db"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	t.Cleanup(func() { db.DB.Close() })
+	db := storetest.Open(t)
 	rt := &embeddedRuntime{base: t.TempDir(), upstream: upstream.URL, managers: map[string]*workspace.Manager{}, servers: map[string]*httptest.Server{}}
 	t.Cleanup(rt.Close)
 	return New(db, rt, Config{Token: "control-token"}), rt

@@ -4,6 +4,7 @@ import (
 	"agent-workbench/internal/mcpserver"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/testutil"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -16,10 +17,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-type mcpTransport func(*http.Request) (*http.Response, error)
-
-func (f mcpTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	const key = "host-only-signing-authority"
@@ -45,7 +42,7 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	}
 	upstream := httptest.NewServer(handler)
 	defer upstream.Close()
-	client := &http.Client{Transport: mcpTransport(func(r *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() != projectMCPAddress {
 			t.Fatalf("arbitrary target: %s", r.URL)
 		}
@@ -58,7 +55,7 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	f := &Firecracker{secret: "grant-authority", vms: map[string]*fcVM{"workspace": v}}
 	broker := httptest.NewServer(f.projectMCP(v, key, client))
 	defer broker.Close()
-	guest := &http.Client{Transport: mcpTransport(func(r *http.Request) (*http.Response, error) {
+	guest := &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		r.Header.Set("Authorization", "Bearer "+f.grant(v))
 		return http.DefaultTransport.RoundTrip(r)
 	})}

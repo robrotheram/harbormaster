@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"io"
@@ -28,7 +29,7 @@ func TestModelCatalogUsesWorkspaceAuthorization(t *testing.T) {
 		}
 		return subscriptionCredential{AccessToken: "secret-never-exposed", AccountID: "test-account", ExpiresAt: expiry}, nil
 	}}
-	c.subscriptionHTTP = &http.Client{Transport: subscriptionRoundTrip(func(r *http.Request) (*http.Response, error) {
+	c.subscriptionHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Method != "GET" || r.URL.String() != "https://chatgpt.com/backend-api/codex/models?client_version=0.164.0" || r.Header.Get("ChatGPT-Account-Id") != "test-account" {
 			t.Fatal("unexpected discovery request", r.Method, r.URL)
 		}

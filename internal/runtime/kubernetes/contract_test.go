@@ -15,9 +15,6 @@ import (
 	"time"
 )
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestCapabilitiesThroughClient(t *testing.T) {
 	k, _ := kubeProvider(t)
 	server := httptest.NewServer(k.Handler())

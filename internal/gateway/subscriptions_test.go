@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"io"
@@ -11,10 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-type subscriptionRoundTrip func(*http.Request) (*http.Response, error)
-
-func (f subscriptionRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestSubscriptionCredentialBoundary(t *testing.T) {
 	var expiry atomic.Int64
@@ -38,7 +35,7 @@ func TestSubscriptionCredentialBoundary(t *testing.T) {
 			return subscriptionCredential{AccessToken: "upstream-secret-marker", AccountID: "real-account", ExpiresAt: expiry.Load()}, nil
 		},
 	}
-	cfg.subscriptionHTTP = &http.Client{CheckRedirect: NoRedirect, Transport: subscriptionRoundTrip(func(r *http.Request) (*http.Response, error) {
+	cfg.subscriptionHTTP = &http.Client{CheckRedirect: NoRedirect, Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls.Add(1)
 		if slow.Load() {
 			time.Sleep(250 * time.Millisecond)
@@ -160,7 +157,7 @@ func TestUserSubscriptionUsesVerifiedWorkerBinding(t *testing.T) {
 				}
 				return subscriptionCredential{AccessToken: "private-access", AccountID: "selected-account", ExpiresAt: time.Now().Add(time.Hour).Unix()}, nil
 			}}
-			cfg.subscriptionHTTP = &http.Client{Transport: subscriptionRoundTrip(func(r *http.Request) (*http.Response, error) {
+			cfg.subscriptionHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				calls.Add(1)
 				if r.Header.Get("Authorization") != "Bearer private-access" || (provider == "codex" && r.Header.Get("ChatGPT-Account-Id") != "selected-account") {
 					t.Error("wrong account")
@@ -217,7 +214,7 @@ func TestNativeAPIKeyDestinations(t *testing.T) {
 				return Identity{WorkspaceID: "ws_one", ProjectID: "default", PrincipalID: "alice"}, nil
 			},
 				ResolveSubscription: func(context.Context, string, string, string) (subscriptionCredential, error) { return cred, nil }}
-			cfg.subscriptionHTTP = &http.Client{Transport: subscriptionRoundTrip(func(r *http.Request) (*http.Response, error) {
+			cfg.subscriptionHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				calls++
 				if tc.provider == "claude" && r.Header.Get("Anthropic-Beta") != "thinking-beta" {
 					t.Error("wrong beta headers for API key")

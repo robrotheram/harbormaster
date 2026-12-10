@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"io"
@@ -18,7 +19,7 @@ func TestWorkspaceNamespacesArePrivateRetainedAndRediscovered(t *testing.T) {
 	posts := 0
 	sandboxItems := []any{}
 	var requests []string
-	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	transport := testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		status := 200
 		var body any
 		path := r.URL.Path

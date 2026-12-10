@@ -3,9 +3,8 @@ package previewsvc
 import (
 	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/testutil"
 	"agent-workbench/internal/workspace"
-	"archive/tar"
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -60,12 +59,8 @@ func TestPromotionThroughControllerClientAndRealWorkspaceHandlers(t *testing.T) 
 	}))
 	defer server.Close()
 	client := controllerclient.NewClient(server.URL, "controller-token")
-	var b bytes.Buffer
-	tw := tar.NewWriter(&b)
-	tw.WriteHeader(&tar.Header{Name: "site/index.html", Mode: 0600, Size: 14})
-	tw.Write([]byte("<h1>hello</h1>"))
-	tw.Close()
-	os.WriteFile(filepath.Join(directories["ws_coding"], "files", "gallery.tar"), b.Bytes(), 0600)
+	snapshot := testutil.SiteTar(t, "site/index.html", "<h1>hello</h1>")
+	os.WriteFile(filepath.Join(directories["ws_coding"], "files", "gallery.tar"), snapshot, 0600)
 	status, body, err := client.Agent(context.Background(), "ws_coding", "POST", "/v1/artifacts", []byte(`{"source_path":"gallery.tar","idempotency_key":"archive-one"}`))
 	if err != nil || status != 201 {
 		t.Fatalf("artifact %d %s %v", status, body, err)
