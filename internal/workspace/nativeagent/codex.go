@@ -19,7 +19,7 @@ func prepareCodex(cfg Config, home string, env []string) (invocation, string) {
 	if os.MkdirAll(codexHome, 0700) != nil {
 		return invocation{}, "STORAGE_UNAVAILABLE"
 	}
-	env = append(env, "CODEX_HOME="+codexHome, "WORKBENCH_INFERENCE_GRANT="+cfg.Token)
+	env = append(env, "CODEX_HOME="+codexHome, "WORKBENCH_INFERENCE_GRANT="+cfg.InferenceGrant)
 	file, err := os.CreateTemp(home, "result-*.txt")
 	if err != nil {
 		return invocation{}, "STORAGE_UNAVAILABLE"

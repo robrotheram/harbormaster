@@ -26,7 +26,7 @@ The controller is trusted to manage host compute. Workers can run agent-supplied
 - Each workspace receives its own container, internal network and persistent volume; it runs as a non-root user with a read-only root filesystem, dropped capabilities, no new privileges and CPU/memory/PID bounds.
 - Workspace grants are derived from a controller-held secret and a container generation. Gateways validate them against currently running, deployment-owned containers. The controller rejects new requests using a stopped container's grant.
 - Separate processes handle inference and certificate-backed operations. Provider credentials and certificate keys stay in trusted services. Gateways accept named destinations and operations.
-- The inference gateway resolves Codex and Claude subscriptions through a saved worker binding. It enforces provider, model, and destination allowlists. Workers receive generation grants. Active inference streams recheck authorization and stop after revocation. See [subscription credentials](../subscription-agents.md).
+- The inference gateway resolves Codex and Claude subscriptions through a saved worker binding. It enforces provider, model, and destination allowlists. Workers receive a separate generation grant for each audience. A grant accepted by the inference gateway cannot authorize broker, egress, Matrix, Hermes MCP, or workspace API requests. Active inference streams recheck authorization and stop after revocation. See [subscription credentials](../subscription-agents.md).
 - The dashboard read credential grants access to the allowlisted operational snapshot. Hosted project routes use separate signed human claims. The [history cache](../workspace-history.md) contains private recorded content and requires project authorization.
 - MCP and the management API require provisioned credentials. Local mode uses one operator identity. Hosted project operations also check project membership.
 - The local launcher uses workspace-specific browser origins and scoped, one-use connection tickets. It forwards native T3 HTTP/WebSocket traffic to that workspace, with native credentials held by the workspace supervisor. The local dashboard requires Basic authentication and carries local operator authority.
@@ -61,6 +61,14 @@ The Docker socket grants root-equivalent host authority to the runtime controlle
 5. Revalidate native T3 browser/HTTP/WebSocket access, disconnect/reconnect, cold starts and provider compatibility under the chosen microVM and host policies. Native browser access and desktop pairing/token exchange/WebSocket calls have functional Docker checks; remote exposure remains a separate gate.
 
 No test involving mocks or ordinary containers establishes these gates. Review [Docker daemon security](https://docs.docker.com/engine/security/) and the [Kata threat model](https://github.com/kata-containers/kata-containers/blob/main/docs/threat-model/threat-model.md) before changing this boundary.
+
+## Upgrade worker credentials
+
+Drain running workers before upgrading the controller and worker images together.
+Recreate Docker worker containers with the new worker image while retaining their
+owned volumes. For Kubernetes, suspend each sandbox and update to the new worker
+image before resuming it. Rebuild and restage the Firecracker guest image before
+starting new VMs. The controller rejects grants issued by the previous version.
 
 ## Workspace connection profiles
 

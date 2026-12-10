@@ -75,7 +75,7 @@ func TestHermesApprovalAndGenerationMCP(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	grant := k.token("ws_one", "gen_one")
+	grant := protocol.Grant(k.cfg.GrantSecret, "ws_one", "gen_one", "hermes-mcp")
 	w := invoke(grant, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "work_create") || strings.Contains(w.Body.String(), "work_review") {
 		t.Fatalf("MCP tools: %d %s", w.Code, w.Body.String())
@@ -94,7 +94,7 @@ func TestHermesApprovalAndGenerationMCP(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "NOT_FOUND_OR_FORBIDDEN") || acceptedCalls.Load() != 1 {
 		t.Fatalf("foreign project invocation was not denied by project scope: %s", w.Body.String())
 	}
-	for _, token := range []string{k.token("ws_foreign", "gen_one"), k.token("ws_one", "gen_old")} {
+	for _, token := range []string{protocol.Grant(k.cfg.GrantSecret, "ws_foreign", "gen_one", "hermes-mcp"), protocol.Grant(k.cfg.GrantSecret, "ws_one", "gen_old", "hermes-mcp")} {
 		if w := invoke(token, `{"method":"tools/list"}`); w.Code != 401 {
 			t.Fatalf("foreign/revoked: %d", w.Code)
 		}

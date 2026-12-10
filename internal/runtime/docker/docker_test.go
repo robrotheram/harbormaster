@@ -170,8 +170,12 @@ func TestFixedExecutionProfileAndGrantRevocation(t *testing.T) {
 		t.Fatal("external DNS fallback enabled")
 	}
 	labels := engine.spec["Labels"].(map[string]any)
-	token := c.token("ws_test", labels["workbench.generation"].(string))
+	token := protocol.Grant(c.cfg.GrantSecret, "ws_test", labels["workbench.generation"].(string), "inference")
 	body := `{"token":"` + token + `","audience":"inference"}`
+	wrong := `{"token":"` + token + `","audience":"broker"}`
+	if r := controllerRequest(c, "POST", "/v1/grants/verify", c.cfg.GatewayServiceToken, wrong); r.Code != 403 {
+		t.Fatal("inference grant accepted for the broker")
+	}
 	if r := controllerRequest(c, "POST", "/v1/grants/verify", c.cfg.GatewayServiceToken, body); r.Code != 200 || !strings.Contains(r.Body.String(), "local-operator") {
 		t.Fatal("grant verification failed")
 	}
@@ -229,7 +233,7 @@ func TestSecureGateAlsoBlocksExistingRuntime(t *testing.T) {
 		t.Fatal("existing runtime bypassed secure mode")
 	}
 	labels := engine.spec["Labels"].(map[string]any)
-	token := c.token("ws_test", labels["workbench.generation"].(string))
+	token := protocol.Grant(c.cfg.GrantSecret, "ws_test", labels["workbench.generation"].(string), "inference")
 	r = controllerRequest(c, "POST", "/v1/grants/verify", c.cfg.GatewayServiceToken, `{"token":"`+token+`","audience":"inference"}`)
 	if r.Code != 503 {
 		t.Fatal("existing grant bypassed secure mode")

@@ -29,6 +29,7 @@ import (
 )
 
 type Config struct {
+	Grants             shared.WorkerGrants
 	Repositories       []shared.ProjectRepository
 	ProjectDir         string
 	HermesMCPTransport nativeagent.MCPTransport
@@ -173,7 +174,7 @@ func New(cfg Config) (*Manager, error) {
 			db.Close()
 			return nil, err
 		}
-		m.egressProxy = &http.Server{Handler: egress.Handler(nil, cfg.EgressURL, cfg.Token), ReadHeaderTimeout: 5 * time.Second}
+		m.egressProxy = &http.Server{Handler: egress.Handler(nil, cfg.EgressURL, cfg.Grants.Egress), ReadHeaderTimeout: 5 * time.Second}
 		go m.egressProxy.Serve(listener)
 	}
 	if cfg.ProjectDir != "" {
@@ -404,7 +405,7 @@ func (m *Manager) run(ctx context.Context, id, instruction string) (string, stri
 		if e != nil {
 			return "", "INFERENCE_UNAVAILABLE"
 		}
-		r.Header.Set("Authorization", "Bearer "+m.cfg.Token)
+		r.Header.Set("Authorization", "Bearer "+m.cfg.Grants.Inference)
 		r.Header.Set("Content-Type", "application/json")
 		resp, e := m.cfg.HTTP.Do(r)
 		if e != nil {

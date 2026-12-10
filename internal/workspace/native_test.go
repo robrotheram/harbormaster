@@ -31,10 +31,10 @@ test "$WORKBENCH_WORKSPACE_GRANT" = workspace-only-grant || exit 15
 case "$*" in *selected-model*) ;; *) exit 16;; esac
 printf 'native file\n' > native.txt
 if [ -n "$WORKBENCH_INFERENCE_GRANT" ]; then
-  test "$WORKBENCH_INFERENCE_GRANT" = workspace-only-grant || exit 13
+  test "$WORKBENCH_INFERENCE_GRANT" = inference-only-grant || exit 13
   while [ "$#" -gt 0 ]; do if [ "$1" = '-o' ]; then shift; printf 'codex result' > "$1"; break; fi; shift; done
 else
-  test "$CLAUDE_CODE_OAUTH_TOKEN" = workspace-only-grant || exit 14
+  test "$CLAUDE_CODE_OAUTH_TOKEN" = inference-only-grant || exit 14
   printf '{"result":"claude result","is_error":false}'
 fi
 `
@@ -45,7 +45,7 @@ fi
 	t.Setenv("PATH", directory+":/usr/bin:/bin")
 	t.Setenv("OPENAI_API_KEY", "must-not-inherit")
 	t.Setenv("VAULT_TOKEN", "must-not-inherit")
-	m, err := New(Config{ID: "ws_native", HomeID: "home_test", Token: "workspace-only-grant", DataDir: t.TempDir(), InferenceURL: "http://inference-gateway:8080", CodexModel: "approved-codex", ClaudeModel: "approved-claude"})
+	m, err := New(Config{ID: "ws_native", HomeID: "home_test", Token: "workspace-only-grant", Grants: shared.WorkerGrants{Inference: "inference-only-grant"}, DataDir: t.TempDir(), InferenceURL: "http://inference-gateway:8080", CodexModel: "approved-codex", ClaudeModel: "approved-claude"})
 	if err != nil {
 		t.Fatal(err)
 	}
