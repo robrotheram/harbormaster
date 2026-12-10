@@ -87,8 +87,8 @@ func (s *Server) captureEvents(ctx context.Context, ws shared.Workspace, body []
 		cache.state = state
 	}
 }
-func (s *Server) registerEvents(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/workspaces/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerEvents(mux *shared.ManagementMux) {
+	shared.GetWorkspaceLogs.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return
@@ -113,7 +113,7 @@ func (s *Server) registerEvents(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": events, "services": services, "workspace_id": ws.ID, "project_id": ws.ProjectID, "state": ws.State, "active_runs": ws.ActiveRuns, "background_jobs": ws.BackgroundJobs})
 	})
-	mux.HandleFunc("GET /v1/workspace-logs", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetAllWorkspaceLogs.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return

@@ -11,10 +11,10 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerOrchestration(mux *http.ServeMux) {
+func (s *Server) registerOrchestration(mux *shared.ManagementMux) {
 	repo := orchestration.Repository{DB: s.Store.DB}
 	s.registerScheduleManagement(mux, repo)
-	mux.HandleFunc("GET /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetSchedules.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -26,7 +26,7 @@ func (s *Server) registerOrchestration(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
 	})
-	mux.HandleFunc("GET /v1/runs", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetRuns.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -38,7 +38,7 @@ func (s *Server) registerOrchestration(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
 	})
-	mux.HandleFunc("POST /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostSchedules.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var input scheduleInput
 		if !decodeRouteBody(w, r, &input) {
 			return
@@ -78,8 +78,8 @@ func (s *Server) registerOrchestration(mux *http.ServeMux) {
 		}
 		shared.JSON(w, status, stored)
 	})
-	for _, action := range []string{"enable", "disable", "run-now"} {
-		mux.HandleFunc("POST /v1/schedules/{id}/"+action, func(w http.ResponseWriter, r *http.Request) {
+	for action, route := range map[string]shared.ManagementRoute{"enable": shared.PostScheduleEnable, "disable": shared.PostScheduleDisable, "run-now": shared.PostScheduleRunNow} {
+		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			var input struct {
 				Key string `json:"idempotency_key"`
 			}

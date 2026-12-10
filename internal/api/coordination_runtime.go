@@ -110,11 +110,11 @@ func (n remoteProjectNotes) Publish(in coordination.NoteWrite) (coordination.Not
 	err = json.Unmarshal(body, &receipt)
 	return receipt, err
 }
-func (s *Server) registerCoordinationRuntime(mux *http.ServeMux) {
+func (s *Server) registerCoordinationRuntime(mux *shared.ManagementMux) {
 	s.RegisterCoordination(mux, s.coordination, func(project, workspace string) (coordination.NotePublisher, error) {
 		return remoteProjectNotes{s, project, workspace}, nil
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/coordination", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectCoordination.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) || !s.AuthorizeProject(w, r, r.PathValue("id")) {
 			return
 		}

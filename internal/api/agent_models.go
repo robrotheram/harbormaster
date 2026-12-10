@@ -8,8 +8,8 @@ import (
 	"slices"
 )
 
-func (s *Server) registerAgentModels(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/workspaces/{id}/models", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerAgentModels(mux *shared.ManagementMux) {
+	shared.GetWorkspaceModels.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return

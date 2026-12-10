@@ -81,8 +81,8 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 	}
 }
 
-func (s *Server) registerProjectAudit(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/projects/{id}/audit-history", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerProjectAudit(mux *shared.ManagementMux) {
+	shared.GetProjectAuditHistory.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")
 		if !s.AuthorizeProject(w, r, project) || (s.cfg.SharedWorkspaceID != "" && !s.admin(w, r)) {
 			return

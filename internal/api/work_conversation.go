@@ -15,11 +15,10 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration.Repository) {
-	const history = "GET /v1/work-items/{id}/attempts/{attempt}/history"
-	mux.HandleFunc(history, s.workHistory(repo, false))
-	mux.HandleFunc(history+"/events", s.workHistory(repo, true))
-	mux.HandleFunc("GET /v1/work-items/{id}/instruction", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerWorkConversation(mux *shared.ManagementMux, repo orchestration.Repository) {
+	shared.GetWorkItemAttemptHistory.Register(mux, s.workHistory(repo, false))
+	shared.GetWorkItemAttemptHistoryEvents.Register(mux, s.workHistory(repo, true))
+	shared.GetWorkItemInstruction.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -90,7 +89,7 @@ func (s *Server) registerWorkConversation(mux *http.ServeMux, repo orchestration
 		w.Header().Set("Cache-Control", "private, no-store")
 		shared.JSON(w, 200, map[string]string{"project_id": project, "work_item_id": item.ID, "instruction": string(file.Content)})
 	})
-	mux.HandleFunc("POST /v1/work-items/{id}/continue", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkItemContinue.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID         string             `json:"project_id"`
 			Instruction       string             `json:"instruction"`

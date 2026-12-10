@@ -128,16 +128,16 @@ func (s *Server) serveHistoryPage(w http.ResponseWriter, r *http.Request, ws sha
 	shared.JSON(w, 200, map[string]any{"page": page, "cache": cache, "ratings": ratings, "workspace_id": ws.ID, "project_id": project})
 }
 
-func (s *Server) registerHistory(mux *http.ServeMux) {
+func (s *Server) registerHistory(mux *shared.ManagementMux) {
 	s.registerProjectAudit(mux)
-	mux.HandleFunc("GET /v1/workspaces/{id}/history", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceHistory.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return
 		}
 		s.serveHistoryPage(w, r, ws, ws.ProjectID, "")
 	})
-	mux.HandleFunc("POST /v1/workspaces/{id}/history/purpose", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceHistoryPurpose.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}
@@ -175,7 +175,7 @@ func (s *Server) registerHistory(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]string{"episode_id": in.Episode, "purpose": in.Purpose})
 	})
-	mux.HandleFunc("POST /v1/workspaces/{id}/history/feedback", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceHistoryFeedback.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}
@@ -210,7 +210,7 @@ func (s *Server) registerHistory(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, v)
 	})
-	mux.HandleFunc("GET /v1/workspaces/{id}/history/export", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceHistoryExport.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return

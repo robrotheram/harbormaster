@@ -13,8 +13,8 @@ import (
 
 // Start a planned outcome in place: retain its task ID, ownership and dependencies.
 // The first run has a stable receipt key so reconnects cannot create extra jobs.
-func (s *Server) registerBoardStart(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/board/{id}/start", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerBoardStart(mux *shared.ManagementMux) {
+	shared.PostBoardByIDStart.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID   string             `json:"project_id"`
 			Revision    int                `json:"revision"`

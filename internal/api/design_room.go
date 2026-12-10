@@ -85,27 +85,26 @@ func designContext(scene json.RawMessage, selected []string, forDrawing bool) (s
 	return string(b), err
 }
 
-func (s *Server) registerDesignRoom(mux *http.ServeMux) {
-	const room = "/v1/projects/{id}/design-room"
-	mux.HandleFunc("POST "+room+"/thread-state", s.changeDesignThreadState)
-	mux.HandleFunc("POST "+room+"/threads", s.createDesignThread)
-	mux.HandleFunc("POST "+room+"/rename-thread", s.renameDesignThread)
-	mux.HandleFunc("GET "+room+"/live", s.designLive)
-	mux.HandleFunc("POST "+room+"/notes", s.saveDesignNote)
-	mux.HandleFunc("POST "+room+"/discussion", s.postDesignComment)
-	mux.HandleFunc("GET "+room+"/discussion", s.readDesignDiscussion)
-	mux.HandleFunc("GET "+room, s.readDesignRoom)
-	mux.HandleFunc("GET "+room+"/tickets", s.readDesignTickets)
-	mux.HandleFunc("POST "+room, s.saveDesignRoom)
-	mux.HandleFunc("POST "+room+"/approve", s.approveDesignRoom)
-	mux.HandleFunc("POST "+room+"/delete-diagram", s.deleteDesignDiagram)
-	mux.HandleFunc("POST "+room+"/report", s.saveDesignReport)
-	mux.HandleFunc("POST "+room+"/draft-document", s.draftDesignDocument)
-	mux.HandleFunc("POST "+room+"/suggest-tickets", s.suggestDesignTickets)
-	mux.HandleFunc("POST "+room+"/save-proposal", s.saveDesignProposal)
-	mux.HandleFunc("POST "+room+"/ticket-comment", s.commentDesignTicket)
-	mux.HandleFunc("POST "+room+"/create-ticket", s.createDesignTicket)
-	mux.HandleFunc("POST "+room+"/ask", s.askDesignRoom)
+func (s *Server) registerDesignRoom(mux *shared.ManagementMux) {
+	shared.PostProjectDesignRoomThreadState.Register(mux, s.changeDesignThreadState)
+	shared.PostProjectDesignRoomThreads.Register(mux, s.createDesignThread)
+	shared.PostProjectDesignRoomRenameThread.Register(mux, s.renameDesignThread)
+	shared.GetProjectDesignRoomLive.Register(mux, s.designLive)
+	shared.PostProjectDesignRoomNotes.Register(mux, s.saveDesignNote)
+	shared.PostProjectDesignRoomDiscussion.Register(mux, s.postDesignComment)
+	shared.GetProjectDesignRoomDiscussion.Register(mux, s.readDesignDiscussion)
+	shared.GetProjectDesignRoom.Register(mux, s.readDesignRoom)
+	shared.GetProjectDesignRoomTickets.Register(mux, s.readDesignTickets)
+	shared.PostProjectDesignRoom.Register(mux, s.saveDesignRoom)
+	shared.PostProjectDesignRoomApprove.Register(mux, s.approveDesignRoom)
+	shared.PostProjectDesignRoomDeleteDiagram.Register(mux, s.deleteDesignDiagram)
+	shared.PostProjectDesignRoomReport.Register(mux, s.saveDesignReport)
+	shared.PostProjectDesignRoomDraftDocument.Register(mux, s.draftDesignDocument)
+	shared.PostProjectDesignRoomSuggestTickets.Register(mux, s.suggestDesignTickets)
+	shared.PostProjectDesignRoomSaveProposal.Register(mux, s.saveDesignProposal)
+	shared.PostProjectDesignRoomTicketComment.Register(mux, s.commentDesignTicket)
+	shared.PostProjectDesignRoomCreateTicket.Register(mux, s.createDesignTicket)
+	shared.PostProjectDesignRoomAsk.Register(mux, s.askDesignRoom)
 }
 
 func (s *Server) readDesignRoom(w http.ResponseWriter, r *http.Request) {

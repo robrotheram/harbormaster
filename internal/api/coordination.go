@@ -14,7 +14,7 @@ import (
 // RegisterCoordination is wired by the composition root after installing Schema.
 // Project authorization applies to every call, including both grant endpoints.
 // Notes must resolve only explicitly configured project/workspace integrations.
-func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.Service, notes func(string, string) (coordination.NotePublisher, error)) {
+func (s *Server) RegisterCoordination(mux *shared.ManagementMux, service *coordination.Service, notes func(string, string) (coordination.NotePublisher, error)) {
 	reply := func(w http.ResponseWriter, v any, e error) {
 		if e != nil {
 			var response error
@@ -31,7 +31,7 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 		}
 		shared.JSON(w, 200, v)
 	}
-	mux.HandleFunc("POST /v1/project-exchanges", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectExchanges.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}
@@ -41,8 +41,8 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 		}
 		reply(w, in, service.Create(r.Context(), in.Source, in))
 	})
-	for _, action := range []string{"approve", "revoke"} {
-		mux.HandleFunc("POST /v1/project-exchanges/{id}/"+action, func(w http.ResponseWriter, r *http.Request) {
+	for action, route := range map[string]shared.ManagementRoute{"approve": shared.PostProjectExchangeApprove, "revoke": shared.PostProjectExchangeRevoke} {
+		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			if !s.admin(w, r) {
 				return
 			}
@@ -61,7 +61,7 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 			reply(w, map[string]bool{"ok": e == nil}, e)
 		})
 	}
-	mux.HandleFunc("POST /v1/project-exchanges/{id}/exports", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectExchangeExports.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID  string `json:"project_id"`
 			Occurrence string `json:"occurrence"`
@@ -73,7 +73,7 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 		x, e := service.Publish(r.Context(), in.ProjectID, r.PathValue("id"), in.Occurrence, []byte(in.Body))
 		reply(w, x, e)
 	})
-	mux.HandleFunc("GET /v1/exchange-inbox", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetExchangeInbox.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -90,7 +90,7 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 		page, err := service.Inbox(r.Context(), project, r.URL.Query().Get("after"), limit)
 		reply(w, page, err)
 	})
-	mux.HandleFunc("GET /v1/exchange-exports/{id}", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetExchangeExport.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -98,7 +98,7 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 		x, b, e := service.Read(r.Context(), project, r.PathValue("id"))
 		reply(w, map[string]any{"export": x, "body": string(b)}, e)
 	})
-	mux.HandleFunc("POST /v1/exchange-exports/{id}/submit", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostExchangeExportSubmit.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID string `json:"project_id"`
 		}
@@ -138,7 +138,7 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 		reply(w, nil, e)
 	})
 
-	mux.HandleFunc("POST /v1/note-publications", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostNotePublications.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID   string                 `json:"project_id"`
 			WorkspaceID string                 `json:"workspace_id"`

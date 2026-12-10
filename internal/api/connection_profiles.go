@@ -16,8 +16,8 @@ func (s *Server) resolveConnectionProfile(ctx context.Context, w *shared.Workspa
 func (s *Server) checkConnectionTransition(w shared.Workspace) error {
 	return lifecycle.CheckConnections(w)
 }
-func (s *Server) registerConnectionProfiles(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/connection-profiles", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerConnectionProfiles(mux *shared.ManagementMux) {
+	shared.GetConnectionProfiles.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		profiles, err := s.Store.ConnectionProfiles(r.Context())
 		if err != nil {
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
@@ -68,7 +68,7 @@ func (s *Server) registerConnectionProfiles(mux *http.ServeMux) {
 		}
 		shared.JSON(w, status, p)
 	}
-	mux.HandleFunc("POST /v1/connection-profiles/{id}/delete", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostConnectionProfileDelete.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}
@@ -96,6 +96,6 @@ func (s *Server) registerConnectionProfiles(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]bool{"deleted": true})
 	})
-	mux.HandleFunc("POST /v1/connection-profiles", save)
-	mux.HandleFunc("POST /v1/connection-profiles/{id}", save)
+	shared.PostConnectionProfiles.Register(mux, save)
+	shared.PostConnectionProfile.Register(mux, save)
 }

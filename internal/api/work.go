@@ -13,12 +13,12 @@ import (
 	"strings"
 )
 
-func (s *Server) registerWork(mux *http.ServeMux) {
+func (s *Server) registerWork(mux *shared.ManagementMux) {
 	repo := orchestration.Repository{DB: s.Store.DB}
 	s.registerWorkExecution(mux, repo)
 	s.registerWorkConversation(mux, repo)
 	s.registerWorkResponsibility(mux, repo)
-	mux.HandleFunc("GET /v1/work-items", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkItems.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -34,7 +34,7 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
 	})
-	mux.HandleFunc("GET /v1/work-items/{id}", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkItem.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -54,7 +54,7 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, item)
 	})
-	mux.HandleFunc("POST /v1/work-items/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkItemArchive.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			ProjectID string `json:"project_id"`
 			Archived  *bool  `json:"archived"`
@@ -84,7 +84,7 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, item)
 	})
-	mux.HandleFunc("POST /v1/work-items/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkItemCancel.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			ProjectID string `json:"project_id"`
 		}
@@ -116,7 +116,7 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 		shared.JSON(w, 200, item)
 	})
 
-	mux.HandleFunc("POST /v1/work-items", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkItems.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var input workItemCreate
 		if !decodeRouteBody(w, r, &input) {
 			return

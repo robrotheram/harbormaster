@@ -15,22 +15,19 @@ type datasetUploader interface {
 	UploadDataset(context.Context, string, string, io.Reader) (int, []byte, error)
 }
 
-func (s *Server) registerAnalysis(mux *http.ServeMux) {
-	const base = "/v1/workspaces/{id}/analysis/"
-	mux.HandleFunc("GET "+base+"datasets", s.analysis)
-	mux.HandleFunc("POST "+base+"datasets/upload", s.analysis)
-	mux.HandleFunc("GET "+base+"datasets/{dataset}/schema", s.analysis)
-	mux.HandleFunc("POST "+base+"datasets/{dataset}/preview", s.analysis)
-	mux.HandleFunc("GET "+base+"artifacts/{artifact}", s.analysis)
-	mux.HandleFunc("GET "+base+"artifacts", s.analysis)
-	mux.HandleFunc("POST "+base+"artifacts/{artifact}/data", s.analysis)
-	mux.HandleFunc("POST "+base+"artifacts/{artifact}/delete", s.analysis)
-	const saved = "/v1/projects/{id}/analysis/saved-visualizations"
-	mux.HandleFunc("GET "+saved, s.savedVisualizations)
-	mux.HandleFunc("POST "+saved, s.savedVisualizations)
-	const details = "/v1/projects/{id}/analysis/visualization-details"
-	mux.HandleFunc("GET "+details, s.visualizationDetails)
-	mux.HandleFunc("POST "+details, s.visualizationDetails)
+func (s *Server) registerAnalysis(mux *shared.ManagementMux) {
+	shared.GetWorkspaceAnalysisDatasets.Register(mux, s.analysis)
+	shared.PostWorkspaceAnalysisDatasetsUpload.Register(mux, s.analysis)
+	shared.GetWorkspaceAnalysisDatasetSchema.Register(mux, s.analysis)
+	shared.PostWorkspaceAnalysisDatasetPreview.Register(mux, s.analysis)
+	shared.GetWorkspaceAnalysisArtifact.Register(mux, s.analysis)
+	shared.GetWorkspaceAnalysisArtifacts.Register(mux, s.analysis)
+	shared.PostWorkspaceAnalysisArtifactData.Register(mux, s.analysis)
+	shared.PostWorkspaceAnalysisArtifactDelete.Register(mux, s.analysis)
+	shared.GetProjectAnalysisSavedVisualizations.Register(mux, s.savedVisualizations)
+	shared.PostProjectAnalysisSavedVisualizations.Register(mux, s.savedVisualizations)
+	shared.GetProjectAnalysisVisualizationDetails.Register(mux, s.visualizationDetails)
+	shared.PostProjectAnalysisVisualizationDetails.Register(mux, s.visualizationDetails)
 }
 
 func (s *Server) analysis(w http.ResponseWriter, r *http.Request) {

@@ -29,8 +29,8 @@ func (i *scheduleInput) valid() bool {
 	return shared.ValidID(i.WorkspaceID) && shared.ValidKey(i.Key) && i.Name != "" && len(i.Name) <= 80 && shared.ValidProjectFile(i.InstructionPath) && (i.Provider == "codex" || i.Provider == "hermes") && !i.RunAt.IsZero() && i.Interval >= 0 && (i.Interval == 0 || i.Interval >= 60) && i.Interval <= 31536000 && i.Revision >= 0
 }
 
-func (s *Server) registerScheduleManagement(mux *http.ServeMux, repo orchestration.Repository) {
-	mux.HandleFunc("POST /v1/schedules/{id}/update", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerScheduleManagement(mux *shared.ManagementMux, repo orchestration.Repository) {
+	shared.PostScheduleUpdate.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var input scheduleInput
 		if !decodeRouteBody(w, r, &input) {
 			return
@@ -94,7 +94,7 @@ func (s *Server) registerScheduleManagement(mux *http.ServeMux, repo orchestrati
 		}
 		shared.JSON(w, 200, current)
 	})
-	mux.HandleFunc("POST /v1/schedules/{id}/delete", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostScheduleDelete.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Revision int    `json:"revision"`
 			Key      string `json:"idempotency_key"`

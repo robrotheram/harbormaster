@@ -12,9 +12,9 @@ import (
 
 // Factory operations use ordinary project authentication and workspace lifecycle.
 // They are intentionally separate from work-attempt projection/dispatch.
-func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
+func (s *Server) registerFactoryEnvironments(mux *shared.ManagementMux) {
 	s.registerApplications(mux)
-	mux.HandleFunc("GET /v1/workspaces/{id}/artifacts", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceArtifacts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return
@@ -31,7 +31,7 @@ func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
 		}
 		s.factoryForward(w, r, ws.ID, "/v1/artifacts", nil)
 	})
-	mux.HandleFunc("GET /v1/workspaces/{id}/artifacts/{artifact}/content", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceArtifactContent.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return
@@ -63,7 +63,7 @@ func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
 		shared.JSON(w, 200, map[string]any{"artifact_id": id, "content": b})
 	})
 
-	mux.HandleFunc("POST /v1/workspaces/{id}/retained-previews", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceRetainedPreviews.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Retained string `json:"retained_workspace_id"`
 			Key      string `json:"idempotency_key"`
@@ -127,7 +127,7 @@ func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
 		w.WriteHeader(201)
 		w.Write(body)
 	})
-	mux.HandleFunc("POST /v1/workspaces/{id}/services/{service}/release", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceServiceRelease.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return
@@ -152,12 +152,15 @@ func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]string{"workspace_id": ws.ID, "state": ws.State})
 	})
-	for _, route := range []struct{ pattern, suffix string }{
-		{"GET /v1/workspaces/{id}/services/{service}", ""},
-		{"POST /v1/workspaces/{id}/services/{service}/fetch", "/fetch"},
-		{"POST /v1/workspaces/{id}/services/{service}/revoke", "/revoke"},
+	for _, route := range []struct {
+		pattern shared.ManagementRoute
+		suffix  string
+	}{
+		{shared.GetWorkspaceService, ""},
+		{shared.PostWorkspaceServiceFetch, "/fetch"},
+		{shared.PostWorkspaceServiceRevoke, "/revoke"},
 	} {
-		mux.HandleFunc(route.pattern, func(w http.ResponseWriter, r *http.Request) {
+		route.pattern.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			ws, ok := s.workspace(w, r)
 			if !ok {
 				return

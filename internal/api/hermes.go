@@ -118,8 +118,8 @@ func (s *Server) onboarding() matrixOnboarding {
 	}
 	return matrixsetup.New()
 }
-func (s *Server) registerHermes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/projects/{id}/hermes/assistant", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerHermes(mux *shared.ManagementMux) {
+	shared.PostProjectHermesAssistant.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !s.AuthorizeProject(w, r, id) {
 			return
@@ -148,7 +148,7 @@ func (s *Server) registerHermes(mux *http.ServeMux) {
 		shared.JSON(w, status, ws)
 	})
 
-	mux.HandleFunc("POST /v1/projects/{id}/hermes/discover", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectHermesDiscover.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.projectAdmin(w, r, r.PathValue("id")) {
 			return
 		}
@@ -167,7 +167,7 @@ func (s *Server) registerHermes(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]string{"homeserver": origin})
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/hermes/matrix-credential", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectHermesMatrixCredential.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !s.projectAdmin(w, r, id) {
 			return
@@ -214,9 +214,8 @@ func (s *Server) registerHermes(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]bool{"credential_configured": true})
 	})
-	for _, action := range []string{"start", "stop"} {
-		action := action
-		mux.HandleFunc("POST /v1/projects/{id}/hermes/matrix/"+action, func(w http.ResponseWriter, r *http.Request) {
+	for action, route := range map[string]shared.ManagementRoute{"start": shared.PostProjectHermesMatrixStart, "stop": shared.PostProjectHermesMatrixStop} {
+		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			id := r.PathValue("id")
 			if !s.projectAdmin(w, r, id) {
 				return
@@ -298,7 +297,7 @@ func (s *Server) registerHermes(mux *http.ServeMux) {
 			w.Write(b)
 		})
 	}
-	mux.HandleFunc("GET /v1/projects/{id}/hermes", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetProjectHermes.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !s.AuthorizeProject(w, r, id) {
 			return
@@ -312,7 +311,7 @@ func (s *Server) registerHermes(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, s.hermesResponse(r.Context(), c))
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/hermes", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectHermes.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if !s.AuthorizeProject(w, r, id) {
 			return
