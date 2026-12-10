@@ -204,11 +204,16 @@ func TestConnectionProfileSelection(t *testing.T) {
 	project := domainProject(t, s, "Network")
 	s.cfg.ProjectTokens = map[string]string{"member": project.ID}
 	ws := domainWorkspace(t, s, "member", project.ID, "workspace")
+	custom := shared.ConnectionProfile{ID: "temporary", Name: "Temporary", Policy: shared.ConnectionPolicy{Mode: "open"}, Revision: 1}
+	if err := s.Store.SaveConnectionProfile(t.Context(), custom, 0); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		token, profile   string
 		create, settings int
 	}{
 		{"member", "open", 403, 403},
+		{"member", custom.ID, 403, 403},
 		{"control-token", "open", 201, 200},
 		{"member", "github", 201, 200},
 	} {
