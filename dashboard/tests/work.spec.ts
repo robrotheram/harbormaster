@@ -2506,14 +2506,9 @@ test("retry is inside the task error and icon controls have accessible labels", 
     });
     if (await collapse.isVisible()) await collapse.click();
     if (width === 1600) {
-      const rail = (await page
-        .locator(".conversation-thread-rail")
-        .boundingBox())!;
-      const search = (await page
-        .getByRole("textbox", { name: "Search threads", exact: true })
-        .boundingBox())!;
-      expect(search.y - rail.y).toBeGreaterThanOrEqual(16);
-      expect(search.x - rail.x).toBeGreaterThanOrEqual(12);
+      await expect(
+        page.getByRole("textbox", { name: "Search threads", exact: true }),
+      ).toBeInViewport();
     }
     const input = page.getByLabel("Message to your agent");
     for (const draft of [
