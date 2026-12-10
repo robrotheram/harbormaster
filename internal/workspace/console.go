@@ -41,7 +41,7 @@ func (m *Manager) startConsole() error {
 	if err := os.MkdirAll(codexHome, 0700); err != nil {
 		return err
 	}
-	config := "model = " + tomlString(m.cfg.CodexModel) + "\nmodel_provider = \"workbench\"\n[model_providers.workbench]\nname = \"Workbench subscription\"\nbase_url = " + tomlString(strings.TrimRight(m.cfg.InferenceURL, "/")+"/codex") + "\nwire_api = \"responses\"\nenv_key = \"WORKBENCH_INFERENCE_GRANT\"\nsupports_websockets = false\n"
+	config := "model = " + tomlString(m.cfg.CodexModel) + "\nmodel_provider = \"workbench\"\n[model_providers.workbench]\nname = \"Harbormaster subscription\"\nbase_url = " + tomlString(strings.TrimRight(m.cfg.InferenceURL, "/")+"/codex") + "\nwire_api = \"responses\"\nenv_key = \"WORKBENCH_INFERENCE_GRANT\"\nsupports_websockets = false\n"
 	config += toolconfig.CodexTOML()
 	configPath := filepath.Join(codexHome, "config.toml")
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
@@ -67,7 +67,7 @@ func (m *Manager) startConsole() error {
 	settingsPath := filepath.Join(base, "userdata/settings.json")
 	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
 		selection := map[string]any{"instanceId": "codex", "model": m.cfg.CodexModel, "options": []any{}}
-		settings := map[string]any{"enableProviderUpdateChecks": false, "enableAgentBrowserAccess": false, "defaultRuntimeMode": "full-access", "defaultModelSelection": selection, "textGenerationModelSelection": selection, "branchNamingMode": "static", "providerInstances": map[string]any{"codex": map[string]any{"driver": "codex", "enabled": true, "displayName": "Codex · Workbench subscription", "config": map[string]any{"binaryPath": "/usr/local/bin/codex-native", "homePath": codexHome, "setupMode": "existing"}}, "claudeAgent": map[string]any{"driver": "claudeAgent", "enabled": m.cfg.ClaudeModel != ""}, "opencode": map[string]any{"driver": "opencode", "enabled": false}}}
+		settings := map[string]any{"enableProviderUpdateChecks": false, "enableAgentBrowserAccess": false, "defaultRuntimeMode": "full-access", "defaultModelSelection": selection, "textGenerationModelSelection": selection, "branchNamingMode": "static", "providerInstances": map[string]any{"codex": map[string]any{"driver": "codex", "enabled": true, "displayName": "Codex · Harbormaster subscription", "config": map[string]any{"binaryPath": "/usr/local/bin/codex-native", "homePath": codexHome, "setupMode": "existing"}}, "claudeAgent": map[string]any{"driver": "claudeAgent", "enabled": m.cfg.ClaudeModel != ""}, "opencode": map[string]any{"driver": "opencode", "enabled": false}}}
 		b, _ := json.Marshal(settings)
 		if err = os.WriteFile(settingsPath, b, 0600); err != nil {
 			return err

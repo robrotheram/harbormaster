@@ -86,9 +86,9 @@ const messages: Record<string, string> = {
   RETENTION_METADATA_UNAVAILABLE:
     "The preview may have started, but its details could not be saved. Check Workers before creating another preview.",
   INVALID_SERVICE_RESPONSE:
-    "Workbench could not verify the preview's status. Refresh and check the preview worker before trying again.",
+    "Harbormaster could not verify the preview's status. Refresh and check the preview worker before trying again.",
   PREVIEW_RELEASE_NOT_CONFIRMED:
-    "Workbench could not confirm that preview access has ended. Refresh its status, revoke access if it is still active, then release the environment again.",
+    "Harbormaster could not confirm that preview access has ended. Refresh its status, revoke access if it is still active, then release the environment again.",
   WORK_DEPENDENCIES_PENDING:
     "Finish the required dependencies before running this task.",
   REVIEW_FEEDBACK_REQUIRED:
@@ -108,19 +108,19 @@ const messages: Record<string, string> = {
   PRIVATE_PUBLICATION_FAILED:
     "The instructions could not be saved to the worker. Check its status before trying again.",
   PRIVATE_PUBLICATION_UNCONFIRMED:
-    "Workbench could not confirm that the instructions were saved. Check the conversation's current state before submitting again.",
+    "Harbormaster could not confirm that the instructions were saved. Check the conversation's current state before submitting again.",
   CONVERSATION_CONTEXT_UNAVAILABLE:
-    "Workbench could not save the previous run’s context, so it did not start a follow-up. Check that the worker is running, then retry your message.",
+    "Harbormaster could not save the previous run’s context, so it did not start a follow-up. Check that the worker is running, then retry your message.",
   SPECIFICATION_ACCEPTANCE_FAILED:
     "The worker could not accept these instructions. Check that its runtime version matches the server, then retry this task.",
   SPECIFICATION_DIGEST_MISMATCH:
     "The instruction file changed after this work was created. Review the current file and submit a new work request with the intended instructions.",
   NETWORK_UNAVAILABLE:
-    "Workbench could not reach the server. Check your connection and try again. If you submitted a change, check its current state before resubmitting.",
+    "Harbormaster could not reach the server. Check your connection and try again. If you submitted a change, check its current state before resubmitting.",
   REQUEST_TIMEOUT:
     "The server took too long to respond. Check the current state before trying again; your request may still have completed.",
   SESSION_REQUIRED:
-    "Your session is unavailable or has expired. Reopen Workbench through your signed-in operator session, then try again.",
+    "Your session is unavailable or has expired. Reopen Harbormaster through your signed-in operator session, then try again.",
   SERVICE_UNAVAILABLE:
     "The service is temporarily unavailable. Try again shortly. If this continues, ask your administrator to check Platform → Platform services.",
   RATE_LIMITED: "Too many requests were sent. Wait a moment, then try again.",

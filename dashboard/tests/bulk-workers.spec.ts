@@ -157,7 +157,7 @@ test("confirmed bulk starts continue after closing the dialog and leaving the li
     .last()
     .click();
   await page
-    .getByRole("navigation", { name: "Factory navigation" })
+    .getByRole("navigation", { name: "Harbormaster navigation" })
     .getByRole("link", { name: "Projects", exact: true })
     .click();
   await expect(

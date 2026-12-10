@@ -229,7 +229,7 @@ export function ProjectShell({
   const sidebarAction = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const factoryNavigation = (
     <nav
-      aria-label="Factory navigation"
+      aria-label="Harbormaster navigation"
       className="shrink-0 px-2.5 pt-3 space-y-1"
     >
       {(
@@ -281,16 +281,14 @@ export function ProjectShell({
         <Link
           to="/"
           className="factory-brand"
-          aria-label="Workbench Software factory"
-          title="Workbench"
+          aria-label="Harbormaster"
+          title="Harbormaster"
           onClick={() => setMobile(false)}
         >
           <span className="brand-symbol">
             <FactoryIcon size={18} />
           </span>
-          <span className="rail-label">
-            Workbench <small>Software factory</small>
-          </span>
+          <span className="rail-label">Harbormaster</span>
         </Link>
         {!mobile && (
           <SidebarTooltip label={sidebarAction}>
@@ -431,7 +429,7 @@ export function ProjectShell({
               mobileTrigger.current?.focus();
           }}
         >
-          <SheetTitle className="sr-only">Factory navigation</SheetTitle>
+          <SheetTitle className="sr-only">Harbormaster navigation</SheetTitle>
           {mobile && navigation}
           <SheetClose
             className="absolute top-[5px] right-2 inline-flex size-11 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -457,14 +455,6 @@ export function ProjectShell({
             >
               <Menu />
             </Button>
-            {isGlobal && (
-              <>
-                <span className="hidden text-muted-foreground sm:inline">
-                  Factory
-                </span>
-                <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
-              </>
-            )}
             <div className="min-w-0">
               <span className="block truncate font-medium" title={heading}>
                 {heading}
@@ -579,8 +569,8 @@ export function ProjectShell({
                   <div>
                     <h1 id="projects-unavailable">Projects unavailable</h1>
                     <p>
-                      Workbench could not retrieve the project list. Try again
-                      to continue.
+                      Harbormaster could not retrieve the project list. Try
+                      again to continue.
                     </p>
                   </div>
                 </div>

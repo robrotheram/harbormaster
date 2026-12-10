@@ -396,8 +396,8 @@ function HermesForm({
                 </label>
                 <div className="space-y-2 text-xs text-muted-foreground">
                   <p>
-                    Uses your ChatGPT subscription through the Workbench Codex
-                    gateway.
+                    Uses your ChatGPT subscription through the Harbormaster
+                    Codex gateway.
                   </p>
                   <details className="leading-5">
                     <summary className="cursor-pointer hover:text-foreground">

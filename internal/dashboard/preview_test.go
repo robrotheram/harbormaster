@@ -33,7 +33,7 @@ func TestLivePreviewRecoveryPreservesApplicationResponses(t *testing.T) {
 		path, destination, contentType, body string
 	}{
 		{"/stopped", "iframe", "text/html", "Use Reload preview above this panel"},
-		{"/stopped", "document", "text/html", "Open Workbench"},
+		{"/stopped", "document", "text/html", "Open Harbormaster"},
 		{"/stopped", "empty", "application/json", "APPLICATION_NOT_READY"},
 		{"/maintenance", "iframe", "text/html", "<h1>Application maintenance</h1>"},
 	} {

@@ -514,7 +514,7 @@ test("headers align in both sidebar states and services have a separate page", a
     .click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page
-    .getByRole("navigation", { name: "Factory navigation" })
+    .getByRole("navigation", { name: "Harbormaster navigation" })
     .getByRole("link", { name: "Platform", exact: true })
     .click();
   await expect(
@@ -604,7 +604,7 @@ test("project sections stay in the sidebar and threads belong only to Workspace"
     .getByRole("button", { name: "Open navigation", exact: true })
     .click();
   const drawer = page.getByRole("dialog", {
-    name: "Factory navigation",
+    name: "Harbormaster navigation",
     exact: true,
   });
   await drawer
@@ -717,7 +717,7 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
     const before = await measure();
     for (const label of ["Projects", "Connections", "Platform"]) {
       const link = sidebar
-        .getByRole("navigation", { name: "Factory navigation" })
+        .getByRole("navigation", { name: "Harbormaster navigation" })
         .getByRole("link", { name: label, exact: true });
       await link.click();
       await expect(
@@ -750,9 +750,9 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation" }).click();
-  const drawer = page.getByRole("dialog", { name: "Factory navigation" });
+  const drawer = page.getByRole("dialog", { name: "Harbormaster navigation" });
   await drawer
-    .getByRole("navigation", { name: "Factory navigation" })
+    .getByRole("navigation", { name: "Harbormaster navigation" })
     .getByRole("link", { name: "Platform", exact: true })
     .click();
   await expect(drawer).toHaveCount(0);
@@ -811,7 +811,7 @@ test("global links, platform tabs and header health are available on desktop and
   ).toHaveCount(0);
   await expect(sidebar.locator(".rail-health")).toHaveCount(0);
   const globalNav = sidebar.getByRole("navigation", {
-    name: "Factory navigation",
+    name: "Harbormaster navigation",
   });
   await expect(globalNav.getByRole("link")).toHaveText([
     "Projects",

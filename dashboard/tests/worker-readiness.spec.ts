@@ -310,7 +310,7 @@ test("a submitted start survives navigation and both lists expose the correct ac
   release();
   await expect.poll(() => state.starts.length).toBe(1);
   await page
-    .getByRole("navigation", { name: "Factory navigation" })
+    .getByRole("navigation", { name: "Harbormaster navigation" })
     .getByRole("link", { name: "Platform", exact: true })
     .click();
   await page

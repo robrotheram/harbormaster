@@ -73,7 +73,7 @@ test("restricted workers show one stable explanation while service health remain
     .getByRole("button", { name: "Refresh workers", exact: true })
     .click();
   await expect.poll(() => workerReads).toBe(2);
-  const globals = page.getByRole("navigation", { name: "Factory navigation" });
+  const globals = page.getByRole("navigation", { name: "Harbormaster navigation" });
   await expect(globals.getByRole("link")).toHaveCount(2);
   await expect(
     globals.getByRole("link", { name: "Connections" }),

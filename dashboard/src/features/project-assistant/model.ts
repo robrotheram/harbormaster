@@ -42,6 +42,6 @@ export function hermesRuntimeNotice(
   return {
     label: "Status check unavailable",
     title: "Could not check Hermes runtime",
-    body: "Workbench could not reach the runtime to check Hermes. Retry the status check; your saved settings are kept.",
+    body: "Harbormaster could not reach the runtime to check Hermes. Retry the status check; your saved settings are kept.",
   };
 }

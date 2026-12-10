@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Workbench installs from a deep link with standalone launch and home-screen icons", async ({
+test("Harbormaster installs from a deep link with standalone launch and home-screen icons", async ({
   page,
   context,
 }) => {
@@ -13,7 +13,7 @@ test("Workbench installs from a deep link with standalone launch and home-screen
   expect(manifest.errors).toEqual([]);
   expect(new URL(manifest.url).pathname).toBe("/app/manifest.webmanifest");
   const app = JSON.parse(manifest.data!);
-  expect(app.name).toBe("Workbench");
+  expect(app.name).toBe("Harbormaster");
   expect(app.display).toBe("standalone");
   for (const path of [app.id, app.start_url, app.scope]) {
     expect(new URL(path, manifest.url).pathname).toBe("/app/");
@@ -65,7 +65,7 @@ test("offline launches can retry the same route without replaying private respon
   ).toBe(false);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Workbench is offline" }),
+    page.getByRole("heading", { name: "Harbormaster is offline" }),
   ).toBeVisible();
 
   await context.setOffline(false);
