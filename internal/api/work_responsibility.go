@@ -3,7 +3,7 @@ package api
 import (
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
-	"encoding/json"
+
 	"net/http"
 )
 
@@ -76,22 +76,15 @@ func (s *Server) registerWorkResponsibility(mux *shared.ManagementMux, repo orch
 			shared.Error(w, 409, "HANDOFF_HISTORY_LIMIT")
 			return
 		}
-		old, _ := json.Marshal(item)
+		previous := item
 		if item.ControllerID != in.Controller {
 			item.ControlHistory = append(item.ControlHistory, shared.ControlHandoff{From: item.ControllerID, To: in.Controller, Actor: p.human.ID, At: s.now()})
 		}
 		item.ControllerID = in.Controller
 		item.ReviewerID = in.Reviewer
 		item.UpdatedAt = s.now()
-		data, _ := json.Marshal(item)
-		result, err := s.Store.DB.ExecContext(r.Context(), `UPDATE work_items SET metadata=$1 WHERE project_id=$2 AND id=$3 AND metadata=$4`, string(data), in.ProjectID, item.ID, string(old))
-		if err != nil {
+		if err = repo.ReplaceWork(r.Context(), previous, item); err != nil {
 			workError(w, err)
-			return
-		}
-		n, _ := result.RowsAffected()
-		if n != 1 {
-			shared.Error(w, 409, "WORK_STATE_CONFLICT")
 			return
 		}
 		shared.JSON(w, 200, item)

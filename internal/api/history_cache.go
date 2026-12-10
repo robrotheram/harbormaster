@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"database/sql"
+
 	"errors"
 	"net/http"
 	"net/url"
@@ -39,7 +39,7 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	state, err := s.Store.HistoryCacheState(ctx, ws.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.reportWrite("history_cache_state", ws.ID, err)
 		return
 	}

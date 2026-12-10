@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"crypto/subtle"
-	"database/sql"
+
 	"errors"
 	"net/http"
 	"strings"
@@ -208,7 +208,7 @@ func (s *Server) prepareWorkSubscription(r *http.Request, workspace, provider st
 	ctx := r.Context()
 	if _, err := s.workerSubscription(ctx, workspace, provider); err == nil {
 		return nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	} else if !errors.Is(err, store.ErrNotFound) {
 		if errors.Is(err, subscriptionRequired) {
 			return subscriptionRequired
 		}

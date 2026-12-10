@@ -5,7 +5,7 @@ import (
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -303,7 +303,7 @@ func (s *Server) registerHermes(mux *shared.ManagementMux) {
 			return
 		}
 		c, err := s.Store.HermesSetup(r.Context(), id)
-		if err == sql.ErrNoRows {
+		if err == store.ErrNotFound {
 			c = shared.HermesSetup{ProjectID: id, Provider: "openai-codex", Mode: "both"}
 		} else if err != nil {
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")

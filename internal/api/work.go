@@ -3,9 +3,9 @@ package api
 import (
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -45,7 +45,7 @@ func (s *Server) registerWork(mux *shared.ManagementMux) {
 		}
 		item, err := repo.Work(r.Context(), project, r.PathValue("id"))
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, store.ErrNotFound) {
 				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			} else {
 				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
@@ -106,7 +106,7 @@ func (s *Server) registerWork(mux *shared.ManagementMux) {
 			return
 		}
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, store.ErrNotFound) {
 				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			} else {
 				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
@@ -206,7 +206,7 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 		if err == nil {
 			return item, false, nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		if !errors.Is(err, store.ErrNotFound) {
 			return shared.WorkItem{}, false, storageUnavailable
 		}
 	}

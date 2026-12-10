@@ -1,9 +1,9 @@
 package api
 
 import (
+	"agent-workbench/internal/store"
 	"context"
 	"crypto/subtle"
-	"database/sql"
 	"net/http"
 	"slices"
 	"strings"
@@ -252,7 +252,7 @@ func (s *Server) registerDomains(mux *shared.ManagementMux) {
 			shared.JSON(w, 200, old)
 			return
 		}
-		if err != sql.ErrNoRows {
+		if err != store.ErrNotFound {
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
 			return
 		}
@@ -310,7 +310,7 @@ func (s *Server) registerDomains(mux *shared.ManagementMux) {
 		s.createMu.Lock()
 		defer s.createMu.Unlock()
 		project, err := s.Store.RenameProject(r.Context(), r.PathValue("id"), input.Name)
-		if err == sql.ErrNoRows {
+		if err == store.ErrNotFound {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			return
 		}

@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
+
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -38,7 +38,7 @@ func (s *Server) readHistory(ctx context.Context, ws shared.Workspace, q url.Val
 		}
 	}
 	page, state, err := s.Store.CachedHistory(ctx, ws.ID, filter)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		return page, nil, failure
 	}
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Server) serveHistoryPage(w http.ResponseWriter, r *http.Request, ws sha
 		var state store.HistoryCacheState
 		page, state, err = s.Store.CachedHistory(r.Context(), ws.ID, filter)
 		cache = &state
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrNotFound) {
 			err = historyUnavailable
 		}
 	} else {

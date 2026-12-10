@@ -1,8 +1,8 @@
 package api
 
 import (
+	"agent-workbench/internal/store"
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
 	"time"
@@ -141,7 +141,7 @@ func (s *Server) registerOrchestration(mux *shared.ManagementMux) {
 func (s *Server) scheduler(repo orchestration.Repository) orchestration.Scheduler {
 	return orchestration.Scheduler{SharedWorkspace: s.cfg.SharedWorkspaceID != "", Repository: repo, Workspaces: s.Store, Lifecycle: s.lifecycle(), Agent: s.Runtime, Now: s.now, Lock: s.operations.Lock, Cursor: &s.schedulerCursor, CanUseWorkspace: s.workspaceInProject, ProjectAvailable: func(ctx context.Context, project string) (bool, error) {
 		_, err := s.Store.Project(ctx, project)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrNotFound) {
 			return false, nil
 		}
 		return err == nil, err

@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
+
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -144,7 +144,7 @@ func (s *Server) saveProjectFile(w http.ResponseWriter, r *http.Request) {
 		shared.JSON(w, 200, f)
 		return
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if !errors.Is(err, store.ErrNotFound) {
 		projectFileError(w, err)
 		return
 	}
@@ -166,7 +166,7 @@ func (s *Server) saveProjectFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if err = s.Store.SaveProjectFile(ctx, project, actor, in.Key, requestFingerprint, in.Base, in.Worker, in.Source, f); err != nil {
 		// A commit error may be ambiguous. Only delete objects for known rejections.
-		if errors.Is(err, store.ErrProjectFileConflict) || errors.Is(err, store.ErrProjectFileQuota) || errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrProjectFileConflict) || errors.Is(err, store.ErrProjectFileQuota) || errors.Is(err, store.ErrNotFound) {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 			_ = s.cfg.ProjectFiles.Delete(cleanup, objectKey)
 			cancel()
@@ -229,7 +229,7 @@ func (s *Server) projectFileContent(w http.ResponseWriter, r *http.Request) {
 
 func projectFileError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, store.ErrNotFound):
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 	case errors.Is(err, store.ErrProjectFileConflict):
 		shared.Error(w, 409, "PROJECT_FILE_CONFLICT")

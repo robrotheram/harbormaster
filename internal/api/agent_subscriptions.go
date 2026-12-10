@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -87,7 +86,7 @@ func (s *Server) registerAgentSubscriptions(mux *shared.ManagementMux) {
 			}
 			var err error
 			v, err = s.Store.AgentSubscription(r.Context(), owner, id)
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, store.ErrNotFound) {
 				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 				return
 			}
@@ -159,7 +158,7 @@ func (s *Server) registerAgentSubscriptions(mux *shared.ManagementMux) {
 		unlock := s.operations.Lock("subscription:" + owner)
 		defer unlock()
 		err := s.Store.DeleteAgentSubscription(r.Context(), owner, id)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrNotFound) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			return
 		}

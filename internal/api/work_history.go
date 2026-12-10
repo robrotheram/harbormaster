@@ -1,8 +1,8 @@
 package api
 
 import (
+	"agent-workbench/internal/store"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,7 +36,7 @@ func (s *Server) workHistory(repo orchestration.Repository, live bool) http.Hand
 			return
 		}
 		ws, err := s.Store.Workspace(ctx, attempt.WorkspaceID)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrNotFound) {
 			// Attempt provenance survives workspace deletion.
 			ws = shared.Workspace{ID: attempt.WorkspaceID, State: "DELETED"}
 		} else if err != nil || !s.workspaceInProject(ws, project) {

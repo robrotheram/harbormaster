@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"io"
 	"maps"
@@ -797,7 +797,7 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 		}
 		return old, false, nil
 	}
-	if e != sql.ErrNoRows {
+	if e != store.ErrNotFound {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
 	}
 	if req.ParentID != "" {
