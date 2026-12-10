@@ -74,8 +74,7 @@ func TestTerminalInteractiveLifecycle(t *testing.T) {
 	if !strings.Contains(output, m.cfg.DataDir+"/files") || !strings.Contains(output, "30 100") || strings.Contains(output, "must-not-inherit") {
 		t.Fatal(output)
 	}
-	exchange("sleep 30\r")
-	time.Sleep(100 * time.Millisecond)
+	collect("sh -c 'printf \"sleep-%s\\n\" ready; exec sleep 30'\r", "sleep-ready")
 	exchange("\x03")
 	collect("printf 'after-%s\\n' interrupt\r", "after-interrupt")
 	reply := exchange("exit\r")
