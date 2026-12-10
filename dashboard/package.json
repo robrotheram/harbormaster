@@ -9,7 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:browser": "playwright test",
-    "test:connections": "playwright test --config playwright.connection.config.ts",
+    "test:connections": "playwright test tests/connection-pages.spec.ts",
     "test:browser:install": "playwright install chromium firefox",
     "format": "prettier --write src *.config.ts tests",
     "format:check": "prettier --check src *.config.ts tests"
