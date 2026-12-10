@@ -14,119 +14,16 @@ import (
 )
 
 func (s *Server) registerWork(mux *shared.ManagementMux) {
-	repo := orchestration.Repository{DB: s.Store.DB}
+	repo := s.workRepository()
 	s.registerWorkExecution(mux, repo)
-	s.registerWorkConversation(mux, repo)
-	s.registerWorkResponsibility(mux, repo)
-	shared.GetWorkItems.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
-		if !ok {
-			return nil
-		}
-		if project == "" {
-			shared.Error(w, 400, "PROJECT_REQUIRED")
-			return nil
-		}
-		items, err := repo.WorkItems(r.Context(), project)
-		if err != nil {
-			return storageFailure.wrap(err)
-		}
-		shared.JSON(w, 200, map[string]any{"items": items})
-		return nil
-	}))
-	shared.GetWorkItem.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
-		if !ok {
-			return nil
-		}
-		if project == "" || !shared.ValidID(r.PathValue("id")) {
-			return invalidRequest
-		}
-		item, err := repo.Work(r.Context(), project, r.PathValue("id"))
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			} else {
-				storageFailure.write(w, err)
-			}
-			return nil
-		}
-		shared.JSON(w, 200, item)
-		return nil
-	}))
-	shared.PostWorkItemArchive.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		var input struct {
-			ProjectID string `json:"project_id"`
-			Archived  *bool  `json:"archived"`
-		}
-		if !decodeRouteBody(w, r, &input) || !s.AuthorizeProject(w, r, input.ProjectID) {
-			return nil
-		}
-		id := r.PathValue("id")
-		if !shared.ValidID(id) || input.Archived == nil {
-			return invalidRequest
-		}
-		unlock := s.operations.Lock("work:" + id)
-		defer unlock()
-		item, err := repo.Work(r.Context(), input.ProjectID, id)
-		if err != nil {
-			return workFailure.wrap(err)
-		}
-		if !s.checkWorkController(w, r, item) {
-			return nil
-		}
-		item, err = repo.SetWorkArchived(r.Context(), item, *input.Archived)
-		if err != nil {
-			return workFailure.wrap(err)
-		}
-		shared.JSON(w, 200, item)
-		return nil
-	}))
-	shared.PostWorkItemCancel.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		var input struct {
-			ProjectID string `json:"project_id"`
-		}
-		if !decodeRouteBody(w, r, &input) || !s.AuthorizeProject(w, r, input.ProjectID) {
-			return nil
-		}
-		if !shared.ValidID(r.PathValue("id")) {
-			return invalidRequest
-		}
-		unlock := s.operations.Lock("work:" + r.PathValue("id"))
-		defer unlock()
-		if !s.authorizeWorkController(w, r, input.ProjectID, r.PathValue("id"), repo) {
-			return nil
-		}
-		item, err := repo.CancelWork(r.Context(), input.ProjectID, r.PathValue("id"), s.now())
-		if errors.Is(err, orchestration.ErrConflict) {
-			shared.Error(w, 409, "WORK_STATE_CONFLICT")
-			return nil
-		}
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			} else {
-				storageFailure.write(w, err)
-			}
-			return nil
-		}
-		shared.JSON(w, 200, item)
-		return nil
-	}))
+	s.registerWorkConversation(mux)
+	s.registerWorkResponsibility(mux)
+	shared.GetWorkItems.Register(mux, handleRequest(s.getWorkItems))
+	shared.GetWorkItem.Register(mux, handleRequest(s.getWorkItem))
+	shared.PostWorkItemArchive.Register(mux, handleRequest(s.postWorkItemArchive))
+	shared.PostWorkItemCancel.Register(mux, handleRequest(s.postWorkItemCancel))
 
-	shared.PostWorkItems.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		var input workItemCreate
-		if !decodeRouteBody(w, r, &input) {
-			return nil
-		}
-		actor := principalFrom(r)
-		item, created, err := s.createWorkItem(r.Context(), actor, input)
-		if err != nil {
-			return requestFailure.wrap(err)
-		}
-		shared.JSON(w, createStatus(created), item)
-		return nil
-	}))
+	shared.PostWorkItems.Register(mux, handleRequest(s.postWorkItems))
 }
 
 type workItemCreate struct {
@@ -149,7 +46,7 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 	if err := s.authorizeProject(ctx, actor, input.ProjectID); err != nil {
 		return shared.WorkItem{}, false, err
 	}
-	repo := orchestration.Repository{DB: s.Store.DB}
+	repo := s.workRepository()
 	if !shared.ValidWorkSelection(input.Provider, input.Model) || !shared.ValidReasoningEffort(input.Provider, input.ReasoningEffort) || !shared.ValidKey(input.Key) || !shared.ValidID(input.ProjectID) || (input.Presentation != "" && input.Presentation != "interactive-v1") {
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
@@ -190,6 +87,135 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 	if len(input.ArtifactPaths) == 0 {
 		input.ArtifactPaths = nil
 	}
+	return s.persistWorkRequest(input, repo, ctx, actor)
+}
+
+type workWorkspaceCreateError struct{ error }
+
+func (e workWorkspaceCreateError) Unwrap() error { return e.error }
+
+func (s *Server) getWorkItems(w http.ResponseWriter, r *http.Request) error {
+	repo := s.workRepository()
+
+	project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
+	if !ok {
+		return nil
+	}
+	if project == "" {
+		shared.Error(w, 400, "PROJECT_REQUIRED")
+		return nil
+	}
+	items, err := repo.WorkItems(r.Context(), project)
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
+	shared.JSON(w, 200, map[string]any{"items": items})
+	return nil
+}
+
+func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request) error {
+	repo := s.workRepository()
+
+	project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
+	if !ok {
+		return nil
+	}
+	if project == "" || !shared.ValidID(r.PathValue("id")) {
+		return invalidRequest
+	}
+	item, err := repo.Work(r.Context(), project, r.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		} else {
+			storageFailure.write(w, err)
+		}
+		return nil
+	}
+	shared.JSON(w, 200, item)
+	return nil
+}
+
+func (s *Server) postWorkItemArchive(w http.ResponseWriter, r *http.Request) error {
+	repo := s.workRepository()
+
+	var input struct {
+		ProjectID string `json:"project_id"`
+		Archived  *bool  `json:"archived"`
+	}
+	if !decodeRouteBody(w, r, &input) || !s.AuthorizeProject(w, r, input.ProjectID) {
+		return nil
+	}
+	id := r.PathValue("id")
+	if !shared.ValidID(id) || input.Archived == nil {
+		return invalidRequest
+	}
+	unlock := s.operations.Lock("work:" + id)
+	defer unlock()
+	item, err := repo.Work(r.Context(), input.ProjectID, id)
+	if err != nil {
+		return workFailure.wrap(err)
+	}
+	if !s.checkWorkController(w, r, item) {
+		return nil
+	}
+	item, err = repo.SetWorkArchived(r.Context(), item, *input.Archived)
+	if err != nil {
+		return workFailure.wrap(err)
+	}
+	shared.JSON(w, 200, item)
+	return nil
+}
+
+func (s *Server) postWorkItemCancel(w http.ResponseWriter, r *http.Request) error {
+	repo := s.workRepository()
+
+	var input struct {
+		ProjectID string `json:"project_id"`
+	}
+	if !decodeRouteBody(w, r, &input) || !s.AuthorizeProject(w, r, input.ProjectID) {
+		return nil
+	}
+	if !shared.ValidID(r.PathValue("id")) {
+		return invalidRequest
+	}
+	unlock := s.operations.Lock("work:" + r.PathValue("id"))
+	defer unlock()
+	if !s.authorizeWorkController(w, r, input.ProjectID, r.PathValue("id"), repo) {
+		return nil
+	}
+	item, err := repo.CancelWork(r.Context(), input.ProjectID, r.PathValue("id"), s.now())
+	if errors.Is(err, orchestration.ErrConflict) {
+		shared.Error(w, 409, "WORK_STATE_CONFLICT")
+		return nil
+	}
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		} else {
+			storageFailure.write(w, err)
+		}
+		return nil
+	}
+	shared.JSON(w, 200, item)
+	return nil
+}
+
+func (s *Server) postWorkItems(w http.ResponseWriter, r *http.Request) error {
+	var input workItemCreate
+	if !decodeRouteBody(w, r, &input) {
+		return nil
+	}
+	actor := principalFrom(r)
+	item, created, err := s.createWorkItem(r.Context(), actor, input)
+	if err != nil {
+		return requestFailure.wrap(err)
+	}
+	shared.JSON(w, createStatus(created), item)
+	return nil
+}
+
+func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Repository, ctx context.Context, actor principal) (shared.WorkItem, bool, error) {
 	fingerprintBody, _ := json.Marshal(input)
 	fingerprint := sha256.Sum256(fingerprintBody)
 	if err := repo.ClaimWorkRequest(ctx, input.ProjectID, input.Key, hex.EncodeToString(fingerprint[:])); err != nil {
@@ -254,6 +280,6 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 	return item, created, nil
 }
 
-type workWorkspaceCreateError struct{ error }
-
-func (e workWorkspaceCreateError) Unwrap() error { return e.error }
+func (s *Server) workRepository() orchestration.Repository {
+	return orchestration.Repository{DB: s.Store.DB}
+}

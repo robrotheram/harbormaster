@@ -40,76 +40,7 @@ func (s *Server) subscriptionUser(w http.ResponseWriter, r *http.Request) string
 func (s *Server) registerSubscriptions(mux *shared.ManagementMux) {
 	s.registerAgentSubscriptions(mux)
 	for action, route := range map[string]shared.ManagementRoute{"load": shared.PostWorkspaceSubscriptionLoad, "unload": shared.PostWorkspaceSubscriptionUnload} {
-		route.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-			owner := s.subscriptionUser(w, r)
-			if owner == "" {
-				return nil
-			}
-			unlock := s.operations.Lock("subscription:" + owner)
-			defer unlock()
-			unlockWorker := s.operations.Lock(r.PathValue("id"))
-			defer unlockWorker()
-			ws, ok := s.workspace(w, r)
-			if !ok {
-				return nil
-			}
-			var input struct {
-				ID       string `json:"subscription_id"`
-				Provider string `json:"provider"`
-			}
-			if !decodeRouteBody(w, r, &input) {
-				return nil
-			}
-			if input.ID == "" {
-				input.ID = "default"
-			}
-			if !shared.ValidID(input.ID) || (input.Provider != "" && !subscriptions.ValidProvider(input.Provider)) {
-				return invalidRequest
-			}
-			if action == "unload" {
-				if input.Provider == "" {
-					input.Provider = "codex"
-				}
-				if ws.AgentKind == "hermes" && input.Provider != "codex" {
-					shared.Error(w, 409, "PROVIDER_NOT_CONFIGURED")
-					return nil
-				}
-				if err := s.Store.UnloadAgentSubscription(r.Context(), owner, input.Provider, ws.ID); err != nil {
-					return storageFailure.wrap(err)
-				}
-			} else {
-				if s.cfg.SubscriptionGatewayToken == "" {
-					shared.Error(w, 503, "SUBSCRIPTION_NOT_CONFIGURED")
-					return nil
-				}
-				saved, err := s.Store.AgentSubscription(r.Context(), owner, input.ID)
-				if err != nil {
-					shared.Error(w, 409, "PROVIDER_LOGIN_REQUIRED")
-					return nil
-				}
-				if input.Provider != "" && input.Provider != saved.Provider {
-					return invalidRequest
-				}
-				if ws.AgentKind == "hermes" && saved.Provider != "codex" {
-					shared.Error(w, 409, "PROVIDER_NOT_CONFIGURED")
-					return nil
-				}
-				_, err = s.validSubscription(r.Context(), owner, saved.ID, saved.Provider)
-				if err != nil {
-					return workFailure.wrap(err)
-				}
-				if err = s.Store.LoadAgentSubscription(r.Context(), owner, saved.ID, saved.Provider, ws.ID); err != nil {
-					if errors.Is(err, store.ErrSubscriptionInUse) {
-						shared.Error(w, 409, "SUBSCRIPTION_IN_USE")
-					} else {
-						storageFailure.write(w, err)
-					}
-					return nil
-				}
-			}
-			shared.JSON(w, 200, map[string]bool{"loaded": action == "load"})
-			return nil
-		}))
+		route.Register(mux, s.subscriptionsAction(action))
 	}
 }
 
@@ -234,4 +165,78 @@ func (s *Server) prepareWorkSubscription(r *http.Request, workspace, provider st
 		return err
 	}
 	return nil
+}
+
+func (s *Server) subscriptionsAction(action string) http.HandlerFunc {
+	return handleRequest(func(w http.ResponseWriter, r *http.Request) error {
+		owner := s.subscriptionUser(w, r)
+		if owner == "" {
+			return nil
+		}
+		unlock := s.operations.Lock("subscription:" + owner)
+		defer unlock()
+		unlockWorker := s.operations.Lock(r.PathValue("id"))
+		defer unlockWorker()
+		ws, ok := s.workspace(w, r)
+		if !ok {
+			return nil
+		}
+		var input struct {
+			ID       string `json:"subscription_id"`
+			Provider string `json:"provider"`
+		}
+		if !decodeRouteBody(w, r, &input) {
+			return nil
+		}
+		if input.ID == "" {
+			input.ID = "default"
+		}
+		if !shared.ValidID(input.ID) || (input.Provider != "" && !subscriptions.ValidProvider(input.Provider)) {
+			return invalidRequest
+		}
+		if action == "unload" {
+			if input.Provider == "" {
+				input.Provider = "codex"
+			}
+			if ws.AgentKind == "hermes" && input.Provider != "codex" {
+				shared.Error(w, 409, "PROVIDER_NOT_CONFIGURED")
+				return nil
+			}
+			if err := s.Store.UnloadAgentSubscription(r.Context(), owner, input.Provider, ws.ID); err != nil {
+				return storageFailure.wrap(err)
+			}
+		} else {
+			if s.cfg.SubscriptionGatewayToken == "" {
+				shared.Error(w, 503, "SUBSCRIPTION_NOT_CONFIGURED")
+				return nil
+			}
+			saved, err := s.Store.AgentSubscription(r.Context(), owner, input.ID)
+			if err != nil {
+				shared.Error(w, 409, "PROVIDER_LOGIN_REQUIRED")
+				return nil
+			}
+			if input.Provider != "" && input.Provider != saved.Provider {
+				return invalidRequest
+			}
+			if ws.AgentKind == "hermes" && saved.Provider != "codex" {
+				shared.Error(w, 409, "PROVIDER_NOT_CONFIGURED")
+				return nil
+			}
+			_, err = s.validSubscription(r.Context(), owner, saved.ID, saved.Provider)
+			if err != nil {
+				return workFailure.wrap(err)
+			}
+			if err = s.Store.LoadAgentSubscription(r.Context(), owner, saved.ID, saved.Provider, ws.ID); err != nil {
+				if errors.Is(err, store.ErrSubscriptionInUse) {
+					shared.Error(w, 409, "SUBSCRIPTION_IN_USE")
+				} else {
+					storageFailure.write(w, err)
+				}
+				return nil
+			}
+		}
+		shared.JSON(w, 200, map[string]bool{"loaded": action == "load"})
+		return nil
+
+	})
 }

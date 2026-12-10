@@ -90,6 +90,10 @@ func (s *Server) workHandoffContext(ctx context.Context, attempts []shared.WorkA
 			size += len(encoded)
 		}
 	}
+	return s.formatHandoffContext(sections, missing)
+}
+
+func (s *Server) formatHandoffContext(sections [][]byte, missing bool) ([]byte, error) {
 	if len(sections) == 0 {
 		return nil, handoffHistoryUnavailable
 	}
