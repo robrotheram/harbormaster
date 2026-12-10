@@ -16,6 +16,7 @@ import (
 )
 
 func TestProjectTaskCheckoutAcrossWorkers(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct{ Messages []Message }
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
@@ -97,6 +98,7 @@ func TestProjectTaskCheckoutAcrossWorkers(t *testing.T) {
 }
 
 func TestConcurrentProjectWorktreeCreation(t *testing.T) {
+	t.Parallel()
 	project := t.TempDir()
 	var wg sync.WaitGroup
 	for range 4 {
@@ -127,6 +129,7 @@ func TestConcurrentProjectWorktreeCreation(t *testing.T) {
 }
 
 func TestEveryRepositoryFollowsTheTaskAcrossWorkers(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	volume := t.TempDir()
 	repositories := []shared.ProjectRepository{{Name: "api"}, {Name: "web"}}
@@ -219,6 +222,7 @@ func TestEveryRepositoryFollowsTheTaskAcrossWorkers(t *testing.T) {
 }
 
 func TestSingleNamedRepositoryUsesCheckoutRoot(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	repos := []shared.ProjectRepository{{Name: "api"}}
 	dir := t.TempDir()
@@ -249,6 +253,7 @@ func TestSingleNamedRepositoryUsesCheckoutRoot(t *testing.T) {
 }
 
 func TestProjectFileReviewSize(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	root, err := openProject(t.Context(), dir)
 	if err != nil {

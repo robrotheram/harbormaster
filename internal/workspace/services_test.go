@@ -61,6 +61,7 @@ func TestRetainedSnapshotSurvivesCodingAndRetainedRestart(t *testing.T) {
 }
 
 func TestRetainedPreviewBackgroundExpiryReleasesIdleReservation(t *testing.T) {
+	t.Parallel()
 	m, err := New(Config{ID: "ws_expiry", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	if err != nil {
 		t.Fatal(err)
@@ -92,6 +93,7 @@ func TestRetainedPreviewBackgroundExpiryReleasesIdleReservation(t *testing.T) {
 }
 
 func TestRetainedPreviewRejectsHostTargetsAndArchiveLinks(t *testing.T) {
+	t.Parallel()
 	m, err := New(Config{ID: "ws_fenced", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	if err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestDesignQuestionCallsInferenceWithoutTools(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"", "codex", "claude"} {
 		t.Run(provider, func(t *testing.T) {
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

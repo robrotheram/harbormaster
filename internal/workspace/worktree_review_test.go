@@ -13,6 +13,7 @@ import (
 )
 
 func TestWorktreeReviewCommitAndMerge(t *testing.T) {
+	t.Parallel()
 	project := t.TempDir()
 	repos := []shared.ProjectRepository{{Name: "web"}, {Name: "research"}}
 	root, err := openProject(t.Context(), project, repos...)
@@ -130,6 +131,7 @@ func TestWorktreeReviewCommitAndMerge(t *testing.T) {
 }
 
 func TestDiscardWorktrees(t *testing.T) {
+	t.Parallel()
 	project := t.TempDir()
 	repos := []shared.ProjectRepository{{Name: "web"}, {Name: "notes"}}
 	root, err := openProject(t.Context(), project, repos...)
@@ -249,6 +251,7 @@ func TestDiscardWorktrees(t *testing.T) {
 }
 
 func TestApproveAllWorktrees(t *testing.T) {
+	t.Parallel()
 	repos := []shared.ProjectRepository{{Name: "web"}, {Name: "research"}}
 	project := t.TempDir()
 	root, err := openProject(t.Context(), project, repos...)

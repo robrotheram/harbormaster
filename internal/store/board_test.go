@@ -8,6 +8,7 @@ import (
 )
 
 func TestBoardPersistenceAndArchive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dsn := filepath.Join(t.TempDir(), "board.db")
 	s, err := Open(ctx, dsn)
@@ -40,6 +41,7 @@ func TestBoardPersistenceAndArchive(t *testing.T) {
 }
 
 func TestFinishedWorkOverridesPlanningPlacement(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"closed", "completed", "accepted"} {
 		for _, stage := range []string{"planned", "running", "review", "done", "archived"} {
 			t.Run(state+"/"+stage, func(t *testing.T) {

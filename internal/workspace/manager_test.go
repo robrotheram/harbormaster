@@ -27,6 +27,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestCommandSupervisorReapsBackgroundSession(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("setsid"); err != nil {
 		t.Skip("setsid required")
 	}
@@ -78,6 +79,7 @@ func waitTask(t *testing.T, m *Manager, id string) shared.Task {
 }
 
 func TestRunReportsMissingAgentSelection(t *testing.T) {
+	t.Parallel()
 	inference := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, http.StatusConflict, "AGENT_SELECTION_REQUIRED")
 	}))
@@ -161,6 +163,7 @@ func TestDurableAcceptanceToolsAndRestart(t *testing.T) {
 	}
 }
 func TestCancellationAndAtomicQuiesce(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	inference := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -204,6 +207,7 @@ func TestCancellationAndAtomicQuiesce(t *testing.T) {
 	}
 }
 func TestToolConfinementAndCancellation(t *testing.T) {
+	t.Parallel()
 	m, e := New(Config{ID: "ws_files", HomeID: "home_test", Token: "test-workspace-token", DataDir: t.TempDir(), InferenceURL: "http://unused"})
 	if e != nil {
 		t.Fatal(e)

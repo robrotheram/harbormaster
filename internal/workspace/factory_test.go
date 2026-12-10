@@ -46,6 +46,7 @@ func TestFactoryArtifactsSurviveRestart(t *testing.T) {
 }
 
 func TestWorkspaceCoordinationIsPrivateAndBounded(t *testing.T) {
+	t.Parallel()
 	cfg := Config{ID: "ws_notes", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"}
 	m, err := New(cfg)
 	if err != nil {

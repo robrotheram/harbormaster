@@ -110,6 +110,7 @@ func TestNativeCancellationKillsProcess(t *testing.T) {
 }
 
 func TestProcessStateHandlesNamesAndZombies(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ stat, want string }{{"45 (git) Z 1 0 0", "Z"}, {"7 (a name (with parentheses)) S 1 0", "S"}, {"garbled", ""}, {"7 (a)   ", ""}} {
 		if got := processState(tt.stat); got != tt.want {
 			t.Fatalf("%q: %q", tt.stat, got)
@@ -118,6 +119,7 @@ func TestProcessStateHandlesNamesAndZombies(t *testing.T) {
 }
 
 func TestDataScienceInstructionUsesArtifactDelivery(t *testing.T) {
+	t.Parallel()
 	got := dataScienceInstruction("Find anomalies.")
 	for _, want := range []string{"Find anomalies.", "workbench-analysis register-artifact", "Do not build a website"} {
 		if !strings.Contains(got, want) {

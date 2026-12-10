@@ -10,6 +10,7 @@ import (
 )
 
 func TestFileHandoffRejectsEscapingSymlinksAndOversize(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	m, err := New(Config{ID: "ws_test", HomeID: "home_test", DataDir: dir, Token: "test-workspace-token"})
 	if err != nil {

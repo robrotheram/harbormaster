@@ -10,6 +10,7 @@ import (
 )
 
 func TestEventsFilters(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "metadata.db"))
 	if err != nil {
