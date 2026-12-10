@@ -40,9 +40,7 @@ func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
 		}
 	}))
 	defer remote.Close()
-	previous := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = previous })
+	s.forgeHTTP = remote.Client()
 	config := filepath.Join(t.TempDir(), "forge.json")
 	hosts, _ := json.Marshal([]map[string]string{{"name": "office", "provider": "github", "api_url": remote.URL, "token": "forge-private-token"}})
 	if err := os.WriteFile(config, hosts, 0600); err != nil {

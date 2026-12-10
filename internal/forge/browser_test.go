@@ -45,7 +45,7 @@ func TestBrowseGitProviders(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			c := Client{Host: Host{Provider: provider, APIURL: server.URL, Token: "secret"}}
+			c := Client{HTTP: server.Client(), Host: Host{Provider: provider, APIURL: server.URL, Token: "secret"}}
 			dir, err := c.Browse(t.Context(), "team/repo", "feature/name", "", "", 1)
 			if err != nil || dir.Commit != commit || len(dir.Items) != 2 || dir.Items[1].Kind != "symlink" {
 				t.Fatalf("directory: %+v %v", dir, err)

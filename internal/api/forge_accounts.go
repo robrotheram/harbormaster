@@ -92,7 +92,7 @@ func (s *Server) registerForgeAccounts(mux *http.ServeMux) {
 			shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
 			return
 		}
-		if err = (forge.Client{Host: host}).Verify(r.Context()); err != nil {
+		if err = (forge.Client{HTTP: s.forgeHTTP, Host: host}).Verify(r.Context()); err != nil {
 			writeForgeError(w, http.StatusBadGateway, err)
 			return
 		}

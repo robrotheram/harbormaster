@@ -3,6 +3,7 @@ package forge
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,7 +29,7 @@ func TestProviders(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			items, err := (Client{Host: Host{Provider: provider, APIURL: server.URL, Token: "secret"}}).List(context.Background(), "team/repo", 1)
+			items, err := (Client{HTTP: server.Client(), Host: Host{Provider: provider, APIURL: server.URL, Token: "secret"}}).List(context.Background(), "team/repo", 1)
 			if err != nil || len(items) != 1 || items[0].Number != 1 || items[0].Labels[0] != "bug" {
 				t.Fatalf("%+v %v", items, err)
 			}
@@ -40,7 +41,7 @@ func TestRedirectAndErrorRedaction(t *testing.T) {
 	defer target.Close()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, 302) }))
 	defer server.Close()
-	_, err := (Client{Host: Host{Provider: "github", APIURL: server.URL, Token: "secret"}}).List(context.Background(), "team/repo", 1)
+	_, err := (Client{HTTP: server.Client(), Host: Host{Provider: "github", APIURL: server.URL, Token: "secret"}}).List(context.Background(), "team/repo", 1)
 	if err == nil || err.Error() != "FORGE_HTTP_302" {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestProviderStateUpdates(t *testing.T) {
 				w.Write([]byte(`{"number":7,"iid":7,"state":"closed"}`))
 			}))
 			defer server.Close()
-			item, err := (Client{Host: Host{Provider: provider, APIURL: server.URL, Token: "secret"}}).Save(context.Background(), "team/repo", 7, "", "", "closed")
+			item, err := (Client{HTTP: server.Client(), Host: Host{Provider: provider, APIURL: server.URL, Token: "secret"}}).Save(context.Background(), "team/repo", 7, "", "", "closed")
 			if err != nil || item.Number != 7 || item.State != "closed" {
 				t.Fatal(item, err)
 			}
@@ -94,7 +95,7 @@ func TestDescriptionUpdatesAndOmission(t *testing.T) {
 				w.Write([]byte(`{"number":1,"iid":1,"title":"Issue","state":"closed"}`))
 			}))
 			defer server.Close()
-			c := Client{Host: Host{Provider: provider, APIURL: server.URL, Token: "test"}}
+			c := Client{HTTP: server.Client(), Host: Host{Provider: provider, APIURL: server.URL, Token: "test"}}
 			field := "body"
 			if provider == "gitlab" {
 				field = "description"
@@ -114,5 +115,22 @@ func TestDescriptionUpdatesAndOmission(t *testing.T) {
 				t.Fatal("old title-only save erased description")
 			}
 		})
+	}
+}
+
+func TestDefaultClientRejectsPrivateAddress(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("unexpected private forge request")
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			t.Error("private address received a TCP connection")
+		}
+	}
+	server.StartTLS()
+	defer server.Close()
+	c := Client{Host: Host{Provider: "gitlab", APIURL: server.URL, Token: "test"}}
+	if _, err := c.List(t.Context(), "group/repo", 1); err == nil {
+		t.Fatal("expected private destination rejection")
 	}
 }
