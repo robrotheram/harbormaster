@@ -68,7 +68,7 @@ Run `npm --prefix dashboard run test:browser:install` to install Chromium and Fi
 
 ### Check PostgreSQL and the running platform
 
-1. For a metadata change, set `TEST_DATABASE_URL` to disposable PostgreSQL 17. Use a role that can create schemas. Run `make postgres-check`.
+1. For a metadata change, set `TEST_DATABASE_URL` to disposable PostgreSQL 18. Use a role that can create schemas. Run `make postgres-check`.
 2. For image, container lifecycle, or fixture execution changes, run `make up` and then `make smoke` on a local development installation.
 3. For provider, storage, ingress, or isolation changes, run the relevant [deployment acceptance procedure](../deployment.md) on the intended infrastructure.
 
