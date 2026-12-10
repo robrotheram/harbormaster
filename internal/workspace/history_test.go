@@ -87,11 +87,7 @@ func TestHistoryPrivatePersistenceRedactionPaginationAndBudget(t *testing.T) {
 	}
 }
 func TestNativeHistoryOmitsReasoningAndUnauthorisedMatrix(t *testing.T) {
-	m, e := New(Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
 	m.captureHistoryLine("codex", "ep_test", []byte(`{"type":"item.completed","item":{"id":"reason_1","type":"reasoning","text":"PRIVATE_REASONING"}}`))
 	m.captureHistoryLine("matrix", "", []byte(`AWB_HISTORY {"episode":"ep_bad","kind":"user.message","content":"FOREIGN_MESSAGE","room_id":"!bad","sender_id":"@bad"}`))
 	m.captureHistoryLine("codex", "ep_test", []byte(`{"type":"item.completed","item":{"id":"cmd_1","type":"command_execution","command":"printf proof","aggregated_output":"proof","status":"completed"}}`))
@@ -132,11 +128,7 @@ func TestT3HistoryNativeIDBoundary(t *testing.T) {
 }
 
 func TestCodexProgressRecordsCompletedMessagesWithRedaction(t *testing.T) {
-	m, err := New(Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-secret"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-secret"})
 	m.captureHistoryLine("codex", "task_test", []byte(`{"type":"item.updated","item":{"id":"item_1","type":"agent_message","text":"partial"}}`))
 	message := []byte(`{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Progress test-secret"}}`)
 	m.captureHistoryLine("codex", "task_test", message)
@@ -155,11 +147,7 @@ type historyRoundTrip func(*http.Request) (*http.Response, error)
 
 func (fn historyRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
 func TestT3HistoryCollectsNamespacedIDsWithinWorkspace(t *testing.T) {
-	m, e := New(Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
 	m.historyCollectMu.Lock()
 	old := consoleHTTP
 	m.console = &console{done: make(chan struct{}), token: "private-test-token", tokenAt: time.Now()}
@@ -193,11 +181,7 @@ func TestT3HistoryCollectsNamespacedIDsWithinWorkspace(t *testing.T) {
 }
 
 func TestCodexHistoryRecordsMCPServer(t *testing.T) {
-	m, err := New(Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
 	m.captureHistoryLine("codex", "ep_test", []byte(`{"type":"item.completed","item":{"id":"mcp_1","type":"mcp_tool_call","server":"docs","tool":"search","arguments":{"query":"history"},"result":{"content":[]},"status":"completed"}}`))
 	page := readHistoryTest(t, m, "")
 	if len(page.Records) != 2 {

@@ -11,26 +11,31 @@ import (
 	"time"
 )
 
-func TestDueDeliveryRollsBackBothOccurrenceAndTrigger(t *testing.T) {
-	ctx := context.Background()
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "scheduler.db"))
+func newRepo(t *testing.T, path string) Repository {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	repo := Repository{DB: db}
-	if _, err = repo.DB.ExecContext(ctx, Schema); err != nil {
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.ExecContext(t.Context(), Schema); err != nil {
 		t.Fatal(err)
 	}
+	return Repository{DB: db}
+}
+
+func TestDueDeliveryRollsBackBothOccurrenceAndTrigger(t *testing.T) {
+	ctx := context.Background()
+	repo := newRepo(t, filepath.Join(t.TempDir(), "scheduler.db"))
 	now := time.Now().UTC()
 	schedule := shared.Schedule{ID: "schedule_atomic", ProjectID: "project_atomic", WorkspaceID: "ws_atomic", Enabled: true, NextRunAt: now.Add(-time.Minute), RunAt: now.Add(-time.Minute)}
-	if _, _, err = repo.CreateSchedule(ctx, schedule, "create"); err != nil {
+	if _, _, err := repo.CreateSchedule(ctx, schedule, "create"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`CREATE TRIGGER fail_schedule_update BEFORE UPDATE ON schedules BEGIN SELECT RAISE(ABORT,'synthetic update failure'); END`); err != nil {
+	if _, err := repo.DB.Exec(`CREATE TRIGGER fail_schedule_update BEFORE UPDATE ON schedules BEGIN SELECT RAISE(ABORT,'synthetic update failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err = repo.DeliverDue(ctx, schedule.ID, now); err == nil {
+	if err := repo.DeliverDue(ctx, schedule.ID, now); err == nil {
 		t.Fatal("fault-injected delivery succeeded")
 	}
 	runs, err := repo.Runs(ctx, "")
@@ -41,7 +46,7 @@ func TestDueDeliveryRollsBackBothOccurrenceAndTrigger(t *testing.T) {
 	if err != nil || !saved.Enabled {
 		t.Fatal("trigger changed after failed delivery", err)
 	}
-	if _, err = db.Exec(`DROP TRIGGER fail_schedule_update`); err != nil {
+	if _, err = repo.DB.Exec(`DROP TRIGGER fail_schedule_update`); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {

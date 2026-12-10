@@ -35,11 +35,7 @@ func TestApplicationProxyStreamsUpgradeAndStripsAuthority(t *testing.T) {
 	}))
 	defer upstream.Close()
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(upstream.URL, "http://"))
-	m, err := New(Config{ID: "ws_app", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_app", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	m.db.Exec(`INSERT INTO retained_services VALUES('service_app','active',?,'{}')`, time.Now().Unix()+60)
 	m.db.Exec(`INSERT INTO workspace_applications VALUES('service_app','test','test',?)`, fmt.Sprintf(`{"directory":".","command":"owned-test-server","port":%s}`, port))
 	server := httptest.NewServer(m.Handler())

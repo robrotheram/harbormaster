@@ -12,19 +12,11 @@ import (
 func TestDeletedProjectRejectsLateWorkspaceCreation(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "metadata.db")
-	s, err := Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.DB.Close()
+	s := openStore(t, path)
 	if err := s.DeleteStopped(ctx, nil, "default"); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.DB.Close()
+	reopened := openStore(t, path)
 	if _, err := reopened.Project(ctx, "default"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("reopen should keep default project deleted: %v", err)
 	}

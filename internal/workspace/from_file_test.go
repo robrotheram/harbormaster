@@ -132,13 +132,9 @@ func TestFileReceiptRecoveryPrecedesBusyAdmission(t *testing.T) {
 	}))
 	defer upstream.Close()
 	cfg := Config{ID: "ws_busy_receipt", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token", InferenceURL: upstream.URL, Model: "fixture"}
-	m, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, cfg)
 	defer close(release)
-	if err = os.WriteFile(filepath.Join(cfg.DataDir, "files", "work.md"), []byte("Describe workspace"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.DataDir, "files", "work.md"), []byte("Describe workspace"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"instruction_path":"work.md","idempotency_key":"accepted-one"}`

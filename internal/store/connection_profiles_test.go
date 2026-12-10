@@ -12,10 +12,7 @@ import (
 func TestEditedDefaultsSurviveDatabaseReopen(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "profiles.db")
-	s, err := Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	p, err := s.ConnectionProfile(ctx, "github")
 	if err != nil {
 		t.Fatal(err)
@@ -27,11 +24,7 @@ func TestEditedDefaultsSurviveDatabaseReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.DB.Close()
-	s, err = Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.DB.Close()
+	s = openStore(t, path)
 	got, err := s.ConnectionProfile(ctx, "github")
 	if err != nil || got.Name != p.Name || got.Revision != 2 || len(got.Policy.Destinations) != 2 {
 		t.Fatal("seed defaults overwrote edited profile", err)
@@ -41,19 +34,12 @@ func TestEditedDefaultsSurviveDatabaseReopen(t *testing.T) {
 func TestDeletedDefaultStaysDeletedAfterReopen(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "profiles.db")
-	s, err := Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
 	if err := s.DeleteConnectionProfile(ctx, "github", 1); err != nil {
 		t.Fatal(err)
 	}
 	s.DB.Close()
-	s, err = Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.DB.Close()
+	s = openStore(t, path)
 	if _, err := s.ConnectionProfile(ctx, "github"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("deleted default returned: %v", err)
 	}

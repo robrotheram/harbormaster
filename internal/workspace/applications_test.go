@@ -12,11 +12,8 @@ import (
 )
 
 func TestLiveApplicationLifecycleAndForwarding(t *testing.T) {
-	m, err := New(Config{ID: "ws_application", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	var err error
+	m := newTestManager(t, Config{ID: "ws_application", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	dir := filepath.Join(m.cfg.DataDir, "files", "site")
 	os.MkdirAll(dir, 0700)
 	os.WriteFile(filepath.Join(dir, "server.py"), []byte(`import os

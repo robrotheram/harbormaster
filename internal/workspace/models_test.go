@@ -31,11 +31,7 @@ func TestModelsFilterInstalledAgentsAndReportWorkerDefault(t *testing.T) {
 		shared.JSON(w, 200, shared.AgentModels{Items: []shared.AgentModel{{Provider: "codex", Model: "available-model"}, {Provider: "claude", Model: "not-installed"}, {Provider: "codex", Model: "bad model"}}})
 	}))
 	defer gateway.Close()
-	m, err := New(Config{ID: "ws_test", HomeID: "home_test", Token: "test-workspace-token", DataDir: t.TempDir(), InferenceURL: gateway.URL, DefaultProvider: "codex", CodexModel: "available-model"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_test", HomeID: "home_test", Token: "test-workspace-token", DataDir: t.TempDir(), InferenceURL: gateway.URL, DefaultProvider: "codex", CodexModel: "available-model"})
 	w := invoke(t, m.Handler(), "GET", "/v1/models", "")
 	var result shared.AgentModels
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {

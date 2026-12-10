@@ -61,12 +61,8 @@ func TestRetainedSnapshotSurvivesCodingAndRetainedRestart(t *testing.T) {
 }
 
 func TestRetainedPreviewBackgroundExpiryReleasesIdleReservation(t *testing.T) {
-	m, err := New(Config{ID: "ws_expiry", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
-	_, err = m.db.Exec(`INSERT INTO retained_services VALUES('service_expiring','active',?,'{}')`, time.Now().Unix()+3600)
+	m := newTestManager(t, Config{ID: "ws_expiry", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
+	_, err := m.db.Exec(`INSERT INTO retained_services VALUES('service_expiring','active',?,'{}')`, time.Now().Unix()+3600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,11 +88,7 @@ func TestRetainedPreviewBackgroundExpiryReleasesIdleReservation(t *testing.T) {
 }
 
 func TestRetainedPreviewRejectsHostTargetsAndArchiveLinks(t *testing.T) {
-	m, err := New(Config{ID: "ws_fenced", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_fenced", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	for _, h := range []*tar.Header{
 		{Name: "../index.html", Size: 1, Mode: 0600},
 		{Name: "site/index.html", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"},

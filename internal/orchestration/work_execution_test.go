@@ -81,14 +81,7 @@ func (a *workAgent) Agent(_ context.Context, ws, method, path string, b []byte) 
 func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "work.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo := Repository{DB: db}
-	if _, err := repo.DB.ExecContext(ctx, Schema); err != nil {
-		t.Fatal(err)
-	}
+	repo := newRepo(t, path)
 	item, _, err := repo.CreateWork(ctx, shared.WorkItem{Provider: "claude", Model: "chosen-model", ProjectID: "project_a", WorkspaceID: "ws_a", ArtifactPaths: []string{"result.md"}, SpecificationPath: "work.json", SpecificationDigest: strings.Repeat("a", 64), Kind: "research", CreatedAt: time.Now()}, "create")
 	if err != nil {
 		t.Fatal(err)
@@ -113,8 +106,8 @@ func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 	if err = scheduler.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	db.Close()
-	db, err = sql.Open("sqlite", path)
+	repo.DB.Close()
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,21 +206,13 @@ func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 }
 
 func TestAttemptStorageFailureIsNotReportedAsStateConflict(t *testing.T) {
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "storage-failure.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
 	ctx := context.Background()
-	repo := Repository{DB: db}
-	if _, err := repo.DB.ExecContext(ctx, Schema); err != nil {
-		t.Fatal(err)
-	}
+	repo := newRepo(t, filepath.Join(t.TempDir(), "storage-failure.db"))
 	item, _, err := repo.CreateWork(ctx, shared.WorkItem{ProjectID: "project", WorkspaceID: "workspace", SpecificationPath: "work.md", SpecificationDigest: strings.Repeat("a", 64), Kind: "research", CreatedAt: time.Now()}, "create")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`CREATE TRIGGER fail_attempt BEFORE INSERT ON work_attempts BEGIN SELECT RAISE(ABORT,'synthetic storage failure'); END`); err != nil {
+	if _, err = repo.DB.Exec(`CREATE TRIGGER fail_attempt BEFORE INSERT ON work_attempts BEGIN SELECT RAISE(ABORT,'synthetic storage failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = repo.RunWork(ctx, item.ProjectID, item.ID, "attempt", time.Now()); err == nil || errors.Is(err, ErrConflict) {
@@ -264,15 +249,7 @@ func TestUncertainDispatchCancellationSurvivesRetryableRejection(t *testing.T) {
 	for _, status := range []int{409, 429} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			ctx := context.Background()
-			db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "cancel-recovery.db"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			repo := Repository{DB: db}
-			if _, err := repo.DB.ExecContext(ctx, Schema); err != nil {
-				t.Fatal(err)
-			}
+			repo := newRepo(t, filepath.Join(t.TempDir(), "cancel-recovery.db"))
 			item, _, err := repo.CreateWork(ctx, shared.WorkItem{ProjectID: "project_a", WorkspaceID: "ws_a", SpecificationPath: "work.md", SpecificationDigest: strings.Repeat("a", 64), Kind: "software", CreatedAt: time.Now()}, "create")
 			if err != nil {
 				t.Fatal(err)
@@ -322,15 +299,7 @@ func TestUncertainDispatchCancellationSurvivesRetryableRejection(t *testing.T) {
 
 func TestDefaultModelDispatchRemainsCompatibleWithInstalledWorkers(t *testing.T) {
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "default-model.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	repo := Repository{DB: db}
-	if _, err := repo.DB.ExecContext(ctx, Schema); err != nil {
-		t.Fatal(err)
-	}
+	repo := newRepo(t, filepath.Join(t.TempDir(), "default-model.db"))
 	item, _, err := repo.CreateWork(ctx, shared.WorkItem{ProjectID: "project_a", WorkspaceID: "ws_a", SpecificationPath: "work.md", SpecificationDigest: strings.Repeat("a", 64), Kind: "software", CreatedAt: time.Now()}, "create")
 	if err != nil {
 		t.Fatal(err)

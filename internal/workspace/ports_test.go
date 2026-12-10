@@ -21,11 +21,7 @@ func TestPortDiscoveryForwardAndListenerLifecycle(t *testing.T) {
 	}))
 	defer app.Close()
 	_, p, _ := net.SplitHostPort(strings.TrimPrefix(app.URL, "http://"))
-	m, err := New(Config{ID: "ws_ports", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_ports", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	res := invoke(t, m.Handler(), "GET", "/v1/ports", "")
 	var found struct {
 		Items []detectedPort `json:"items"`
