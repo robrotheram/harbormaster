@@ -1,0 +1,50 @@
+name: API integration tests
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      rustfs:
+        image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+        ports: ['9000:9000']
+        env:
+          RUSTFS_ACCESS_KEY: integration-access
+          RUSTFS_SECRET_KEY: integration-secret
+          RUSTFS_VOLUMES: /data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f735447658e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned Hermes environment
+        run: |
+          commit=$(jq -er .commit workspace/hermes-runtime.json)
+          digest=$(jq -er .source_sha256 workspace/hermes-runtime.json)
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://codeload.github.com/NousResearch/hermes-agent/tar.gz/$commit" -o "$RUNNER_TEMP/hermes.tar.gz"
+          echo "$digest  $RUNNER_TEMP/hermes.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/hermes"
+          tar -xzf "$RUNNER_TEMP/hermes.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/hermes"
+          python -m pip install uv==0.13.7
+          uv sync --project "$RUNNER_TEMP/hermes" --frozen --no-dev --extra matrix --extra mcp
+          echo "HERMES_SOURCE=$RUNNER_TEMP/hermes" >> "$GITHUB_ENV"
+      - name: Exercise Hermes and RustFS through the API
+        env:
+          TEST_RUSTFS_ENDPOINT: http://127.0.0.1:9000
+          TEST_RUSTFS_ACCESS_KEY: integration-access
+          TEST_RUSTFS_SECRET_KEY: integration-secret
+        run: go test -race -count=1 -tags integration ./internal/api -run '^(TestPinnedHermes|TestRustFS)'
