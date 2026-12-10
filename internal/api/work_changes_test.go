@@ -28,6 +28,10 @@ func TestWorkAttemptShowsRetainedGitChanges(t *testing.T) {
 		return os.WriteFile(filepath.Join(files, name), []byte(content), 0600)
 	}
 	inference := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
 		for name, content := range map[string]string{
 			"existing.txt":         "revised\n",
 			":new file.txt":        "created\n",

@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,28 +21,28 @@ import (
 )
 
 func TestHealthProbesReuseConnections(t *testing.T) {
-	t.Parallel()
-	var connections atomic.Int32
-	endpoint := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Closing another httptest server closes idle connections in the default transport.
+	// Run serially so the two health requests can reuse their connection.
+	peers := make(chan string, 2)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/healthz" {
+			http.NotFound(w, r)
+			return
+		}
+		peers <- r.RemoteAddr
 		shared.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}))
-	endpoint.Config.ConnState = func(_ net.Conn, state http.ConnState) {
-		if state == http.StateNew {
-			connections.Add(1)
-		}
-	}
-	endpoint.Start()
 	defer endpoint.Close()
 
 	s := &Server{
-		cfg:    Config{HealthEndpoints: map[string]string{"fixture": endpoint.URL}},
+		cfg:    Config{HealthEndpoints: map[string]string{"fixture": endpoint.URL + "/healthz"}},
 		now:    time.Now,
 		health: make(map[string]map[string]any),
 	}
 	s.probeServices(t.Context())
 	s.probeServices(t.Context())
-	if got := connections.Load(); got != 1 {
-		t.Fatalf("two probes used %d connections; want 1", got)
+	if len(peers) != 2 || <-peers != <-peers {
+		t.Fatal("expected both health probes on the same connection")
 	}
 	if s.health["fixture"]["status"] != "healthy" {
 		t.Fatalf("unexpected service health: %v", s.health["fixture"])
