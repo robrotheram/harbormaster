@@ -64,6 +64,8 @@ services:
       CONTROLLER_TOKEN_FILE: /run/secrets/controller_token
       CREDENTIAL_ENCRYPTION_KEY_FILE: /run/secrets/credential_encryption_key
       PROJECT_SIGNING_KEY_FILE: /run/secrets/project_signing_key
+      MCP_EXCHANGE_TOKEN_FILE: /run/secrets/mcp_exchange_token
+      MCP_TOKEN_FILE: /run/secrets/mcp_token
       DATABASE_URL_FILE: /run/secrets/database_url
       PROJECT_FILES_ENDPOINT: http://rustfs:9000
       PROJECT_FILES_BUCKET: harbormaster-project-files
@@ -75,7 +77,7 @@ services:
       SUBSCRIPTION_GATEWAY_TOKEN_FILE: /run/secrets/subscription_gateway_token
       SUBSCRIPTION_RESOLVER_CERT_FILE: /run/secrets/subscription_resolver_tls
       SUBSCRIPTION_RESOLVER_KEY_FILE: /run/secrets/subscription_resolver_tls
-    secrets: [gateway_service_token, subscription_gateway_token, subscription_resolver_tls, control_token, controller_token, database_url, credential_encryption_key, project_signing_key, dashboard_read_token, dashboard_local_operator_token, rustfs_access_key, rustfs_secret_key]
+    secrets: [gateway_service_token, subscription_gateway_token, subscription_resolver_tls, mcp_token, mcp_exchange_token, control_token, controller_token, database_url, credential_encryption_key, project_signing_key, dashboard_read_token, dashboard_local_operator_token, rustfs_access_key, rustfs_secret_key]
     networks: [metadata, management, dashboard, ingress, subscriptions, host-access, project-files]
     ports: ["127.0.0.1:${CONTROL_PORT:-8090}:8080"]
     depends_on:
@@ -148,10 +150,9 @@ services:
     build: {context: ., target: platform, args: {SERVICE: mcp}}
     environment:
       CONTROLPLANE_URL: http://controlplane:8080
-      PROJECT_SIGNING_KEY_FILE: /run/secrets/project_signing_key
-      MCP_TOKEN_FILE: /run/secrets/mcp_token
+      MCP_EXCHANGE_TOKEN_FILE: /run/secrets/mcp_exchange_token
       MCP_ALLOWED_HOSTS: localhost,127.0.0.1,mcp
-    secrets: [project_signing_key, mcp_token]
+    secrets: [mcp_exchange_token]
     networks: [ingress, host-access]
     ports: ["127.0.0.1:${MCP_PORT:-8082}:8080"]
     depends_on:
@@ -237,4 +238,5 @@ secrets:
   dashboard_local_operator_token: {file: ./.local/secrets/dashboard_local_operator_token}
   dashboard_read_token: {file: ./.local/secrets/dashboard_read_token}
   credential_encryption_key: {file: ./.local/secrets/credential_encryption_key}
+  mcp_exchange_token: {file: ./.local/secrets/mcp_exchange_token}
   project_signing_key: {file: ./.local/secrets/project_signing_key}

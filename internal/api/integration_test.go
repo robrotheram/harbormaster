@@ -25,7 +25,7 @@ type mcpAuth struct{}
 
 func (mcpAuth) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer external-agent-token")
+	r.Header.Set("Authorization", "Bearer test-static-token-at-least-32-bytes")
 	return http.DefaultTransport.RoundTrip(r)
 }
 
@@ -57,10 +57,10 @@ func TestMCPToWorkspaceThroughInferenceGateway(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer metadata.DB.Close()
-	core := New(metadata, rt, Config{Token: "internal-control-token"})
+	core := New(metadata, rt, Config{Token: "internal-control-token", MCPToken: "test-static-token-at-least-32-bytes", MCPExchangeToken: "test-exchange-key-at-least-32-bytes"})
 	cp := httptest.NewServer(core.Handler())
 	defer cp.Close()
-	mh, e := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: "internal-control-token", MCPToken: "external-agent-token"})
+	mh, e := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes"})
 	if e != nil {
 		t.Fatal(e)
 	}

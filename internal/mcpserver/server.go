@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"agent-workbench/internal/shared"
 	"context"
-	"crypto/subtle"
 	"errors"
 	"net"
 	"net/http"
@@ -18,18 +17,16 @@ import (
 )
 
 type Config struct {
-	ControllerURL       string
-	GatewayServiceToken string
-	ControlplaneURL     string
-	ControlToken        string
-	MCPToken            string
-	AllowedHosts        []string
+	HermesEnabled   bool
+	ControlplaneURL string
+	ExchangeToken   string
+	AllowedHosts    []string
 }
 
 // ConfigFromEnv only accepts file-provisioned credentials. It never falls back
 // to inline environment tokens or caller-supplied control-plane identities.
 func ConfigFromEnv() (Config, error) {
-	c := Config{ControlplaneURL: os.Getenv("CONTROLPLANE_URL"), ControllerURL: os.Getenv("HERMES_CONTROLLER_URL")}
+	c := Config{ControlplaneURL: os.Getenv("CONTROLPLANE_URL"), HermesEnabled: os.Getenv("HERMES_MCP_ENABLED") == "true"}
 	if c.ControlplaneURL == "" {
 		c.ControlplaneURL = "http://controlplane:8080"
 	}
@@ -49,15 +46,7 @@ func ConfigFromEnv() (Config, error) {
 		return s, nil
 	}
 	var err error
-	if c.ControllerURL != "" {
-		if c.GatewayServiceToken, err = read("GATEWAY_SERVICE_TOKEN_FILE"); err != nil {
-			return c, err
-		}
-	}
-	if c.ControlToken, err = read("PROJECT_SIGNING_KEY_FILE"); err != nil {
-		return c, err
-	}
-	if c.MCPToken, err = read("MCP_TOKEN_FILE"); err != nil {
+	if c.ExchangeToken, err = read("MCP_EXCHANGE_TOKEN_FILE"); err != nil {
 		return c, err
 	}
 	hosts := os.Getenv("MCP_ALLOWED_HOSTS")
@@ -69,7 +58,7 @@ func ConfigFromEnv() (Config, error) {
 }
 
 func validToken(s string) bool {
-	return len(s) > 0 && len(s) <= 8192 && !strings.ContainsAny(s, " \t\r\n")
+	return len(s) >= 32 && len(s) <= 8192 && !strings.ContainsAny(s, " \t\r\n")
 }
 
 func New(c Config) (http.Handler, error) {
@@ -77,8 +66,8 @@ func New(c Config) (http.Handler, error) {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return nil, errors.New("invalid control-plane URL")
 	}
-	if !validToken(c.ControlToken) || !validToken(c.MCPToken) || c.ControlToken == c.MCPToken {
-		return nil, errors.New("distinct valid control and MCP credentials required")
+	if !validToken(c.ExchangeToken) {
+		return nil, errors.New("valid MCP exchange credential required")
 	}
 	if len(c.AllowedHosts) == 0 {
 		c.AllowedHosts = []string{"localhost", "127.0.0.1", "mcp"}
@@ -90,7 +79,9 @@ func New(c Config) (http.Handler, error) {
 		}
 		c.AllowedHosts[i] = h
 	}
-	cp := &controlClient{base: strings.TrimRight(c.ControlplaneURL, "/"), token: c.ControlToken, client: &http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	cp := &controlClient{base: strings.TrimRight(c.ControlplaneURL, "/"), client: &http.Client{Timeout: 35 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	exchange := *cp
+	exchange.token = c.ExchangeToken
 	server := mcp.NewServer(&mcp.Implementation{Name: "agent-workbench", Version: "0.1.0"}, nil)
 	registerTools(server, cp)
 	projectServer := mcp.NewServer(&mcp.Implementation{Name: "workbench-project", Version: "1"}, nil)
@@ -138,27 +129,43 @@ func New(c Config) (http.Handler, error) {
 			return
 		}
 		credential := strings.TrimPrefix(a[0], "Bearer ")
-		project, verifyErr := shared.VerifyProjectAccess(c.ControlToken, credential, time.Now())
-		if subtle.ConstantTimeCompare([]byte(a[0]), []byte("Bearer "+c.MCPToken)) == 1 {
-			project = "default"
-			credential, verifyErr = shared.IssueProjectAccess(c.ControlToken, project, time.Now().Add(time.Hour))
-		}
-		if verifyErr != nil || project == "" {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if credential == a[0] || !validToken(credential) {
+			http.Error(w, "unauthorized", 401)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), accessContextKey{}, projectAccess{token: credential, project: project}))
+		kind := "client"
+		if r.URL.Path == "/hermes-mcp" {
+			kind = "hermes"
+		}
+		var access struct {
+			Project string `json:"project_id"`
+			Token   string `json:"access_token"`
+		}
+		err := exchange.do(r.Context(), "POST", "/v1/mcp/exchange", map[string]string{"kind": kind, "credential": credential}, &access)
+		if err != nil {
+			var code shared.CodedError
+			if errors.As(err, &code) && code.Code == "UNAUTHORIZED" {
+				http.Error(w, "unauthorized", 401)
+			} else {
+				http.Error(w, "credential verifier unavailable", 503)
+			}
+			return
+		}
+		if !shared.ValidID(access.Project) || !validToken(access.Token) {
+			http.Error(w, "invalid verifier response", 503)
+			return
+		}
+		if kind == "hermes" {
+			r.URL.Path = "/project-mcp"
+		}
+		r = r.WithContext(context.WithValue(r.Context(), accessContextKey{}, projectAccess{token: access.Token, project: access.Project}))
 		r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
 		stream.ServeHTTP(w, r)
 	})
 	mux.Handle("/mcp", authenticated)
 	mux.Handle("/project-mcp", authenticated)
-	if c.ControllerURL != "" {
-		h, err := generationMCP(c, authenticated)
-		if err != nil {
-			return nil, err
-		}
-		mux.Handle("/hermes-mcp", h)
+	if c.HermesEnabled {
+		mux.Handle("/hermes-mcp", generationMCP(c, authenticated))
 	}
 	return mux, nil
 }

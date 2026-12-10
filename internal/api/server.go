@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"agent-workbench/internal/coordination"
+	"agent-workbench/internal/mcpauth"
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/runtime/protocol"
@@ -24,6 +25,8 @@ import (
 )
 
 type Config struct {
+	MCPToken, MCPExchangeToken  string
+	VerifyHermesGrant           func(context.Context, string) (string, error)
 	ProjectFiles                projectfiles.Blobs
 	RequireScopedCredentials    bool
 	Version                     string
@@ -198,6 +201,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		shared.JSON(w, 200, map[string]string{"status": "ok"})
 	})
+	if len(s.cfg.MCPExchangeToken) >= 32 {
+		mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler(s.cfg.MCPExchangeToken, s.cfg.ProjectSigningKey, s.cfg.MCPToken, s.cfg.VerifyHermesGrant, s.now))
+	}
 	secured := http.NewServeMux()
 	s.registerConnectionProfiles(secured)
 	s.registerAgentModels(secured)

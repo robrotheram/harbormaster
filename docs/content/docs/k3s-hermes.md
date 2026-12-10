@@ -41,10 +41,9 @@ components:
 ```
 
 Provision `hermes-mcp-secrets` in `harbormaster` outside Git with
-`project_signing_key`, `mcp_token` and `gateway_service_token`. Pin the MCP image and
+`mcp_exchange_token` matching the control plane. Pin the MCP image and
 set the project label in your overlay. It has no service
-account token and reaches the controller verifier through its trusted service
-credential. Do not give those credentials to a workspace.
+account token and exchanges the workspace grant at the control plane. Keep the exchange token out of workspaces.
 
 After native integration acceptance, add a strategic-merge Deployment patch for
 `runtime-controller` setting `WORKSPACE_IMAGE`,

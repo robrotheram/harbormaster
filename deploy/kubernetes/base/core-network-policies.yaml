@@ -84,7 +84,7 @@ spec:
         matchExpressions:
         - key: app
           operator: In
-          values: [controlplane, inference-gateway, credential-broker, egress-gateway, hermes-mcp]
+          values: [controlplane, inference-gateway, credential-broker, egress-gateway]
         - key: workbench.workspace
           operator: DoesNotExist
     ports:

@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"agent-workbench/internal/mcpauth"
 	"agent-workbench/internal/shared"
 	"context"
 	"encoding/json"
@@ -25,9 +26,12 @@ func (a authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 func setup(t *testing.T, up http.Handler) (*mcp.ClientSession, *httptest.Server) {
 	t.Helper()
-	cp := httptest.NewServer(up)
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", "control-test", "test-static-token-at-least-32-bytes", nil, time.Now))
+	mux.Handle("/", up)
+	cp := httptest.NewServer(mux)
 	t.Cleanup(cp.Close)
-	h, err := New(Config{ControlplaneURL: cp.URL, ControlToken: "control-test", MCPToken: "caller-test"})
+	h, err := New(Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +39,7 @@ func setup(t *testing.T, up http.Handler) (*mcp.ClientSession, *httptest.Server)
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: authTransport{"caller-test"}}}, nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: authTransport{"test-static-token-at-least-32-bytes"}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +187,7 @@ func TestNativeProviderForwarding(t *testing.T) {
 	}
 }
 func TestHTTPGuards(t *testing.T) {
-	h, e := New(Config{ControlplaneURL: "http://controlplane:8080", ControlToken: "cp", MCPToken: "mcp", AllowedHosts: []string{"localhost:8080", "127.0.0.1", "mcp"}})
+	h, e := New(Config{ControlplaneURL: "http://controlplane:8080", ExchangeToken: "test-exchange-key-at-least-32-bytes", AllowedHosts: []string{"localhost:8080", "127.0.0.1", "mcp"}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -266,10 +270,10 @@ func TestResultBoundAndRedirect(t *testing.T) {
 
 func TestCredentialConfig(t *testing.T) {
 	for _, c := range []Config{
-		{ControlplaneURL: "http://cp", ControlToken: "same", MCPToken: "same"},
-		{ControlplaneURL: "http://cp", ControlToken: "", MCPToken: "token"},
-		{ControlplaneURL: "http://cp/arbitrary", ControlToken: "cp", MCPToken: "token"},
-		{ControlplaneURL: "http://cp", ControlToken: "cp", MCPToken: "token", AllowedHosts: []string{"*"}},
+		{ControlplaneURL: "http://cp", ExchangeToken: "short"},
+		{ControlplaneURL: "http://cp", ExchangeToken: ""},
+		{ControlplaneURL: "http://cp/arbitrary", ExchangeToken: "test-exchange-key-at-least-32-bytes"},
+		{ControlplaneURL: "http://cp", ExchangeToken: "test-exchange-key-at-least-32-bytes", AllowedHosts: []string{"*"}},
 	} {
 		if _, err := New(c); err == nil {
 			t.Fatalf("accepted invalid config")
