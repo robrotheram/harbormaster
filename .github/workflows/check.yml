@@ -125,6 +125,8 @@ jobs:
           go-version-file: go.mod
       - name: Validate development deployment
         run: docker compose config --quiet
+      - name: Install Kustomize and test Kubernetes manifests
+        run: make kubernetes-check
       - name: Install pinned linters
         run: bash .github/scripts/install-linters.sh .local/tools
       - name: Lint Go, workflows, Dockerfiles, and Kubernetes
@@ -135,7 +137,6 @@ jobs:
           .local/tools/hadolint --ignore DL3008 --ignore DL3018 Dockerfile workspace/Dockerfile
           bash .github/scripts/check-manifests.sh
 
-      - run: make kubernetes-check
 
   frontend:
     needs: inputs
