@@ -58,7 +58,7 @@ func (s *Server) captureEvents(ctx context.Context, ws shared.Workspace, body []
 			if i >= 1000 {
 				break
 			}
-			if !validTask(t, ws.ID) {
+			if !shared.ValidTask(t, ws.ID) {
 				continue
 			}
 			hash := sha256.Sum256([]byte(ws.ID + "/" + t.ID + "/" + t.State + "/" + t.UpdatedAt.String()))

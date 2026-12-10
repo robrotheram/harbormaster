@@ -262,7 +262,9 @@ func (e workWorkspaceCreateError) Unwrap() error { return e.error }
 
 func writeWorkCreateError(w http.ResponseWriter, err error) {
 	if _, ok := err.(workWorkspaceCreateError); ok {
-		writeRequestErrorBody(w, err)
+		response := shared.ResolveHTTPError(err, storageUnavailable)
+		w.WriteHeader(response.Status)
+		_ = json.NewEncoder(w).Encode(shared.NewAPIError(response.Status, response.Code))
 		return
 	}
 	writeRequestError(w, err)

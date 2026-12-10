@@ -133,7 +133,6 @@ var managementRoutes = []managementRoute{
 	{http.MethodPost, "/v1/projects/{id}/hermes/matrix/start", 32768, 0, noSharedHuman},
 	{http.MethodPost, "/v1/projects/{id}/hermes/matrix/stop", 32768, 0, noSharedHuman},
 	{http.MethodGet, "/v1/project-invitations", 4096, 0, sharedHumanAnyExact},
-	{http.MethodGet, "/v1/templates", 4096, 0, sharedHumanAnyExact},
 	{http.MethodGet, "/v1/schedules", 4096, 0, noSharedHuman},
 	{http.MethodPost, "/v1/schedules", 4096, 4096, noSharedHuman},
 	{http.MethodPost, "/v1/schedules/{id}/enable", 4096, 1024, noSharedHuman},

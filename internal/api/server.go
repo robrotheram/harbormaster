@@ -107,7 +107,6 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	server.coordination = &coordination.Service{DB: s.DB, Blobs: server.projectBlobStore}
 	return server
 }
-func reserved(w shared.Workspace) bool { return workspacesvc.Reserved(w) }
 func (s *Server) lifecycle() *workspacesvc.Service {
 	return &workspacesvc.Service{Store: s.Store, Runtime: s.Runtime, Config: workspacesvc.Config{IdleTimeout: s.cfg.IdleTimeout, MaxRunning: s.cfg.MaxRunning, MaxRunningPerUser: s.cfg.MaxRunningPerUser, CPUQuota: s.cfg.CPUQuota, MemoryQuota: s.cfg.MemoryQuota, SharedWorkspaceID: s.cfg.SharedWorkspaceID}, Now: s.now, HermesAvailable: s.hermesAvailable, Coordinator: &s.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
 		s.syncHistory(ctx, ws, 16, 4*time.Second)
@@ -350,11 +349,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		shared.JSON(w, 200, ws)
 	})
-	secured.HandleFunc("GET /v1/workspaces/{id}/connection", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := s.workspace(w, r); ok {
-			shared.Error(w, 503, "AGENT_PROTOCOL_UNAVAILABLE")
-		}
-	})
+
 	secured.HandleFunc("POST /v1/workspaces/{id}/tasks", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Instruction string `json:"instruction"`
@@ -488,11 +483,11 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, id, method, pat
 	}
 	if metadata {
 		var t shared.Task
-		if json.Unmarshal(out, &t) != nil || !validTask(t, id) {
+		if json.Unmarshal(out, &t) != nil || !shared.ValidTask(t, id) {
 			shared.Error(w, 503, "INVALID_WORKSPACE_RESPONSE")
 			return
 		}
-		t.ErrorCode = sanitizedTaskError(t.ErrorCode)
+		t.ErrorCode = shared.SanitizedTaskError(t.ErrorCode)
 		if s.Store.SaveTask(r.Context(), t) != nil {
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
 			return
@@ -512,14 +507,12 @@ func safeError(code string) bool {
 	}
 	return false
 }
-func validTask(t shared.Task, id string) bool { return shared.ValidTask(t, id) }
-func sanitizedTaskError(code string) string   { return shared.SanitizedTaskError(code) }
 func (s *Server) usage(items []shared.Workspace) map[string]any {
 	cpu := 0.0
 	var mem int64
 	count := 0
 	for _, ws := range items {
-		if reserved(ws) {
+		if workspacesvc.Reserved(ws) {
 			cpu += ws.CPULimit
 			mem += ws.MemoryLimitBytes
 			count++
@@ -564,8 +557,8 @@ func (s *Server) Reconcile(ctx context.Context) {
 					if json.Unmarshal(b, &list) == nil {
 						tasks := list.Items[:0]
 						for _, t := range list.Items {
-							if validTask(t, ws.ID) {
-								t.ErrorCode = sanitizedTaskError(t.ErrorCode)
+							if shared.ValidTask(t, ws.ID) {
+								t.ErrorCode = shared.SanitizedTaskError(t.ErrorCode)
 								tasks = append(tasks, t)
 							}
 						}
