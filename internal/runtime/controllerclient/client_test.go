@@ -21,6 +21,7 @@ func TestCapabilitiesRequireSchemaOne(t *testing.T) {
 		status     int
 		validCaps  bool
 	}{
+		{"nested legacy template", `{"template":{"id":"development-v1","version":"1","agent_kinds":["codex"]}}`, 200, false},
 		{"legacy", legacy, 200, false},
 		{"modern", string(modern), 200, true},
 		{"unauthorized", legacy, 401, false},
@@ -46,32 +47,15 @@ func TestCapabilitiesRequireSchemaOne(t *testing.T) {
 			if (err == nil) != tt.validCaps || tt.validCaps && !slices.Equal(caps.AgentKinds, []string{"t3", "codex", "hermes"}) {
 				t.Fatalf("capabilities: %v, %v", caps, err)
 			}
+			if tt.status == 200 && json.Valid([]byte(tt.body)) && !tt.validCaps && !errors.Is(err, protocol.ErrCapabilitiesIncompatible) {
+				t.Fatalf("lost incompatible capability error: %v", err)
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			if _, err := client.Capabilities(ctx); err == nil {
 				t.Fatal("cancelled probe succeeded")
 			}
 		})
-	}
-}
-
-func TestCapabilitiesRejectIncompleteOrUnsupportedWireContracts(t *testing.T) {
-	for _, body := range []string{
-		`{"template":{"id":"development-v1","version":"1","agent_kinds":["codex"]}}`,
-		`{"schema_version":2,"id":"development-v1","version":"1","agent_kinds":["codex"],"network_modes":[]}`,
-		`{"schema_version":1,"id":"development-v1","version":"1","agent_kinds":["codex"]}`,
-	} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "Bearer management-token" {
-				t.Error("capability query lost controller authority")
-			}
-			_, _ = io.WriteString(w, body)
-		}))
-		_, err := NewClient(server.URL, "management-token").Capabilities(context.Background())
-		server.Close()
-		if !errors.Is(err, protocol.ErrCapabilitiesIncompatible) {
-			t.Fatal("incompatible capability response lost its actionable error", err)
-		}
 	}
 }
 

@@ -403,18 +403,7 @@ func TestProjectAllowlistPolicyPersistenceAndOwnership(t *testing.T) {
 	}
 }
 
-func TestNetworkEvidenceRejectsAdditivePolicyAndAdmissionFailure(t *testing.T) {
-	for _, status := range []int{403, 409, 422, 429} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
-			k, _ := kubeProvider(t)
-			k.apiHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
-			})}
-			if _, err := k.StartConfigured(context.Background(), "ws_test", protocol.WorkspaceSpec{ProjectID: "proj_one", HomeID: "home_one"}); err == nil {
-				t.Fatal("admission failure ignored")
-			}
-		})
-	}
+func TestNetworkEvidenceRejectsAdditivePolicy(t *testing.T) {
 	k, _ := kubeProvider(t)
 	k.apiHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"items":[{"metadata":{"name":"allow-everything"},"spec":{}}]}`)), Header: http.Header{}}, nil
@@ -425,7 +414,7 @@ func TestNetworkEvidenceRejectsAdditivePolicyAndAdmissionFailure(t *testing.T) {
 }
 
 func TestSandboxQuotaAndAdmissionDenialsDoNotCreateWorkspace(t *testing.T) {
-	for _, code := range []int{403, 422, 429} {
+	for _, code := range []int{403, 409, 422, 429} {
 		t.Run(http.StatusText(code), func(t *testing.T) {
 			k, f := kubeProvider(t)
 			original := k.apiHTTP.Transport

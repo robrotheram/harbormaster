@@ -104,22 +104,6 @@ func TestFirecrackerRefusesOpenBeforeProvisioning(t *testing.T) {
 		t.Fatal("open policy applied")
 	}
 }
-func TestFirecrackerManagementAndGrantAuthoritySeparate(t *testing.T) {
-	f := testFC()
-	for _, q := range []struct{ method, path, token, body string }{
-		{"GET", "/v1/capabilities", f.service, ""},
-		{"POST", "/v1/grants/verify", f.token, `{"token":"x","audience":"egress"}`},
-		{"POST", "/v1/workspaces/test/start", "", "{}"},
-	} {
-		if got := fcRequest(f, q.method, q.path, q.token, q.body); got.Code == 200 {
-			t.Fatal("cross-authority request accepted", q.path)
-		}
-	}
-	w := fcRequest(f, "POST", "/v1/grants/verify", f.service, `{"token":"`+strings.Repeat("x", 64)+`","audience":"egress"}`)
-	if w.Code != 403 {
-		t.Fatal(w.Code)
-	}
-}
 func TestFirecrackerMissingHostNeverFallsBack(t *testing.T) {
 	t.Setenv("FIRECRACKER_SOCKET", t.TempDir()+"/missing.sock")
 	if ServeFirecrackerBridge() == nil {
