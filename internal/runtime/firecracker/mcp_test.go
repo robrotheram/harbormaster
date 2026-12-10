@@ -5,6 +5,7 @@ import (
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,7 +48,7 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	defer upstream.Close()
 	client := &http.Client{Transport: mcpTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() != projectMCPAddress {
-			t.Fatalf("arbitrary target: %s", r.URL)
+			return nil, fmt.Errorf("unexpected MCP target %s", r.URL)
 		}
 		r.URL.Scheme = "http"
 		r.URL.Host = strings.TrimPrefix(upstream.URL, "http://")
