@@ -1,9 +1,6 @@
 const { test } = require("@playwright/test");
 const assert = require("node:assert/strict");
-const path = require("node:path");
-const fs = require("node:fs");
 const base = process.env.UI_TEST_URL || "http://127.0.0.1:4173/app/";
-const root = path.resolve(__dirname, "..");
 const workspace = (id, project, name) => ({
   id: "ws_" + id.repeat(32),
   project_id: project,
@@ -343,7 +340,6 @@ test("project workflows preserve boundaries and UI behavior", async ({
     .getByRole("link", { name: "Workers", exact: true })
     .click();
   await page.getByText("Research worker A", { exact: true }).waitFor();
-  fs.mkdirSync(path.join(root, "artifacts"), { recursive: true });
   assert(
     await page.evaluate(() =>
       document.documentElement.classList.contains("dark"),
@@ -369,24 +365,11 @@ test("project workflows preserve boundaries and UI behavior", async ({
     ),
     "theme did not persist",
   );
-  await page.screenshot({
-    path: path.join(root, "artifacts/workbench-dark.png"),
-    fullPage: true,
-  });
   await page
     .getByRole("button", { name: "Switch to light theme", exact: true })
     .click();
   await page.evaluate(() => document.fonts.ready);
-  fs.mkdirSync(path.join(root, "artifacts"), { recursive: true });
-  await page.screenshot({
-    path: path.join(root, "artifacts/workbench-desktop.png"),
-    fullPage: true,
-  });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({
-    path: path.join(root, "artifacts/workbench-mobile.png"),
-    fullPage: true,
-  });
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
