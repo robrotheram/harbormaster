@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -339,5 +340,21 @@ func TestAuthKitLoopbackEntryRedirect(t *testing.T) {
 	a.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost:8080/", nil))
 	if w.Code != 403 {
 		t.Fatal("HTTPS origin accepted loopback alias")
+	}
+}
+
+func TestLoginClientAddress(t *testing.T) {
+	proxy := netip.MustParsePrefix("192.0.2.8/32")
+	for _, tc := range []struct{ peer, header, want string }{
+		{"192.0.2.8:8888", "198.51.100.2", "198.51.100.2"},
+		{"192.0.2.9:1234", "198.51.100.2", "192.0.2.9"},
+		{"192.0.2.8:8888", "198.51.100.2, 198.51.100.3", "192.0.2.8"},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = tc.peer
+		r.Header.Set("X-Real-IP", tc.header)
+		if got := loginClientAddress(r, proxy); got != tc.want {
+			t.Errorf("peer %q header %q: got %q", tc.peer, tc.header, got)
+		}
 	}
 }
