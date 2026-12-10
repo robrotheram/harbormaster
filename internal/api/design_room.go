@@ -1,6 +1,7 @@
 package api
 
 import (
+	"agent-workbench/internal/designroom"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -149,18 +150,18 @@ func (s *Server) readDesignRoom(w http.ResponseWriter, r *http.Request) {
 			diagramNotes = append(diagramNotes, note)
 		}
 	}
-	var templates []diagramTemplate
+	var templates []designroom.Template
 	if after < 0 {
-		templates = boardFormats.templates
+		templates = designroom.Templates()
 	}
 	shared.JSON(w, 200, struct {
 		store.DesignRoom
-		Threads      []store.DesignThread `json:"threads,omitempty"`
-		Notes        []shared.BoardNote   `json:"notes"`
-		DiagramNotes []shared.BoardNote   `json:"diagram_notes,omitempty"`
-		Tickets      []store.DesignTicket `json:"tickets,omitempty"`
-		Templates    []diagramTemplate    `json:"templates,omitempty"`
-		Source       string               `json:"source"`
+		Threads      []store.DesignThread  `json:"threads,omitempty"`
+		Notes        []shared.BoardNote    `json:"notes"`
+		DiagramNotes []shared.BoardNote    `json:"diagram_notes,omitempty"`
+		Tickets      []store.DesignTicket  `json:"tickets,omitempty"`
+		Templates    []designroom.Template `json:"templates,omitempty"`
+		Source       string                `json:"source"`
 	}{DesignRoom: room, Threads: threads, Notes: overviewNotes, DiagramNotes: diagramNotes, Tickets: tickets, Templates: templates, Source: store.MermaidSource(room.Elements)})
 }
 
@@ -198,7 +199,7 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Rename != nil {
-		if in.Revision < 0 || !validViewTitle(*in.Rename) || (in.DiagramID != "" && !shared.ValidID(in.DiagramID)) || in.NewTitle != "" || in.Source != nil || in.ApplyDiagram || in.Elements != nil {
+		if in.Revision < 0 || !designroom.ValidViewTitle(*in.Rename) || (in.DiagramID != "" && !shared.ValidID(in.DiagramID)) || in.NewTitle != "" || in.Source != nil || in.ApplyDiagram || in.Elements != nil {
 			shared.Error(w, 400, "INVALID_REQUEST")
 			return
 		}
@@ -207,7 +208,7 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.NewTitle != "" || in.DiagramID != "" {
-		if in.Revision < 0 || in.ApplyDiagram || in.Elements != nil || (in.NewTitle != "" && (!validViewTitle(in.NewTitle) || in.DiagramID != "" || in.Source != nil)) || (in.DiagramID != "" && (!shared.ValidID(in.DiagramID) || in.Source == nil || !shared.ValidBoardSource(*in.Source))) {
+		if in.Revision < 0 || in.ApplyDiagram || in.Elements != nil || (in.NewTitle != "" && (!designroom.ValidViewTitle(in.NewTitle) || in.DiagramID != "" || in.Source != nil)) || (in.DiagramID != "" && (!shared.ValidID(in.DiagramID) || in.Source == nil || !shared.ValidBoardSource(*in.Source))) {
 			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
 			return
 		}
@@ -323,7 +324,7 @@ func (s *Server) designAction(w http.ResponseWriter, r *http.Request, forDrawing
 		return in, "", false
 	}
 	in.room = room
-	active, others, exists := viewContext(room, in.DiagramID)
+	active, others, exists := designroom.ViewContext(room, in.DiagramID)
 	if !exists {
 		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
 		return in, "", false
@@ -348,7 +349,7 @@ func (s *Server) designAction(w http.ResponseWriter, r *http.Request, forDrawing
 	}
 	if len(others) > 0 {
 		context = "Active diagram: " + active.Title + "\n" + context
-		context += relatedViewContext(others, min(12000, 56000-len(context)))
+		context += designroom.RelatedViewContext(others, min(12000, 56000-len(context)))
 	}
 	return in, context, true
 }
@@ -469,18 +470,18 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	scene = question.Scene
 	mermaid := in.DiagramID != "" || in.BoardFormat == "mermaid" || store.IsSourceScene(in.room.Elements)
-	target := requestedFormat(in.Question)
+	target := designroom.RequestedFormat(in.Question)
 	if mermaid {
 		intent := "Discuss the design. Only change the diagram if the user's message calls for it."
 		if in.EditBoard {
 			intent = "Update the diagram to implement the latest request."
 		}
-		guidance := mermaidBoardGuidance
+		guidance := designroom.MermaidBoardGuidance
 		guidance += " For a request for additional or separate views, leave the active diagram intact and put each new diagram in source, starting each section with a line '%% New diagram: ' followed by its short descriptive title, then its complete Mermaid document. Repeat for each requested view. An unmarked first document edits the active diagram. For a blank active diagram, use it for the first requested view. For revisions or format conversions, return only the unmarked revised document. Other diagrams supplied as references are context only."
-		if hint := formatGuidance(target, in.active.Source); hint != "" {
+		if hint := designroom.FormatGuidance(target, in.active.Source); hint != "" {
 			guidance += "\n" + hint
-		} else if target == "classDiagram" && c4Mention.MatchString(in.Question) {
-			guidance += "\n" + c4BoardGuidance
+		} else if target == "classDiagram" && designroom.MentionsC4(in.Question) {
+			guidance += "\n" + designroom.C4BoardGuidance
 		}
 		scene = "Shared board format: Mermaid. " + intent + "\n" + guidance + "\n\n" + scene
 	} else if in.EditBoard {
@@ -493,7 +494,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 	if mermaid {
 		correction := ""
 		if err == nil {
-			correction = viewCorrection(reply, target, in)
+			correction = designroom.ViewCorrection(reply, target, in.EditBoard, in.active.Source, in.Question)
 		} else if errors.Is(err, errDesignReply) && in.EditBoard && target != "" {
 			correction = "The worker could not read the previous answer. Return one complete JSON response using the board format instructions."
 		}
@@ -501,7 +502,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 			// Repair once within the original deadline, before committing anything.
 			question.Scene += "\n\nCorrection to the previous attempt: " + correction
 			reply, err = s.designReply(ctx, in.Workspace, question)
-			if err == nil && viewCorrection(reply, target, in) != "" {
+			if err == nil && designroom.ViewCorrection(reply, target, in.EditBoard, in.active.Source, in.Question) != "" {
 				err = errDesignReply
 			}
 		}
@@ -521,7 +522,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 	var views []store.DesignView
 	if reply.Source != nil {
 		var valid bool
-		views, valid = splitDesignViews(*reply.Source)
+		views, valid = designroom.SplitViews(*reply.Source)
 		if !valid {
 			shared.Error(w, 502, "INVALID_DESIGN_REPLY")
 			return
@@ -677,7 +678,7 @@ func (s *Server) createDesignThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.Title = strings.TrimSpace(t.Title)
-	if t.Archived || !shared.ValidID(t.ID) || (t.Title != "" && !validViewTitle(t.Title)) || t.Fork < 0 || (t.Parent != "" && (!shared.ValidID(t.Parent) || t.Fork == 0 || t.Parent == t.ID)) {
+	if t.Archived || !shared.ValidID(t.ID) || (t.Title != "" && !designroom.ValidViewTitle(t.Title)) || t.Fork < 0 || (t.Parent != "" && (!shared.ValidID(t.Parent) || t.Fork == 0 || t.Parent == t.ID)) {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
@@ -707,7 +708,7 @@ func (s *Server) renameDesignThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
-	if !shared.ValidID(in.ID) || !validViewTitle(in.Title) || !validViewTitle(in.Previous) {
+	if !shared.ValidID(in.ID) || !designroom.ValidViewTitle(in.Title) || !designroom.ValidViewTitle(in.Previous) {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
