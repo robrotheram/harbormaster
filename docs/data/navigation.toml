@@ -56,7 +56,7 @@ title = 'Project administration'
 pages = [
   ['/docs/repository-connections', 'Repository connections'],
   ['/docs/subscription-agents', 'Subscription credentials'],
-  ['/docs/project-workbench', 'Project MCP and schedules'],
+  ['/docs/project-workbench', 'Connect an external agent and schedule work'],
   ['/docs/assistant-handoffs', 'Assistant handoffs'],
   ['/docs/workspace-logging', 'Activity logs'],
   ['/docs/workspace-history', 'Private history'],
