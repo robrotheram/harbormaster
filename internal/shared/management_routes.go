@@ -228,6 +228,16 @@ var (
 	GetUsage                                 = declareRoute("GET /v1/usage", 0, 0, noSharedHuman)
 )
 
+// ManagementPatterns returns the declared method and path patterns, including
+// the concrete terminal actions served by the wildcard route.
+func ManagementPatterns() []string {
+	patterns := make([]string, 0, len(managementRoutes))
+	for _, route := range managementRoutes {
+		patterns = append(patterns, route.servePattern())
+	}
+	return patterns
+}
+
 // APIBodyLimit uses the pattern selected by ServeMux. Looking at the decoded
 // URL instead would apply different limits to some escaped paths.
 func APIBodyLimit(pattern string) int64 {
