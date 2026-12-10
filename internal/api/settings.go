@@ -16,7 +16,7 @@ func (s *Server) registerWorkspaceSettings(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if err := s.lifecycle().Update(r.Context(), &ws); err != nil {
+		if err := s.Service.Update(r.Context(), &ws); err != nil {
 			apiError(w, err)
 			return
 		}
@@ -103,19 +103,19 @@ func (s *Server) registerWorkspaceSettings(mux *http.ServeMux) {
 		ws.LastOpenedAt = &now
 		ws.UpdatedAt = now
 		if ws.State != "STOPPED" {
-			if err := s.lifecycle().ConfigureConnections(r.Context(), ws); err != nil {
+			if err := s.Service.ConfigureConnections(r.Context(), ws); err != nil {
 				apiError(w, err)
 				return
 			}
 		}
 		if err := s.refresh(r.Context(), &ws); err != nil {
-			_ = s.lifecycle().ConfigureConnections(r.Context(), previous)
+			_ = s.Service.ConfigureConnections(r.Context(), previous)
 			apiError(w, err)
 			return
 		}
 		if err := s.Store.Save(r.Context(), ws); err != nil {
 			if ws.State != "STOPPED" {
-				_ = s.lifecycle().ConfigureConnections(r.Context(), previous)
+				_ = s.Service.ConfigureConnections(r.Context(), previous)
 			}
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
 			return

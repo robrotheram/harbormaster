@@ -139,7 +139,7 @@ func (s *Server) registerOrchestration(mux *http.ServeMux) {
 }
 
 func (s *Server) scheduler(repo orchestration.Repository) orchestration.Scheduler {
-	return orchestration.Scheduler{SharedWorkspace: s.cfg.SharedWorkspaceID != "", Repository: repo, Workspaces: s.Store, Lifecycle: s.lifecycle(), Agent: s.Runtime, Now: s.now, Lock: s.operations.Lock, Cursor: &s.schedulerCursor, CanUseWorkspace: s.workspaceInProject, ProjectAvailable: func(ctx context.Context, project string) (bool, error) {
+	return orchestration.Scheduler{SharedWorkspace: s.cfg.SharedWorkspaceID != "", Repository: repo, Workspaces: s.Store, Lifecycle: s.Service, Agent: s.Runtime, Now: s.now, Lock: s.operations.Lock, Cursor: &s.schedulerCursor, CanUseWorkspace: s.workspaceInProject, ProjectAvailable: func(ctx context.Context, project string) (bool, error) {
 		_, err := s.Store.Project(ctx, project)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil

@@ -76,14 +76,14 @@ func (s *Server) registerDeletion(mux *http.ServeMux) {
 			// Holding its lifecycle lock also fences scheduler dispatch.
 			if project != "" && s.cfg.SharedWorkspaceID != "" {
 				ws, err := s.Store.Workspace(r.Context(), s.cfg.SharedWorkspaceID)
-				if err != nil || s.lifecycle().Refresh(r.Context(), &ws) != nil || (ws.State != "STOPPED" && ws.State != "READY") {
+				if err != nil || s.Service.Refresh(r.Context(), &ws) != nil || (ws.State != "STOPPED" && ws.State != "READY") {
 					shared.Error(w, 409, "WORKSPACE_BUSY")
 					return
 				}
 			}
 			stop := s.stop
 			if project != "" {
-				stop = s.lifecycle().ForceStop
+				stop = s.Service.ForceStop
 			}
 			// Re-read under lifecycle locks. A failed stop keeps the project and workers visible.
 			for i, old := range targets {

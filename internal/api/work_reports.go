@@ -45,7 +45,7 @@ func (s *Server) registerWorkReports(mux *http.ServeMux, repo orchestration.Repo
 		}
 		unlockWorker := s.operations.Lock(ws.ID)
 		defer unlockWorker()
-		if err := s.lifecycle().ObserveTask(ctx, &ws); err != nil {
+		if err := s.Service.ObserveTask(ctx, &ws); err != nil {
 			shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 			return
 		}

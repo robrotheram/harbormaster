@@ -24,6 +24,7 @@ import (
 )
 
 type Config struct {
+	workspacesvc.Config
 	ForgeConfigPath             string
 	ForgeHTTP                   *http.Client
 	ProjectFiles                projectfiles.Blobs
@@ -42,14 +43,8 @@ type Config struct {
 	DefaultWorkProvider         string
 	VerifySubscriptionGrant     func(context.Context, string, string, string) bool
 	ProvisionProjectNamespaces  bool
-	SharedWorkspaceID           string
 	Token                       string
 	ProjectTokens               map[string]string
-	IdleTimeout                 time.Duration
-	MaxRunning                  int
-	MaxRunningPerUser           int
-	CPUQuota                    float64
-	MemoryQuota                 int64
 	WorkspaceMemory             int64
 	HealthEndpoints             map[string]string
 }
@@ -62,14 +57,14 @@ type Server struct {
 	eventCache      map[string]*workspaceEventCache
 	matrixSetup     matrixOnboarding
 	Store           *store.Store
-	Runtime         protocol.Runtime
-	cfg             Config
-	mu              sync.Mutex
-	createMu        sync.Mutex
-	eventsMu        sync.Mutex
-	operations      workspacesvc.Coordinator
-	now             func() time.Time
-	health          map[string]map[string]any
+	*workspacesvc.Service
+	cfg        Config
+	mu         sync.Mutex
+	createMu   sync.Mutex
+	eventsMu   sync.Mutex
+	operations workspacesvc.Coordinator
+	now        func() time.Time
+	health     map[string]map[string]any
 }
 
 func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
@@ -103,24 +98,22 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	tokens := map[string]string{}
 	maps.Copy(tokens, c.ProjectTokens)
 	c.ProjectTokens = tokens
-	server := &Server{refreshCodex: subscriptions.RefreshCodex, Store: s, Runtime: rt, cfg: c, now: func() time.Time { return time.Now().UTC() }, health: map[string]map[string]any{}, workReady: make(chan struct{}, 1)}
+	server := &Server{refreshCodex: subscriptions.RefreshCodex, Store: s, cfg: c, now: func() time.Time { return time.Now().UTC() }, health: map[string]map[string]any{}, workReady: make(chan struct{}, 1)}
+	server.Service = &workspacesvc.Service{Store: s, Runtime: rt, Config: &server.cfg.Config, Now: func() time.Time { return server.now() }, HermesAvailable: server.hermesAvailable, Coordinator: &server.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
+		server.syncHistory(ctx, ws, 16, 4*time.Second)
+	}}
 	server.coordination = &coordination.Service{DB: s.DB, Blobs: server.projectBlobStore}
 	return server
 }
 func reserved(w shared.Workspace) bool { return workspacesvc.Reserved(w) }
-func (s *Server) lifecycle() *workspacesvc.Service {
-	return &workspacesvc.Service{Store: s.Store, Runtime: s.Runtime, Config: workspacesvc.Config{IdleTimeout: s.cfg.IdleTimeout, MaxRunning: s.cfg.MaxRunning, MaxRunningPerUser: s.cfg.MaxRunningPerUser, CPUQuota: s.cfg.CPUQuota, MemoryQuota: s.cfg.MemoryQuota, SharedWorkspaceID: s.cfg.SharedWorkspaceID}, Now: s.now, HermesAvailable: s.hermesAvailable, Coordinator: &s.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
-		s.syncHistory(ctx, ws, 16, 4*time.Second)
-	}}
-}
 func (s *Server) refresh(ctx context.Context, w *shared.Workspace) error {
-	return s.lifecycle().Refresh(ctx, w)
+	return s.Service.Refresh(ctx, w)
 }
 func (s *Server) start(ctx context.Context, w *shared.Workspace) error {
-	return s.lifecycle().Start(ctx, w)
+	return s.Service.Start(ctx, w)
 }
 func (s *Server) stop(ctx context.Context, w *shared.Workspace) error {
-	return s.lifecycle().Stop(ctx, w)
+	return s.Service.Stop(ctx, w)
 }
 
 var runtimeUnavailable = shared.CodedError{Status: http.StatusServiceUnavailable, Code: "RUNTIME_UNAVAILABLE"}
@@ -296,7 +289,7 @@ func (s *Server) Handler() http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		w.Header().Set("Cache-Control", "no-store")
-		shared.JSON(w, 200, s.lifecycle().StartReadiness(ctx, ws))
+		shared.JSON(w, 200, s.Service.StartReadiness(ctx, ws))
 	})
 	secured.HandleFunc("POST /v1/workspaces/{id}/start", func(w http.ResponseWriter, r *http.Request) {
 		if !mutationKey(w, r) {
@@ -344,7 +337,7 @@ func (s *Server) Handler() http.Handler {
 		if !ok {
 			return
 		}
-		if err := s.lifecycle().ForceStop(r.Context(), &ws); err != nil {
+		if err := s.Service.ForceStop(r.Context(), &ws); err != nil {
 			apiError(w, err)
 			return
 		}
@@ -465,7 +458,7 @@ func (s *Server) taskRoute(w http.ResponseWriter, r *http.Request, suffix string
 			shared.Error(w, 409, "WORKSPACE_STOPPED")
 			return
 		}
-	} else if e := s.lifecycle().ObserveTask(r.Context(), &ws); e != nil {
+	} else if e := s.Service.ObserveTask(r.Context(), &ws); e != nil {
 		apiError(w, e)
 		return
 	}
@@ -549,7 +542,7 @@ func (s *Server) Reconcile(ctx context.Context) {
 			if ws.State == "STARTING" && ws.StartupReason == protocol.WorkspaceNetworkUnreachable {
 				// Restore the saved policy before reconnecting the controller
 				// and gateways. The next observation verifies worker readiness.
-				if s.lifecycle().ConfigureConnections(ctx, *ws) == nil {
+				if s.Service.ConfigureConnections(ctx, *ws) == nil {
 					_ = s.Runtime.Reconcile(ctx, ws.ID)
 				}
 			}
@@ -747,6 +740,8 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 			req.Project = "default"
 		}
 	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	if err := s.authorizeProject(ctx, actor, req.Project); err != nil {
 		return shared.Workspace{}, false, err
 	}
@@ -757,8 +752,6 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 		if req.ParentID != "" || req.Branch != "" || (req.AgentKind != "" && req.AgentKind != "t3") || (req.TemplateID != "" && req.TemplateID != "development-v1") {
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "SHARED_WORKSPACE_ONLY"}
 		}
-		s.createMu.Lock()
-		defer s.createMu.Unlock()
 		ws, err := s.EnsureSharedWorkspace(ctx)
 		if err != nil {
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
@@ -788,11 +781,6 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	}
 	if len(req.Name) > 80 || strings.ContainsAny(req.Name, "\r\n\x00") || (req.ParentID != "" && !shared.ValidID(req.ParentID)) || (req.Branch != "" && !shared.ValidBranch(req.Branch)) {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
-	}
-	s.createMu.Lock()
-	defer s.createMu.Unlock()
-	if err := s.authorizeProject(ctx, actor, req.Project); err != nil {
-		return shared.Workspace{}, false, err
 	}
 	old, e := s.Store.ByProjectKey(ctx, req.Project, req.Key)
 	if e == nil {
@@ -832,8 +820,7 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusTooManyRequests, Code: "QUOTA_EXCEEDED"}
 	}
 	now := s.now()
-	ws := shared.Workspace{ID: shared.NewID("ws_"), ProjectID: req.Project, HomeID: shared.NewID("home_"), AgentKind: req.AgentKind, TemplateID: req.TemplateID, State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "docker", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: 512 << 20}
-	ws.MemoryLimitBytes = s.cfg.WorkspaceMemory
+	ws := shared.Workspace{ID: shared.NewID("ws_"), ProjectID: req.Project, HomeID: shared.NewID("home_"), AgentKind: req.AgentKind, TemplateID: req.TemplateID, State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "docker", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: s.cfg.WorkspaceMemory}
 	ws.ConnectionProfileID = req.ConnectionProfileID
 	if err := s.resolveConnectionProfile(ctx, &ws); err != nil {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_CONNECTION_PROFILE"}

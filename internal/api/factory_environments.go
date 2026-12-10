@@ -25,7 +25,7 @@ func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if err := s.lifecycle().ObserveTask(r.Context(), &ws); err != nil {
+		if err := s.Service.ObserveTask(r.Context(), &ws); err != nil {
 			apiError(w, err)
 			return
 		}
@@ -47,7 +47,7 @@ func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		if err := s.lifecycle().ObserveTask(r.Context(), &ws); err != nil {
+		if err := s.Service.ObserveTask(r.Context(), &ws); err != nil {
 			apiError(w, err)
 			return
 		}
@@ -96,7 +96,7 @@ func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			return
 		}
-		svc := previewsvc.Service{Runtime: s.Runtime, Lifecycle: s.lifecycle()}
+		svc := previewsvc.Service{Runtime: s.Runtime, Lifecycle: s.Service}
 		if in.Key == "" {
 			in.Key = "retain-" + coding.ID + "-" + in.Artifact
 		}
@@ -143,7 +143,7 @@ func (s *Server) registerFactoryEnvironments(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		svc := previewsvc.Service{Runtime: s.Runtime, Lifecycle: s.lifecycle()}
+		svc := previewsvc.Service{Runtime: s.Runtime, Lifecycle: s.Service}
 		if ws.State != "STOPPED" {
 			if err := svc.ReleaseExpired(r.Context(), &ws, id); err != nil {
 				shared.Error(w, 409, "PREVIEW_RELEASE_NOT_CONFIRMED")
@@ -208,7 +208,7 @@ func (s *Server) reconcileRetainedPreview(ctx context.Context, ws *shared.Worksp
 	if ws.RetainedPreview == nil || ws.State == "STOPPED" || s.now().Unix() < ws.RetainedPreview.ExpiresAt {
 		return
 	}
-	svc := previewsvc.Service{Runtime: s.Runtime, Lifecycle: s.lifecycle()}
+	svc := previewsvc.Service{Runtime: s.Runtime, Lifecycle: s.Service}
 	// Unknown activity, service status or failed termination retains capacity.
 	_ = svc.ReleaseExpired(ctx, ws, ws.RetainedPreview.ServiceID)
 }

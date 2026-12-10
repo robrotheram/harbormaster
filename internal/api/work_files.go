@@ -110,7 +110,7 @@ func (s *Server) browseCheckout(w http.ResponseWriter, r *http.Request, ws share
 
 	unlock := s.operations.Lock(ws.ID)
 	defer unlock()
-	if err := s.lifecycle().ObserveTask(ctx, &ws); err != nil {
+	if err := s.Service.ObserveTask(ctx, &ws); err != nil {
 		shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 		return
 	}
@@ -267,7 +267,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 	}
 	unlock := s.operations.Lock(worker.ID)
 	defer unlock()
-	if err := s.lifecycle().ObserveTask(r.Context(), worker); err != nil {
+	if err := s.Service.ObserveTask(r.Context(), worker); err != nil {
 		shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 		return
 	}
