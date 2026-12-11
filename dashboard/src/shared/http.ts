@@ -202,12 +202,6 @@ const messages: Record<string, string> = {
     "An application already uses this port. Use its detected preview or choose a different port.",
   APPLICATION_LIMIT:
     "Four preview sessions are already active. Disconnect or stop one before opening another.",
-  SCHEDULE_REVISION_CONFLICT:
-    "This schedule changed in another session. Close this dialog, refresh the list and reopen it before saving.",
-  SCHEDULE_HAS_UNFINISHED_RUNS:
-    "This schedule has unfinished runs. Disable future triggers and let those runs finish before editing. Deleting the schedule cancels queued runs and preserves accepted work.",
-  SCHEDULE_WORKSPACE_UNAVAILABLE:
-    "This schedule’s worker is no longer available. Edit the schedule and select an existing worker before enabling or running it.",
   RESOURCE_LIMIT_UNAVAILABLE:
     "This worker requires resources unavailable in the current runtime template. Check the deployment configuration.",
   ASSISTANT_WORKSPACE_AMBIGUOUS:
