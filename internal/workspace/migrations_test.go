@@ -18,8 +18,8 @@ func TestWorkspaceStartupUsesCurrentSchema(t *testing.T) {
 		var count, version int
 		err = m.db.QueryRow(`SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version)
 		m.Close()
-		if err != nil || count != 3 || version != 3 {
-			t.Fatal("expected workspace schema version 3", count, version, err)
+		if err != nil || count != len(workspaceMigrationSteps) || version != count {
+			t.Fatal("workspace migration count and version", count, version, err)
 		}
 	}
 }

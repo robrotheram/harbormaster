@@ -54,16 +54,21 @@ func TestBrowseGitProviders(t *testing.T) {
 			if err != nil || string(data) != content {
 				t.Fatalf("file: %d bytes, %v", len(data), err)
 			}
-			if _, err = c.BrowseFile(t.Context(), "team/repo", "feature/name", "", commit, "link", 1); err == nil || err.Error() != "GIT_PATH_NOT_FOUND" {
+			if _, err = c.BrowseFile(t.Context(), "team/repo", "feature/name", "", commit, "link", 1); !hasCode(err, "GIT_PATH_NOT_FOUND") {
 				t.Fatalf("symlink was served: %v", err)
 			}
-			if _, err = c.BrowseFile(t.Context(), "team/repo", "feature/name", "", blob, "README.md", 1); err == nil || err.Error() != "GIT_BRANCH_CHANGED" {
+			if _, err = c.BrowseFile(t.Context(), "team/repo", "feature/name", "", blob, "README.md", 1); !hasCode(err, "GIT_BRANCH_CHANGED") {
 				t.Fatalf("different commit was served: %v", err)
 			}
 			size.Store(shared.FileReviewLimit + 1)
-			if _, err := c.BrowseFile(t.Context(), "team/repo", "feature/name", "", commit, "README.md", 1); err == nil || err.Error() != "GIT_FILE_TOO_LARGE" {
+			if _, err := c.BrowseFile(t.Context(), "team/repo", "feature/name", "", commit, "README.md", 1); !hasCode(err, "GIT_FILE_TOO_LARGE") {
 				t.Fatalf("oversized blob: %v", err)
 			}
 		})
 	}
+}
+
+func hasCode(err error, want string) bool {
+	detail, ok := shared.ErrorDetails(err)
+	return ok && detail.Code == want
 }
