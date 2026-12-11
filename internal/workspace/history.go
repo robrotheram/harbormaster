@@ -25,6 +25,11 @@ var historyPatterns = []*regexp.Regexp{
 
 func (m *Manager) redactHistorySecrets(text string) (string, bool) {
 	original := text
+	for _, grant := range m.cfg.Grants.Values() {
+		if grant != "" {
+			text = strings.ReplaceAll(text, grant, "[REDACTED]")
+		}
+	}
 	if m.cfg.Token != "" {
 		text = strings.ReplaceAll(text, m.cfg.Token, "[REDACTED]")
 	}

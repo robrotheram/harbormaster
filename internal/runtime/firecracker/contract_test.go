@@ -36,7 +36,7 @@ func TestFirecrackerFailedTerminationKeepsCapacityAndRevokesAuthority(t *testing
 	if !observed.Running || observed.Ready || observed.Activity.Known || !v.stopping || v.Policy.Mode != "blocked" {
 		t.Fatalf("unconfirmed VM treated as stopped or ready: %+v", observed)
 	}
-	body := `{"token":"` + f.grant(v) + `","audience":"inference"}`
+	body := `{"token":"` + protocol.Grant(f.secret, v.ID, v.Generation, "inference") + `","audience":"inference"}`
 	if response := fcRequest(f, "POST", "/v1/grants/verify", f.service, body); response.Code != http.StatusForbidden {
 		t.Fatal("stopping VM retained authority", response.Code)
 	}

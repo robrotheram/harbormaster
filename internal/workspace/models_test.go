@@ -25,13 +25,13 @@ func TestModelsFilterInstalledAgentsAndReportWorkerDefault(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer test-workspace-token" {
+		if r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer inference-only-token" {
 			t.Error("incorrect catalog authority")
 		}
 		shared.JSON(w, 200, shared.AgentModels{Items: []shared.AgentModel{{Provider: "codex", Model: "available-model"}, {Provider: "claude", Model: "not-installed"}, {Provider: "codex", Model: "bad model"}}})
 	}))
 	defer gateway.Close()
-	m := newTestManager(t, Config{ID: "ws_test", HomeID: "home_test", Token: "test-workspace-token", DataDir: t.TempDir(), InferenceURL: gateway.URL, DefaultProvider: "codex", CodexModel: "available-model"})
+	m := newTestManager(t, Config{ID: "ws_test", HomeID: "home_test", Token: "test-workspace-token", Grants: shared.WorkerGrants{Inference: "inference-only-token"}, DataDir: t.TempDir(), InferenceURL: gateway.URL, DefaultProvider: "codex", CodexModel: "available-model"})
 	w := invoke(t, m.Handler(), "GET", "/v1/models", "")
 	var result shared.AgentModels
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {

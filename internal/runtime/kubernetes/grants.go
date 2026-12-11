@@ -34,11 +34,11 @@ func (k *Kubernetes) resumeSandbox(ctx context.Context, sandbox kubeResource, up
 	}
 	generation := grantGeneration(secret.kubeResource)
 	if generation == "" || generation == grantGeneration(sandbox) ||
-		subtle.ConstantTimeCompare(secret.Data["token"], []byte(k.token(id, generation))) != 1 {
+		subtle.ConstantTimeCompare(secret.Data["token"], []byte(protocol.WorkerCredentials(k.cfg.GrantSecret, id, generation))) != 1 {
 		generation = shared.NewID("gen_")
 		patch := map[string]any{
 			"metadata": map[string]any{"resourceVersion": secret.Metadata.ResourceVersion, "labels": map[string]string{"workbench.grant-generation": generation}},
-			"data":     map[string][]byte{"token": []byte(k.token(id, generation))},
+			"data":     map[string][]byte{"token": []byte(protocol.WorkerCredentials(k.cfg.GrantSecret, id, generation))},
 		}
 		if err := k.call(ctx, http.MethodPatch, secretPath, patch, nil); err != nil {
 			return err

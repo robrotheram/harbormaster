@@ -100,7 +100,7 @@ func TestRunReportsMissingAgentSelection(t *testing.T) {
 func TestDurableAcceptanceToolsAndRestart(t *testing.T) {
 	var calls atomic.Int32
 	inference := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer test-workspace-token" {
+		if r.Header.Get("Authorization") != "Bearer inference-only-token" {
 			t.Error("grant missing")
 		}
 		var request struct {
@@ -115,7 +115,7 @@ func TestDurableAcceptanceToolsAndRestart(t *testing.T) {
 		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"finished"}}]}`)
 	}))
 	defer inference.Close()
-	cfg := Config{ID: "ws_test", HomeID: "home_test", Token: "test-workspace-token", DataDir: t.TempDir(), InferenceURL: inference.URL, Model: "fixture"}
+	cfg := Config{ID: "ws_test", HomeID: "home_test", Token: "test-workspace-token", Grants: shared.WorkerGrants{Inference: "inference-only-token"}, DataDir: t.TempDir(), InferenceURL: inference.URL, Model: "fixture"}
 	m, e := New(cfg)
 	if e != nil {
 		t.Fatal(e)

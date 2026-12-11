@@ -131,7 +131,7 @@ func (k *Kubernetes) verify(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 403, "GRANT_REJECTED")
 		return
 	}
-	item, err := k.findGrantWorkspace(r.Context(), request.Token)
+	item, err := k.findGrantWorkspace(r.Context(), request.Token, request.Audience)
 	if err != nil {
 		if isNotFound(err) {
 			shared.Error(w, 403, "GRANT_REJECTED")

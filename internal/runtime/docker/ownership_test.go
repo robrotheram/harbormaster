@@ -18,7 +18,7 @@ func TestDockerProjectHomeBindingAndGrantIdentity(t *testing.T) {
 	if labels["workbench.project"] != "proj_alpha" || labels["workbench.home"] != "home_alpha" {
 		t.Fatal("ownership labels missing")
 	}
-	grant := c.token("ws_test", labels["workbench.generation"].(string))
+	grant := protocol.Grant(c.cfg.GrantSecret, "ws_test", labels["workbench.generation"].(string), "inference")
 	response := controllerRequest(c, "POST", "/v1/grants/verify", c.cfg.GatewayServiceToken, `{"token":"`+grant+`","audience":"inference"}`)
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"project_id":"proj_alpha"`) {
 		t.Fatal("grant identity lost project binding")

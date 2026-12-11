@@ -38,7 +38,7 @@ func TestMCPToWorkspaceThroughInferenceGateway(t *testing.T) {
 	verify := func(ctx context.Context, token, audience string) (gateway.Identity, error) {
 		rt.mu.Lock()
 		defer rt.mu.Unlock()
-		if token != "workspace-token" || audience != "inference" {
+		if token != "test-inference-grant" || audience != "inference" {
 			return gateway.Identity{}, fmt.Errorf("denied")
 		}
 		for id := range rt.managers {

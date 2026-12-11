@@ -28,7 +28,7 @@ async def check():
 
     class Adapter:
         def __init__(self, config):
-            assert config.token == 'workspace-test-grant'
+            assert config.token == 'matrix-test-grant'
             assert config.extra['homeserver'] == 'http://127.0.0.1:18084'
             assert config.extra['e2ee_mode'] == 'required'
             self.disconnected = False
@@ -69,6 +69,7 @@ async def check():
             'HERMES_HOME': directory,
             'HERMES_MODEL': 'approved-model',
             'INFERENCE_URL': 'http://127.0.0.1:18081',
+            'WORKBENCH_MATRIX_GRANT':'matrix-test-grant',
             'WORKBENCH_INFERENCE_GRANT': 'workspace-test-grant',
             'HERMES_MATRIX_CONFIG': json.dumps({'homeserver': 'https://matrix.example.org', 'bot_user_id': '@bot:example.org', 'room_ids': ['!project:example.org'], 'sender_ids': ['@alice:example.org']}),
         }

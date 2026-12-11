@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
@@ -145,7 +146,7 @@ func TestWorkspaceNamespacesArePrivateRetainedAndRediscovered(t *testing.T) {
 		t.Fatalf("warm workspace lookup searched unrelated namespaces: %v", requests)
 	}
 	verify := func() *httptest.ResponseRecorder {
-		b, _ := json.Marshal(map[string]string{"token": k.token("ws_private", "gen_private"), "audience": "inference"})
+		b, _ := json.Marshal(map[string]string{"token": protocol.Grant(k.cfg.GrantSecret, "ws_private", "gen_private", "inference"), "audience": "inference"})
 		r := httptest.NewRequest("POST", "/v1/grants/verify", strings.NewReader(string(b)))
 		w := httptest.NewRecorder()
 		restarted.verify(w, r)

@@ -26,7 +26,7 @@ func (m *Manager) agentModels(ctx context.Context) (shared.AgentModels, error) {
 	if err != nil {
 		return out, err
 	}
-	req.Header.Set("Authorization", "Bearer "+m.cfg.Token)
+	req.Header.Set("Authorization", "Bearer "+m.cfg.Grants.Inference)
 	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if m.cfg.HTTP != nil {
 		client = m.cfg.HTTP

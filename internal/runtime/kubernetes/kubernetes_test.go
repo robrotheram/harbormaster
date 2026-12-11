@@ -282,10 +282,10 @@ func TestKubernetesFixedSandboxOwnershipPersistenceAndObservedReadiness(t *testi
 	if rotated == "" || rotated != staged || rotated == originalGrant || labels["workbench.generation"] != originalGrant {
 		t.Fatal("resume did not rotate grant independently of the disk fence")
 	}
-	if _, err := k.findGrantWorkspace(ctx, k.token("ws_test", originalGrant)); !isNotFound(err) {
+	if _, err := k.findGrantWorkspace(ctx, protocol.Grant(k.cfg.GrantSecret, "ws_test", originalGrant, "inference"), "inference"); !isNotFound(err) {
 		t.Fatal("previous grant remained valid", err)
 	}
-	if _, err := k.findGrantWorkspace(ctx, k.token("ws_test", rotated)); err != nil {
+	if _, err := k.findGrantWorkspace(ctx, protocol.Grant(k.cfg.GrantSecret, "ws_test", rotated, "inference"), "inference"); err != nil {
 		t.Fatal("rotated grant rejected", err)
 	}
 	if _, err := k.StartConfigured(ctx, "ws_test", spec); err != nil || labels["workbench.grant-generation"] != rotated {

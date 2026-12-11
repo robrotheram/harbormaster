@@ -170,12 +170,12 @@ func TestFirecrackerStoppedWorkspaceGrantRevoked(t *testing.T) {
 	f := testFC()
 	v := &fcVM{ID: "test", Generation: "one", running: false}
 	f.vms[v.ID] = v
-	w := fcRequest(f, "POST", "/v1/grants/verify", f.service, `{"token":"`+f.grant(v)+`","audience":"inference"}`)
+	w := fcRequest(f, "POST", "/v1/grants/verify", f.service, `{"token":"`+protocol.Grant(f.secret, v.ID, v.Generation, "inference")+`","audience":"inference"}`)
 	if w.Code != http.StatusForbidden {
 		t.Fatal(w.Code)
 	}
 	v2 := &fcVM{ID: v.ID, Generation: "two"}
-	if f.grant(v) == f.grant(v2) {
+	if protocol.Grant(f.secret, v.ID, v.Generation, "inference") == protocol.Grant(f.secret, v2.ID, v2.Generation, "inference") {
 		t.Fatal("grant survived generation change")
 	}
 }

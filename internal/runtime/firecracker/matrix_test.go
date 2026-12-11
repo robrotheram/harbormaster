@@ -71,7 +71,7 @@ func TestMatrixRouteCannotBeUsedBeforeExplicitActivation(t *testing.T) {
 	f := testFC()
 	v := &fcVM{ID: "one", Generation: "generation-one", running: true, Spec: protocol.WorkspaceSpec{ProjectID: "project", HermesMatrix: func() *shared.HermesMatrix { c := matrixTestConfig(); return &c }()}}
 	r := httptest.NewRequest("GET", "http://matrix/_matrix/client/v3/sync", nil)
-	r.Header.Set("Authorization", "Bearer "+f.grant(v))
+	r.Header.Set("Authorization", "Bearer "+protocol.Grant(f.secret, v.ID, v.Generation, "matrix"))
 	w := httptest.NewRecorder()
 	f.matrixProxy(v).ServeHTTP(w, r)
 	if w.Code != 403 {
