@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# A new ref, manual run, or unavailable comparison must build.
-if [[ -z ${1:-} ]] || ! git cat-file -e "$1^{commit}" 2>/dev/null ||
-    ! git cat-file -e "$2^{commit}" 2>/dev/null; then
-  echo 'images=true'
-  exit
+base=${1:-}
+head=${2:?head commit required}
+comparable=false
+if [[ -n $base ]] && git cat-file -e "$base^{commit}" 2>/dev/null && git cat-file -e "$head^{commit}" 2>/dev/null; then
+  comparable=true
 fi
 
-if git diff --quiet "$1" "$2" -- \
-    .dockerignore Dockerfile go.mod go.sum cmd/ internal/ workspace/ dashboard/ \
-    .github/workflows/check.yml .github/scripts/ \
-    ':(exclude,glob)**/*.md'; then
-  echo 'images=false'
-else
-  echo 'images=true'
-fi
+changed() {
+  local output=$1
+  shift
+  if "$comparable" && git diff --quiet "$base" "$head" -- "$@"; then
+    echo "$output=false"
+  else
+    echo "$output=true"
+  fi
+}
+
+common=(Makefile .github/workflows/ .github/scripts/)
+changed images .dockerignore Dockerfile go.mod go.sum cmd/ internal/ workspace/ dashboard/ .github/workflows/check.yml .github/scripts/ ':(exclude,glob)**/*.md'
+changed go "${common[@]}" go.mod go.sum cmd/ internal/ deploy/ workspace/ dashboard/public/
+changed dashboard "${common[@]}" dashboard/ internal/dashboard/
+changed hermes "${common[@]}" workspace/
+changed deploy "${common[@]}" deploy/ compose.yaml compose.override.yaml Dockerfile workspace/Dockerfile
