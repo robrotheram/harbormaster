@@ -304,7 +304,7 @@ func TestInlineWorkQuotaIsObservableAndRetryable(t *testing.T) {
 		t.Fatal(got.Code, got.Body.String())
 	}
 
-	if _, err := s.Store.DB.Exec(`DELETE FROM workspaces WHERE id='ws_quota_0'`); err != nil {
+	if err := s.Store.DeleteStopped(t.Context(), []shared.Workspace{{ID: "ws_quota_0", State: "STOPPED"}}, ""); err != nil {
 		t.Fatal(err)
 	}
 	got = request(t, s, "POST", "/v1/work-items", body)

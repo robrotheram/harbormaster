@@ -24,32 +24,33 @@ import (
 )
 
 type Config struct {
-	ProjectFiles                projectfiles.Blobs
-	RequireScopedCredentials    bool
-	Version                     string
-	DashboardReadToken          string
-	DashboardLocalOperatorToken string
-	HumanSigningKey             string
-	ProjectSigningKey           string
-	ProjectCreatorEmails        map[string]bool
-	PlatformAdminEmails         map[string]bool
-	MaxProjectsPerUser          int
-	CredentialKeys              CredentialKeys
-	SubscriptionGatewayToken    string
-	RequireAgentSelection       bool
-	DefaultWorkProvider         string
-	VerifySubscriptionGrant     func(context.Context, string, string, string) bool
-	ProvisionProjectNamespaces  bool
-	SharedWorkspaceID           string
-	Token                       string
-	ProjectTokens               map[string]string
-	IdleTimeout                 time.Duration
-	MaxRunning                  int
-	MaxRunningPerUser           int
-	CPUQuota                    float64
-	MemoryQuota                 int64
-	WorkspaceMemory             int64
-	HealthEndpoints             map[string]string
+	ProjectFiles                                                              projectfiles.Blobs
+	RequireScopedCredentials                                                  bool
+	Version                                                                   string
+	DashboardReadToken                                                        string
+	DashboardLocalOperatorToken                                               string
+	HumanSigningKey                                                           string
+	ProjectSigningKey                                                         string
+	ProjectCreatorEmails                                                      map[string]bool
+	PlatformAdminEmails                                                       map[string]bool
+	MaxProjectsPerUser                                                        int
+	CredentialKeys                                                            CredentialKeys
+	SubscriptionGatewayToken                                                  string
+	RequireAgentSelection                                                     bool
+	DefaultWorkProvider                                                       string
+	VerifySubscriptionGrant                                                   func(context.Context, string, string, string) bool
+	ProvisionProjectNamespaces                                                bool
+	SharedWorkspaceID                                                         string
+	Token                                                                     string
+	ProjectTokens                                                             map[string]string
+	IdleTimeout                                                               time.Duration
+	MaxCreated, MaxCreatedPerProject, MaxCreatedPerUser, MaxRunningPerProject int
+	MaxRunning                                                                int
+	MaxRunningPerUser                                                         int
+	CPUQuota                                                                  float64
+	MemoryQuota                                                               int64
+	WorkspaceMemory                                                           int64
+	HealthEndpoints                                                           map[string]string
 }
 type Server struct {
 	designEvents    designSubscribers
@@ -83,6 +84,9 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	if !c.RequireScopedCredentials && c.ProjectSigningKey == "" {
 		c.ProjectSigningKey = c.Token
 	}
+	if c.MaxCreated == 0 {
+		c.MaxCreated = 100
+	}
 	if c.MaxRunning == 0 {
 		c.MaxRunning = 4
 	}
@@ -106,8 +110,12 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	return server
 }
 func reserved(w shared.Workspace) bool { return workspacesvc.Reserved(w) }
+func (s *Server) workspaceLimits() shared.WorkspaceLimits {
+	c := s.cfg
+	return shared.WorkspaceLimits{Created: c.MaxCreated, CreatedPerProject: c.MaxCreatedPerProject, CreatedPerUser: c.MaxCreatedPerUser, Running: c.MaxRunning, RunningPerProject: c.MaxRunningPerProject, RunningPerUser: c.MaxRunningPerUser, CPU: c.CPUQuota, Memory: c.MemoryQuota}
+}
 func (s *Server) lifecycle() *workspacesvc.Service {
-	return &workspacesvc.Service{Store: s.Store, Runtime: s.Runtime, Config: workspacesvc.Config{IdleTimeout: s.cfg.IdleTimeout, MaxRunning: s.cfg.MaxRunning, MaxRunningPerUser: s.cfg.MaxRunningPerUser, CPUQuota: s.cfg.CPUQuota, MemoryQuota: s.cfg.MemoryQuota, SharedWorkspaceID: s.cfg.SharedWorkspaceID}, Now: s.now, HermesAvailable: s.hermesAvailable, Coordinator: &s.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
+	return &workspacesvc.Service{Store: s.Store, Runtime: s.Runtime, Config: workspacesvc.Config{IdleTimeout: s.cfg.IdleTimeout, Limits: s.workspaceLimits(), SharedWorkspaceID: s.cfg.SharedWorkspaceID}, Now: s.now, HermesAvailable: s.hermesAvailable, Coordinator: &s.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
 		s.syncHistory(ctx, ws, 16, 4*time.Second)
 	}}
 }
@@ -794,13 +802,7 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	}
 	old, e := s.Store.ByProjectKey(ctx, req.Project, req.Key)
 	if e == nil {
-		if old.ProjectID != req.Project {
-			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
-		}
-		if old.Name != req.Name || old.ParentID != req.ParentID || old.Branch != req.Branch || old.AgentKind != req.AgentKind || old.TemplateID != req.TemplateID || old.ConnectionProfileID != req.ConnectionProfileID {
-			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}
-		}
-		return old, false, nil
+		return existingWorkspace(req, old)
 	}
 	if e != sql.ErrNoRows {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
@@ -822,13 +824,6 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "WORKSPACE_BUSY"}
 		}
 	}
-	all, e := s.Store.Workspaces(ctx)
-	if e != nil {
-		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
-	}
-	if len(all) >= 100 {
-		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusTooManyRequests, Code: "QUOTA_EXCEEDED"}
-	}
 	now := s.now()
 	ws := shared.Workspace{ID: shared.NewID("ws_"), ProjectID: req.Project, HomeID: shared.NewID("home_"), AgentKind: req.AgentKind, TemplateID: req.TemplateID, State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "docker", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: 512 << 20}
 	ws.MemoryLimitBytes = s.cfg.WorkspaceMemory
@@ -837,8 +832,21 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_CONNECTION_PROFILE"}
 	}
 	ws.Name, ws.ParentID, ws.Branch = req.Name, req.ParentID, req.Branch
-	if s.Store.Create(ctx, ws, req.Key) != nil {
-		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
+	if err := s.Store.CreateLimited(ctx, ws, req.Key, s.workspaceLimits()); err != nil {
+		if old, readErr := s.Store.ByProjectKey(ctx, req.Project, req.Key); readErr == nil {
+			return existingWorkspace(req, old)
+		}
+		return shared.Workspace{}, false, err
 	}
 	return ws, true, nil
+}
+
+func existingWorkspace(req workspaceCreate, old shared.Workspace) (shared.Workspace, bool, error) {
+	if old.ProjectID != req.Project {
+		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
+	}
+	if old.Name != req.Name || old.ParentID != req.ParentID || old.Branch != req.Branch || old.AgentKind != req.AgentKind || old.TemplateID != req.TemplateID || old.ConnectionProfileID != req.ConnectionProfileID {
+		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}
+	}
+	return old, false, nil
 }

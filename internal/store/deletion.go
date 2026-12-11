@@ -14,9 +14,29 @@ func (s *Store) DeleteStopped(ctx context.Context, workspaces []shared.Workspace
 		return err
 	}
 	defer tx.Rollback()
+	if err = lockAdmission(ctx, tx); err != nil {
+		return err
+	}
 	for _, ws := range workspaces {
 		if ws.State != "STOPPED" {
 			return shared.CodedError{Status: http.StatusConflict, Code: "STOP_WORKSPACE_FIRST"}
+		}
+		result, err := tx.ExecContext(ctx, "DELETE FROM workspace_admission WHERE workspace_id=$1 AND reserved=0", ws.ID)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			var live int
+			if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM workspace_admission WHERE workspace_id=$1", ws.ID).Scan(&live); err != nil {
+				return err
+			}
+			if live > 0 {
+				return shared.CodedError{Status: 409, Code: "STOP_WORKSPACE_FIRST"}
+			}
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO deleted_resources(kind,id) VALUES('workspace',$1) ON CONFLICT(kind,id) DO NOTHING`, ws.ID); err != nil {
 			return err

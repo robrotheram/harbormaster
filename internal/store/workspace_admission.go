@@ -1,6 +1,7 @@
 package store
 
 import (
+	"agent-workbench/internal/shared"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -60,4 +61,100 @@ func migrateWorkspaceAdmission(ctx context.Context, tx *sql.Tx) error {
 			return nil
 		}
 	}
+}
+
+// All admission transactions acquire this row first. PostgreSQL serializes
+// updates of the row; SQLite acquires its write reservation before any reads.
+func lockAdmission(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "UPDATE workspace_admission_lock SET id=1 WHERE id=1")
+	return err
+}
+
+func checkAdmission(ctx context.Context, tx *sql.Tx, w shared.Workspace, limits shared.WorkspaceLimits, creation bool) error {
+	type scope struct {
+		name, predicate  string
+		arg              []any
+		created, running int
+	}
+	scopes := []scope{{"global", "1=1", nil, limits.Created, limits.Running}, {"project", "project_id=$1", []any{w.ProjectID}, limits.CreatedPerProject, limits.RunningPerProject}}
+	if w.QuotaUserID != "" {
+		scopes = append(scopes, scope{"user", "owner_id=$1", []any{w.QuotaUserID}, limits.CreatedPerUser, limits.RunningPerUser})
+	}
+	fail := func(name string, limit float64) error {
+		return shared.WorkspaceLimitError{CodedError: shared.ErrQuotaExceeded, Scope: name, Limit: limit}
+	}
+	for _, s := range scopes {
+		var created, running int
+		var cpu float64
+		var memory int64
+		err := tx.QueryRowContext(ctx, "SELECT count(*),count(CASE WHEN reserved>0 THEN 1 END),COALESCE(sum(CASE WHEN reserved>0 THEN cpu ELSE 0 END),0),COALESCE(sum(CASE WHEN reserved>0 THEN memory_bytes ELSE 0 END),0) FROM workspace_admission WHERE "+s.predicate, s.arg...).Scan(&created, &running, &cpu, &memory)
+		if err != nil {
+			return err
+		}
+		if creation && s.created > 0 && created >= s.created {
+			return fail(s.name+"_created", float64(s.created))
+		}
+		if w.State == "STOPPED" {
+			continue
+		}
+		if s.running > 0 && running >= s.running {
+			return fail(s.name+"_running", float64(s.running))
+		}
+		if s.name == "global" {
+			if limits.CPU > 0 && cpu+w.CPULimit > limits.CPU {
+				return fail("global_cpu", limits.CPU)
+			}
+			if limits.Memory > 0 && memory+w.MemoryLimitBytes > limits.Memory {
+				return fail("global_memory", float64(limits.Memory))
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) ReserveWorkspace(ctx context.Context, w *shared.Workspace, limits shared.WorkspaceLimits) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = lockAdmission(ctx, tx); err != nil {
+		return err
+	}
+	var reserved int
+	var operation string
+	if err = tx.QueryRowContext(ctx, "SELECT owner_id,reserved,operation_id FROM workspace_admission WHERE workspace_id=$1", w.ID).Scan(&w.QuotaUserID, &reserved, &operation); err != nil {
+		return err
+	}
+	if reserved == 0 {
+		if err = checkAdmission(ctx, tx, *w, limits, false); err != nil {
+			return err
+		}
+		operation = shared.NewID("start_")
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE workspace_admission SET reserved=2,operation_id=$2 WHERE workspace_id=$1", w.ID, operation); err != nil {
+		return err
+	}
+	w.QuotaOperation = operation
+	if err = writeWorkspace(ctx, tx, *w); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) CheckWorkspaceCapacity(ctx context.Context, w shared.Workspace, limits shared.WorkspaceLimits) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var reserved int
+	if err = tx.QueryRowContext(ctx, "SELECT owner_id,reserved FROM workspace_admission WHERE workspace_id=$1", w.ID).Scan(&w.QuotaUserID, &reserved); err != nil {
+		return err
+	}
+	if reserved != 0 {
+		return nil
+	}
+	w.State = "STARTING"
+	return checkAdmission(ctx, tx, w, limits, false)
 }

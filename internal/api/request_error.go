@@ -17,7 +17,7 @@ func writeRequestError(w http.ResponseWriter, err error) {
 func writeRequestErrorBody(w http.ResponseWriter, err error) {
 	response := shared.ResolveHTTPError(err, storageUnavailable)
 	w.WriteHeader(response.Status)
-	_ = json.NewEncoder(w).Encode(shared.NewAPIError(response.Status, response.Code))
+	_ = json.NewEncoder(w).Encode(shared.HTTPErrorBody(err, response))
 }
 
 func createStatus(created bool) int {

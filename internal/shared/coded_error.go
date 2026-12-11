@@ -42,7 +42,17 @@ func ResolveHTTPError(err error, fallback CodedError) CodedError {
 
 func WriteHTTPError(w http.ResponseWriter, err error, fallback CodedError) {
 	coded := ResolveHTTPError(err, fallback)
-	Error(w, coded.Status, coded.Code)
+	JSON(w, coded.Status, HTTPErrorBody(err, coded))
 }
 
 var ErrQuotaExceeded = CodedError{Status: http.StatusTooManyRequests, Code: "QUOTA_EXCEEDED"}
+
+func HTTPErrorBody(err error, coded CodedError) APIError {
+	body := NewAPIError(coded.Status, coded.Code)
+	var exceeded WorkspaceLimitError
+	if errors.As(err, &exceeded) {
+		body.Scope = exceeded.Scope
+		body.Limit = exceeded.Limit
+	}
+	return body
+}

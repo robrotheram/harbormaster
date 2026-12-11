@@ -21,6 +21,12 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 	driver := "sqlite"
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		driver = "pgx"
+	} else if !strings.Contains(dsn, "busy_timeout") {
+		sep := "?"
+		if strings.Contains(dsn, "?") {
+			sep = "&"
+		}
+		dsn += sep + "_pragma=busy_timeout(5000)"
 	}
 	db, e := sql.Open(driver, dsn)
 	if e != nil {
@@ -43,7 +49,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 	return s, nil
 }
 func (s *Store) Create(ctx context.Context, w shared.Workspace, key string) error {
-	return s.createWorkspace(ctx, w, key)
+	return s.CreateLimited(ctx, w, key, shared.WorkspaceLimits{})
 }
 func (s *Store) ByKey(ctx context.Context, key string) (shared.Workspace, error) {
 	return s.workspaceMetadata(ctx, `SELECT metadata FROM workspaces WHERE create_key=$1 AND id NOT IN (SELECT id FROM deleted_resources WHERE kind='workspace')`, key)
@@ -76,10 +82,12 @@ func (s *Store) workspaceMetadata(ctx context.Context, query string, args ...any
 
 type workspaceRecord struct {
 	shared.Workspace
+	Operation string `json:"quota_operation,omitempty"`
 	QuotaUser string `json:"quota_user_id,omitempty"`
 }
 
 func (r workspaceRecord) workspace() shared.Workspace {
+	r.Workspace.QuotaOperation = r.Operation
 	r.Workspace.QuotaUserID = r.QuotaUser
 	return r.Workspace
 }

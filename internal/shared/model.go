@@ -30,6 +30,7 @@ type Workspace struct {
 	ProjectWorktrees          bool                `json:"project_worktrees,omitempty"`
 	AutoUpdateImage           bool                `json:"auto_update_image,omitempty"`
 	WorkerImage               *WorkerImageVersion `json:"worker_image,omitempty"`
+	QuotaOperation            string              `json:"-"`
 	QuotaUserID               string              `json:"-"`
 	Shared                    bool                `json:"shared,omitempty"`
 	RetainedPreview           *RetainedPreview    `json:"retained_preview,omitempty"`
