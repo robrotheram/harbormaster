@@ -94,13 +94,11 @@ ownership and RWOP storage. Verify retained file hashes and single-writer
 reattachment before resuming execution. Record restore duration and data loss
 against explicitly chosen RTO/RPO targets.
 
-## External acceptance gates
+## Verify the cluster
 
 Use the platform's operational tooling against a disposable Kata workspace to
 verify blocked direct Internet and cross-project/API access, approved gateway
-reachability, and the controller's inability to create Pods. The repository's
-Kustomize checks validate configuration; they do not replace live acceptance.
-Before production record:
+reachability, and the controller's inability to create Pods. Record the following results before admitting users to the cluster.
 
 1. Host-side Kata VM/process evidence per workspace; reject runc fallback and
    scheduling on ineligible nodes. Verify no guest ServiceAccount token exists.

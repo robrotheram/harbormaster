@@ -3,7 +3,7 @@ title = "Security boundaries and verification"
 aliases = ["/docs/security/"]
 +++
 
-The default Docker Compose deployment is for local development and synthetic data. Review the [backend support table](_index.md#backend-support) before choosing a runtime.
+The default Docker Compose deployment is for local development and synthetic data. Review the [support status](../operations/_index.md#support-status) before choosing a runtime.
 
 The optional [Firecracker backend](../firecracker.md) replaces workspace containers
 with jailed microVMs that have no network interface. Install it on a dedicated KVM host and run the host acceptance checks before use.

@@ -132,7 +132,7 @@ retryable failure, rejects foreign project scope, and tests generation revocatio
 and expired application credentials. It does not claim Firecracker boot or a live
 provider/account test.
 
-### Digest fixture (one Harbormaster owner)
+### Schedule a digest
 
 Stage `digest-task.md` and `digest-source.json` from
 `workspace/hermes/examples/` into the owning Hermes guest's `files/jobs/`.
@@ -148,8 +148,4 @@ native adapter. Retrying an accepted task returns the same receipt; each newly
 scheduled task has a distinct occurrence. No Hermes cron is installed. The notes
 binding must already be enabled via POST /v1/projects/{id}/coordination.
 
-Remaining acceptance: actually register and execute this schedule on a booted,
-staged Firecracker host with a configured native Codex subscription; verify its
-run receipt, guest note and retry receipt. Recurring occurrences use the same task-ID propagation (the supplied fixture
-remains a single scheduled run). No external research collection, account access, Matrix live
-session, or Obsidian live vault/sync acceptance is claimed by these local tests.
+After the first scheduled run, check the run receipt and the note in the guest. Retry the same task and compare the receipt. A new scheduled occurrence has its own task ID.

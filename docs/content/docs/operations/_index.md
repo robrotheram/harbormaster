@@ -3,7 +3,17 @@ title = "Operate and release Harbormaster"
 linkTitle = "Operations"
 +++
 
-## Supported deployment
+## Support status
+
+| Deployment or feature | Supported use | Operator requirements |
+| --- | --- | --- |
+| Kubernetes Agent Sandbox with Kata | Single team or trusted pilot | Verify Kata, CNI policy, separate project namespaces, and retained storage on your cluster. Complete the [deployment checks](../k3s.md#verify-the-cluster). |
+| Docker Compose | Local development | Bind published ports to loopback. Use synthetic workloads. |
+| Firecracker | Experimental | Use a dedicated KVM host and pinned artifacts. Validate the jail and host channels before running work. |
+| Hermes and Matrix | Experimental | Approve the Hermes image on each runtime. Matrix requires the Firecracker room and token broker. |
+| Multi-tenant hosting | Unsupported | The control plane keeps locks and quota reservations in process. Tenant capacity controls and recovery require further work. |
+
+## Deployment limits
 
 Run one control-plane replica. Its lifecycle locks and quota reservations are
 process-local; increasing replicas is not a supported availability strategy.
@@ -12,7 +22,7 @@ files, and agent homes. PostgreSQL backups cover metadata and encrypted credenti
 Back up workspace volumes separately to preserve user work.
 
 The default Compose deployment is a local development installation. Keep its
-published ports bound to loopback. The local dashboard requires the operator password. Hosted deployments combine approved sign-in with project membership for project routes. See [deployment setup](../deployment.md) and the [backend acceptance requirements](../architecture/_index.md#backend-support) before serving a shared installation.
+published ports bound to loopback. The local dashboard requires the operator password. Hosted deployments combine approved sign-in with project membership for project routes. See [deployment setup](../deployment.md) before serving a shared installation.
 
 ## Release gates
 
@@ -26,7 +36,7 @@ Before a release:
 
 1. Run `make check`, `make browser-check` and `docker compose config --quiet`.
    Run `make postgres-check` with `TEST_DATABASE_URL` pointing to disposable
-   PostgreSQL 17. See [CONTRIBUTING](../development/contributing.md).
+   PostgreSQL 18. See [CONTRIBUTING](../development/contributing.md).
 2. Run `make go-vuln-check` from the repository root and `npm audit` from `dashboard/`. Review findings in build dependencies and shipped code.
 3. Require a green GitHub Actions run on the exact commit being released. Review
    `git status --short` and `git diff --check`; ensure all required new source

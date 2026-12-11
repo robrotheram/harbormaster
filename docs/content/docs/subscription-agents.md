@@ -67,8 +67,7 @@ you must unload it first. This is not per-user isolation of work on a shared wor
 Hosted ownership comes from the verified OAuth2 Proxy or WorkOS session, never a
 browser-supplied user ID. Local loopback mode uses one local-operator identity.
 User-subscription endpoints are unavailable to project/MCP credentials.
-Migration 14 preserves existing saved Codex credentials as a named default account,
-with their existing worker bindings and encryption context intact.
+After an upgrade, previously saved Codex credentials appear as the default account and keep their worker bindings.
 
 Add a `subscriptions.providers` policy to the inference gateway config. Set the
 runtime controller's `CODEX_MODEL` and `CLAUDE_MODEL` to the approved model names
