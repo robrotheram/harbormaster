@@ -24,7 +24,7 @@ func TestLocalDashboardBearerCannotIssueProjectCredentials(t *testing.T) {
 func TestWorkerQuotaIsPerAuthenticatedUserAndPrivate(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
-	s.cfg.MaxRunningPerUser = 1
+	s.cfg.Limits.RunningPerUser = 1
 	project := func(email, key string) shared.Project {
 		r := humanRequest(t, s, email, "POST", "/v1/projects", `{"name":"Quota project","idempotency_key":"`+key+`"}`)
 		var p shared.Project
@@ -35,9 +35,17 @@ func TestWorkerQuotaIsPerAuthenticatedUserAndPrivate(t *testing.T) {
 	}
 	alice, bob := "alice@example.com", "bob@example.com"
 	a, b := project(alice, "quota-alice"), project(bob, "quota-bob")
-	a1 := domainWorkspace(t, s, "control-token", a.ID, "quota-one")
-	a2 := domainWorkspace(t, s, "control-token", a.ID, "quota-two")
-	b1 := domainWorkspace(t, s, "control-token", b.ID, "quota-three")
+	create := func(email, project, key string) shared.Workspace {
+		r := humanRequest(t, s, email, "POST", "/v1/workspaces", `{"project_id":"`+project+`","idempotency_key":"`+key+`","agent_kind":"t3"}`)
+		var ws shared.Workspace
+		if r.Code != http.StatusCreated || json.Unmarshal(r.Body.Bytes(), &ws) != nil {
+			t.Fatalf("create worker: %d %s", r.Code, r.Body)
+		}
+		return ws
+	}
+	a1 := create(alice, a.ID, "quota-one")
+	a2 := create(alice, a.ID, "quota-two")
+	b1 := create(bob, b.ID, "quota-three")
 	start := func(email, id string, want int) {
 		t.Helper()
 		r := humanRequest(t, s, email, "POST", "/v1/workspaces/"+id+"/start", `{"idempotency_key":"start-quota"}`)

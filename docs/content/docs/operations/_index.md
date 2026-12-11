@@ -131,6 +131,21 @@ If the database contains credentials encrypted with the former control token, ro
 
 Configure scoped credentials before restarting a hosted dashboard. `MAX_PROJECTS_PER_USER` defaults to five. `MAX_RUNNING_WORKSPACES_PER_USER` defaults to two. The global worker limit also applies. Reissue project credentials after rotating the project signing key. [Hosted sign-in](../authkit.md) · [Firecracker Hermes signing key](hermes.md#fixed-project-mcp-channel)
 
+Workspace admission counts retained workspaces until deletion. A start reserves its CPU and memory until the controller confirms the workspace has stopped. A restart charges the original creator. Workers without a recorded creator count toward the installation and project limits.
+
+| Control-plane variable | Default | Capacity |
+| --- | ---: | --- |
+| `MAX_WORKSPACES` | 100 | Retained workspaces |
+| `MAX_RUNNING_WORKSPACES` | 4 | Running or pending workspaces (one in shared mode) |
+| `CPU_QUOTA_MILLICORES` | 4000 | Total CPU available to workers |
+| `MEMORY_QUOTA_BYTES` | 4294967296 | Total memory available to workers |
+| `MAX_WORKSPACES_PER_PROJECT` | 0 | Retained workspaces per project |
+| `MAX_RUNNING_WORKSPACES_PER_PROJECT` | 0 | Running or pending workspaces per project |
+| `MAX_WORKSPACES_PER_USER` | 0 | Retained workspaces per creator |
+
+The three new tenant limits default to zero (disabled). Measure peak retained and reserved counts by `project_id` and `owner_id` in `workspace_admission` before enabling them. A lower limit lets existing workers continue. New requests exceeding the limit return HTTP 429 with the exhausted scope and configured limit. Remove the new tenant settings to disable enforcement while retaining the admission records.
+
+
 Hosted native desktop pairing is disabled. Browser-based worker consoles and
 previews continue to use workspace connection tickets.
 

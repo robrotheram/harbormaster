@@ -93,10 +93,10 @@ func writeFailure(w http.ResponseWriter, err error) {
 	var bodyOnly workWorkspaceCreateError
 	if errors.As(err, &bodyOnly) {
 		w.WriteHeader(code.Status)
-		_ = json.NewEncoder(w).Encode(shared.NewAPIError(code.Status, code.Code))
+		_ = json.NewEncoder(w).Encode(shared.HTTPErrorBody(err, code))
 		return
 	}
-	shared.Error(w, code.Status, code.Code)
+	shared.JSON(w, code.Status, shared.HTTPErrorBody(err, code))
 }
 func handleRequest(handle func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

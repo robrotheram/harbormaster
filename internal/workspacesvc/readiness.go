@@ -97,7 +97,7 @@ func (s *Service) StartReadiness(ctx context.Context, w shared.Workspace) StartR
 			add("branch", "Branch workspace", "blocked", "BRANCH_SEED_UNAVAILABLE", "This runtime cannot create a worker from another workspace. Create an independent worker instead.")
 		}
 	}
-	if err := s.checkQuota(ctx, &w); err != nil {
+	if err := s.Store.CheckWorkspaceCapacity(ctx, w, s.Config.Limits); err != nil {
 		if errors.Is(err, shared.ErrQuotaExceeded) {
 			add("capacity", "Factory capacity", "blocked", "QUOTA_EXCEEDED", "The worker or resource quota is full. Stop an idle worker in Infrastructure, then check again.")
 		} else {

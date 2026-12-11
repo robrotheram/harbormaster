@@ -12,7 +12,7 @@ import (
 type AssistantRepository interface {
 	Repository
 	Workspace(context.Context, string) (shared.Workspace, error)
-	Create(context.Context, shared.Workspace, string) error
+	CreateLimited(context.Context, shared.Workspace, string, shared.WorkspaceLimits) error
 }
 
 // EnsureAssistant owns selection, configuration and startup of a project's
@@ -47,15 +47,12 @@ func (s *Service) EnsureAssistant(ctx context.Context, repo AssistantRepository,
 	}
 	created := false
 	if ws.ID == "" {
-		if len(all) >= 100 {
-			return ws, false, shared.ErrQuotaExceeded
-		}
 		now := s.Now()
 		ws = shared.Workspace{ID: shared.NewID("ws_"), ProjectID: project, HomeID: shared.NewID("home_"), Name: "Hermes", AgentKind: "hermes", State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "docker", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: memory, ConnectionProfileID: config.ConnectionProfileID}
 		if err = s.ResolveConnectionProfile(ctx, &ws); err != nil {
 			return ws, false, err
 		}
-		if err = repo.Create(ctx, ws, "assistant:"+key); err != nil {
+		if err = repo.CreateLimited(ctx, ws, "assistant:"+key, s.Config.Limits); err != nil {
 			return ws, false, err
 		}
 		created = true

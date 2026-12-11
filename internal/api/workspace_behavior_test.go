@@ -241,7 +241,7 @@ func TestStartingWorkspaceReservesQuotaBeforeRuntimeCall(t *testing.T) {
 	t.Parallel()
 	s, base := setup(t)
 	a, b := create(t, s, "reserved-A"), create(t, s, "reserved-B")
-	s.cfg.MaxRunning = 1
+	s.cfg.Limits.Running = 1
 	rt := &blockedStartRuntime{embeddedRuntime: base, blocked: a.ID, entered: make(chan struct{}), release: make(chan struct{})}
 	s.Runtime = rt
 	var once sync.Once

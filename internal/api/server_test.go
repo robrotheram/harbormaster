@@ -365,7 +365,7 @@ func TestIdleStopUnknownActivityAndQuota(t *testing.T) {
 	t.Parallel()
 	s, rt := setup(t)
 	s.cfg.IdleTimeout = 15 * time.Minute
-	s.cfg.MaxRunning = 1
+	s.cfg.Limits.Running = 1
 	ws := create(t, s, "idle")
 	other := create(t, s, "other")
 	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start"}`), 200)

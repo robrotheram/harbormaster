@@ -20,9 +20,11 @@ import (
 )
 
 type APIError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Retryable bool   `json:"retryable"`
+	Code      string  `json:"code"`
+	Message   string  `json:"message"`
+	Retryable bool    `json:"retryable"`
+	Scope     string  `json:"scope,omitempty"`
+	Limit     float64 `json:"limit,omitempty"`
 }
 
 func JSON(w http.ResponseWriter, status int, v any) {

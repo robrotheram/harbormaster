@@ -46,7 +46,7 @@ func TestForgeConnectionsArePlatformResources(t *testing.T) {
 func TestForgeImportPlansAtCapacityAndDeduplicates(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
-	s.cfg.MaxRunning = 1
+	s.cfg.Limits.Running = 1
 	occupant := create(t, s, "occupied")
 	workerPath := "/v1/workspaces/" + occupant.ID
 	checkStatus(t, request(t, s, "POST", workerPath+"/start", `{"idempotency_key":"start-occupant"}`), 200)

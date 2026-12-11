@@ -83,17 +83,20 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	if !c.RequireScopedCredentials && c.ProjectSigningKey == "" {
 		c.ProjectSigningKey = c.Token
 	}
-	if c.MaxRunning == 0 {
-		c.MaxRunning = 4
+	if c.Limits.Created == 0 {
+		c.Limits.Created = 100
+	}
+	if c.Limits.Running == 0 {
+		c.Limits.Running = 4
 	}
 	if c.SharedWorkspaceID != "" {
-		c.MaxRunning = 1
+		c.Limits.Running = 1
 	}
-	if c.CPUQuota == 0 {
-		c.CPUQuota = 4
+	if c.Limits.CPU == 0 {
+		c.Limits.CPU = 4
 	}
-	if c.MemoryQuota == 0 {
-		c.MemoryQuota = 2 << 30
+	if c.Limits.Memory == 0 {
+		c.Limits.Memory = 2 << 30
 	}
 	if c.WorkspaceMemory == 0 {
 		c.WorkspaceMemory = 512 << 20
@@ -352,7 +355,7 @@ func (s *Server) usage(items []shared.Workspace) map[string]any {
 			count++
 		}
 	}
-	return map[string]any{"cpu_allocated": cpu, "memory_allocated_bytes": mem, "running_workspaces": count, "max_running_workspaces": s.cfg.MaxRunning, "cpu_quota": s.cfg.CPUQuota, "memory_quota_bytes": s.cfg.MemoryQuota}
+	return map[string]any{"cpu_allocated": cpu, "memory_allocated_bytes": mem, "running_workspaces": count, "max_running_workspaces": s.cfg.Limits.Running, "cpu_quota": s.cfg.Limits.CPU, "memory_quota_bytes": s.cfg.Limits.Memory}
 }
 
 // Reconcile never starts a workspace. Unknown activity prevents automatic stop.
@@ -796,13 +799,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req workspaceCreate) (shared.Workspace, bool, error) {
 	old, e := s.Store.ByProjectKey(ctx, req.Project, req.Key)
 	if e == nil {
-		if old.ProjectID != req.Project {
-			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
-		}
-		if old.Name != req.Name || old.ParentID != req.ParentID || old.Branch != req.Branch || old.AgentKind != req.AgentKind || old.TemplateID != req.TemplateID || old.ConnectionProfileID != req.ConnectionProfileID {
-			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}
-		}
-		return old, false, nil
+		return existingWorkspace(req, old)
 	}
 	if e != store.ErrNotFound {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
@@ -829,16 +826,22 @@ func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "WORKSPACE_BUSY"}
 		}
 	}
-	all, e := s.Store.Workspaces(ctx)
-	if e != nil {
-		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
-	}
-	if len(all) >= 100 {
-		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusTooManyRequests, Code: "QUOTA_EXCEEDED"}
-	}
 	ws.Name, ws.ParentID, ws.Branch = req.Name, req.ParentID, req.Branch
-	if s.Store.Create(ctx, ws, req.Key) != nil {
-		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
+	if err := s.Store.CreateLimited(ctx, ws, req.Key, s.cfg.Limits); err != nil {
+		if old, readErr := s.Store.ByProjectKey(ctx, req.Project, req.Key); readErr == nil {
+			return existingWorkspace(req, old)
+		}
+		return shared.Workspace{}, false, err
 	}
 	return ws, true, nil
+}
+
+func existingWorkspace(req workspaceCreate, old shared.Workspace) (shared.Workspace, bool, error) {
+	if old.ProjectID != req.Project {
+		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
+	}
+	if old.Name != req.Name || old.ParentID != req.ParentID || old.Branch != req.Branch || old.AgentKind != req.AgentKind || old.TemplateID != req.TemplateID || old.ConnectionProfileID != req.ConnectionProfileID {
+		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}
+	}
+	return old, false, nil
 }

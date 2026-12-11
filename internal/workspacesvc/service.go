@@ -18,16 +18,15 @@ type Repository interface {
 	Project(context.Context, string) (shared.Project, error)
 	Workspaces(context.Context) ([]shared.Workspace, error)
 	Save(context.Context, shared.Workspace) error
+	CheckWorkspaceCapacity(context.Context, shared.Workspace, shared.WorkspaceLimits) error
+	ReserveWorkspace(context.Context, *shared.Workspace, shared.WorkspaceLimits) error
 	ConnectionProfile(context.Context, string) (shared.ConnectionProfile, error)
 	HermesSetup(context.Context, string) (shared.HermesSetup, error)
 }
 type Config struct {
 	SharedWorkspaceID string
 	IdleTimeout       time.Duration
-	MaxRunning        int
-	MaxRunningPerUser int
-	CPUQuota          float64
-	MemoryQuota       int64
+	Limits            shared.WorkspaceLimits
 }
 
 type Service struct {
@@ -44,7 +43,6 @@ type lockEntry struct {
 	references int
 }
 type Coordinator struct {
-	quotaMu sync.Mutex
 	locksMu sync.Mutex
 	locks   map[string]*lockEntry
 }
@@ -184,9 +182,10 @@ func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, update
 	if err := checkNetwork(*w, c); err != nil {
 		return err
 	}
-	s.Coordinator.quotaMu.Lock()
-	e := s.reserve(ctx, w)
-	s.Coordinator.quotaMu.Unlock()
+	w.State = "STARTING"
+	w.StartupReason = ""
+	w.UpdatedAt = s.Now()
+	e := s.Store.ReserveWorkspace(ctx, w, s.Config.Limits)
 	if e != nil {
 		return e
 	}
@@ -213,51 +212,6 @@ func (s *Service) Update(ctx context.Context, w *shared.Workspace) error {
 	return s.start(ctx, w, true, true)
 }
 
-func (s *Service) checkQuota(ctx context.Context, w *shared.Workspace) error {
-	all, e := s.Store.Workspaces(ctx)
-	if e != nil {
-		return e
-	}
-	count := 0
-	userCount := 0
-	user := quotaUser(ctx, *w)
-	cpu := 0.0
-	var mem int64
-	for _, other := range all {
-		if other.ID != w.ID && Reserved(other) {
-			count++
-			if user != "" && other.QuotaUserID == user {
-				userCount++
-			}
-			cpu += other.CPULimit
-			mem += other.MemoryLimitBytes
-		}
-	}
-	if user != "" && s.Config.MaxRunningPerUser > 0 && userCount >= s.Config.MaxRunningPerUser {
-		return shared.ErrQuotaExceeded
-	}
-	if count >= s.Config.MaxRunning || cpu+w.CPULimit > s.Config.CPUQuota || mem+w.MemoryLimitBytes > s.Config.MemoryQuota {
-		return shared.ErrQuotaExceeded
-	}
-	return nil
-}
-func quotaUser(ctx context.Context, w shared.Workspace) string {
-	if user := shared.WorkspaceQuotaUser(ctx); user != "" && (!Reserved(w) || w.QuotaUserID == "") {
-		return user
-	}
-	return w.QuotaUserID
-}
-
-func (s *Service) reserve(ctx context.Context, w *shared.Workspace) error {
-	if err := s.checkQuota(ctx, w); err != nil {
-		return err
-	}
-	w.QuotaUserID = quotaUser(ctx, *w)
-	w.State = "STARTING"
-	w.StartupReason = ""
-	w.UpdatedAt = s.Now()
-	return s.Store.Save(ctx, *w)
-}
 func (s *Service) startReserved(ctx context.Context, w *shared.Workspace, hermesModel string, hermesMatrix *shared.HermesMatrix, updateImage bool) error {
 	project, err := s.Store.Project(ctx, w.ProjectID)
 	if err != nil {

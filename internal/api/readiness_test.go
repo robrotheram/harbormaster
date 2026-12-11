@@ -61,7 +61,7 @@ func TestStartReadinessIsReadOnlyAndProjectScoped(t *testing.T) {
 		t.Fatal("readiness changed metadata or started compute")
 	}
 	// Capacity can change after a successful check. The real start must still reject it.
-	s.cfg.CPUQuota = ws.CPULimit / 2
+	s.cfg.Limits.CPU = ws.CPULimit / 2
 	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"after-readiness"}`), 429)
 	if rt.starts != 0 {
 		t.Fatal("quota refusal started compute")
@@ -86,7 +86,9 @@ func TestStartReadinessBlockers(t *testing.T) {
 		{"network", "NETWORK_POLICY_UNAVAILABLE", func(s *Server, rt *readinessRuntime, w *shared.Workspace) {
 			rt.caps.NetworkModes = []string{"allowlist"}
 		}},
-		{"capacity", "QUOTA_EXCEEDED", func(s *Server, rt *readinessRuntime, w *shared.Workspace) { s.cfg.MemoryQuota = w.MemoryLimitBytes / 2 }},
+		{"capacity", "QUOTA_EXCEEDED", func(s *Server, rt *readinessRuntime, w *shared.Workspace) {
+			s.cfg.Limits.Memory = w.MemoryLimitBytes / 2
+		}},
 		{"profile", "INVALID_CONNECTION_PROFILE", func(s *Server, rt *readinessRuntime, w *shared.Workspace) { w.ConnectionProfileID = "missing-profile" }},
 		{"hermes", "HERMES_SETUP_REQUIRED", func(s *Server, rt *readinessRuntime, w *shared.Workspace) { w.AgentKind = "hermes" }},
 		{"branch", "BRANCH_SEED_UNAVAILABLE", func(s *Server, rt *readinessRuntime, w *shared.Workspace) { w.ParentID = "ws_parent" }},
