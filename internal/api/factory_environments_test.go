@@ -2,8 +2,7 @@ package api
 
 import (
 	"agent-workbench/internal/dashboard"
-	"archive/tar"
-	"bytes"
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -28,12 +27,8 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 	if res.Code != 200 {
 		t.Fatalf("start %d %s", res.Code, res.Body)
 	}
-	var b bytes.Buffer
-	tw := tar.NewWriter(&b)
-	tw.WriteHeader(&tar.Header{Name: "site/index.html", Size: 14, Mode: 0600})
-	tw.Write([]byte("<h1>hello</h1>"))
-	tw.Close()
-	if err := os.WriteFile(filepath.Join(rt.base, coding.ID, "files", "site.tar"), b.Bytes(), 0600); err != nil {
+	snapshot := testutil.SiteTar(t, "site/index.html", "<h1>hello</h1>")
+	if err := os.WriteFile(filepath.Join(rt.base, coding.ID, "files", "site.tar"), snapshot, 0600); err != nil {
 		t.Fatal(err)
 	}
 	status, body, err := rt.Agent(context.Background(), coding.ID, "POST", "/v1/artifacts", []byte(`{"source_path":"site.tar","idempotency_key":"site-archive"}`))

@@ -1,6 +1,7 @@
 package subscriptions
 
 import (
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,10 +13,6 @@ import (
 	"testing"
 	"time"
 )
-
-type oauthTransport func(*http.Request) (*http.Response, error)
-
-func (f oauthTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestRefreshCodexExchange(t *testing.T) {
 	now := time.Now()
@@ -36,7 +33,7 @@ func TestRefreshCodexExchange(t *testing.T) {
 		{"malformed", 200, `{}`, "", ErrInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client := &http.Client{Transport: oauthTransport(func(req *http.Request) (*http.Response, error) {
+			client := &http.Client{Transport: testutil.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				var grant map[string]string
 				if req.URL.String() != "https://auth.openai.com/oauth/token" || req.Method != "POST" || json.NewDecoder(req.Body).Decode(&grant) != nil || grant["refresh_token"] != "refresh" || grant["grant_type"] != "refresh_token" || grant["client_id"] == "" {
 					t.Fatal("wrong refresh exchange")

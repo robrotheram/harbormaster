@@ -3,15 +3,13 @@ package kubernetes
 import (
 	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/runtime/protocol"
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -186,14 +184,13 @@ func kubeProvider(t *testing.T) (*Kubernetes, *fakeKubernetes) {
 	fake := &fakeKubernetes{resources: map[string]map[string]any{}, secrets: map[string]map[string]any{}}
 	server := httptest.NewTLSServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(server.Close)
-	ca := filepath.Join(t.TempDir(), "kube-ca.pem")
-	os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600)
+	ca := testutil.CAFile(t, server.Certificate())
 	c := KubernetesConfig{APIURL: server.URL, APIToken: "kube-service-token", CAFile: ca, Token: strings.Repeat("a", 32), GatewayServiceToken: strings.Repeat("b", 32), GrantSecret: strings.Repeat("c", 32), Deployment: "test", Image: "nexus.invalid/workspace@sha256:" + strings.Repeat("a", 64), RuntimeClass: "kata", StorageClass: "test-rwop", ServiceAccount: "workspace", InferenceURL: "http://inference:8080", BrokerURL: "http://broker:8080", ProjectNamespaces: map[string]string{"proj_one": "project-one", "proj_two": "project-two"}}
 	k, err := NewKubernetes(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	k.agentHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	k.agentHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if !strings.HasSuffix(r.URL.Host, ".project-one.svc:8080") {
 			t.Error("workspace route escaped project namespace")
 		}
@@ -409,7 +406,7 @@ func TestNetworkEvidenceRejectsAdditivePolicyAndAdmissionFailure(t *testing.T) {
 	for _, status := range []int{403, 409, 422, 429} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			k, _ := kubeProvider(t)
-			k.apiHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			k.apiHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}}, nil
 			})}
 			if _, err := k.StartConfigured(context.Background(), "ws_test", protocol.WorkspaceSpec{ProjectID: "proj_one", HomeID: "home_one"}); err == nil {
@@ -418,7 +415,7 @@ func TestNetworkEvidenceRejectsAdditivePolicyAndAdmissionFailure(t *testing.T) {
 		})
 	}
 	k, _ := kubeProvider(t)
-	k.apiHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	k.apiHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"items":[{"metadata":{"name":"allow-everything"},"spec":{}}]}`)), Header: http.Header{}}, nil
 	})}
 	if err := k.networkEvidence(context.Background(), "project-one", "proj_one"); err == nil {
@@ -431,7 +428,7 @@ func TestSandboxQuotaAndAdmissionDenialsDoNotCreateWorkspace(t *testing.T) {
 		t.Run(http.StatusText(code), func(t *testing.T) {
 			k, f := kubeProvider(t)
 			original := k.apiHTTP.Transport
-			k.apiHTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			k.apiHTTP.Transport = testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/sandboxes") {
 					return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 				}
@@ -462,7 +459,7 @@ func TestStorageEvidenceRejectsForeignHomeAndWeakenedFence(t *testing.T) {
 			mode = "ReadWriteOnce"
 		}
 		b, _ := json.Marshal(map[string]any{"items": []any{map[string]any{"metadata": map[string]any{"labels": labels}, "spec": map[string]any{"storageClassName": "test-rwop", "accessModes": []string{mode}}}}})
-		k.apiHTTP = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		k.apiHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(string(b)))}, nil
 		})}
 		if err := k.storageEvidence(context.Background(), r); err == nil {
@@ -477,7 +474,7 @@ func TestForceStopDoesNotCallGuest(t *testing.T) {
 	if _, err := k.StartConfigured(t.Context(), "ws_force", spec); err != nil {
 		t.Fatal(err)
 	}
-	k.agentHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	k.agentHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("forced stop contacted guest: %s", r.URL.Path)
 		return nil, fmt.Errorf("guest unresponsive")
 	})}
@@ -522,7 +519,7 @@ func TestWorkerImageUpdateRequiresSuspensionAndPreservesTemplate(t *testing.T) {
 	// all preflight reads, and deliberately refuses the image write.
 	var patch jsonPatch
 	transport := k.apiHTTP.Transport
-	k.apiHTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	k.apiHTTP.Transport = testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Header.Get("Content-Type") == "application/json-patch+json" {
 			if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 				return nil, err

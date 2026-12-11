@@ -2,9 +2,9 @@ package gateway
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -107,10 +107,7 @@ func TestFixtureAndDenials(t *testing.T) {
 }
 func tlsPolicy(t *testing.T, s *httptest.Server) NetworkPolicy {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw}), 0600); err != nil {
-		t.Fatal(err)
-	}
+	file := testutil.CAFile(t, s.Certificate())
 	return NetworkPolicy{AllowedCIDRs: []string{"127.0.0.1/32"}, AllowPrivate: true, CAFile: file}
 }
 func TestUpstreamAndNetworkPolicy(t *testing.T) {
@@ -289,10 +286,7 @@ func TestSubscriptionConfigFromEnv(t *testing.T) {
 	if _, err := untrusted.ResolveSubscription(context.Background(), "worker", "codex", "grant"); err == nil || resolutions.Load() != 0 {
 		t.Fatal("resolver credential reached an untrusted TLS endpoint")
 	}
-	caPath := filepath.Join(dir, "resolver-ca.pem")
-	if err := os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: controlplane.Certificate().Raw}), 0600); err != nil {
-		t.Fatal(err)
-	}
+	caPath := testutil.CAFile(t, controlplane.Certificate())
 	t.Setenv("SUBSCRIPTION_RESOLVER_CA_FILE", caPath)
 
 	c, err := ConfigFromEnv()

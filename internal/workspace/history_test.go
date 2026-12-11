@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"io"
@@ -151,9 +152,6 @@ func TestCodexProgressRecordsCompletedMessagesWithRedaction(t *testing.T) {
 	}
 }
 
-type historyRoundTrip func(*http.Request) (*http.Response, error)
-
-func (fn historyRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
 func TestT3HistoryCollectsNamespacedIDsWithinWorkspace(t *testing.T) {
 	m, e := New(Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
 	if e != nil {
@@ -164,7 +162,7 @@ func TestT3HistoryCollectsNamespacedIDsWithinWorkspace(t *testing.T) {
 	old := consoleHTTP
 	m.console = &console{done: make(chan struct{}), token: "private-test-token", tokenAt: time.Now()}
 	calls := 0
-	consoleHTTP = &http.Client{Transport: historyRoundTrip(func(r *http.Request) (*http.Response, error) {
+	consoleHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "127.0.0.1:3773" || r.Header.Get("Authorization") != "Bearer private-test-token" {
 			t.Error("incorrect native history boundary")
 		}
