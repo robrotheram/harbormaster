@@ -155,18 +155,19 @@ func (g taskGit) snapshot(ctx context.Context) (string, error) {
 }
 
 func (m *Manager) startTaskSnapshot(ctx context.Context) (taskGit, string, error) {
-	scratch, err := filepath.Abs(filepath.Join(m.homePath(), ".workbench-task-git"))
+	scratch, err := os.MkdirTemp("", "harbormaster-task-git-")
 	if err != nil {
 		return taskGit{}, "", err
 	}
 	root := m.checkout(ctx).root
 	g := taskGit{dir: root.Name(), scratch: scratch, root: root}
-	if err := os.RemoveAll(scratch); err != nil {
-		return g, "", err
-	}
+
 	ctx, cancel := context.WithTimeout(ctx, gitSnapshotTimeout)
 	defer cancel()
 	if _, err := workspaceGit(ctx, g.dir, nil, 0, "init", "--bare", "--quiet", "--template=", scratch); err != nil {
+		return g, "", err
+	}
+	if err := setReviewAttributes(scratch); err != nil {
 		return g, "", err
 	}
 	tree, err := g.snapshot(ctx)

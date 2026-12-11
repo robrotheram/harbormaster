@@ -50,6 +50,7 @@ type Config struct {
 	HTTP                                               *http.Client
 }
 type Manager struct {
+	readOnlyProject  bool
 	setupJob         *setupJob
 	setupCancel      context.CancelFunc
 	terminals        map[string]*terminalSession

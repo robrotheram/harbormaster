@@ -31,8 +31,26 @@ type reviewGit struct {
 }
 
 func (g reviewGit) run(input []byte, limit int, args ...string) (*shared.CappedOutput, error) {
-	flags := []string{"--git-dir=.git", "--work-tree=.", "--no-replace-objects", "--literal-pathspecs", "-c", "user.name=Harbormaster", "-c", "user.email=workspace@localhost", "-c", "commit.gpgSign=false", "-c", "submodule.recurse=false"}
-	return workspaceIndexGit(g.ctx, g.dir, g.index, input, limit, append(flags, args...)...)
+	gitDir, index := ".git", g.index
+	if session, ok := g.ctx.Value(reviewSessionKey{}).(*reviewSession); ok {
+		// Reference publication and worktree lock checks operate on
+		// the original linked worktree after the reviewed version is verified.
+		if args[0] != "update-ref" && !(args[0] == "rev-parse" && len(args) > 1 && args[1] == "--absolute-git-dir") {
+			repo, err := session.repository(g.ctx, g.dir)
+			if err != nil {
+				return nil, err
+			}
+			gitDir = repo.gitDir
+			if index == "" {
+				index = repo.index
+			}
+		}
+	}
+	if args[0] == "diff" {
+		args = append([]string{"diff", "--no-textconv", "--no-ext-diff"}, args[1:]...)
+	}
+	flags := []string{"--git-dir=" + gitDir, "--work-tree=.", "--no-replace-objects", "--literal-pathspecs", "-c", "user.name=Harbormaster", "-c", "user.email=workspace@localhost", "-c", "commit.gpgSign=false", "-c", "submodule.recurse=false"}
+	return workspaceIndexGit(g.ctx, g.dir, index, input, limit, append(flags, args...)...)
 }
 
 func (g reviewGit) value(args ...string) (string, error) {
@@ -82,7 +100,7 @@ func (m *Manager) reviewWorktree(w http.ResponseWriter, ctx context.Context, dir
 			return err
 		}
 		// The isolated project reader has a read-only root filesystem.
-		temp, err := os.MkdirTemp(m.project.Name(), ".review-")
+		temp, err := os.MkdirTemp(reviewTemp(ctx, m.project.Name()), ".review-")
 		if err != nil {
 			return err
 		}

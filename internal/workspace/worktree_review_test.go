@@ -47,7 +47,12 @@ func TestWorktreeReviewCommitAndMerge(t *testing.T) {
 	review := func(req shared.WorktreeReviewRequest, problem string) shared.WorktreeReview {
 		t.Helper()
 		res := httptest.NewRecorder()
-		BrowseProject(project, shared.ProjectBrowseRequest{Repositories: repos, Checkout: "work_example", Action: "repository", Query: shared.RepositoryQuery{Repository: "research", Review: &req}}, res)
+		in := shared.ProjectBrowseRequest{Repositories: repos, Checkout: "work_example", Action: "repository", Query: shared.RepositoryQuery{Repository: "research", Review: &req}}
+		mode := "project-browse"
+		if in.ReadOnly() {
+			mode = "project-browse-read"
+		}
+		BrowseProjectMode(project, mode, in, res)
 		if problem != "" {
 			if res.Code != 409 || !strings.Contains(res.Body.String(), problem) {
 				t.Fatalf("want %s, got %d %s", problem, res.Code, res.Body.String())
@@ -64,6 +69,11 @@ func TestWorktreeReviewCommitAndMerge(t *testing.T) {
 	act := func(action, version, message, problem string) {
 		review(shared.WorktreeReviewRequest{Action: action, Version: version, Message: message}, problem)
 	}
+	// Repository-local attributes normally suppress the patch for this file.
+	if err := os.MkdirAll(filepath.Join(main, ".git", "info"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(main, ".git/info/attributes", "*.md -diff\n")
 	write(task, "report.md", "first")
 	write(task, ".env", "private")
 	gitValue(t, task, "add", ".env")
