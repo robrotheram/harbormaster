@@ -6,8 +6,8 @@ import (
 	"net/http"
 )
 
-func (s *Server) registerApplications(mux *http.ServeMux) {
-	mux.HandleFunc("/v1/workspaces/{id}/application-proxy/{service}/{path...}", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerApplications(mux *shared.ManagementMux) {
+	shared.WorkspaceApplicationProxyByServiceByPath.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return
@@ -19,7 +19,7 @@ func (s *Server) registerApplications(mux *http.ServeMux) {
 		}
 		s.Runtime.Application(w, r, ws.ID, service+"/"+r.PathValue("path"))
 	})
-	mux.HandleFunc("GET /v1/workspaces/{id}/ports", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspacePorts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return
@@ -34,8 +34,8 @@ func (s *Server) registerApplications(mux *http.ServeMux) {
 		}
 		s.factoryForward(w, r, ws.ID, "/v1/ports", nil)
 	})
-	for _, method := range []string{"GET", "POST"} {
-		mux.HandleFunc(method+" /v1/workspaces/{id}/applications", func(w http.ResponseWriter, r *http.Request) {
+	for _, route := range []shared.ManagementRoute{shared.GetWorkspaceApplications, shared.PostWorkspaceApplications} {
+		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			ws, ok := s.workspace(w, r)
 			if !ok {
 				return

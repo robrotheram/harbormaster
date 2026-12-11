@@ -17,9 +17,9 @@ var reviewImagePath = regexp.MustCompile(`^work-requests/followup-[a-f0-9]{64}-s
 
 // Images and chart data referenced by the latest reply may not be retained
 // artifacts. Read them from that work's private workspace, never a host path.
-func (s *Server) registerWorkImages(mux *http.ServeMux, repo orchestration.Repository) {
-	for _, kind := range []string{"image", "data"} {
-		mux.HandleFunc("POST /v1/work-items/{id}/"+kind, func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerWorkImages(mux *shared.ManagementMux, repo orchestration.Repository) {
+	for kind, route := range map[string]shared.ManagementRoute{"image": shared.PostWorkItemImage, "data": shared.PostWorkItemData} {
+		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				ProjectID string `json:"project_id"`
 				AttemptID string `json:"attempt_id"`

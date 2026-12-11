@@ -8,8 +8,8 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerWorkReports(mux *http.ServeMux, repo orchestration.Repository) {
-	mux.HandleFunc("POST /v1/work-items/{id}/reports", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerWorkReports(mux *shared.ManagementMux, repo orchestration.Repository) {
+	shared.PostWorkItemReports.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID string `json:"project_id"`
 			WorkerID  string `json:"worker_id"`

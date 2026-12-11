@@ -49,10 +49,10 @@ func (s *Server) boardForge(ctx context.Context, id string) (forge.Client, strin
 	}
 	return forge.Client{}, "", shared.CodedError{Status: http.StatusBadGateway, Code: "FORGE_CONNECTION_REMOVED"}
 }
-func (s *Server) registerBoard(mux *http.ServeMux) {
+func (s *Server) registerBoard(mux *shared.ManagementMux) {
 	s.registerBoardStart(mux)
 	repo := orchestration.Repository{DB: s.Store.DB}
-	mux.HandleFunc("POST /v1/board", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostBoard.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in shared.BoardCreate
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
 			return
@@ -96,7 +96,7 @@ func (s *Server) registerBoard(mux *http.ServeMux) {
 		}
 		shared.JSON(w, status, newBoardCard(b, work))
 	})
-	mux.HandleFunc("GET /v1/board", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetBoard.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -353,6 +353,6 @@ func (s *Server) registerBoard(mux *http.ServeMux) {
 			shared.JSON(w, 200, newBoardCard(b, work))
 		}
 	}
-	mux.HandleFunc("POST /v1/board/{id}", handle)
-	mux.HandleFunc("POST /v1/board/{id}/sync", handle)
+	shared.PostBoardByID.Register(mux, handle)
+	shared.PostBoardByIDSync.Register(mux, handle)
 }

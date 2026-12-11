@@ -31,18 +31,18 @@ func workError(w http.ResponseWriter, err error) {
 	}
 	shared.WriteHTTPError(w, response, storageUnavailable)
 }
-func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Repository) {
+func (s *Server) registerWorkExecution(mux *shared.ManagementMux, repo orchestration.Repository) {
 	s.registerWorkImages(mux, repo)
 	s.registerWorkFiles(mux, repo)
 	s.registerWorkReports(mux, repo)
-	mux.HandleFunc("POST /v1/work-items/{id}/run", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkItemRun.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in workRunInput
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
 			return
 		}
 		s.runWork(w, r, repo, r.PathValue("id"), in)
 	})
-	mux.HandleFunc("GET /v1/work-items/{id}/attempts", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkItemAttempts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -58,7 +58,7 @@ func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Re
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
 	})
-	mux.HandleFunc("GET /v1/work-items/{id}/attempts/{attempt}/changes", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkItemAttemptChanges.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -100,7 +100,7 @@ func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Re
 		}
 		shared.JSON(w, 200, changes)
 	})
-	mux.HandleFunc("POST /v1/work-items/{id}/review", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkItemReview.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID         string `json:"project_id"`
 			Accepted          *bool  `json:"accepted"`
@@ -160,7 +160,7 @@ func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Re
 		}
 		shared.JSON(w, 200, item)
 	})
-	mux.HandleFunc("GET /v1/work-items/{id}/artifacts/{artifact}/content", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkItemArtifactContent.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return

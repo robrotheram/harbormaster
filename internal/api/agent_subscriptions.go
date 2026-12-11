@@ -13,8 +13,8 @@ import (
 	"agent-workbench/internal/subscriptions"
 )
 
-func (s *Server) registerAgentSubscriptions(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/subscriptions", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerAgentSubscriptions(mux *shared.ManagementMux) {
+	shared.GetSubscriptions.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		owner := s.subscriptionUser(w, r)
 		if owner == "" {
 			return
@@ -144,9 +144,9 @@ func (s *Server) registerAgentSubscriptions(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"id": v.ID, "saved": true})
 	}
-	mux.HandleFunc("POST /v1/subscriptions", save)
-	mux.HandleFunc("POST /v1/subscriptions/{subscription}", save)
-	mux.HandleFunc("POST /v1/subscriptions/{subscription}/delete", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostSubscriptions.Register(mux, save)
+	shared.PostSubscription.Register(mux, save)
+	shared.PostSubscriptionDelete.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		owner := s.subscriptionUser(w, r)
 		if owner == "" {
 			return

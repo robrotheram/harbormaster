@@ -149,16 +149,16 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) bool {
 	}
 	return true
 }
-func (s *Server) registerDomains(mux *http.ServeMux) {
+func (s *Server) registerDomains(mux *shared.ManagementMux) {
 	s.registerMembership(mux)
-	mux.HandleFunc("GET /v1/projects/{id}/capabilities", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetProjectCapabilities.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.AuthorizeProject(w, r, r.PathValue("id")) {
 			return
 		}
 		p, _ := r.Context().Value(principalKey{}).(principal)
 		shared.JSON(w, 200, map[string]any{"can_import": p.admin, "requires_agent_selection": s.cfg.RequireAgentSelection, "can_start": p.admin || s.cfg.SharedWorkspaceID == "", "import_reason": "Repository imports use platform-managed connections. Ask a platform operator to import issues into this project.", "start_reason": "Starting agents requires a project-isolated worker. Ask a platform operator to configure project isolation."})
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/agent-access", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectAgentAccess.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) || !s.AuthorizeProject(w, r, r.PathValue("id")) {
 			return
 		}
@@ -183,7 +183,7 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 201, map[string]any{"project_id": r.PathValue("id"), "access_token": token, "expires_at": expires})
 	})
-	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetProjects.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		p, _ := r.Context().Value(principalKey{}).(principal)
 		project, ok := "", true
 		if p.human.ID == "" {
@@ -209,7 +209,7 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
 	})
-	mux.HandleFunc("POST /v1/projects", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjects.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		p, _ := r.Context().Value(principalKey{}).(principal)
 		if p.human.ID == "" && !s.admin(w, r) {
 			return
@@ -292,7 +292,7 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 201, project)
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/rename", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectRename.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.projectAdmin(w, r, r.PathValue("id")) {
 			return
 		}

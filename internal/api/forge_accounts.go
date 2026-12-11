@@ -53,8 +53,8 @@ func (s *Server) forgeHosts(ctx context.Context) ([]forge.Host, error) {
 	}
 	return hosts, nil
 }
-func (s *Server) registerForgeAccounts(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/forge-hosts", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerForgeAccounts(mux *shared.ManagementMux) {
+	shared.PostForgeHosts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}

@@ -8,9 +8,9 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerTerminals(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/workspaces/{id}/terminals", s.terminalRoute)
-	mux.HandleFunc("POST /v1/workspaces/{id}/terminals/{terminal}/{action}", s.terminalRoute)
+func (s *Server) registerTerminals(mux *shared.ManagementMux) {
+	shared.PostWorkspaceTerminals.Register(mux, s.terminalRoute)
+	shared.PostWorkspaceTerminalByAction.Register(mux, s.terminalRoute)
 }
 
 func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {

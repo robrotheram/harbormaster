@@ -2,10 +2,10 @@ package api
 
 import (
 	"agent-workbench/internal/coordination"
+	"agent-workbench/internal/shared"
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -37,7 +37,7 @@ func testExchangeWorkRequest(t *testing.T, inline bool) {
 		}
 		return coordination.Files{Root: root}, nil
 	}}
-	mux := http.NewServeMux()
+	mux := &shared.ManagementMux{}
 	s.RegisterCoordination(mux, service, func(string, string) (coordination.NotePublisher, error) { return nil, coordination.ErrDenied })
 	handler := s.authenticate(mux)
 	call := func(token, path, body string) *httptest.ResponseRecorder {

@@ -18,11 +18,11 @@ import (
 	"agent-workbench/internal/store"
 )
 
-func (s *Server) registerProjectFiles(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/projects/{id}/files", s.listProjectFiles)
-	mux.HandleFunc("POST /v1/projects/{id}/files", s.saveProjectFile)
-	mux.HandleFunc("POST /v1/projects/{id}/files/delete", s.deleteProjectFile)
-	mux.HandleFunc("GET /v1/projects/{id}/file-versions/{version}/content", s.projectFileContent)
+func (s *Server) registerProjectFiles(mux *shared.ManagementMux) {
+	shared.GetProjectFiles.Register(mux, s.listProjectFiles)
+	shared.PostProjectFiles.Register(mux, s.saveProjectFile)
+	shared.PostProjectFilesDelete.Register(mux, s.deleteProjectFile)
+	shared.GetProjectFileVersionContent.Register(mux, s.projectFileContent)
 }
 
 func (s *Server) projectHumanActor(w http.ResponseWriter, r *http.Request) (string, bool) {

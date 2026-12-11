@@ -9,9 +9,9 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerWorkFiles(mux *http.ServeMux, repo orchestration.Repository) {
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		mux.HandleFunc(method+" /v1/work-items/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerWorkFiles(mux *shared.ManagementMux, repo orchestration.Repository) {
+	for _, routes := range []struct{ work, project shared.ManagementRoute }{{shared.GetWorkItemFiles, shared.GetProjectCheckoutFiles}, {shared.PostWorkItemFiles, shared.PostProjectCheckoutFiles}} {
+		routes.work.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 			if !ok {
 				return
@@ -47,7 +47,7 @@ func (s *Server) registerWorkFiles(mux *http.ServeMux, repo orchestration.Reposi
 					pending = a.FileSpace == "auto"
 				}
 				if pending {
-					if method == http.MethodGet {
+					if r.Method == http.MethodGet {
 						shared.JSON(w, 200, shared.WorkspaceFiles{Paths: []string{}})
 					} else {
 						shared.Error(w, 404, "FILE_UNAVAILABLE")
@@ -57,9 +57,9 @@ func (s *Server) registerWorkFiles(mux *http.ServeMux, repo orchestration.Reposi
 			}
 			s.browseCheckout(w, r, ws, item.CheckoutEndpoint("/v1/files"))
 		})
-		mux.HandleFunc(method+" /v1/projects/{id}/checkouts/{checkout}/files", func(w http.ResponseWriter, r *http.Request) {
+		routes.project.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			in := shared.ProjectBrowseRequest{Action: "list"}
-			if method == http.MethodPost {
+			if r.Method == http.MethodPost {
 				var file struct {
 					Path string `json:"path"`
 				}
@@ -72,7 +72,7 @@ func (s *Server) registerWorkFiles(mux *http.ServeMux, repo orchestration.Reposi
 			s.projectCheckout(w, r, repo, in)
 		})
 	}
-	mux.HandleFunc("POST /v1/projects/{id}/checkouts/{checkout}/repository", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectCheckoutRepository.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var query shared.RepositoryQuery
 		if !decodeRouteBody(w, r, &query) {
 			return

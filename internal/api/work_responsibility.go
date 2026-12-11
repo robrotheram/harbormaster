@@ -24,8 +24,8 @@ func (s *Server) checkWorkController(w http.ResponseWriter, r *http.Request, ite
 	shared.Error(w, 403, "AGENT_CONTROLLER_REQUIRED")
 	return false
 }
-func (s *Server) registerWorkResponsibility(mux *http.ServeMux, repo orchestration.Repository) {
-	mux.HandleFunc("POST /v1/work-items/{id}/responsibility", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerWorkResponsibility(mux *shared.ManagementMux, repo orchestration.Repository) {
+	shared.PostWorkItemResponsibility.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID          string `json:"project_id"`
 			Controller         string `json:"controller_id"`

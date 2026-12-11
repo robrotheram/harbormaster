@@ -29,8 +29,8 @@ func (s *Server) provisionProjectNamespace(w http.ResponseWriter, r *http.Reques
 	return true
 }
 
-func (s *Server) registerProjectNamespaces(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/projects/{id}/namespace", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerProjectNamespaces(mux *shared.ManagementMux) {
+	shared.PostProjectNamespace.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}

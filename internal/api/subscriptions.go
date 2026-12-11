@@ -37,10 +37,10 @@ func (s *Server) subscriptionUser(w http.ResponseWriter, r *http.Request) string
 	}
 	return user
 }
-func (s *Server) registerSubscriptions(mux *http.ServeMux) {
+func (s *Server) registerSubscriptions(mux *shared.ManagementMux) {
 	s.registerAgentSubscriptions(mux)
-	for _, action := range []string{"load", "unload"} {
-		mux.HandleFunc("POST /v1/workspaces/{id}/subscription/"+action, func(w http.ResponseWriter, r *http.Request) {
+	for action, route := range map[string]shared.ManagementRoute{"load": shared.PostWorkspaceSubscriptionLoad, "unload": shared.PostWorkspaceSubscriptionUnload} {
+		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			owner := s.subscriptionUser(w, r)
 			if owner == "" {
 				return

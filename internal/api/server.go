@@ -198,7 +198,7 @@ func (s *Server) Handler() http.Handler {
 	if len(s.cfg.MCPExchangeToken) >= 32 {
 		mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler(s.cfg.MCPExchangeToken, s.cfg.ProjectSigningKey, s.cfg.MCPToken, s.cfg.VerifyHermesGrant, s.now))
 	}
-	secured := http.NewServeMux()
+	secured := &shared.ManagementMux{}
 	s.registerConnectionProfiles(secured)
 	s.registerAgentModels(secured)
 	s.registerWorkspaceSettings(secured)
@@ -221,18 +221,18 @@ func (s *Server) Handler() http.Handler {
 	s.registerFactoryEnvironments(secured)
 	s.registerDeletion(secured)
 	s.registerTerminals(secured)
-	secured.HandleFunc("GET /v1/workspaces/{id}/setup", s.workerSetup)
-	secured.HandleFunc("POST /v1/workspaces/{id}/setup", s.workerSetup)
-	secured.HandleFunc("POST /v1/file-handoffs", s.shareFile)
-	secured.HandleFunc("/v1/workspaces/{id}/desktop/{path...}", workspaceProxy(s, s.Runtime.Desktop))
-	secured.HandleFunc("/v1/workspaces/{id}/console/{path...}", workspaceProxy(s, func(w http.ResponseWriter, r *http.Request, id, path string) {
+	shared.GetWorkspaceSetup.Register(secured, s.workerSetup)
+	shared.PostWorkspaceSetup.Register(secured, s.workerSetup)
+	shared.PostFileHandoffs.Register(secured, s.shareFile)
+	shared.WorkspaceDesktopByPath.Register(secured, workspaceProxy(s, s.Runtime.Desktop))
+	shared.WorkspaceConsoleByPath.Register(secured, workspaceProxy(s, func(w http.ResponseWriter, r *http.Request, id, path string) {
 		route := strings.ToLower(strings.TrimPrefix(pathpkg.Clean("/"+path), "/"))
 		if (route == "api/auth" || strings.HasPrefix(route, "api/auth/")) && !(route == "api/auth/session" && r.Method == http.MethodGet) && !s.admin(w, r) {
 			return
 		}
 		s.Runtime.Console(w, r, id, path)
 	}))
-	secured.HandleFunc("POST /v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaces.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		var req workspaceCreate
 		if !decodeRouteBody(w, r, &req) {
 			return
@@ -245,7 +245,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		shared.JSON(w, createStatus(created), ws)
 	})
-	secured.HandleFunc("GET /v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaces.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		items, e := s.Store.Workspaces(r.Context())
 		if e != nil {
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
@@ -275,7 +275,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		shared.JSON(w, 200, map[string]any{"items": filtered})
 	})
-	secured.HandleFunc("GET /v1/workspaces/{id}", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspace.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		unlock := s.operations.Lock(r.PathValue("id"))
 		defer unlock()
 		ws, ok := s.workspace(w, r)
@@ -286,7 +286,7 @@ func (s *Server) Handler() http.Handler {
 		s.reportWrite("observe", ws.ID, s.Store.Save(r.Context(), ws))
 		shared.JSON(w, 200, ws)
 	})
-	secured.HandleFunc("GET /v1/workspaces/{id}/start-readiness", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceStartReadiness.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		ws, ok := s.workspace(w, r)
 		if !ok {
 			return
@@ -296,7 +296,7 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		shared.JSON(w, 200, s.Service.StartReadiness(ctx, ws))
 	})
-	secured.HandleFunc("POST /v1/workspaces/{id}/start", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceStart.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		if !mutationKey(w, r) {
 			return
 		}
@@ -316,7 +316,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		shared.JSON(w, 200, ws)
 	})
-	secured.HandleFunc("POST /v1/workspaces/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceStop.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		if !mutationKey(w, r) {
 			return
 		}
@@ -332,7 +332,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		shared.JSON(w, 200, ws)
 	})
-	secured.HandleFunc("POST /v1/workspaces/{id}/force-stop", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceForceStop.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) || !mutationKey(w, r) {
 			return
 		}
@@ -349,7 +349,7 @@ func (s *Server) Handler() http.Handler {
 		shared.JSON(w, 200, ws)
 	})
 
-	secured.HandleFunc("POST /v1/workspaces/{id}/tasks", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceTasks.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Instruction string `json:"instruction"`
 			Key         string `json:"idempotency_key"`
@@ -381,10 +381,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		s.forward(w, r, ws.ID, "POST", "/v1/tasks", b, true)
 	})
-	secured.HandleFunc("GET /v1/workspaces/{id}/tasks/{task}", func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "", false) })
-	secured.HandleFunc("GET /v1/workspaces/{id}/tasks/{task}/result", func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "/result", false) })
-	secured.HandleFunc("POST /v1/workspaces/{id}/tasks/{task}/cancel", func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "/cancel", true) })
-	secured.HandleFunc("GET /v1/usage", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceTask.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "", false) })
+	shared.GetWorkspaceTaskResult.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "/result", false) })
+	shared.PostWorkspaceTaskCancel.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "/cancel", true) })
+	shared.GetUsage.Register(secured, func(w http.ResponseWriter, r *http.Request) {
 		items, e := s.Store.Workspaces(r.Context())
 		if e != nil {
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")

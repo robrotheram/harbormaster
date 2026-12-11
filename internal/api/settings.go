@@ -5,8 +5,8 @@ import (
 	"net/http"
 )
 
-func (s *Server) registerWorkspaceSettings(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/workspaces/{id}/update", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerWorkspaceSettings(mux *shared.ManagementMux) {
+	shared.PostWorkspaceUpdate.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !mutationKey(w, r) {
 			return
 		}
@@ -22,7 +22,7 @@ func (s *Server) registerWorkspaceSettings(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, ws)
 	})
-	mux.HandleFunc("POST /v1/workspaces/{id}/update-preference", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceUpdatePreference.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Enabled *bool `json:"enabled"`
 		}
@@ -54,7 +54,7 @@ func (s *Server) registerWorkspaceSettings(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, ws)
 	})
-	mux.HandleFunc("POST /v1/workspaces/{id}/settings", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkspaceSettings.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			IdleTimeoutMinutes  *int                     `json:"idle_timeout_minutes"`
 			Connections         *shared.ConnectionPolicy `json:"connections"`

@@ -14,11 +14,11 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerProjectRepositories(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/projects/{id}/repositories", s.listProjectRepositories)
-	mux.HandleFunc("POST /v1/projects/{id}/repositories", s.setProjectRepository)
-	mux.HandleFunc("GET /v1/projects/{id}/repositories/{repository}/tree", s.browseProjectRepository)
-	mux.HandleFunc("GET /v1/projects/{id}/repositories/{repository}/file", s.browseProjectRepository)
+func (s *Server) registerProjectRepositories(mux *shared.ManagementMux) {
+	shared.GetProjectRepositories.Register(mux, s.listProjectRepositories)
+	shared.PostProjectRepositories.Register(mux, s.setProjectRepository)
+	shared.GetProjectRepositorieTree.Register(mux, s.browseProjectRepository)
+	shared.GetProjectRepositorieFile.Register(mux, s.browseProjectRepository)
 }
 
 func (s *Server) listProjectRepositories(w http.ResponseWriter, r *http.Request) {

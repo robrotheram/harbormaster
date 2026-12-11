@@ -6,8 +6,8 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerConsoleUpgrade(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/workspaces/{id}/enable-t3", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerConsoleUpgrade(mux *shared.ManagementMux) {
+	shared.PostWorkspaceEnableT3.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !mutationKey(w, r) {
 			return
 		}

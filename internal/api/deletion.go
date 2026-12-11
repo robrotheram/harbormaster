@@ -5,9 +5,9 @@ import (
 	"net/http"
 )
 
-func (s *Server) registerDeletion(mux *http.ServeMux) {
-	for _, kind := range []string{"workspaces", "projects"} {
-		mux.HandleFunc("POST /v1/"+kind+"/{id}/delete", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerDeletion(mux *shared.ManagementMux) {
+	for kind, route := range map[string]shared.ManagementRoute{"workspaces": shared.PostWorkspaceDelete, "projects": shared.PostProjectDelete} {
+		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			if kind == "projects" {
 				if !s.projectAdmin(w, r, r.PathValue("id")) {
 					return

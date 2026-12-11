@@ -21,9 +21,9 @@ func writeForgeError(w http.ResponseWriter, status int, err error) {
 	shared.WriteHTTPError(w, err, shared.CodedError{Status: status, Code: err.Error()})
 }
 
-func (s *Server) registerForges(mux *http.ServeMux) {
+func (s *Server) registerForges(mux *shared.ManagementMux) {
 	s.registerForgeAccounts(mux)
-	mux.HandleFunc("GET /v1/forge-hosts", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetForgeHosts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}
@@ -34,7 +34,7 @@ func (s *Server) registerForges(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": hosts})
 	})
-	mux.HandleFunc("GET /v1/forge-connections", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetForgeConnections.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}
@@ -45,7 +45,7 @@ func (s *Server) registerForges(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
 	})
-	mux.HandleFunc("POST /v1/forge-connections", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostForgeConnections.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}
@@ -235,9 +235,9 @@ func (s *Server) registerForges(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, issue)
 	}
-	mux.HandleFunc("GET /v1/forge-connections/{id}/issues", handle)
-	mux.HandleFunc("POST /v1/forge-connections/{id}/issues", handle)
-	mux.HandleFunc("POST /v1/forge-connections/{id}/issues/{number}", handle)
-	mux.HandleFunc("POST /v1/forge-connections/{id}/issues/{number}/import", handle)
-	mux.HandleFunc("POST /v1/forge-connections/{id}/delete", handle)
+	shared.GetForgeConnectionIssues.Register(mux, handle)
+	shared.PostForgeConnectionIssues.Register(mux, handle)
+	shared.PostForgeConnectionIssue.Register(mux, handle)
+	shared.PostForgeConnectionIssueImport.Register(mux, handle)
+	shared.PostForgeConnectionDelete.Register(mux, handle)
 }

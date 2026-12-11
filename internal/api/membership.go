@@ -50,8 +50,8 @@ func (s *Server) ensureCreator(w http.ResponseWriter, r *http.Request, project s
 	}
 	return true
 }
-func (s *Server) registerMembership(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/project-invitations", func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerMembership(mux *shared.ManagementMux) {
+	shared.GetProjectInvitations.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		p, _ := r.Context().Value(principalKey{}).(principal)
 		if p.human.ID == "" {
 			shared.JSON(w, 200, map[string]any{"items": []any{}})
@@ -64,7 +64,7 @@ func (s *Server) registerMembership(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/accept-invitation", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectAcceptInvitation.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		p, _ := r.Context().Value(principalKey{}).(principal)
 		if p.human.ID == "" {
 			shared.Error(w, 403, "HUMAN_IDENTITY_REQUIRED")
@@ -83,7 +83,7 @@ func (s *Server) registerMembership(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]bool{"accepted": true})
 	})
-	mux.HandleFunc("GET /v1/projects/{id}/members", func(w http.ResponseWriter, r *http.Request) {
+	shared.GetProjectMembers.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")
 		if !s.AuthorizeProject(w, r, project) {
 			return
@@ -97,7 +97,7 @@ func (s *Server) registerMembership(mux *http.ServeMux) {
 		role, _ := s.Store.MemberRole(r.Context(), project, p.human.ID)
 		shared.JSON(w, 200, map[string]any{"items": items, "can_manage": p.admin || role == "admin", "user_id": p.human.ID})
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/members", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectMembers.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")
 		if !s.projectAdmin(w, r, project) {
 			return
