@@ -8,12 +8,34 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestPortDiscoveryForwardAndListenerLifecycle(t *testing.T) {
 	t.Parallel()
-	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Keep the port bound across the listener handoff so another parallel
+	// test cannot acquire the ephemeral port between close and listen.
+	config := net.ListenConfig{Control: func(_, _ string, conn syscall.RawConn) error {
+		var optionErr error
+		if err := conn.Control(func(fd uintptr) {
+			optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEPORT, 1)
+		}); err != nil {
+			return err
+		}
+		return optionErr
+	}}
+	listen := func(address string) net.Listener {
+		t.Helper()
+		listener, err := config.Listen(t.Context(), "tcp4", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return listener
+	}
+	app := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/redirect" {
 			w.Header().Set("Location", "http://"+r.Host+"/result?x=1")
 			w.WriteHeader(302)
@@ -21,6 +43,9 @@ func TestPortDiscoveryForwardAndListenerLifecycle(t *testing.T) {
 		}
 		fmt.Fprint(w, "detected app")
 	}))
+	app.Listener.Close()
+	app.Listener = listen("127.0.0.1:0")
+	app.Start()
 	defer app.Close()
 	_, p, _ := net.SplitHostPort(strings.TrimPrefix(app.URL, "http://"))
 	// Discover the real fixture listener without probing other tests' HTTP servers.
@@ -67,13 +92,10 @@ func TestPortDiscoveryForwardAndListenerLifecycle(t *testing.T) {
 	if r := invoke(t, m.Handler(), "GET", path+"redirect", ""); r.Code != 302 || r.Header().Get("Location") != "/result?x=1" {
 		t.Fatal("redirect escaped preview", r.Code, r.Header())
 	}
-	app.Close()
 	// A new process on the same port must never inherit the old preview grant.
-	listener, err := net.Listen("tcp", "127.0.0.1:"+p)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listen(app.Listener.Addr().String())
 	defer listener.Close()
+	app.Close()
 	if r := invoke(t, m.Handler(), "GET", path, ""); r.Code != 410 {
 		t.Fatal("grant followed a replaced listener", r.Code)
 	}
