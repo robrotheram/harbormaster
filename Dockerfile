@@ -3,6 +3,7 @@ WORKDIR /ui
 COPY dashboard/package*.json ./
 RUN npm ci
 COPY dashboard/ ./
+COPY internal/designroom/design_formats.json /internal/designroom/design_formats.json
 RUN npm run build
 
 FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS go-source
