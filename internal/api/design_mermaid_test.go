@@ -1,6 +1,7 @@
 package api
 
 import (
+	"agent-workbench/internal/designroom"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -47,17 +48,17 @@ func TestDiagramFormatRequests(t *testing.T) {
 		"Don't use C4 for this":                                       "",
 		"How does C4 work?":                                           "",
 	} {
-		if got := requestedFormat(question); got != want {
+		if got := designroom.RequestedFormat(question); got != want {
 			t.Errorf("%q: got %q, want %q", question, got, want)
 		}
 	}
 	context := "---\ntitle: System\n---\n%% source note\nC4Context\nSystem(app, \"App\")"
 	for _, target := range []string{"C4", "C4Context"} {
-		if !matchesMermaidView(context, target) {
+		if !designroom.MatchesMermaidView(context, target) {
 			t.Fatal(target)
 		}
 	}
-	if matchesMermaidView(context, "C4Component") || matchesMermaidView("C4Component\nflowchart LR\nA --> B", "C4") {
+	if designroom.MatchesMermaidView(context, "C4Component") || designroom.MatchesMermaidView("C4Component\nflowchart LR\nA --> B", "C4") {
 		t.Fatal("an unrelated level or an empty C4 heading passed validation")
 	}
 }
@@ -66,7 +67,7 @@ func TestSharedDiagramTemplatesMatchWorkerFormats(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
 	const path = "/v1/projects/default/design-room"
-	var room struct{ Templates []diagramTemplate }
+	var room struct{ Templates []designroom.Template }
 	if err := json.Unmarshal(request(t, s, "GET", path, "").Body.Bytes(), &room); err != nil {
 		t.Fatal(err)
 	}
@@ -78,14 +79,14 @@ func TestSharedDiagramTemplatesMatchWorkerFormats(t *testing.T) {
 				continue
 			}
 			found = true
-			if !matchesMermaidView(tmpl.Source, target) || formatGuidance(target, "") == "" {
+			if !designroom.MatchesMermaidView(tmpl.Source, target) || designroom.FormatGuidance(target, "") == "" {
 				t.Errorf("template or assistant guidance missing for %s", target)
 			}
 			other := "flowchart LR\nA --> B"
 			if target == "flowchart" {
 				other = "sequenceDiagram\nA->>B: Review"
 			}
-			if mermaidCorrection(shared.DesignReply{Source: &other}, target, true) == "" {
+			if designroom.MermaidCorrection(shared.DesignReply{Source: &other}, target, true) == "" {
 				t.Errorf("accepted incorrect notation for %s", target)
 			}
 		}
@@ -96,15 +97,15 @@ func TestSharedDiagramTemplatesMatchWorkerFormats(t *testing.T) {
 	if strings.Contains(request(t, s, "GET", path+"?after=0", "").Body.String(), `"templates"`) {
 		t.Error("incremental read resent templates")
 	}
-	if !matchesMermaidView("---\ntitle: Example\n---\n%% comment\ngraph LR; A --> B", "flowchart") {
+	if !designroom.MatchesMermaidView("---\ntitle: Example\n---\n%% comment\ngraph LR; A --> B", "flowchart") {
 		t.Error("flowchart alias with metadata was rejected")
 	}
 	bad := "requirementDiagram\nelement check {\n  type: test\n}"
-	if mermaidCorrection(shared.DesignReply{Source: &bad}, "requirementDiagram", true) == "" {
+	if designroom.MermaidCorrection(shared.DesignReply{Source: &bad}, "requirementDiagram", true) == "" {
 		t.Error("unquoted reserved element type accepted")
 	}
 	quoted := strings.Replace(bad, "type: test", `type: "test"`, 1)
-	if mermaidCorrection(shared.DesignReply{Source: &quoted}, "requirementDiagram", true) != "" {
+	if designroom.MermaidCorrection(shared.DesignReply{Source: &quoted}, "requirementDiagram", true) != "" {
 		t.Error("valid quoted type rejected")
 	}
 }

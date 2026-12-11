@@ -9,6 +9,7 @@ Use this map to find the package that owns a change. See the [component views](.
 | Package | Responsibility |
 | --- | --- |
 | `internal/api` | HTTP decoding, project authorization, and application operation composition |
+| `internal/designroom` | Diagram formats, view selection, and Mermaid validation |
 | `internal/dashboard` | Browser sign-in, explicit ingress routes, worker attachment, and frontend assets |
 | `internal/mcpserver` | Authenticated MCP transport backed by a bounded control-plane client |
 | `internal/lifecycle` | Workspace state projection, idle-stop rules, and network transition rules |
