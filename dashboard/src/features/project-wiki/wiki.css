@@ -10,7 +10,8 @@
 }
 .wiki-heading {
   grid-area: heading;
-  justify-content: space-between;
+  gap: 0.375rem;
+  min-height: 3.25rem;
   padding-inline: 0.875rem;
   border-inline-end: 1px solid var(--border);
 }
@@ -18,30 +19,27 @@
   font-size: 0.875rem;
   font-weight: 600;
 }
-.wiki-tools > svg {
-  width: 1.05rem;
-  height: 1.05rem;
-  flex: none;
-  color: var(--muted-foreground);
-}
 .wiki-layout {
   display: grid;
   grid-template-areas: "heading reader" "pages reader";
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: clamp(13rem, 20%, 18rem) minmax(0, 1fr);
+  grid-template-columns: clamp(15rem, 23%, 19rem) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
 .wiki-pages {
   grid-area: pages;
-  padding: 1.15rem 0.875rem;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.85rem 0 0;
   border-inline-end: 1px solid var(--border);
   overflow: auto;
   background: color-mix(in srgb, var(--muted) 24%, var(--background));
 }
 .wiki-search {
   position: relative;
-  margin-bottom: 0.85rem;
+  margin: 0 0.875rem 0.625rem;
 }
 .wiki-search > svg {
   position: absolute;
@@ -55,27 +53,82 @@
 .wiki-search input {
   padding-inline-start: 2rem;
 }
-.wiki-pages li a {
-  display: flex;
-  align-items: baseline;
-  gap: 0.55rem;
-  padding: 0.5rem 0.6rem;
-  border-radius: 0.35rem;
+.wiki-tree {
+  overflow: auto;
+  padding: 0 0.5rem 1rem;
   font-size: 0.875rem;
-  color: var(--muted-foreground);
+}
+.wiki-tree ul {
+  min-width: 9rem;
+}
+.wiki-tree ul ul {
+  margin-inline-start: 0.95rem;
+  padding-inline-start: 0.3rem;
+  border-inline-start: 1px solid var(--border);
+}
+.wiki-tree a,
+.wiki-folder button,
+.wiki-folder {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.wiki-tree a,
+.wiki-folder button {
+  min-height: 2.125rem;
+  gap: 0.45rem;
+  padding-inline: 0.55rem;
+  text-align: left;
   overflow-wrap: anywhere;
 }
-.wiki-pages li svg {
-  width: 0.95rem;
-  height: 0.95rem;
-  align-self: flex-start;
-  margin-top: 0.14rem;
-  flex: none;
+.wiki-tree li > a {
+  padding-inline-start: 1.85rem;
 }
-.wiki-pages a:hover,
-.wiki-pages [aria-current="page"] {
+.wiki-home {
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.5rem;
+  font-weight: 550;
+}
+.wiki-tree svg,
+.wiki-crumbs svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  color: var(--muted-foreground);
+}
+.wiki-folder button {
+  flex: 1;
+  font-weight: 500;
+}
+.wiki-folder button svg:first-child,
+.wiki-crumbs .lucide-chevron-right {
+  width: 0.8rem;
+}
+.wiki-folder small {
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+.wiki-folder a {
+  flex: none;
+  padding-inline: 0.4rem;
+}
+.wiki-tree :is(a, button):hover {
   background: var(--muted);
-  color: var(--foreground);
+}
+.wiki-tree [aria-current="page"] {
+  background: color-mix(in srgb, var(--sidebar-primary) 12%, transparent);
+  box-shadow: inset 2px 0 var(--sidebar-primary);
+  font-weight: 600;
+}
+.wiki-tree [aria-current="page"] svg {
+  color: color-mix(in srgb, var(--sidebar-primary) 75%, var(--foreground));
+}
+.wiki-tree :focus-visible,
+.wiki-crumbs button:focus-visible {
+  outline: 2px solid var(--sidebar-primary);
+  outline-offset: -2px;
 }
 .wiki-pages p,
 .wiki-reader > p {
@@ -101,22 +154,79 @@
   min-width: 0;
   overflow: auto;
 }
+.wiki-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
 .wiki-tools {
+  min-height: 3.25rem;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.wiki-tools > span {
+.wiki-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  flex: 1 1 12rem;
   margin-inline-end: auto;
   font-size: 0.875rem;
   font-weight: 550;
   overflow-wrap: anywhere;
+}
+.wiki-crumbs > :is(button, span) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wiki-crumbs button {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.wiki-crumbs button:hover {
+  text-decoration: underline;
 }
 .wiki-reader .report-body {
   padding: 0;
 }
 .wiki-reader .report-page-frame {
   min-height: 100%;
-  padding: clamp(0.75rem, 2.5vw, 2rem);
+  background: var(--background);
+  padding: 0;
+}
+.wiki-reader .analysis-report-document {
+  border: none;
+  font-family: var(--font-sans);
+  background: transparent;
+  color: var(--foreground);
+  color-scheme: inherit;
+}
+.wiki-reader .analysis-report-document :is(h1, h2, h3, h4) {
+  color: var(--foreground);
+  letter-spacing: -0.025em;
+}
+.wiki-reader .analysis-report-document:focus-visible {
+  outline: none;
+}
+.wiki-reader .analysis-report-document:focus-visible h1 {
+  border-color: var(--sidebar-primary);
+}
+.wiki-reader .analysis-report-document h1 {
+  border-bottom: 1px solid var(--border);
+}
+.wiki-reader .analysis-report-document a {
+  color: color-mix(in srgb, var(--sidebar-primary) 70%, var(--foreground));
+  text-underline-offset: 0.2em;
+}
+.wiki-reader .analysis-report-document :is(pre, code, th) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.wiki-reader .analysis-report-document :is(pre, blockquote, td, th) {
+  border-color: var(--border);
 }
 .wiki-writing,
 .wiki-empty {
@@ -130,6 +240,31 @@
   align-content: start;
   gap: 1rem;
   overflow: auto;
+}
+.wiki-location {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.wiki-location label {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.wiki-location > button {
+  margin-bottom: 2px;
+}
+.wiki-hint {
+  margin-top: -0.6rem;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.wiki-hint:not([role]) {
+  color: var(--muted-foreground);
+}
+.wiki-writing > *,
+.wiki-writing > div > * {
+  min-width: 0;
 }
 .wiki-writing label {
   display: grid;
@@ -167,6 +302,7 @@
     border-inline-end: 0;
     flex-wrap: wrap;
   }
+  .wiki-crumbs[data-new="true"],
   .wiki-heading h2 {
     display: none;
   }
@@ -181,7 +317,7 @@
     display: none;
   }
   .project-wiki[data-browse="true"] .wiki-pages {
-    display: block;
+    display: flex;
     max-height: 45dvh;
     border-inline-end: 0;
     border-bottom: 1px solid var(--border);

@@ -46,11 +46,13 @@ The bottom of the sidebar has **Projects** and **Connections**. Platform operato
 
 Open **Design room** in the project sidebar and select **Documentation**. The **Design plan** page shows the shared plan and architecture diagrams. Edit the plan from its toolbar. Switch to **Whiteboard** or **Conversation** and return to continue an open page draft.
 
-Use **New page** to write a runbook, record a decision, or document a project workflow. Give the page a title, write its Markdown, and select **Publish page**. Copy the page URL to share it with a teammate. Select **Edit page** to publish a new version.
+Use **Find pages** to search by page or folder name. Expand a folder to browse its pages. On a small screen, select **Pages** to open the tree. Select a folder in the breadcrumb above a page to reveal it in the tree.
+
+Select **New page** and choose a folder, or use **+** beside a folder to start a page there. To create a folder, select **New folder** and enter a name. Use a slash to create several levels at once, such as `Operations/Runbooks`. Give the page a title, write its Markdown, and select **Publish page**. The folder appears with its first published page. Copy the page URL to share it with a teammate. Select **Edit page** to publish a new version.
 
 To remove a wiki page, open it and select the **Delete page** trash icon in the document toolbar. Confirm the page name to remove it from the wiki and the current project files. On the built-in **Design plan** page, **Delete design plan** clears the document so you can write a new plan.
 
-The page list includes Markdown files under `docs/` in **Project files**, including subfolders. Find a page by name or folder. New pages are stored as `docs/<page title>.md`. Link between pages with relative Markdown links, for example `[Deployment](Deployment.md)`. On a small screen, select **Pages** to open the index.
+The wiki shows Markdown files under `docs/` in **Project files**. For example, publishing **Recovery** in **Operations / Runbooks** creates `docs/Operations/Runbooks/Recovery.md`. Choose the folder before using **Link page** to insert a relative Markdown link. If you change the draft’s folder afterwards, check its relative links before publishing.
 
 ## Design together before implementation
 

@@ -75,7 +75,9 @@ export function MarkdownEditor({
   value: string;
   label?: string;
   renderFormatting?: (formatting: ReactNode) => ReactNode;
-  renderInsert?: (insert: (block: string) => void) => ReactNode;
+  renderInsert?: (
+    insert: (block: string, inline?: boolean) => void,
+  ) => ReactNode;
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
@@ -165,11 +167,16 @@ export function MarkdownEditor({
           <Icon />
         </Button>
       ))}
-      {renderInsert?.((block) => {
+      {renderInsert?.((block, inline) => {
         const field = input.current;
         if (!field || disabled) return;
         const start = field.selectionStart,
           end = field.selectionEnd;
+        if (inline) {
+          const caret = start + block.length;
+          replace(start, end, block, caret, caret);
+          return;
+        }
         const before = value.slice(0, start),
           after = value.slice(end);
         const prefix =

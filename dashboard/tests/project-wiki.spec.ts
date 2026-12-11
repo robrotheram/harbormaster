@@ -1,11 +1,8 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type BrowserContext } from "@playwright/test";
 import { changeRoomView } from "./design-room-view";
 
-test("teammates publish, link, find and revise project documentation", async ({
-  context,
-  page,
-}) => {
-  const root = "/app/projects/project_one/documentation";
+const root = "/app/projects/project_one/documentation";
+async function setupWiki(context: BrowserContext) {
   const entries = new Map<string, { version: string; body: string }>();
   const contents = new Map<string, string>();
   function publish(path: string, body: string) {
@@ -82,6 +79,14 @@ test("teammates publish, link, find and revise project documentation", async ({
       return route.fulfill({ body: contents.get(path.split("/").at(-2)!) });
     return route.fulfill({ json: { items: [] } });
   });
+  return { entries, publish };
+}
+
+test("teammates publish, link, find and revise project documentation", async ({
+  context,
+  page,
+}) => {
+  const { entries } = await setupWiki(context);
   await page.goto(root);
   await expect(page).toHaveURL(/\/design\?view=report/);
   await expect(
@@ -179,4 +184,79 @@ test("teammates publish, link, find and revise project documentation", async ({
   await expect(
     page.getByRole("heading", { name: "Page unavailable" }),
   ).toBeVisible();
+});
+
+test("organize pages in subfolders and link across branches", async ({
+  context,
+  page,
+}) => {
+  const { entries, publish } = await setupWiki(context);
+  publish("docs/Teams/Support/Handbook.md", "# Handbook");
+  publish("docs/Teams/Engineering/Handbook.md", "# Engineering");
+  publish("docs/Decision log.md", "# Decisions");
+  await page.goto(root);
+  const index = page.getByRole("navigation", { name: "Documentation pages" });
+  const teams = index.getByRole("button", { name: "Teams" });
+  await expect(teams).toHaveAttribute("aria-expanded", "false");
+  await page.getByLabel("Find pages").fill("Support");
+  await expect(index.getByRole("link", { name: "Handbook" })).toHaveCount(1);
+  await page.getByLabel("Find pages").clear();
+  await expect(teams).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("link", { name: "New folder" }).click();
+  await page
+    .getByRole("combobox", { name: "Folder" })
+    .selectOption("docs/Teams");
+  const folder = page.getByRole("textbox", { name: "New folder" });
+  await folder.fill("../invalid");
+  await page.getByLabel("Page title").fill("First response");
+  const editor = page.getByLabel("Page Markdown");
+  await editor.fill("See ");
+  const save = page.getByRole("button", { name: "Publish page" });
+  await expect(save).toBeDisabled();
+  await folder.fill("Support/Incidents");
+  await editor.press("Control+End");
+  await page.getByRole("button", { name: "Link page" }).click();
+  await page.getByLabel("Search documentation").fill("recover");
+  await page.getByRole("button", { name: "ops/Recovery" }).click();
+  await expect(editor).toHaveValue("See [Recovery](../../../ops/Recovery.md)");
+  await folder.fill("Support");
+  await expect(page.getByText(/You changed folders/)).toBeVisible();
+  await folder.fill("Support/Incidents");
+  await changeRoomView(page, "Whiteboard");
+  await changeRoomView(page, "Documentation");
+  await expect(folder).toHaveValue("Support/Incidents");
+  await save.click();
+  const target = "docs/Teams/Support/Incidents/First response.md";
+  await expect(
+    page.getByRole("heading", { name: "First response" }),
+  ).toBeVisible();
+  expect(entries.get(target)?.body).toContain("../../../ops/Recovery.md");
+  await page.reload();
+  await expect(
+    index.getByRole("link", { name: "First response" }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("heading", { name: "First response" }),
+  ).toBeVisible();
+  await teams.click();
+  await page.getByRole("button", { name: "Incidents", exact: true }).click();
+  await expect(index.getByRole("button", { name: "Incidents" })).toBeFocused();
+  await page
+    .getByRole("article")
+    .getByRole("link", { name: "Recovery" })
+    .click();
+  await expect(page.getByRole("article")).toContainText(
+    "Restore the checkpoint.",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Pages", exact: true }).click();
+  await index.getByRole("link", { name: "Add page to ops" }).click();
+  await expect(page.getByRole("combobox", { name: "Folder" })).toHaveValue(
+    "docs/ops",
+  );
+  await page.getByLabel("Page title").fill("First response");
+  await editor.fill("Another branch");
+  await save.click();
+  await expect(page.getByRole("article")).toContainText("Another branch");
+  expect(entries.has("docs/ops/First response.md")).toBe(true);
 });

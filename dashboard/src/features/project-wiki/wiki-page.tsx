@@ -1,7 +1,10 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Pencil } from "lucide-react";
+import { ChevronRight, FileText, FolderPlus, Pencil, X } from "lucide-react";
+import { InsertPageLink } from "./insert-page-link";
+import { pageName, pathError } from "./wiki-tree";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MarkdownEditor } from "@/features/analysis/markdown-editor";
@@ -47,10 +50,20 @@ function wikiLink(href: string, path: string) {
 
 export function WikiPage({
   project,
+  route,
+  folder,
+  folders,
+  pages,
+  focusFolder,
   entry,
   removed,
 }: {
   project: string;
+  route: string;
+  folder: string;
+  folders: string[];
+  pages: SavedEntry[];
+  focusFolder: (path: string) => void;
   entry?: SavedEntry;
   removed: boolean;
 }) {
@@ -61,6 +74,12 @@ export function WikiPage({
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(
     entry ? null : { base: "", text: "" },
   );
+  const [parent, setParent] = useState(folder);
+  const [subfolder, setSubfolder] = useState<string | null>(
+    route === "new-folder" ? "" : null,
+  );
+  const destination = subfolder === null ? parent : parent + "/" + subfolder;
+  const [linkFolder, setLinkFolder] = useState<string>();
   const [title, setTitle] = useState("");
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,24 +104,23 @@ export function WikiPage({
     },
   });
   const dirty =
-    !!draft && (entry ? draft.text !== content.data : !!(draft.text || title));
+    !!draft &&
+    (entry
+      ? draft.text !== content.data
+      : !!(draft.text || title || subfolder || parent !== folder));
   useBlocker({
     shouldBlockFn: ({ current, next }) =>
       saving ||
       ((current.pathname !== next.pathname ||
-        (entry?.path ?? "new") !==
-          ("page" in next.search ? next.search.page : undefined)) &&
+        route !== ("page" in next.search ? next.search.page : undefined)) &&
         dirty &&
         !window.confirm("Discard the unpublished changes to this page?")),
     enableBeforeUnload: dirty || saving,
   });
-  const name = entry?.name.replace(/\.(md|markdown)$/i, "") || title.trim();
-  const path = entry?.path || "docs/" + name + ".md";
-  const invalidTitle =
-    !entry &&
-    (!name ||
-      /[\\/\u0000-\u001f]/.test(name) ||
-      new TextEncoder().encode(path).length > 512);
+  const name = entry ? pageName(entry.name) : title.trim();
+  const path = entry?.path || destination + "/" + name + ".md";
+  const problem = entry ? "" : pathError(destination, name);
+  const invalidTitle = !entry && (!name || !!problem);
   const stale = !!entry && !!draft && draft.base !== entry.version;
   const text = draft?.text ?? content.data ?? "";
   const markdown = /^\s*# +/u.test(text)
@@ -237,30 +255,49 @@ export function WikiPage({
   function toolbar(menu?: React.ReactNode) {
     return (
       <header className="wiki-tools">
-        <FileText />
-        <span>{entry ? name : "New page"}</span>
-        {draft ? (
-          editorActions
-        ) : (
-          <>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!content.isSuccess}
-              onClick={() => setDraft({ base: entry!.version, text })}
-            >
-              <Pencil /> Edit page
-            </Button>
-            {menu}
-            <DeleteAction
-              label="Delete page"
-              name={name}
-              description="This removes the page from project documentation and the current project files."
-              disabled={saving}
-              remove={deletePage}
-            />
-          </>
-        )}
+        <div className="wiki-crumbs" data-new={!entry}>
+          {entry &&
+            folder
+              .split("/")
+              .slice(1)
+              .map((part, index, parts) => {
+                const path = "docs/" + parts.slice(0, index + 1).join("/");
+                return (
+                  <Fragment key={path}>
+                    <button type="button" onClick={() => focusFolder(path)}>
+                      {part}
+                    </button>
+                    <ChevronRight />
+                  </Fragment>
+                );
+              })}
+          <FileText />
+          <span>{entry ? name : "New page"}</span>
+        </div>
+        <div className="wiki-actions">
+          {draft ? (
+            editorActions
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!content.isSuccess}
+                onClick={() => setDraft({ base: entry!.version, text })}
+              >
+                <Pencil /> Edit page
+              </Button>
+              {menu}
+              <DeleteAction
+                label="Delete page"
+                name={name}
+                description="This removes the page from project documentation and the current project files."
+                disabled={saving}
+                remove={deletePage}
+              />
+            </>
+          )}
+        </div>
       </header>
     );
   }
@@ -329,28 +366,106 @@ export function WikiPage({
           {toolbar()}
           <div className="wiki-writing">
             {!entry && (
-              <label>
-                Page title
-                <Input
-                  autoFocus
-                  value={title}
-                  maxLength={480}
-                  placeholder="e.g. Release runbook"
-                  disabled={saving}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-                {name && invalidTitle && (
-                  <small>
-                    Enter a filename without slashes, up to 512 bytes including
-                    its path.
-                  </small>
+              <>
+                <div className="wiki-location">
+                  <label>
+                    Folder
+                    <NativeSelect
+                      value={parent}
+                      disabled={saving}
+                      onChange={(event) => setParent(event.target.value)}
+                    >
+                      {(folders.includes(parent)
+                        ? folders
+                        : [...folders, parent]
+                      ).map((path) => (
+                        <option key={path} value={path}>
+                          {path === "docs"
+                            ? "Pages (root)"
+                            : path.slice(5).split("/").join(" / ")}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                  {subfolder === null ? (
+                    <Button
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() => setSubfolder("")}
+                    >
+                      <FolderPlus /> New folder
+                    </Button>
+                  ) : (
+                    <>
+                      <label>
+                        New folder
+                        <Input
+                          autoFocus
+                          disabled={saving}
+                          placeholder="e.g. Operations/Runbooks"
+                          value={subfolder}
+                          onChange={(e) => setSubfolder(e.target.value)}
+                        />
+                      </label>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Remove new folder"
+                        disabled={saving}
+                        onClick={() => setSubfolder(null)}
+                      >
+                        <X />
+                      </Button>
+                    </>
+                  )}
+                </div>
+                {subfolder !== null && (
+                  <p className="wiki-hint">
+                    Use / for subfolders. New folders appear when you publish
+                    this page.
+                  </p>
                 )}
-              </label>
+                {linkFolder && linkFolder !== destination && (
+                  <p className="wiki-hint" role="status">
+                    You changed folders after inserting a link. Check relative
+                    links before publishing.
+                  </p>
+                )}
+                <label>
+                  Page title
+                  <Input
+                    autoFocus={subfolder === null}
+                    value={title}
+                    maxLength={512}
+                    placeholder="e.g. Release runbook"
+                    disabled={saving}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </label>
+                {problem && subfolder !== "" ? (
+                  <p className="wiki-hint text-destructive" role="alert">
+                    {problem}
+                  </p>
+                ) : (
+                  name && !problem && <p className="wiki-hint">{path}</p>
+                )}
+              </>
             )}
             <MarkdownEditor
               label="Page Markdown"
               renderInsert={(insert) => (
-                <InsertDiagram insert={insert} disabled={saving} />
+                <>
+                  <InsertPageLink
+                    insert={(link) => {
+                      setLinkFolder((current) => current ?? destination);
+                      insert(link, true);
+                    }}
+                    folder={destination}
+                    pages={pages}
+                    disabled={saving || !!problem}
+                  />
+                  <InsertDiagram insert={insert} disabled={saving} />
+                </>
               )}
               value={text}
               disabled={saving}

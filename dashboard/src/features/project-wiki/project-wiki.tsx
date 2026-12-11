@@ -1,12 +1,24 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, PanelLeft, Plus, Search } from "lucide-react";
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  PanelLeft,
+  Plus,
+  Search,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorNotice } from "@/shared/components";
 import { projectFileTreeOptions } from "@/features/project-files/api";
 import { WikiPage } from "./wiki-page";
+import { pageName, parentFolder, wikiTree, type WikiFolder } from "./wiki-tree";
 import "./wiki.css";
 
 export default function ProjectWiki({
@@ -22,13 +34,16 @@ export default function ProjectWiki({
 }) {
   const [filter, setFilter] = useState("");
   const [browse, setBrowse] = useState(false);
+  const [expanded, setExpanded] = useState(() => new Set<string>());
+  const nav = useRef<HTMLElement>(null);
   const files = useQuery({
     ...projectFileTreeOptions(project),
     enabled: visible,
     refetchInterval: 15000,
   });
-  const pages = (files.data ?? []).filter(
-    (f) => f.path.startsWith("docs/") && /\.(md|markdown)$/i.test(f.name),
+  const { root, pages, folders } = useMemo(
+    () => wikiTree(files.data ?? []),
+    [files.data],
   );
   const entry = pages.find((f) => f.path === page);
   const lastEntry = useRef(entry);
@@ -38,14 +53,134 @@ export default function ProjectWiki({
   const openEntry =
     entry ?? (lastEntry.current?.path === page ? lastEntry.current : undefined);
   const query = filter.trim().toLocaleLowerCase();
-  const links = [
-    { path: undefined, title: "Design plan" },
-    ...pages.map((f) => ({
-      path: f.path,
-      title: f.path.slice(5).replace(/\.(md|markdown)$/i, ""),
-    })),
-  ].filter((f) => f.title.toLocaleLowerCase().includes(query));
+  const tree = query ? wikiTree(pages, query).root : root;
+  const showPlan = "design plan".includes(query);
   const params = { projectId: project, section: "design" };
+  const creating =
+    page === "new" || page === "new-folder" || page?.startsWith("new/docs/");
+  const folder = openEntry
+    ? parentFolder(openEntry.path)
+    : page?.startsWith("new/docs/")
+      ? page.slice(4)
+      : "docs";
+  function reveal(path: string) {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      for (
+        let current = path;
+        current && current !== "docs";
+        current = parentFolder(current)
+      )
+        next.add(current);
+      return next;
+    });
+  }
+  useEffect(() => {
+    reveal(folder);
+    setFilter("");
+    setBrowse(false);
+  }, [page, folder]);
+  useEffect(() => {
+    if (!visible || !page || query) return;
+    const frame = requestAnimationFrame(() => {
+      nav.current
+        ?.querySelector('[aria-current="page"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [page, folder, visible, query]);
+
+  function focusFolder(path: string) {
+    setFilter("");
+    setBrowse(true);
+    reveal(path);
+    requestAnimationFrame(() => {
+      nav.current
+        ?.querySelector<HTMLButtonElement>(
+          `[data-folder="${CSS.escape(path)}"]`,
+        )
+        ?.focus();
+    });
+  }
+
+  function link(
+    target: string | undefined,
+    content: ReactNode,
+    label?: string,
+  ) {
+    return (
+      <Link
+        to="/projects/$projectId/$section"
+        params={params}
+        search={(prev) => ({
+          thread: prev.thread,
+          view: "report",
+          page: target,
+        })}
+        activeOptions={{ exact: true, explicitUndefined: true }}
+        aria-current={page === target ? "page" : undefined}
+        aria-label={label}
+        title={label}
+        onClick={() => setBrowse(false)}
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  function branch(node: WikiFolder): ReactNode {
+    return (
+      <ul>
+        {Array.from(node.children, ([name, child]) => {
+          const open = !!query || expanded.has(child.path);
+          const Chevron = open ? ChevronDown : ChevronRight;
+          const Icon = open ? FolderOpen : Folder;
+          return (
+            <li key={child.path}>
+              <div className="wiki-folder">
+                <button
+                  type="button"
+                  data-folder={child.path}
+                  aria-expanded={open}
+                  aria-disabled={!!query}
+                  onClick={() => {
+                    if (query) return;
+                    const next = new Set(expanded);
+                    if (open) next.delete(child.path);
+                    else next.add(child.path);
+                    setExpanded(next);
+                  }}
+                >
+                  <Chevron />
+                  <Icon />
+                  <span>{name}</span>
+                  <small aria-hidden="true">{child.count}</small>
+                </button>
+                {link(
+                  "new/" + child.path,
+                  <Plus />,
+                  "Add page to " + child.path.slice(5),
+                )}
+              </div>
+              {open && branch(child)}
+            </li>
+          );
+        })}
+        {node.pages.map((file) => (
+          <li key={file.path}>
+            {link(
+              file.path,
+              <>
+                <FileText />
+                <span>{pageName(file.name)}</span>
+              </>,
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <section
       aria-label="Project documentation"
@@ -64,24 +199,22 @@ export default function ProjectWiki({
             aria-controls="wiki-pages"
             onClick={() => setBrowse(!browse)}
           >
-            <PanelLeft /> <span>Pages</span>
+            <PanelLeft /> Pages
+          </Button>
+          <Button variant="ghost" size="icon-sm" className="ml-auto" asChild>
+            {link("new-folder", <FolderPlus />, "New folder")}
           </Button>
           <Button size="sm" asChild>
-            <Link
-              to="/projects/$projectId/$section"
-              params={params}
-              search={(prev) => ({
-                thread: prev.thread,
-                view: "report",
-                page: "new",
-              })}
-              onClick={() => setBrowse(false)}
-            >
-              <Plus /> New page
-            </Link>
+            {link(
+              "new",
+              <>
+                <Plus /> New page
+              </>,
+            )}
           </Button>
         </header>
         <nav
+          ref={nav}
           id="wiki-pages"
           className="wiki-pages"
           aria-label="Documentation pages"
@@ -89,50 +222,57 @@ export default function ProjectWiki({
           <div className="wiki-search">
             <Search />
             <Input
+              type="search"
               aria-label="Find pages"
-              placeholder="Find a page…"
+              placeholder="Find pages or folders…"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setFilter("");
+              }}
             />
           </div>
-          <ul>
-            {links.map((l) => (
-              <li key={l.path ?? "design"}>
-                <Link
-                  to="/projects/$projectId/$section"
-                  params={params}
-                  search={(prev) => ({
-                    thread: prev.thread,
-                    view: "report",
-                    page: l.path,
-                  })}
-                  activeOptions={{ exact: true, explicitUndefined: true }}
-                  aria-current={page === l.path ? "page" : undefined}
-                  onClick={() => setBrowse(false)}
-                >
-                  <FileText />
-                  {l.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {files.isError && (
-            <ErrorNotice
-              error={files.error}
-              onRetry={() => void files.refetch()}
-            />
-          )}
-          {files.isPending && <p role="status">Loading pages…</p>}
-          {files.isSuccess && !links.length && <p>No matching pages.</p>}
+          <div className="wiki-tree">
+            {showPlan && (
+              <div className="wiki-home">
+                {link(
+                  undefined,
+                  <>
+                    <BookOpen />
+                    Design plan
+                  </>,
+                )}
+              </div>
+            )}
+            {branch(tree)}
+            {files.isError && (
+              <ErrorNotice
+                error={files.error}
+                onRetry={() => void files.refetch()}
+              />
+            )}
+            {files.isPending && <p role="status">Loading pages…</p>}
+            {files.isSuccess && !tree.count && !showPlan && (
+              <p role="status">No matching pages.</p>
+            )}
+            {files.isSuccess && !pages.length && !query && (
+              <p>Choose New page to start your project wiki.</p>
+            )}
+          </div>
         </nav>
         <div hidden={!!page} className="wiki-plan design-report-pane">
           {children}
         </div>
         {page && (
           <div className="wiki-reader" key={page}>
-            {page === "new" || openEntry ? (
+            {creating || openEntry ? (
               <WikiPage
                 project={project}
+                route={page}
+                folder={folder}
+                folders={folders}
+                pages={pages}
+                focusFolder={focusFolder}
                 entry={openEntry}
                 removed={!!openEntry && !entry}
               />
