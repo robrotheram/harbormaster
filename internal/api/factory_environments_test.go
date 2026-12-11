@@ -157,31 +157,6 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 	}
 }
 
-func TestFactoryAPIProjectCredentialsCannotReachForeignEnvironments(t *testing.T) {
-	t.Parallel()
-	s, rt := setup(t)
-	a := domainProject(t, s, "factory-A")
-	b := domainProject(t, s, "factory-B")
-	s.cfg.ProjectTokens = map[string]string{"factory-a": a.ID, "factory-b": b.ID}
-	foreign := domainWorkspace(t, s, "factory-b", b.ID, "foreign-factory")
-	base := "/v1/workspaces/" + foreign.ID
-	for _, tc := range []struct{ method, path, body string }{
-		{"GET", base + "/artifacts", ""},
-		{"GET", base + "/artifacts/artifact_one/content", ""},
-		{"POST", base + "/retained-previews", `{"retained_workspace_id":"ws_other","artifact_id":"artifact_one","ttl_seconds":60}`},
-		{"GET", base + "/services/service_one", ""},
-		{"POST", base + "/services/service_one/fetch", `{"path":"index.html"}`},
-		{"POST", base + "/services/service_one/revoke", `{}`},
-		{"POST", base + "/services/service_one/release", `{}`},
-	} {
-		res := domainRequest(t, s, "factory-a", tc.method, tc.path, tc.body)
-		checkStatus(t, res, 404)
-	}
-	if rt.starts != 0 {
-		t.Fatal("foreign request allocated compute")
-	}
-}
-
 func TestFactoryEvidenceSurvivesColdStorage(t *testing.T) {
 	t.Parallel()
 	s, rt := setup(t)

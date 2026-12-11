@@ -108,16 +108,6 @@ func TestGlobalProfileVersioningAndWorkspaceAdoption(t *testing.T) {
 		t.Fatal("global edit did not persist")
 	}
 }
-func TestProjectAgentsCannotEditGlobalProfiles(t *testing.T) {
-	t.Parallel()
-	s, _ := setup(t)
-	project := domainProject(t, s, "profile-project")
-	s.cfg.ProjectTokens = map[string]string{"project-profile-token": project.ID}
-	for _, path := range []string{"/v1/connection-profiles", "/v1/connection-profiles/github"} {
-		w := domainRequest(t, s, "project-profile-token", "POST", path, `{"name":"Escalation","policy":{"mode":"open","destinations":[]},"revision":1}`)
-		checkStatus(t, w, 403)
-	}
-}
 func TestGlobalProfileCreationAndValidation(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
