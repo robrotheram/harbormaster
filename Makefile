@@ -1,12 +1,14 @@
 HUGO ?= $(or $(wildcard .local/tools/hugo),hugo)
 
-.PHONY: bootstrap build test check fmt-check frontend-check browser-check hermes-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace up down logs smoke
+.PHONY: bootstrap build test test-timings check fmt-check frontend-check browser-check hermes-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace up down logs smoke
 bootstrap:
 	go run ./cmd/workbench bootstrap
 build:
 	go build ./cmd/...
 test:
 	GORACE="$(GORACE) atexit_sleep_ms=0" go test -race ./...
+test-timings:
+	bash -o pipefail -c 'go test -race -count=1 -json ./... | python3 .github/scripts/test-timings.py'
 fmt-check:
 	@test -z "$$(gofmt -l cmd internal deploy/kubernetes)" || (gofmt -l cmd internal deploy/kubernetes; exit 1)
 frontend-check:

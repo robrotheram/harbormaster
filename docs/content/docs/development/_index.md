@@ -52,6 +52,7 @@ Run checks that exercise the changed behavior, then run `make check` from the re
 | Check | Command |
 | --- | --- |
 | Go formatting, build, race tests, vet, plus frontend, Hermes, and Kubernetes checks | `make check` |
+| Slowest Go tests and packages in a fresh race-enabled run | `make test-timings` |
 | Workspace HTTP and lifecycle tests | `go test -race ./internal/api ./internal/workspacesvc` |
 | Frontend unit tests | `npm --prefix dashboard test` |
 | TypeScript checks | `npm --prefix dashboard run typecheck` |
