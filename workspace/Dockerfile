@@ -42,7 +42,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --prefix /opt/workspace-tools --
     codex --version && codex-native --version && claude --version && t3 --version && mise --version && skills --version && \
     useradd -m -u 10001 workbench && mkdir -p /data/files /project && chown -R 10001:10001 /data /project
 
-FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS xwayland-satellite-build
+FROM rust:1.100-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS xwayland-satellite-build
 RUN apt-get update && apt-get install -y --no-install-recommends clang libxcb1-dev libxcb-cursor-dev && rm -rf /var/lib/apt/lists/*
 ADD --checksum=sha256:8b32873d7d740143ce9efa3cfb43c17d0176b89d2e8ffaa497db709f154fc478 https://codeload.github.com/Supreeeme/xwayland-satellite/tar.gz/refs/tags/v0.8.3 /tmp/xwayland-satellite.tgz
 WORKDIR /src
@@ -71,7 +71,7 @@ EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/service"]
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s CMD ["/usr/local/bin/healthcheck"]
 
-FROM python:3.15-slim-bookworm@sha256:96599df822d0e1c6bb700014a05c7f3c8cabc6e0f7ff3c4f9f69cee033b4b5d9 AS hermes-build
+FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS hermes-build
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential libolm-dev git && rm -rf /var/lib/apt/lists/*
 ARG HERMES_COMMIT
 ARG HERMES_SOURCE_SHA256
