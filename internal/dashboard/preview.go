@@ -56,21 +56,25 @@ func previewConnectionBinding(p previewBinding) (*shared.HumanIdentity, time.Tim
 }
 
 type previewIngress struct {
-	mu                sync.Mutex
-	tickets, sessions map[string]previewBinding
-	client            *http.Client
-	origin, token     string
+	mu                           sync.Mutex
+	tickets, sessions            map[string]previewBinding
+	client                       *http.Client
+	origin, token, localOperator string
 }
 
 func newPreviewIngress(client *http.Client, origin, token string) *previewIngress {
-	return &previewIngress{tickets: map[string]previewBinding{}, sessions: map[string]previewBinding{}, client: client, origin: origin, token: token}
+	return &previewIngress{tickets: map[string]previewBinding{}, sessions: map[string]previewBinding{}, client: client, origin: origin, token: token, localOperator: token}
 }
 func (p *previewIngress) call(r *http.Request, method, endpoint string, body []byte) (int, []byte) {
 	req, err := http.NewRequestWithContext(r.Context(), method, p.origin+"/v1"+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 503, nil
 	}
-	req.Header.Set("Authorization", "Bearer "+humanToken(r, p.token))
+	credential := humanToken(r, p.token, p.localOperator)
+	if credential == "" {
+		return http.StatusUnauthorized, nil
+	}
+	req.Header.Set("Authorization", "Bearer "+credential)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := p.client.Do(req)
 	if err != nil {

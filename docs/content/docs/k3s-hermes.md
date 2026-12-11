@@ -1,8 +1,8 @@
 +++
-title = "Kubernetes Hermes v0.23"
+title = "Run Hermes on Kubernetes"
 +++
 
-Hermes is opt-in. The controller requires `KUBERNETES_HERMES_V023_APPROVED_IMAGE`
+Hermes on Kubernetes is [experimental](operations/_index.md#support-status). The controller requires `KUBERNETES_HERMES_V023_APPROVED_IMAGE`
 to equal `WORKSPACE_IMAGE` exactly (registry digest, no tags), plus `HERMES_MODEL`.
 That operator approval asserts compatibility with workspace/hermes-runtime.json and
 its source's frozen uv.lock. It is not VM attestation. With
@@ -41,10 +41,9 @@ components:
 ```
 
 Provision `hermes-mcp-secrets` in `harbormaster` outside Git with
-`project_signing_key`, `mcp_token` and `gateway_service_token`. Pin the MCP image and
+`mcp_exchange_token` matching the control plane. Pin the MCP image and
 set the project label in your overlay. It has no service
-account token and reaches the controller verifier through its trusted service
-credential. Do not give those credentials to a workspace.
+account token and exchanges the workspace grant at the control plane. Keep the exchange token out of workspaces.
 
 After native integration acceptance, add a strategic-merge Deployment patch for
 `runtime-controller` setting `WORKSPACE_IMAGE`,

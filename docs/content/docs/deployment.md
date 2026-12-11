@@ -8,7 +8,7 @@ title = "Deploy Harbormaster"
 - Use [Kubernetes with Agent Sandbox and Kata](#install-the-kubernetes-reference-deployment) for the reference deployment.
 - Use [Firecracker](firecracker.md) for experimental microVM testing on a dedicated host.
 
-See [backend support](architecture/_index.md#backend-support) for network policies and isolation requirements.
+See [support status](operations/_index.md#support-status) for network policies and isolation requirements.
 
 ## Start the local Compose deployment
 
@@ -101,6 +101,8 @@ On Kubernetes, use dedicated project worker namespaces and a filesystem StorageC
 
 For Compose, let active work finish or cancel it. Stop the workers in **Workers**, then run `make down`. Dynamically created workers have a separate lifecycle from the Compose services. `make down` keeps the named volumes. The `--volumes` option deletes Compose volumes, including PostgreSQL data.
 
+When upgrading Compose from PostgreSQL 17 to 19, stop writers, take a logical dump with the old server, and verify a restore into a fresh volume using PostgreSQL 19 before switching volumes. Keep the original volume for rollback. Compose sets `PGDATA` to the mounted metadata directory on both versions.
+
 Before you upgrade, record the current image digests and stop new work. Capture one recovery point for PostgreSQL, workspace volumes, and the corresponding secrets. Test the restore on a separate installation. See [backup, upgrade, and recovery procedures](operations/_index.md#upgrade-and-recovery) for migration and rollback details.
 
 If your previous deployment used Vault, follow the [credential migration steps](operations/_index.md#upgrade-from-a-deployment-that-uses-vault).
@@ -117,3 +119,7 @@ If your previous deployment used Vault, follow the [credential migration steps](
 | Preview fails after hosted sign-in | Check wildcard DNS and TLS, ingress routing, and whether the preview service is still active. |
 
 For Compose diagnostics, start with `docker compose ps` and `make logs`. Service health checks report whether the service is reachable. Use the fixture test or the relevant live acceptance procedure to check actual work execution.
+
+## PostgreSQL connections
+
+The control plane opens up to 25 PostgreSQL connections per process. Set `POSTGRES_MAX_OPEN_CONNS` to a positive integer to change the limit. The pool keeps up to five idle connections and retires connections after 30 minutes. SQLite uses one connection.

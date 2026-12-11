@@ -45,7 +45,7 @@ func (s *Server) saveDesignNote(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("id")
 	changed, err := s.Store.SaveDesignNote(r.Context(), project, actor, in)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	if !changed {

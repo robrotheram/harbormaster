@@ -88,7 +88,11 @@ func openProject(ctx context.Context, dir string, repositories ...shared.Project
 }
 
 func withProjectLock(ctx context.Context, root *os.Root, fn func() error) error {
-	dir, err := root.OpenFile(".worktrees.lock", os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
+	flags := os.O_RDWR | os.O_CREATE
+	if session, ok := ctx.Value(reviewSessionKey{}).(*reviewSession); ok && session.readOnly {
+		flags = os.O_RDONLY
+	}
+	dir, err := root.OpenFile(".worktrees.lock", flags|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
 	if err != nil {
 		return err
 	}
@@ -117,7 +121,7 @@ func (m *Manager) taskCheckout(ctx context.Context, id string, create bool) (*os
 	if m.project == nil || !shared.ValidID(id) {
 		return nil, errors.New("project checkout unavailable")
 	}
-	if len(m.cfg.Repositories) > 0 {
+	if len(m.cfg.Repositories) > 0 && !m.readOnlyProject {
 		if err := withProjectLock(ctx, m.project, func() error { return m.ensureRepositories(ctx) }); err != nil {
 			return nil, err
 		}

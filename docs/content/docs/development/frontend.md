@@ -17,7 +17,7 @@ npm --prefix dashboard run test:connections
 
 If Linux needs browser system packages, run `npx playwright install --with-deps chromium firefox` from `dashboard/`. To run one spec, use `npx playwright test tests/work.spec.ts` from that directory.
 
-The main suite builds the current frontend. The drawing board tests cover rendering Mermaid in Firefox and concurrent source edits in Chromium. It uses a synthetic ingress on loopback ports 4173 and 4174 and serves the bundle with the dashboard's production content security policy. The connection-page suite needs the Go toolchain. It starts the dashboard with a synthetic control plane on port 5191 and checks connection recovery, one-use tickets, layouts, and accessibility. Both suites use synthetic data and write test output under `dashboard/artifacts/`.
+The main suite builds the current frontend. The drawing board tests cover rendering Mermaid in Firefox and concurrent source edits in Chromium. It uses a synthetic ingress on loopback ports 4173 and 4174 and serves the bundle with the dashboard's production content security policy. The connection-page suite needs the Go toolchain. The connection spec loads Go HTTP handler responses into Chromium and checks recovery, keyboard focus, layout, and accessibility. Go tests exercise ticket exchange and replay through the dashboard handler. Both suites use synthetic data and write test output under `dashboard/artifacts/`.
 
 | Workflow | Spec |
 | --- | --- |

@@ -18,13 +18,14 @@ func TestWorkspaceStartupUsesCurrentSchema(t *testing.T) {
 		var count, version int
 		err = m.db.QueryRow(`SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version)
 		m.Close()
-		if err != nil || count != 3 || version != 3 {
-			t.Fatal("expected workspace schema version 3", count, version, err)
+		if err != nil || count != len(workspaceMigrationSteps) || version != count {
+			t.Fatal("workspace migration count and version", count, version, err)
 		}
 	}
 }
 
 func TestWorkspaceStartupRejectsPreReleaseDatabase(t *testing.T) {
+	t.Parallel()
 	cfg := Config{ID: "ws_test", HomeID: "home_test", Token: "test-workspace-token", DataDir: t.TempDir()}
 	if err := os.MkdirAll(homePath(cfg), 0700); err != nil {
 		t.Fatal(err)

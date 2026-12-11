@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"agent-workbench/internal/gateway"
+	"agent-workbench/internal/mcpauth"
 	"agent-workbench/internal/mcpserver"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
@@ -47,7 +49,16 @@ func TestHermesApprovalAndGenerationMCP(t *testing.T) {
 	controller := httptest.NewServer(k.Handler())
 	defer controller.Close()
 	var acceptedCalls atomic.Int32
-	cp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	verifier, err := gateway.NewVerifier(controller.URL, k.cfg.GatewayServiceToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", strings.Repeat("s", 32), "test-static-token-at-least-32-bytes", func(ctx context.Context, grant string) (string, error) {
+		id, err := verifier(ctx, grant, "hermes-mcp")
+		return id.ProjectID, err
+	}, time.Now))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		project, err := shared.VerifyProjectAccess(strings.Repeat("s", 32), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), time.Now())
 		if err != nil || project != "proj_one" {
 			t.Error("project authority escaped verified metadata")
@@ -59,9 +70,10 @@ func TestHermesApprovalAndGenerationMCP(t *testing.T) {
 		acceptedCalls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"items":[]}`))
-	}))
+	})
+	cp := httptest.NewServer(mux)
 	defer cp.Close()
-	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: strings.Repeat("s", 32), MCPToken: strings.Repeat("m", 32), ControllerURL: controller.URL, GatewayServiceToken: k.cfg.GatewayServiceToken, AllowedHosts: []string{"example.test"}})
+	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes", HermesEnabled: true, AllowedHosts: []string{"example.test"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +87,7 @@ func TestHermesApprovalAndGenerationMCP(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	grant := k.token("ws_one", "gen_one")
+	grant := protocol.Grant(k.cfg.GrantSecret, "ws_one", "gen_one", "hermes-mcp")
 	w := invoke(grant, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "work_create") || strings.Contains(w.Body.String(), "work_review") {
 		t.Fatalf("MCP tools: %d %s", w.Code, w.Body.String())
@@ -94,7 +106,7 @@ func TestHermesApprovalAndGenerationMCP(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "NOT_FOUND_OR_FORBIDDEN") || acceptedCalls.Load() != 1 {
 		t.Fatalf("foreign project invocation was not denied by project scope: %s", w.Body.String())
 	}
-	for _, token := range []string{k.token("ws_foreign", "gen_one"), k.token("ws_one", "gen_old")} {
+	for _, token := range []string{protocol.Grant(k.cfg.GrantSecret, "ws_foreign", "gen_one", "hermes-mcp"), protocol.Grant(k.cfg.GrantSecret, "ws_one", "gen_old", "hermes-mcp")} {
 		if w := invoke(token, `{"method":"tools/list"}`); w.Code != 401 {
 			t.Fatalf("foreign/revoked: %d", w.Code)
 		}

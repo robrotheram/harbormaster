@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
 	"agent-workbench/internal/runtime/protocol"
@@ -33,6 +32,7 @@ func (rt *readinessRuntime) Inspect(ctx context.Context, id string) (shared.Obse
 }
 
 func TestStartReadinessIsReadOnlyAndProjectScoped(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "readiness")
 	probe := &readinessRuntime{embeddedRuntime: rt, caps: protocol.RuntimeCapability{SchemaVersion: 1, NetworkModes: []string{"blocked"}, Resources: protocol.ResourceLimits{CPUCores: ws.CPULimit, MemoryBytes: ws.MemoryLimitBytes}}}
@@ -62,15 +62,14 @@ func TestStartReadinessIsReadOnlyAndProjectScoped(t *testing.T) {
 	}
 	// Capacity can change after a successful check. The real start must still reject it.
 	s.cfg.CPUQuota = ws.CPULimit / 2
-	if got := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"after-readiness"}`); got.Code != 429 {
-		t.Fatalf("stale readiness bypassed admission: %d %s", got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"after-readiness"}`), 429)
 	if rt.starts != 0 {
 		t.Fatal("quota refusal started compute")
 	}
 }
 
 func TestStartReadinessBlockers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, code string
 		configure  func(*Server, *readinessRuntime, *shared.Workspace)
@@ -99,7 +98,7 @@ func TestStartReadinessBlockers(t *testing.T) {
 			s.Runtime = probe
 			tc.configure(s, probe, &ws)
 			before, _ := s.Store.Workspace(context.Background(), ws.ID)
-			out := s.lifecycle().StartReadiness(context.Background(), ws)
+			out := s.Service.StartReadiness(context.Background(), ws)
 			payload, _ := json.Marshal(out)
 			if out.CanStart {
 				t.Fatalf("unsafe readiness: %s", payload)
@@ -126,34 +125,32 @@ func TestStartReadinessBlockers(t *testing.T) {
 	}
 }
 
-func TestIncompatibleRuntimeHasActionableErrorCode(t *testing.T) {
-	s, rt := setup(t)
-	ws := create(t, s, "readiness")
-	s.Runtime = &readinessRuntime{embeddedRuntime: rt, err: protocol.ErrCapabilitiesIncompatible}
-	response := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-old-runtime"}`)
-	var out shared.APIError
-	if response.Code != 503 || json.Unmarshal(response.Body.Bytes(), &out) != nil || out.Code != "RUNTIME_CAPABILITIES_INCOMPATIBLE" {
-		t.Fatalf("startup error: %d %s", response.Code, response.Body)
-	}
-	if rt.starts != 0 {
-		t.Fatal("incompatible runtime admitted")
-	}
-}
-
-func TestStartRejectsUnsupportedCapabilitySchemasBeforeAllocating(t *testing.T) {
-	for _, version := range []int{0, 2} {
-		s, rt := setup(t)
-		ws := create(t, s, "unsupported-schema")
-		caps, _ := rt.Capabilities(t.Context())
-		caps.SchemaVersion = version
-		s.Runtime = &readinessRuntime{embeddedRuntime: rt, caps: caps}
-		got := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"unsupported-schema"}`)
-		if got.Code != 503 || !strings.Contains(got.Body.String(), "RUNTIME_CAPABILITIES_INCOMPATIBLE") {
-			t.Fatalf("schema %d: %d %s", version, got.Code, got.Body)
-		}
-		saved, err := s.Store.Workspace(t.Context(), ws.ID)
-		if err != nil || saved.State != "STOPPED" || rt.starts != 0 {
-			t.Fatalf("schema %d reserved or allocated compute: %s %d %v", version, saved.State, rt.starts, err)
-		}
+func TestStartRejectsIncompatibleControllers(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		version int
+		err     error
+	}{
+		{"unavailable capabilities", 1, protocol.ErrCapabilitiesIncompatible},
+		{"legacy schema", 0, nil},
+		{"future schema", 2, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, rt := setup(t)
+			ws := create(t, s, "unsupported-controller")
+			caps, _ := rt.Capabilities(t.Context())
+			caps.SchemaVersion = tc.version
+			s.Runtime = &readinessRuntime{embeddedRuntime: rt, caps: caps, err: tc.err}
+			got := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"incompatible"}`)
+			var out shared.APIError
+			if got.Code != 503 || json.Unmarshal(got.Body.Bytes(), &out) != nil || out.Code != "RUNTIME_CAPABILITIES_INCOMPATIBLE" {
+				t.Fatalf("startup error: %d %s", got.Code, got.Body)
+			}
+			saved, err := s.Store.Workspace(t.Context(), ws.ID)
+			if err != nil || saved.State != "STOPPED" || rt.starts != 0 {
+				t.Fatalf("controller reserved or allocated compute: %s %d %v", saved.State, rt.starts, err)
+			}
+		})
 	}
 }

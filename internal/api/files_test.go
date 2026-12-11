@@ -13,6 +13,7 @@ import (
 )
 
 func TestFileHandoffIsBoundedAuthorizedAndDoesNotOverwrite(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	source, destination := create(t, s, "source"), create(t, s, "destination")
 	for _, id := range []string{source.ID, destination.ID} {
@@ -68,6 +69,7 @@ func TestFileHandoffIsBoundedAuthorizedAndDoesNotOverwrite(t *testing.T) {
 }
 
 func TestFileHandoffRejectsOpenDestination(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	source, dest := create(t, s, "source"), create(t, s, "destination")
 	dest.Connections = &shared.ConnectionPolicy{Mode: "open"}

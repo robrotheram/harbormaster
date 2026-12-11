@@ -143,7 +143,7 @@ test("a design plan starts from the shared design brief and reopens with the sav
     article.getByRole("img", { name: "Checkpoint replay" }),
   ).toBeVisible();
   await expect(article).not.toContainText("Future view");
-  await expect(article).toContainText("Unable to render this diagram");
+  await expect(article).toContainText("Could not render this diagram");
   await expect(composer).toBeEmpty();
   await changeRoomView(page, "Whiteboard");
   await expect(composer).toHaveValue("Draft a recovery plan");

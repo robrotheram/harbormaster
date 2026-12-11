@@ -11,8 +11,9 @@ import (
 )
 
 func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
-	t.Setenv("WORKBENCH_FORGE_CONFIG", "")
+	s.cfg.ForgeConfigPath = ""
 	calls := 0
 	repositoryAllowed := false
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,9 +41,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		w.Write([]byte(`{"id":123}`))
 	}))
 	defer remote.Close()
-	previous := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = previous })
+	s.cfg.ForgeHTTP = remote.Client()
 	save := func(token string, revision int, address string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]any{"name": "Office GitLab", "provider": "gitlab", "api_url": address, "token": token, "revision": revision})
 		return request(t, s, "POST", "/v1/forge-hosts", string(body))
@@ -60,7 +59,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		t.Fatal(response.Code, response.Body)
 	}
 	var account store.ForgeAccount
-	json.Unmarshal(response.Body.Bytes(), &account)
+	decodeResponse(t, response, &account)
 	if account.Revision != 1 || !account.Managed || account.APIURL != remote.URL+"/api/v4" {
 		t.Fatal(account)
 	}
@@ -91,9 +90,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		t.Fatal(response.Code, response.Body)
 	}
 	response = save("rejected", 1, remote.URL)
-	if response.Code != 502 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, response, 502)
 	hosts, err = s.forgeHosts(context.Background())
 	if err != nil || hosts[0].Token != "synthetic-private-token" {
 		t.Fatal("failed update changed saved token", err)
@@ -108,9 +105,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		t.Fatal("account destination changed")
 	}
 	response = save("new-token", 1, remote.URL)
-	if response.Code != 200 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, response, 200)
 	hosts, err = s.forgeHosts(context.Background())
 	if err != nil || hosts[0].Token != "new-token" {
 		t.Fatal("rotation failed", err)

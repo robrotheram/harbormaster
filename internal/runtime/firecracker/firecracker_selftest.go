@@ -1,6 +1,7 @@
 package firecracker
 
 import (
+	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"context"
 	"encoding/json"
@@ -46,7 +47,7 @@ func FirecrackerSelfTest(f *Firecracker, token, service string) error {
 	if e != nil || !strings.Contains(string(b), "SANDBOX_NETWORK_CHECK: no NIC") {
 		return errors.New("guest bypass checks did not complete")
 	}
-	grant := f.grant(v)
+	generation := v.Generation
 	if f.hermes && projectMCPEnabled() {
 		status, b, err := f.agent(context.Background(), v, "GET", "/v1/runtime-capabilities", nil)
 		var c struct {
@@ -93,7 +94,9 @@ func FirecrackerSelfTest(f *Firecracker, token, service string) error {
 	if !terminalReady || w.Code != 200 {
 		return errors.New("guest terminal command or cleanup failed")
 	}
-	grantBody := func(a string) string { return `{"token":"` + grant + `","audience":"` + a + `"}` }
+	grantBody := func(a string) string {
+		return `{"token":"` + protocol.Grant(f.secret, v.ID, generation, a) + `","audience":"` + a + `"}`
+	}
 	if w := call("POST", "/v1/grants/verify", service, grantBody("inference")); w.Code != 200 {
 		return errors.New("running generation grant rejected")
 	}

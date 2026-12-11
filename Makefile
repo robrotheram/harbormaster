@@ -1,12 +1,14 @@
 HUGO ?= $(or $(wildcard .local/tools/hugo),hugo)
 
-.PHONY: bootstrap build test check fmt-check frontend-check browser-check hermes-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace up down logs smoke
+.PHONY: bootstrap build test test-timings check fmt-check frontend-check browser-check hermes-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace up down logs smoke
 bootstrap:
 	go run ./cmd/workbench bootstrap
 build:
 	go build ./cmd/...
 test:
-	go test -race ./...
+	GORACE="$(GORACE) atexit_sleep_ms=0" go test -race ./...
+test-timings:
+	bash -o pipefail -c 'go test -race -count=1 -json ./... | python3 .github/scripts/test-timings.py'
 fmt-check:
 	@test -z "$$(gofmt -l cmd internal deploy/kubernetes)" || (gofmt -l cmd internal deploy/kubernetes; exit 1)
 frontend-check:
@@ -23,7 +25,7 @@ go-vuln-check:
 	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 postgres-check:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'Set TEST_DATABASE_URL to a test PostgreSQL URL'; exit 1)
-	go test -race ./internal/store -run TestPostgresMetadataContract -count=1
+	go test -race -tags integration ./internal/store -run TestPostgresMetadataContract -count=1
 check: fmt-check build test frontend-check hermes-check kubernetes-check
 	go vet ./...
 docs-build:
@@ -32,13 +34,15 @@ docs-serve: docs
 
 docs:
 	$(HUGO) server --source docs --bind 127.0.0.1
+workspace up down logs smoke: export DOCKER_SOCKET_GID ?= $(shell stat -c %g /var/run/docker.sock)
+
 workspace:
 	docker compose --profile build build workspace-image
 
 up: bootstrap
 	docker compose --profile build build
 	go run ./cmd/workbench check-runtime-host
-	DOCKER_SOCKET_GID="$$(stat -c %g /var/run/docker.sock)" docker compose up -d --wait
+	docker compose up -d --wait
 down:
 	docker compose down
 logs:

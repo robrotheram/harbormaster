@@ -15,17 +15,9 @@ import (
 	"time"
 )
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestCapabilitiesThroughClient(t *testing.T) {
 	k, _ := kubeProvider(t)
-	server := httptest.NewServer(k.Handler())
-	defer server.Close()
-	caps, err := controllerclient.NewClient(server.URL, k.cfg.Token).Capabilities(context.Background())
-	if err != nil || caps.ID != protocol.DevelopmentTemplate || caps.SchemaVersion != 1 || caps.Backend != "kubernetes-agent-sandbox" || caps.NetworkModes == nil || len(caps.NetworkModes) != 2 || caps.BranchSeed {
-		t.Fatalf("capabilities contract: %+v, %v", caps, err)
-	}
+	contracttest.Capabilities(t, k.Handler(), k.cfg.Token, "kubernetes-agent-sandbox", []string{"blocked", "allowlist"}, false)
 }
 func TestHistoryThroughControllerAndWorkspace(t *testing.T) {
 	k, fake := kubeProvider(t)
@@ -50,32 +42,11 @@ func TestKubernetesRefusesUnsupportedNetworkingBeforeAllocation(t *testing.T) {
 	}
 }
 
-func TestNetworkPolicyThroughRealClient(t *testing.T) {
-	k, _ := kubeProvider(t)
-	server := httptest.NewServer(k.Handler())
-	defer server.Close()
-	client := controllerclient.NewClient(server.URL, k.cfg.Token)
-	ctx := context.Background()
-	if _, err := client.StartConfigured(ctx, "ws_test", protocol.WorkspaceSpec{ProjectID: "proj_one", HomeID: "home_one", AgentKind: "codex", ConnectionMode: "blocked"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.ConfigureConnections(ctx, "ws_test", shared.ConnectionPolicy{Mode: "blocked"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.ConfigureConnections(ctx, "ws_test", shared.ConnectionPolicy{Mode: "allowlist", Destinations: []string{"github.com:443"}}); err == nil {
-		t.Fatal("project ceiling bypassed through client")
-	}
-	if err := client.Stop(ctx, "ws_test"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestRunningKubernetesWorkspaceCustomAllowlist(t *testing.T) {
 	k, _ := kubeProvider(t)
 	const id = "ws_test"
 	const allowed = "registry.example.test:443"
 	const denied = "outside.example.test:443"
-	k.cfg.ProjectAllowlists = map[string][]string{"proj_one": {allowed}}
 	server := httptest.NewServer(k.Handler())
 	defer server.Close()
 	client := controllerclient.NewClient(server.URL, k.cfg.Token)
@@ -83,6 +54,10 @@ func TestRunningKubernetesWorkspaceCustomAllowlist(t *testing.T) {
 	if _, err := client.StartConfigured(ctx, id, protocol.WorkspaceSpec{
 		ProjectID: "proj_one", HomeID: "home_one", AgentKind: "codex", ConnectionMode: "blocked",
 	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := client.ConfigureConnections(ctx, id, shared.ConnectionPolicy{Mode: "blocked"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,6 +75,10 @@ func TestRunningKubernetesWorkspaceCustomAllowlist(t *testing.T) {
 	if err := lifecycle.CheckConnections(ws); err != nil {
 		t.Fatalf("custom allowlist requires stopping the workspace: %v", err)
 	}
+	if err := client.ConfigureConnections(ctx, id, policy); err == nil {
+		t.Fatal("empty project allowlist admitted destination")
+	}
+	k.cfg.ProjectAllowlists = map[string][]string{"proj_one": {allowed}}
 	if err := client.ConfigureConnections(ctx, id, policy); err != nil {
 		t.Fatalf("apply custom allowlist live: %v", err)
 	}
@@ -119,6 +98,9 @@ func TestRunningKubernetesWorkspaceCustomAllowlist(t *testing.T) {
 	o, err = client.Inspect(ctx, id)
 	if err != nil || !o.Running || !o.Ready {
 		t.Fatalf("workspace after policy update = %+v, %v", o, err)
+	}
+	if err := client.Stop(ctx, id); err != nil {
+		t.Fatal(err)
 	}
 }
 

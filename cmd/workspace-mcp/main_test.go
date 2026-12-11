@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,8 +41,20 @@ func TestLocalMCPServers(t *testing.T) {
 			}
 			defer client.Close()
 			list, err := client.ListTools(ctx, nil)
-			if err != nil || len(list.Tools) != 3 {
-				t.Fatal("workspace MCP tools unavailable")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, tool := range list.Tools {
+				names = append(names, tool.Name)
+			}
+			slices.Sort(names)
+			want := []string{"git_diff", "git_log", "git_status"}
+			if mode == "files" {
+				want = []string{"list_files", "read_file", "write_file"}
+			}
+			if !slices.Equal(names, want) {
+				t.Fatalf("%s tools = %v, want %v", mode, names, want)
 			}
 			if mode == "files" {
 				result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "write_file", Arguments: map[string]string{"path": "example.txt", "content": "workspace content"}})

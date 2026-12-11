@@ -18,6 +18,7 @@ import (
 )
 
 func TestWorkHistoryStreamsThroughDashboardAndResumes(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	release := make(chan struct{})
 	var once sync.Once

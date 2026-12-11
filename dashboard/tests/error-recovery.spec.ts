@@ -14,7 +14,7 @@ test("network errors explain recovery and keep support details out of the main m
   await expect(
     page.getByRole("heading", { name: "Projects unavailable", level: 1 }),
   ).toBeVisible();
-  await expect(page).toHaveTitle("Projects unavailable · Workbench");
+  await expect(page).toHaveTitle("Projects unavailable · Harbormaster");
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("Check your connection");
   await expect(alert).not.toContainText("Failed to fetch");
@@ -27,7 +27,7 @@ test("network errors explain recovery and keep support details out of the main m
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),
   ).toBeVisible();
-  await expect(page).toHaveTitle("Projects · Workbench");
+  await expect(page).toHaveTitle("Projects · Harbormaster");
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),
   ).toBeFocused();
@@ -69,7 +69,7 @@ test("unknown pages provide an accessible recovery action on phones", async ({
   await expect(
     page.getByRole("link", { name: "Open Projects" }),
   ).toHaveAttribute("href", "/app/");
-  await expect(page).toHaveTitle("Page not found · Workbench");
+  await expect(page).toHaveTitle("Page not found · Harbormaster");
   await expect(
     page.getByRole("heading", { name: "Page not found" }),
   ).toBeFocused();
@@ -152,7 +152,7 @@ for (const theme of ["dark", "light"]) {
         level: 1,
       });
       await expect(heading).toBeFocused();
-      await expect(page).toHaveTitle("This page could not load · Workbench");
+      await expect(page).toHaveTitle("This page could not load · Harbormaster");
       await expect(page.getByRole("main")).not.toContainText("TypeError");
       await expect(
         page.getByText("Code: UI_PAGE_LOAD_FAILED"),
@@ -174,16 +174,12 @@ for (const theme of ["dark", "light"]) {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
-      await page.screenshot({
-        path: `artifacts/route-error-${theme}-${width}.png`,
-        fullPage: true,
-      });
       failed = false;
       await page.getByRole("button", { name: "Reload page" }).click();
       await expect(
         page.getByRole("heading", { name: "Projects", exact: true }),
       ).toBeVisible();
-      await expect(page).toHaveTitle("Projects · Workbench");
+      await expect(page).toHaveTitle("Projects · Harbormaster");
     });
   }
 }
@@ -237,7 +233,7 @@ test("a project-list outage preserves an open work draft and recovers without su
   );
   const status = page.getByRole("region", { name: "Project list status" });
   await expect(
-    status.getByRole("heading", { name: "Couldn’t refresh projects" }),
+    status.getByRole("heading", { name: "Could not refresh projects" }),
   ).toBeVisible();
   expect(projectReads).toBeGreaterThan(1);
   expect((await status.boundingBox())!.height).toBeLessThanOrEqual(280);
@@ -255,14 +251,10 @@ test("a project-list outage preserves an open work draft and recovers without su
     statusBox.y + statusBox.height,
   );
   await expect(draft).toBeInViewport();
-  await page.screenshot({
-    path: "artifacts/project-list-outage-draft.png",
-    fullPage: true,
-  });
   await expect(draft).toHaveValue(
     "Keep this draft while project navigation recovers.",
   );
-  await expect(page).toHaveTitle("Project work · Workbench");
+  await expect(page).toHaveTitle("Project work · Harbormaster");
   await dismiss.click();
   await expect(status).toHaveCount(0);
   await expect(page.getByRole("main")).toBeFocused();
@@ -306,7 +298,9 @@ test("help remains available and can retry failed project navigation", async ({
   ).toBeVisible();
   const status = page.getByRole("region", { name: "Project list status" });
   await expect(status).toContainText("You can continue using this page");
-  const title = status.getByRole("heading", { name: "Couldn’t load projects" });
+  const title = status.getByRole("heading", {
+    name: "Could not load projects",
+  });
   const retry = status.getByRole("button", { name: "Try again" });
   const titleBox = (await title.boundingBox())!;
   const retryBox = (await retry.boundingBox())!;
@@ -315,7 +309,7 @@ test("help remains available and can retry failed project navigation", async ({
   await status.screenshot({
     path: "artifacts/project-list-outage-desktop.png",
   });
-  await expect(page).toHaveTitle("Getting started · Workbench");
+  await expect(page).toHaveTitle("Getting started · Harbormaster");
   await expect(
     page.getByRole("link", { name: "Platform", exact: true }),
   ).toBeVisible();

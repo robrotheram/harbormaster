@@ -13,6 +13,7 @@ import (
 var invalid = shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 
 type controlClient struct {
+	retryDelay  time.Duration
 	base, token string
 	client      *http.Client
 }
@@ -34,7 +35,7 @@ func (c *controlClient) do(ctx context.Context, method, path string, input, outp
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
-			timer := time.NewTimer(100 * time.Millisecond)
+			timer := time.NewTimer(c.retryDelay)
 			select {
 			case <-ctx.Done():
 				timer.Stop()

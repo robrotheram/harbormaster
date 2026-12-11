@@ -14,6 +14,7 @@ import (
 )
 
 func TestDraftDesignDocumentUsesRoomWithoutPublishing(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	const document = "# Checkout design\n\n## Recovery\nReplay the last checkpoint."
 	response := document
@@ -34,9 +35,7 @@ func TestDraftDesignDocumentUsesRoomWithoutPublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	const room = "/v1/projects/default/design-room"
-	if w := request(t, s, "POST", room+"/report", `{"base_revision":0,"markdown":"Keep checkpoints"}`); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", room+"/report", `{"base_revision":0,"markdown":"Keep checkpoints"}`), 200)
 	input := fmt.Sprintf(`{"workspace_id":%q,"revision":1,"question":"Explain recovery"}`, ws.ID)
 	action := room + "/draft-document"
 	if w := humanRequest(t, s, "outsider@example.com", "POST", action, input); w.Code != 404 {

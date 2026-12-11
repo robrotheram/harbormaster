@@ -1,10 +1,12 @@
 package workspace
 
 import (
+	"agent-workbench/internal/testutil"
 	"archive/tar"
 	"bytes"
 	"encoding/json"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -18,12 +20,8 @@ func TestRetainedSnapshotSurvivesCodingAndRetainedRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var b bytes.Buffer
-	tw := tar.NewWriter(&b)
-	tw.WriteHeader(&tar.Header{Name: "site/index.html", Mode: 0600, Size: 14})
-	tw.Write([]byte("<h1>hello</h1>"))
-	tw.Close()
-	payload, _ := json.Marshal(map[string]any{"snapshot": b.Bytes(), "ttl_seconds": 3600})
+	snapshot := testutil.SiteTar(t, "site/index.html", "<h1>hello</h1>")
+	payload, _ := json.Marshal(map[string]any{"snapshot": snapshot, "ttl_seconds": 3600})
 	res := invoke(t, retained.Handler(), "POST", "/v1/services", string(payload))
 	if res.Code != 201 {
 		t.Fatalf("%d %s", res.Code, res.Body)
@@ -61,42 +59,37 @@ func TestRetainedSnapshotSurvivesCodingAndRetainedRestart(t *testing.T) {
 }
 
 func TestRetainedPreviewBackgroundExpiryReleasesIdleReservation(t *testing.T) {
-	m, err := New(Config{ID: "ws_expiry", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
-	_, err = m.db.Exec(`INSERT INTO retained_services VALUES('service_expiring','active',?,'{}')`, time.Now().Unix()+3600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Activity().BackgroundJobs != 1 {
-		t.Fatal("service failed to reserve compute")
-	}
-	m.db.Exec(`UPDATE retained_services SET expires_at=?`, time.Now().Unix()-1)
-	deadline := time.Now().Add(3 * time.Second)
-	for {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m, err := New(Config{ID: "ws_expiry", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer m.Close()
+		_, err = m.db.Exec(`INSERT INTO retained_services VALUES('service_expiring','active',?,'{}')`, time.Now().Unix()+3600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Activity().BackgroundJobs != 1 {
+			t.Fatal("service failed to reserve compute")
+		}
+		m.db.Exec(`UPDATE retained_services SET expires_at=?`, time.Now().Unix()-1)
+		synctest.Wait()
+		time.Sleep(time.Second)
+		synctest.Wait()
 		var state string
-		m.db.QueryRow(`SELECT state FROM retained_services WHERE id='service_expiring'`).Scan(&state)
-		if state == "expired" {
-			break
+		if err := m.db.QueryRow("SELECT state FROM retained_services WHERE id='service_expiring'").Scan(&state); err != nil || state != "expired" {
+			t.Fatalf("background expiry: state %q, error %v", state, err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("automatic reconciliation did not expire service")
+		if m.Activity().BackgroundJobs != 0 {
+			t.Fatal("expired service retained idle reservation")
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if m.Activity().BackgroundJobs != 0 {
-		t.Fatal("expired service retained idle reservation")
-	}
+	})
 }
 
 func TestRetainedPreviewRejectsHostTargetsAndArchiveLinks(t *testing.T) {
-	m, err := New(Config{ID: "ws_fenced", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	t.Parallel()
+	m := newTestManager(t, Config{ID: "ws_fenced", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	for _, h := range []*tar.Header{
 		{Name: "../index.html", Size: 1, Mode: 0600},
 		{Name: "site/index.html", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"},
@@ -127,12 +120,8 @@ func TestRetainedReceiptsSurviveRestartAndRejectChangedPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var b bytes.Buffer
-	tw := tar.NewWriter(&b)
-	tw.WriteHeader(&tar.Header{Name: "index.html", Mode: 0600, Size: 2})
-	tw.Write([]byte("ok"))
-	tw.Close()
-	payload, _ := json.Marshal(map[string]any{"snapshot": b.Bytes(), "ttl_seconds": 60, "idempotency_key": "delivery-one"})
+	snapshot := testutil.SiteTar(t, "index.html", "ok")
+	payload, _ := json.Marshal(map[string]any{"snapshot": snapshot, "ttl_seconds": 60, "idempotency_key": "delivery-one"})
 	first := invoke(t, m.Handler(), "POST", "/v1/services", string(payload))
 	if first.Code != 201 {
 		t.Fatalf("%d %s", first.Code, first.Body)
@@ -147,11 +136,11 @@ func TestRetainedReceiptsSurviveRestartAndRejectChangedPayload(t *testing.T) {
 	if replay.Code != 201 || first.Body.String() != replay.Body.String() {
 		t.Fatalf("lost ACK replay: %d %s", replay.Code, replay.Body)
 	}
-	changed, _ := json.Marshal(map[string]any{"snapshot": b.Bytes(), "ttl_seconds": 61, "idempotency_key": "delivery-one"})
+	changed, _ := json.Marshal(map[string]any{"snapshot": snapshot, "ttl_seconds": 61, "idempotency_key": "delivery-one"})
 	if res := invoke(t, m.Handler(), "POST", "/v1/services", string(changed)); res.Code != 409 {
 		t.Fatalf("changed TTL %d", res.Code)
 	}
-	changed, _ = json.Marshal(map[string]any{"snapshot": b.Bytes(), "ttl_seconds": 60, "idempotency_key": "delivery-two"})
+	changed, _ = json.Marshal(map[string]any{"snapshot": snapshot, "ttl_seconds": 60, "idempotency_key": "delivery-two"})
 	if res := invoke(t, m.Handler(), "POST", "/v1/services", string(changed)); res.Code != 409 {
 		t.Fatalf("untracked active service %d", res.Code)
 	}

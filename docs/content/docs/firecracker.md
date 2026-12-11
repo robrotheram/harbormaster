@@ -168,5 +168,3 @@ reassignment. Private data disks persist across VM generations. Failed generatio
 retain their logs/jails for investigation; clean these only after verifying that
 the corresponding cgroup has no running processes. Parent-workspace seeding is
 unsupported on Firecracker.
-
-See the [November 2026 acceptance record](../../archive/evidence/firecracker-2026-11.md) for checks run on earlier images.

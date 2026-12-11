@@ -11,7 +11,7 @@
       code = "CONNECTION_UNAVAILABLE";
     const message = messages[code];
     heading.textContent = message.title;
-    document.title = message.title + " · Workbench";
+    document.title = message.title + " · Harbormaster";
     document.getElementById("status").textContent = message.body;
     document.getElementById("support-code").textContent = code;
     document.getElementById("http-label").hidden = !status;
@@ -38,7 +38,7 @@
       return;
     }
     heading.textContent = initialTitle;
-    document.title = initialTitle + " · Workbench";
+    document.title = initialTitle + " · Harbormaster";
     document.getElementById("status").textContent = initialBody;
     document.getElementById("support").hidden = true;
     const recovery = document.getElementById("embedded-recovery");

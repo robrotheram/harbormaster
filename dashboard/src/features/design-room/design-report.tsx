@@ -35,7 +35,7 @@ const DiagramFigure = memo(function DiagramFigure({
   } catch {
     return (
       <p>
-        Unable to render this diagram. Open its source on the whiteboard to
+        Could not render this diagram. Open its source on the whiteboard to
         correct it.
       </p>
     );

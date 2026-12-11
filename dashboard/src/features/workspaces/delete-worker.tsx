@@ -35,9 +35,9 @@ export function DeleteWorker({
         }}
       >
         <p className="text-sm">
-          Remove <strong className="break-words">{name}</strong> from Workbench?
-          Private disks remain on the host. This worker will no longer appear in
-          the inventory.
+          Remove <strong className="break-words">{name}</strong> from
+          Harbormaster? Private disks remain on the host. This worker will no
+          longer appear in the inventory.
         </p>
         {!stopped && (
           <p role="status" className="notice">

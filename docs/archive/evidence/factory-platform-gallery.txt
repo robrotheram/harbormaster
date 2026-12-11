@@ -1,3 +1,0 @@
-=== RUN   TestFactoryProjectAPIExecutesRealRecipeAndFencesTemplates
---- PASS: TestFactoryProjectAPIExecutesRealRecipeAndFencesTemplates (618.15s)
-PASS

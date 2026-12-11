@@ -3,6 +3,7 @@ package orchestration
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"slices"
@@ -69,7 +70,20 @@ func (r Repository) Work(ctx context.Context, project, id string) (shared.WorkIt
 }
 
 func (r Repository) WorkByCreateKey(ctx context.Context, project, key string) (shared.WorkItem, error) {
-	return jsonmetadata.Get[shared.WorkItem](ctx, r.DB, `SELECT metadata FROM work_items WHERE project_id=$1 AND create_key=$2`, project, key)
+	return WorkByCreateKey(ctx, r.DB, project, key)
+}
+func WorkByCreateKey(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, project, key string) (shared.WorkItem, error) {
+	return jsonmetadata.Get[shared.WorkItem](ctx, db, `SELECT metadata FROM work_items WHERE project_id=$1 AND create_key=$2`, project, key)
+}
+func InsertPlannedWork(ctx context.Context, tx *sql.Tx, work shared.WorkItem, key string) error {
+	data, err := json.Marshal(work)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO work_items(id,project_id,create_key,metadata) VALUES($1,$2,$3,$4)`, work.ID, work.ProjectID, key, string(data))
+	return err
 }
 
 func (r Repository) WorkItems(ctx context.Context, project string) ([]shared.WorkItem, error) {
@@ -83,7 +97,7 @@ func (r Repository) SetWorkArchived(ctx context.Context, item shared.WorkItem, a
 	}
 	updated := item
 	updated.Archived = archived
-	return updated, r.replaceWork(ctx, item, updated)
+	return updated, r.ReplaceWork(ctx, item, updated)
 }
 
 // CancelDraft uses compare-and-swap so a stale cancellation cannot overwrite
@@ -102,19 +116,24 @@ func (r Repository) CancelDraft(ctx context.Context, project, id string, now tim
 	updated := item
 	updated.State = "cancelled"
 	updated.UpdatedAt = now.UTC()
-	return updated, r.replaceWork(ctx, item, updated)
+	return updated, r.ReplaceWork(ctx, item, updated)
 }
 
-func (r Repository) replaceWork(ctx context.Context, previous, updated shared.WorkItem) error {
+func (r Repository) ReplaceWork(ctx context.Context, previous, updated shared.WorkItem) error {
 	old, err := json.Marshal(previous)
 	if err != nil {
 		return err
 	}
+	return compareAndSwapWork(ctx, r.DB, previous.ProjectID, previous.ID, string(old), updated)
+}
+func compareAndSwapWork(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, project, id, previous string, updated shared.WorkItem) error {
 	body, err := json.Marshal(updated)
 	if err != nil {
 		return err
 	}
-	result, err := r.DB.ExecContext(ctx, `UPDATE work_items SET metadata=$1 WHERE project_id=$2 AND id=$3 AND metadata=$4`, string(body), previous.ProjectID, previous.ID, string(old))
+	result, err := db.ExecContext(ctx, `UPDATE work_items SET metadata=$1 WHERE project_id=$2 AND id=$3 AND metadata=$4`, string(body), project, id, previous)
 	if err != nil {
 		return err
 	}

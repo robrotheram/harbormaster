@@ -113,7 +113,6 @@ test("bulk lifecycle actions report partial failures and retry only failed worke
   await expect(page.getByRole("status")).toHaveText("3 succeeded, 1 failed");
   await expect(page.getByRole("alert")).toContainText("active work");
   expect(posts.filter((p) => p.action === "stop")).toHaveLength(4);
-  await page.screenshot({ path: "artifacts/bulk-worker-results.png" });
   await page
     .getByRole("button", { name: "Retry 1 failed", exact: true })
     .click();
@@ -157,7 +156,7 @@ test("confirmed bulk starts continue after closing the dialog and leaving the li
     .last()
     .click();
   await page
-    .getByRole("navigation", { name: "Factory navigation" })
+    .getByRole("navigation", { name: "Harbormaster navigation" })
     .getByRole("link", { name: "Projects", exact: true })
     .click();
   await expect(
@@ -297,10 +296,6 @@ test("row selection reveals actions on desktop and mobile in both inventories", 
       await expect(checkbox).not.toBeChecked();
       await expect(actions).toHaveCount(0);
       await page.mouse.move(0, 0);
-      await page.screenshot({
-        path: `artifacts/${inventory}-workers-${width}.png`,
-        fullPage: true,
-      });
     }
   }
   expect(posts).toHaveLength(0);

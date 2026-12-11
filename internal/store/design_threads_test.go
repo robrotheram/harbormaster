@@ -11,11 +11,8 @@ import (
 )
 
 func TestDesignThreads(t *testing.T) {
-	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "threads.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.DB.Close()
+	t.Parallel()
+	s := openStore(t, filepath.Join(t.TempDir(), "threads.db"))
 	testDesignThreads(t, s)
 }
 

@@ -12,7 +12,7 @@ spec:
     matchExpressions:
     - key: workbench.workspace
       operator: DoesNotExist
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -84,7 +84,7 @@ spec:
         matchExpressions:
         - key: app
           operator: In
-          values: [controlplane, inference-gateway, credential-broker, egress-gateway, hermes-mcp]
+          values: [controlplane, inference-gateway, credential-broker, egress-gateway]
         - key: workbench.workspace
           operator: DoesNotExist
     ports:

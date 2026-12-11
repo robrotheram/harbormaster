@@ -67,7 +67,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 
-	steps := []func(context.Context, *sql.Tx) error{s.initMetadata, initSubscriptionDefaults, s.migrateHistoryCache, migrateSavedVisualizations, migrateVisualizationTitles, migrateVisualizationDescriptions, migrateProjectFiles, migrateProjectRepositories, migrateDesignRooms, migrateDesignReports, migrateDesignDiscussion, migrateDesignNotes, migrateDesignNoteLabels, migrateDesignNoteColors, migrateDesignTickets, migrateDesignViews, migrateOverviewTitle, migrateDesignTicketReview, migrateDesignThreads, migrateDesignThreadTitles, migrateDesignThreadState}
+	steps := s.migrationSteps()
 	if version > len(steps) {
 		return fmt.Errorf("metadata schema version %d is newer than this binary supports (%d)", version, len(steps))
 	}
@@ -130,4 +130,8 @@ func (s *Store) initMetadata(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+func (s *Store) migrationSteps() []func(context.Context, *sql.Tx) error {
+	return []func(context.Context, *sql.Tx) error{s.initMetadata, initSubscriptionDefaults, s.migrateHistoryCache, migrateSavedVisualizations, migrateVisualizationTitles, migrateVisualizationDescriptions, migrateProjectFiles, migrateProjectRepositories, migrateDesignRooms, migrateDesignReports, migrateDesignDiscussion, migrateDesignNotes, migrateDesignNoteLabels, migrateDesignNoteColors, migrateDesignTickets, migrateDesignViews, migrateOverviewTitle, migrateDesignTicketReview, migrateDesignThreads, migrateDesignThreadTitles, migrateDesignThreadState, migrateWorkspaceAdmission, s.migrateWorkerMetadata}
 }

@@ -7,6 +7,7 @@ import (
 )
 
 func TestWorkerSetupUsesProjectAdminAccessAndDoesNotStartAWorker(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "setup-security")
 	path := "/v1/workspaces/" + ws.ID + "/setup"

@@ -1,10 +1,10 @@
 package store
 
 import (
+	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 )
 
@@ -21,11 +21,8 @@ func (s *Store) createSampleTasks(ctx context.Context, tx *sql.Tx, project share
 	for i, task := range tasks {
 		id := shared.NewID("work_")
 		work := shared.WorkItem{ID: id, ProjectID: project.ID, Kind: "software", State: "planned", CreatedAt: project.CreatedAt, UpdatedAt: project.CreatedAt}
-		metadata, err := json.Marshal(work)
+		err := orchestration.InsertPlannedWork(ctx, tx, work, fmt.Sprintf("sample-v1-%d", i+1))
 		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO work_items(id,project_id,create_key,metadata) VALUES($1,$2,$3,$4)`, id, project.ID, fmt.Sprintf("sample-v1-%d", i+1), string(metadata)); err != nil {
 			return err
 		}
 		description := task.description

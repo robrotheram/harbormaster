@@ -5,7 +5,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"agent-workbench/internal/jsonmetadata"
 	"agent-workbench/internal/shared"
@@ -13,21 +18,43 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+var ErrNotFound = sql.ErrNoRows
+
 type Store struct {
-	DB *sql.DB
+	DB             *sql.DB
+	MetadataLimits WorkerMetadataLimits
 }
 
 func Open(ctx context.Context, dsn string) (*Store, error) {
+	return OpenWithMetadataLimits(ctx, dsn, DefaultWorkerMetadataLimits())
+}
+func OpenWithMetadataLimits(ctx context.Context, dsn string, limits WorkerMetadataLimits) (*Store, error) {
+	if limits.History.Rows < 1 || limits.History.Bytes < 1 || limits.Tasks.Rows < 1 || limits.Tasks.Bytes < 1 {
+		return nil, errors.New("worker metadata quotas must be positive")
+	}
 	driver := "sqlite"
+	maxOpen := 1
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		driver = "pgx"
+		maxOpen = 25
+		if raw := os.Getenv("POSTGRES_MAX_OPEN_CONNS"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 {
+				return nil, fmt.Errorf("POSTGRES_MAX_OPEN_CONNS must be a positive integer")
+			}
+			maxOpen = n
+		}
 	}
 	db, e := sql.Open(driver, dsn)
 	if e != nil {
 		return nil, e
 	}
-	db.SetMaxOpenConns(1)
-	s := &Store{DB: db}
+	db.SetMaxOpenConns(maxOpen)
+	if driver == "pgx" {
+		db.SetMaxIdleConns(min(5, maxOpen))
+		db.SetConnMaxLifetime(30 * time.Minute)
+	}
+	s := &Store{DB: db, MetadataLimits: limits}
 	if e = db.PingContext(ctx); e != nil {
 		db.Close()
 		return nil, e
@@ -90,7 +117,21 @@ func (s *Store) SaveTask(ctx context.Context, t shared.Task) error {
 	if e != nil {
 		return e
 	}
-	result, e := s.DB.ExecContext(ctx, `INSERT INTO task_metadata(id,workspace_id,metadata) VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata WHERE task_metadata.workspace_id=excluded.workspace_id`, t.ID, t.WorkspaceID, string(b))
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	usage, e := lockMetadataUsage(ctx, tx, t.WorkspaceID, "tasks")
+	if e != nil {
+		return e
+	}
+	var previous string
+	e = tx.QueryRowContext(ctx, `SELECT metadata FROM task_metadata WHERE id=$1 AND workspace_id=$2 AND NOT authoritative`, t.ID, t.WorkspaceID).Scan(&previous)
+	if e != nil && e != sql.ErrNoRows {
+		return e
+	}
+	result, e := tx.ExecContext(ctx, `INSERT INTO task_metadata(id,workspace_id,metadata,authoritative) VALUES($1,$2,$3,TRUE) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,authoritative=TRUE WHERE task_metadata.workspace_id=excluded.workspace_id`, t.ID, t.WorkspaceID, string(b))
 	if e != nil {
 		return e
 	}
@@ -101,7 +142,14 @@ func (s *Store) SaveTask(ctx context.Context, t shared.Task) error {
 	if n != 1 {
 		return ErrOwnership
 	}
-	return nil
+	if previous != "" {
+		usage.rows--
+		usage.bytes -= int64(len(previous))
+		if e = usage.save(ctx, tx, t.WorkspaceID, "tasks"); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
 }
 func (s *Store) Tasks(ctx context.Context) ([]shared.Task, error) {
 	return jsonmetadata.Query[shared.Task](ctx, s.DB, `SELECT metadata FROM task_metadata ORDER BY id`)

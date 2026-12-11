@@ -1,7 +1,6 @@
 package firecracker
 
 import (
-	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/runtime/internal/contracttest"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
@@ -10,19 +9,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 )
 
 func TestCapabilitiesThroughClient(t *testing.T) {
 	f := testFC()
-	server := httptest.NewServer(f.Handler())
-	defer server.Close()
-	caps, err := controllerclient.NewClient(server.URL, f.token).Capabilities(context.Background())
-	if err != nil || caps.ID != protocol.DevelopmentTemplate || caps.SchemaVersion != 1 || caps.Backend != "firecracker" || !slices.Equal(caps.NetworkModes, []string{"blocked", "allowlist"}) || caps.BranchSeed {
-		t.Fatalf("capabilities contract: %+v, %v", caps, err)
-	}
+	contracttest.Capabilities(t, f.Handler(), f.token, "firecracker", []string{"blocked", "allowlist"}, false)
 }
 func TestFirecrackerFailedTerminationKeepsCapacityAndRevokesAuthority(t *testing.T) {
 	f := testFC()
@@ -36,7 +29,7 @@ func TestFirecrackerFailedTerminationKeepsCapacityAndRevokesAuthority(t *testing
 	if !observed.Running || observed.Ready || observed.Activity.Known || !v.stopping || v.Policy.Mode != "blocked" {
 		t.Fatalf("unconfirmed VM treated as stopped or ready: %+v", observed)
 	}
-	body := `{"token":"` + f.grant(v) + `","audience":"inference"}`
+	body := `{"token":"` + protocol.Grant(f.secret, v.ID, v.Generation, "inference") + `","audience":"inference"}`
 	if response := fcRequest(f, "POST", "/v1/grants/verify", f.service, body); response.Code != http.StatusForbidden {
 		t.Fatal("stopping VM retained authority", response.Code)
 	}
