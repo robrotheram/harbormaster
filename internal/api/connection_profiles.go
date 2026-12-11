@@ -13,6 +13,16 @@ import (
 func (s *Server) resolveConnectionProfile(ctx context.Context, w *shared.Workspace) error {
 	return s.lifecycle().ResolveConnectionProfile(ctx, w)
 }
+func (s *Server) selectConnectionProfile(ctx context.Context, actor principal, w *shared.Workspace) error {
+	if err := s.resolveConnectionProfile(ctx, w); err != nil {
+		return err
+	}
+	if !actor.admin && w.EffectiveConnections().Mode == "open" {
+		return shared.CodedError{Status: http.StatusForbidden, Code: "FORBIDDEN"}
+	}
+	return nil
+}
+
 func (s *Server) checkConnectionTransition(w shared.Workspace) error {
 	return lifecycle.CheckConnections(w)
 }

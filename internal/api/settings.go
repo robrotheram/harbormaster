@@ -85,8 +85,9 @@ func (s *Server) registerWorkspaceSettings(mux *http.ServeMux) {
 		ws.IdleTimeoutMinutes = input.IdleTimeoutMinutes
 		if hasProfile {
 			ws.ConnectionProfileID = *input.ConnectionProfileID
-			if err := s.resolveConnectionProfile(r.Context(), &ws); err != nil {
-				shared.Error(w, 400, "INVALID_CONNECTION_PROFILE")
+			actor, _ := r.Context().Value(principalKey{}).(principal)
+			if err := s.selectConnectionProfile(r.Context(), actor, &ws); err != nil {
+				apiError(w, err)
 				return
 			}
 		} else {

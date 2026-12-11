@@ -805,6 +805,12 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	if e != sql.ErrNoRows {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
 	}
+	now := s.now()
+	ws := shared.Workspace{ConnectionProfileID: req.ConnectionProfileID, ID: shared.NewID("ws_"), ProjectID: req.Project, HomeID: shared.NewID("home_"), AgentKind: req.AgentKind, TemplateID: req.TemplateID, State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "docker", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: 512 << 20}
+	ws.MemoryLimitBytes = s.cfg.WorkspaceMemory
+	if err := s.selectConnectionProfile(ctx, actor, &ws); err != nil {
+		return shared.Workspace{}, false, err
+	}
 	if req.ParentID != "" {
 		unlock := s.operations.Lock(req.ParentID)
 		defer unlock()
@@ -828,13 +834,6 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	}
 	if len(all) >= 100 {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusTooManyRequests, Code: "QUOTA_EXCEEDED"}
-	}
-	now := s.now()
-	ws := shared.Workspace{ID: shared.NewID("ws_"), ProjectID: req.Project, HomeID: shared.NewID("home_"), AgentKind: req.AgentKind, TemplateID: req.TemplateID, State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "docker", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: 512 << 20}
-	ws.MemoryLimitBytes = s.cfg.WorkspaceMemory
-	ws.ConnectionProfileID = req.ConnectionProfileID
-	if err := s.resolveConnectionProfile(ctx, &ws); err != nil {
-		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_CONNECTION_PROFILE"}
 	}
 	ws.Name, ws.ParentID, ws.Branch = req.Name, req.ParentID, req.Branch
 	if s.Store.Create(ctx, ws, req.Key) != nil {
