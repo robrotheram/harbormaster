@@ -62,9 +62,7 @@ func TestStartReadinessIsReadOnlyAndProjectScoped(t *testing.T) {
 	}
 	// Capacity can change after a successful check. The real start must still reject it.
 	s.cfg.CPUQuota = ws.CPULimit / 2
-	if got := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"after-readiness"}`); got.Code != 429 {
-		t.Fatalf("stale readiness bypassed admission: %d %s", got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"after-readiness"}`), 429)
 	if rt.starts != 0 {
 		t.Fatal("quota refusal started compute")
 	}

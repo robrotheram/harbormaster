@@ -2,7 +2,6 @@ package api
 
 import (
 	"agent-workbench/internal/orchestration"
-	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"context"
 	"encoding/json"
@@ -15,16 +14,10 @@ func TestCloseWorkWithoutApproval(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "close-review")
-	var item shared.WorkItem
-	created := request(t, s, "POST", "/v1/work-items", `{"project_id":"`+project.ID+`","instruction":"Review this example","kind":"research","idempotency_key":"close-example"}`)
-	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &item) != nil {
-		t.Fatal(created.Code, created.Body.String())
-	}
+	item := createWork(t, s, `{"project_id":"`+project.ID+`","instruction":"Review this example","kind":"research","idempotency_key":"close-example"}`, 201)
 	root := "/v1/work-items/" + item.ID
 	run := request(t, s, "POST", root+"/run", `{"project_id":"`+project.ID+`","idempotency_key":"first"}`)
-	if run.Code != 202 {
-		t.Fatal(run.Code, run.Body.String())
-	}
+	checkStatus(t, run, 202)
 	item = waitWorkReview(t, s, project.ID, item.ID)
 	for _, extra := range []string{``, `,"expected_attempt_id":"attempt_stale"`, `,"accepted":true,"expected_attempt_id":"` + item.LatestAttemptID + `"`} {
 		got := request(t, s, "POST", root+"/review", `{"project_id":"`+project.ID+`","decision":"closed"`+extra+`}`)
@@ -35,9 +28,7 @@ func TestCloseWorkWithoutApproval(t *testing.T) {
 	body := `{"project_id":"` + project.ID + `","decision":"closed","expected_attempt_id":"` + item.LatestAttemptID + `"}`
 	for i := 0; i < 2; i++ {
 		got := request(t, s, "POST", root+"/review", body)
-		if got.Code != 200 {
-			t.Fatal(got.Code, got.Body.String())
-		}
+		checkStatus(t, got, 200)
 	}
 	repo := orchestration.Repository{DB: s.Store.DB}
 	stored, err := repo.Work(context.Background(), project.ID, item.ID)
@@ -52,9 +43,7 @@ func TestCloseWorkWithoutApproval(t *testing.T) {
 		t.Fatal("closed work is not done")
 	}
 	got := request(t, s, "POST", root+"/review", `{"project_id":"`+project.ID+`","accepted":true,"expected_attempt_id":"`+item.LatestAttemptID+`"}`)
-	if got.Code != 409 {
-		t.Fatal("closed work silently approved", got.Code)
-	}
+	checkStatus(t, got, 409)
 	// Legacy/manual placement must not contradict the saved review outcome.
 	if err := s.Store.SaveBoardItem(context.Background(), store.BoardItem{
 		ID: item.ID, ProjectID: project.ID, Stage: "running", ExecutionState: "closed",
@@ -71,9 +60,7 @@ func TestCloseWorkWithoutApproval(t *testing.T) {
 	var moved *httptest.ResponseRecorder
 	for i, stage := range []string{"archived", "done"} {
 		moved = request(t, s, "POST", "/v1/board/"+item.ID, fmt.Sprintf(`{"project_id":%q,"revision":%d,"stage":%q}`, project.ID, i+1, stage))
-		if moved.Code != 200 {
-			t.Fatal("archive/restore failed", moved.Body.String())
-		}
+		checkStatus(t, moved, 200)
 	}
 	stored, err = repo.Work(context.Background(), project.ID, item.ID)
 	if err != nil || stored.State != "closed" {
@@ -113,17 +100,11 @@ func TestCloseWorkWithoutApproval(t *testing.T) {
 		t.Fatal("closure history lost", retained, err)
 	}
 	stale := request(t, s, "POST", "/v1/board/"+item.ID, fmt.Sprintf(`{"project_id":%q,"revision":3,"stage":"running"}`, project.ID))
-	if stale.Code != 409 {
-		t.Fatal("stale move accepted", stale.Code)
-	}
+	checkStatus(t, stale, 409)
 	approved := request(t, s, "POST", root+"/review", fmt.Sprintf(`{"project_id":%q,"accepted":true,"expected_attempt_id":%q}`, project.ID, item.LatestAttemptID))
-	if approved.Code != 200 {
-		t.Fatal("reopened result cannot be reviewed", approved.Body.String())
-	}
+	checkStatus(t, approved, 200)
 	moved = request(t, s, "POST", "/v1/board/"+item.ID, fmt.Sprintf(`{"project_id":%q,"revision":6,"stage":"running"}`, project.ID))
-	if moved.Code != 200 {
-		t.Fatal("accepted work cannot reopen", moved.Body.String())
-	}
+	checkStatus(t, moved, 200)
 	var decisions int
 	if err = s.Store.DB.QueryRow(`SELECT count(*) FROM work_review_history WHERE work_item_id=$1`, item.ID).Scan(&decisions); err != nil || decisions != 2 {
 		t.Fatal("decision history", decisions, err)

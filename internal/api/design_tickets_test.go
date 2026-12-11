@@ -37,9 +37,7 @@ func TestDesignTicketsReviewedBeforeCreatingProjectWork(t *testing.T) {
 	post := func(action, body string, status int) string {
 		t.Helper()
 		w := request(t, s, "POST", path+action, body)
-		if w.Code != status {
-			t.Fatalf("%s: %d %s", action, w.Code, w.Body)
-		}
+		checkStatus(t, w, status)
 		return w.Body.String()
 	}
 	generate := func(rev int) string {
@@ -133,9 +131,7 @@ func TestTeamProposalReview(t *testing.T) {
 	post := func(path, body string, code int) {
 		t.Helper()
 		w := request(t, s, "POST", base+path, body)
-		if w.Code != code {
-			t.Fatal(path, w.Code, w.Body.String())
-		}
+		checkStatus(t, w, code)
 	}
 	const proposal = `{"id":"suggest_first","version":0,"title":"Restore from backup","description":"Check restore time","section":"Recovery"}`
 	post("/save-proposal", proposal, 200)

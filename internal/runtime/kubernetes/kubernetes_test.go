@@ -192,7 +192,7 @@ func (f *fakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 // provisioned namespace objects. Synchronous requests let the test inject drift.
 func (f *fakeKubernetes) provisionNamespaces(k *Kubernetes) map[string]map[string]any {
 	f.namespaceObjects = map[string]map[string]any{}
-	k.apiHTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	k.apiHTTP.Transport = testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		f.serve(w, r)
 		return w.Result(), nil

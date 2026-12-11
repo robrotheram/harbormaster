@@ -186,17 +186,11 @@ func TestAnalysisGatewayStreamsAndAuthorizes(t *testing.T) {
 
 	path := "/v1/workspaces/%s/analysis/datasets/dataset_test/schema"
 	r := request(t, s, "GET", strings.Replace(path, "%s", ws.ID, 1), "")
-	if r.Code != 200 {
-		t.Fatal(r.Code, r.Body)
-	}
+	checkStatus(t, r, 200)
 	r = request(t, s, "GET", strings.Replace(path, "%s", cross.ID, 1), "")
-	if r.Code != 404 {
-		t.Fatal(r.Code, r.Body)
-	}
+	checkStatus(t, r, 404)
 	r = request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/delete", `{"confirm_id":"`+ws.ID+`"}`)
-	if r.Code != 200 {
-		t.Fatal(r.Code, r.Body)
-	}
+	checkStatus(t, r, 200)
 	r = request(t, s, "GET", strings.Replace(path, "%s", ws.ID, 1), "")
 	if r.Code != 404 || calls.Load() != 5 {
 		t.Fatalf("deleted worker still routable: %d, controller calls %d", r.Code, calls.Load())

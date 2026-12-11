@@ -28,9 +28,7 @@ func TestSaveWorkReportUsesOnlyTheTaskWorker(t *testing.T) {
 			shared.ReportWrite
 		}{project.ID, workerID, shared.ReportWrite{Path: path, Markdown: markdown, Previous: previous}})
 		got := request(t, s, "POST", endpoint+"/reports", string(body))
-		if got.Code != want {
-			t.Fatalf("save %q: got %d, want %d (%s)", path, got.Code, want, got.Body.String())
-		}
+		checkStatus(t, got, want)
 	}
 	initial := "# First report\n\nInitial findings."
 	updated := "# First report\n\nRevised findings."

@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"agent-workbench/internal/runtime/protocol"
-	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"net/http/httptest"

@@ -28,9 +28,7 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 	coding := create(t, s, "coding-preview")
 	retained := create(t, s, "retained-preview")
 	res := request(t, s, "POST", "/v1/workspaces/"+coding.ID+"/start", `{"idempotency_key":"start-coding"}`)
-	if res.Code != 200 {
-		t.Fatalf("start %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, res, 200)
 	snapshot := testutil.SiteTar(t, "site/index.html", "<h1>hello</h1>")
 	if err := os.WriteFile(filepath.Join(rt.base, coding.ID, "files", "site.tar"), snapshot, 0600); err != nil {
 		t.Fatal(err)
@@ -49,20 +47,18 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 	}
 	payload, _ := json.Marshal(map[string]any{"retained_workspace_id": retained.ID, "artifact_id": artifact.ID, "ttl_seconds": ttl})
 	res = request(t, s, "POST", "/v1/workspaces/"+coding.ID+"/retained-previews", string(payload))
-	if res.Code != 201 {
-		t.Fatalf("retain %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, res, 201)
 	var service struct {
 		ID string `json:"id"`
 	}
-	json.Unmarshal(res.Body.Bytes(), &service)
+	decodeResponse(t, res, &service)
 
 	// Retry after a simulated lost acknowledgement must return the same service.
 	retry := request(t, s, "POST", "/v1/workspaces/"+coding.ID+"/retained-previews", string(payload))
 	var replay struct {
 		ID string `json:"id"`
 	}
-	json.Unmarshal(retry.Body.Bytes(), &replay)
+	decodeResponse(t, retry, &replay)
 	if retry.Code != 201 || replay.ID != service.ID {
 		t.Fatalf("promotion replay: %d %s", retry.Code, retry.Body)
 	}
@@ -91,7 +87,7 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 	var link struct {
 		URL string `json:"preview_url"`
 	}
-	json.Unmarshal(issued.Body.Bytes(), &link)
+	decodeResponse(t, issued, &link)
 	u, err := url.Parse(link.URL)
 	if err != nil || u.Host == "" {
 		t.Fatalf("attachment %d %s", issued.Code, issued.Body)
@@ -113,18 +109,12 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 		t.Fatal("session crossed origins")
 	}
 	res = request(t, s, "POST", "/v1/workspaces/"+coding.ID+"/stop", `{"idempotency_key":"stop-coding"}`)
-	if res.Code != 200 {
-		t.Fatalf("stop %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, res, 200)
 	replayAfterStop := request(t, s, "POST", "/v1/workspaces/"+coding.ID+"/retained-previews", string(payload))
-	if replayAfterStop.Code != 201 {
-		t.Fatalf("lost ACK after coding stopped: %d %s", replayAfterStop.Code, replayAfterStop.Body)
-	}
+	checkStatus(t, replayAfterStop, 201)
 	base := "/v1/workspaces/" + retained.ID + "/services/" + service.ID
 	res = request(t, s, "POST", base+"/fetch", `{"path":"index.html"}`)
-	if res.Code != 200 {
-		t.Fatalf("retained fetch %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, res, 200)
 
 	rendered := invokeBrowser("GET", "/", u.Host, "", cookie)
 	if rendered.Code != 200 || rendered.Body.String() != "<h1>hello</h1>" {
@@ -153,20 +143,14 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 		return
 	}
 	res = request(t, s, "POST", base+"/revoke", `{}`)
-	if res.Code != 200 {
-		t.Fatalf("revoke %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, res, 200)
 	res = request(t, s, "POST", base+"/fetch", `{"path":"index.html"}`)
-	if res.Code != 410 {
-		t.Fatalf("revoked fetch %d", res.Code)
-	}
+	checkStatus(t, res, 410)
 	if revoked := invokeBrowser("GET", "/", u.Host, "", cookie); revoked.Code != 410 {
 		t.Fatalf("revoked browser %d", revoked.Code)
 	}
 	res = request(t, s, "POST", base+"/release", `{}`)
-	if res.Code != 200 {
-		t.Fatalf("release %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, res, 200)
 	saved, err := s.Store.Workspace(context.Background(), retained.ID)
 	if err != nil || saved.State != "STOPPED" {
 		t.Fatalf("capacity not confirmed released: %+v %v", saved, err)
@@ -191,9 +175,7 @@ func TestFactoryAPIProjectCredentialsCannotReachForeignEnvironments(t *testing.T
 		{"POST", base + "/services/service_one/release", `{}`},
 	} {
 		res := domainRequest(t, s, "factory-a", tc.method, tc.path, tc.body)
-		if res.Code != 404 {
-			t.Fatalf("foreign route %s %s: %d", tc.method, tc.path, res.Code)
-		}
+		checkStatus(t, res, 404)
 	}
 	if rt.starts != 0 {
 		t.Fatal("foreign request allocated compute")
@@ -220,11 +202,7 @@ func TestFactoryEvidenceSurvivesColdStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/artifacts", "/artifacts/" + artifact.ID + "/content"} {
-		if res := request(t, s, "POST", base+"/stop", `{"idempotency_key":"cold-stop"}`); res.Code != 200 {
-			t.Fatalf("stop %d %s", res.Code, res.Body)
-		}
-		if res := request(t, s, "GET", base+path, ""); res.Code != 200 {
-			t.Fatalf("cold %s: %d %s", path, res.Code, res.Body)
-		}
+		checkStatus(t, request(t, s, "POST", base+"/stop", `{"idempotency_key":"cold-stop"}`), 200)
+		checkStatus(t, request(t, s, "GET", base+path, ""), 200)
 	}
 }

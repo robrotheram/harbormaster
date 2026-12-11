@@ -75,9 +75,7 @@ func TestDesignRoomKeepsCompanionDiagrams(t *testing.T) {
 		t.Helper()
 		raw, _ := json.Marshal(body)
 		w := request(t, s, "POST", path+action, string(raw))
-		if w.Code != want {
-			t.Fatalf("%s %d: %s", action, w.Code, w.Body)
-		}
+		checkStatus(t, w, want)
 		return w.Body.Bytes()
 	}
 	ask := func(rev int, diagram, question string) {
@@ -145,9 +143,7 @@ func TestDeleteDesignDiagram(t *testing.T) {
 	const path = "/v1/projects/default/design-room"
 	post := func(action, body string, want int) {
 		t.Helper()
-		if w := request(t, s, "POST", path+action, body); w.Code != want {
-			t.Fatalf("%s: %d %s", action, w.Code, w.Body)
-		}
+		checkStatus(t, request(t, s, "POST", path+action, body), want)
 	}
 	const firstNote = `{"id":"note_first","version":0,"text":"draft","point":{"x":0.5,"y":0.5}}`
 	post("/notes", firstNote, 200)

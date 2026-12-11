@@ -34,9 +34,7 @@ func TestProjectNamespaceFailureKeepsCreationIdentityAndSharedWorkspace(t *testi
 	}
 	body := `{"name":"Applications","idempotency_key":"project-create"}`
 	response := request(t, s, "POST", "/v1/projects", body)
-	if response.Code != 503 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, response, 503)
 	p, err := s.Store.ProjectByKey(context.Background(), "project-create")
 	if err != nil || p.DeploymentNamespace == "" || p.NamespaceReady {
 		t.Fatal("failed setup lost durable project", p, err)
@@ -48,9 +46,7 @@ func TestProjectNamespaceFailureKeepsCreationIdentityAndSharedWorkspace(t *testi
 		t.Fatal("retry allocated another project", response.Code, response.Body)
 	}
 	response = request(t, s, "POST", "/v1/projects/"+ready.ID+"/namespace", `{}`)
-	if response.Code != 200 {
-		t.Fatal("namespace repair unavailable", response.Code, response.Body)
-	}
+	checkStatus(t, response, 200)
 	response = request(t, s, "POST", "/v1/projects", `{"name":"Other","idempotency_key":"other"}`)
 	var other shared.Project
 	if response.Code != 201 || json.Unmarshal(response.Body.Bytes(), &other) != nil || other.DeploymentNamespace == ready.DeploymentNamespace {
