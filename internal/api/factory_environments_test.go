@@ -134,11 +134,17 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 		t.Fatal("credential leaked")
 	}
 	if expire {
-		time.Sleep(3 * time.Second)
+		// The worker and dashboard enforce the expiry independently of the
+		// control plane. Wait only for the deadline issued to this session.
+		if cookie.Expires.IsZero() || time.Until(cookie.Expires) > time.Duration(ttl)*time.Second {
+			t.Fatalf("unexpected preview session expiry: %v", cookie.Expires)
+		}
+		time.Sleep(time.Until(cookie.Expires))
 		if expired := invokeBrowser("GET", "/", u.Host, "", cookie); expired.Code != 401 {
 			t.Fatalf("expired browser %d", expired.Code)
 		}
 		restarted := New(s.Store, s.Runtime, s.cfg)
+		restarted.now = func() time.Time { return cookie.Expires.Add(time.Second) }
 		restarted.Reconcile(context.Background())
 		saved, err := s.Store.Workspace(context.Background(), retained.ID)
 		if err != nil || saved.State != "STOPPED" || saved.RetainedPreview == nil {
