@@ -20,6 +20,7 @@ func KubernetesConfigFromEnv() (KubernetesConfig, error) {
 	c.ProjectStorageClass = os.Getenv("KUBERNETES_PROJECT_WORKTREE_STORAGE_CLASS")
 	c.CPURequestMillis = request
 	c.ProvisionProjectNamespaces = shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true"
+	c.AmbientMTLS = shared.Env("KUBERNETES_AMBIENT_MTLS", "false") == "true"
 	c.ProvisionWorkspaceNamespaces = shared.Env("PROVISION_WORKSPACE_NAMESPACES", "false") == "true"
 	c.SharedGatewayProject = os.Getenv("KUBERNETES_SHARED_GATEWAY_PROJECT")
 	c.CoreNamespace = shared.Env("KUBERNETES_CORE_NAMESPACE", "harbormaster")

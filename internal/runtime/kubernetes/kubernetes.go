@@ -29,6 +29,7 @@ const SandboxAPIVersion = "agents.x-k8s.io/v1beta1"
 const AgentSandboxRelease = "v1.0.9"
 
 type KubernetesConfig struct {
+	AmbientMTLS                                         bool
 	ProjectStorageClass                                 string
 	APIURL, APIToken, CAFile                            string
 	Token, GatewayServiceToken, GrantSecret, Deployment string
@@ -509,6 +510,9 @@ func (k *Kubernetes) sandbox(id string, spec protocol.WorkspaceSpec, namespace s
 	}
 	if spec.AgentKind == "hermes" && k.cfg.HermesMCPIP != "" {
 		pod["hostAliases"] = []map[string]any{{"ip": k.cfg.HermesMCPIP, "hostnames": []string{"hermes-mcp.harbormaster.svc"}}}
+	}
+	if k.cfg.AmbientMTLS {
+		container["readinessProbe"] = map[string]any{"exec": map[string]any{"command": []string{"/usr/local/bin/healthcheck"}}, "periodSeconds": 2}
 	}
 	return map[string]any{"apiVersion": SandboxAPIVersion, "kind": "Sandbox", "metadata": map[string]any{"name": k.name(id), "namespace": namespace, "labels": labels}, "spec": map[string]any{"operatingMode": "Running", "service": true, "failedPodPolicy": "Retain", "podTemplate": map[string]any{"metadata": map[string]any{"labels": labels}, "spec": pod}, "volumeClaimTemplates": []any{map[string]any{"metadata": map[string]any{"name": "data", "labels": labels}, "spec": map[string]any{"accessModes": []string{"ReadWriteOncePod"}, "storageClassName": k.cfg.StorageClass, "resources": map[string]any{"requests": map[string]string{"storage": "10Gi"}}}}}}}
 }

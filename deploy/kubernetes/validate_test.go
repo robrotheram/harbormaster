@@ -345,3 +345,24 @@ func TestSharedNamespaceKeepsWorkspacePoliciesOffCoreServices(t *testing.T) {
 		t.Fatal("automatic project namespaces not enabled")
 	}
 }
+
+func TestAmbientInternalTransport(t *testing.T) {
+	objects := build(t, "overlays/ambient-mtls")
+	for _, name := range []string{"controlplane", "runtime-controller", "inference-gateway", "credential-broker", "egress-gateway", "mcp", "dashboard"} {
+		deployment := map[string]any(find(t, objects, "Deployment", name))
+		if field(deployment, "spec", "template", "metadata", "labels", "istio.io/dataplane-mode") != "ambient" ||
+			field(deployment, "spec", "template", "spec", "serviceAccountName") != name {
+			t.Fatalf("missing ambient identity for %s", name)
+		}
+		policy := map[string]any(find(t, objects, "AuthorizationPolicy", name))
+		if field(policy, "spec", "selector", "matchLabels", "app") != name || len(list(field(policy, "spec", "rules"))) == 0 {
+			t.Fatalf("missing destination policy for %s", name)
+		}
+	}
+	policy := map[string]any(find(t, objects, "NetworkPolicy", "workspace-controller-ingress"))
+	ingress := list(field(policy, "spec", "ingress"))[0]
+	ports := list(field(ingress, "ports"))
+	if len(ports) != 1 || field(ports[0], "port") != 15008 {
+		t.Fatal("workspace ingress must require HBONE")
+	}
+}

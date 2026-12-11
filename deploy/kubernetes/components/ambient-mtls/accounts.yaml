@@ -1,0 +1,62 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: controlplane
+  namespace: harbormaster
+automountServiceAccountToken: false
+imagePullSecrets:
+- name: harbormaster-registry
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dashboard
+  namespace: harbormaster
+automountServiceAccountToken: false
+imagePullSecrets:
+- name: harbormaster-registry
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp
+  namespace: harbormaster
+automountServiceAccountToken: false
+imagePullSecrets:
+- name: harbormaster-registry
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inference-gateway
+  namespace: harbormaster
+automountServiceAccountToken: false
+imagePullSecrets:
+- name: harbormaster-registry
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: credential-broker
+  namespace: harbormaster
+automountServiceAccountToken: false
+imagePullSecrets:
+- name: harbormaster-registry
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: egress-gateway
+  namespace: harbormaster
+automountServiceAccountToken: false
+imagePullSecrets:
+- name: harbormaster-registry
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hermes-mcp
+  namespace: harbormaster
+automountServiceAccountToken: false
+imagePullSecrets:
+- name: harbormaster-registry

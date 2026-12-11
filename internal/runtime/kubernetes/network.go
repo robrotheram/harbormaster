@@ -15,6 +15,15 @@ import (
 // NetworkPolicy is additive: reject unknown policies rather than assuming a
 // default deny cancels an independently installed allow rule.
 func (k *Kubernetes) networkEvidence(ctx context.Context, namespace, project string) error {
+	if k.cfg.AmbientMTLS {
+		var ns workspaceNamespaceMetadata
+		if err := k.call(ctx, "GET", "/api/v1/namespaces/"+namespace, nil, &ns); err != nil {
+			return err
+		}
+		if ns.Metadata.Labels["istio.io/dataplane-mode"] != "ambient" {
+			return errors.New("workspace namespace requires ambient mTLS")
+		}
+	}
 	var list struct {
 		Items []struct {
 			Metadata struct {
@@ -55,7 +64,7 @@ func excludesWorkspacePods(spec map[string]any) bool {
 	return false
 }
 
-func projectPolicies(project, gatewayProject, coreNamespace string) map[string]map[string]any {
+func projectPolicies(project, gatewayProject, coreNamespace string, ambient bool) map[string]map[string]any {
 	// Decode canonical JSON to match Kubernetes' unstructured numeric types.
 	workspaceSelector := map[string]any{"matchExpressions": []any{map[string]any{"key": "workbench.workspace", "operator": "Exists"}}}
 	selector := map[string]any{"matchLabels": map[string]string{"workbench.project": project}, "matchExpressions": workspaceSelector["matchExpressions"]}
@@ -64,10 +73,16 @@ func projectPolicies(project, gatewayProject, coreNamespace string) map[string]m
 		"namespaceSelector": coreSelector,
 		"podSelector":       map[string]any{"matchLabels": map[string]string{"workbench.project": gatewayProject, "workbench.role": "gateway"}},
 	}
-	rules := []any{map[string]any{"to": []any{gateway}, "ports": []any{map[string]any{"protocol": "TCP", "port": 8080}}}}
+	ports := []any{map[string]any{"protocol": "TCP", "port": 8080}}
+	ingressPorts := ports
+	if ambient {
+		ingressPorts = []any{map[string]any{"protocol": "TCP", "port": 15008}}
+		ports = append(ports, map[string]any{"protocol": "TCP", "port": 15008})
+	}
+	rules := []any{map[string]any{"to": []any{gateway}, "ports": ports}}
 	raw := map[string]any{
 		"workspace-default-deny":       map[string]any{"podSelector": workspaceSelector, "policyTypes": []string{"Ingress", "Egress"}},
-		"workspace-controller-ingress": map[string]any{"podSelector": selector, "policyTypes": []string{"Ingress"}, "ingress": []any{map[string]any{"from": []any{map[string]any{"namespaceSelector": coreSelector, "podSelector": map[string]any{"matchLabels": map[string]string{"app": "runtime-controller"}}}}, "ports": []any{map[string]any{"protocol": "TCP", "port": 8080}}}}},
+		"workspace-controller-ingress": map[string]any{"podSelector": selector, "policyTypes": []string{"Ingress"}, "ingress": []any{map[string]any{"from": []any{map[string]any{"namespaceSelector": coreSelector, "podSelector": map[string]any{"matchLabels": map[string]string{"app": "runtime-controller"}}}}, "ports": ingressPorts}}},
 		"workspace-project-egress":     map[string]any{"podSelector": selector, "policyTypes": []string{"Egress"}, "egress": rules},
 	}
 	b, _ := json.Marshal(raw)
@@ -83,7 +98,7 @@ func (k *Kubernetes) workspacePolicies(project string) map[string]map[string]any
 	if gatewayProject == "" {
 		gatewayProject = project
 	}
-	return projectPolicies(project, gatewayProject, k.cfg.CoreNamespace)
+	return projectPolicies(project, gatewayProject, k.cfg.CoreNamespace, k.cfg.AmbientMTLS)
 }
 
 func (k *Kubernetes) policyPath(r kubeResource) string {
