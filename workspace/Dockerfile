@@ -85,14 +85,26 @@ ADD --checksum=sha256:${HERMES_SOURCE_SHA256} https://codeload.github.com/NousRe
 WORKDIR /opt/hermes
 # Keep uv-managed interpreters with the virtualenv copied into the runtime image.
 ENV UV_PYTHON_INSTALL_DIR=/opt/hermes/.python
-RUN tar -xzf /tmp/hermes.tgz --strip-components=1 && rm /tmp/hermes.tgz && \
-    python -m pip install --no-cache-dir uv==0.13.7 && uv sync --frozen --no-dev --extra matrix --extra mcp
+COPY workspace/hermes-runtime.json /tmp/hermes-runtime.json
+# The upstream source archive declares 0.0.0. Package the verified release
+# version in both the installed distribution and its matching local lock entry.
+RUN tar -xzf /tmp/hermes.tgz --strip-components=1 && rm /tmp/hermes.tgz
+COPY workspace/set-hermes-version.py /tmp/set-hermes-version.py
+RUN python /tmp/set-hermes-version.py
+RUN python -m pip install --no-cache-dir uv==0.13.7 && uv sync --locked --no-dev --extra matrix --extra mcp
 COPY workspace/hermes /tmp/workbench-hermes
 RUN uv pip install --python /opt/hermes/.venv/bin/python --no-deps /tmp/workbench-hermes
 
+# uv owns this private interpreter. Omit its separate pip installation and
+# bundled bootstrap wheel when shipping the locked runtime.
+RUN hermes_python=$(/opt/hermes/.venv/bin/python -c 'import sys; print(sys._base_executable)') && \
+    uv pip uninstall --break-system-packages --python "$hermes_python" pip && \
+    "$hermes_python" -c 'import ensurepip, pathlib, shutil; shutil.rmtree(pathlib.Path(ensurepip.__file__).parent / "_bundled")'
+
 FROM workspace-base AS workspace-hermes-base
 RUN apt-get update && apt-get install -y --no-install-recommends libolm3 && rm -rf /var/lib/apt/lists/*
-COPY --from=hermes-build /usr/local/ /usr/local/
+COPY --from=hermes-build /usr/local/bin/uv /usr/local/bin/uv
+COPY --from=hermes-build /usr/local/bin/uvx /usr/local/bin/uvx
 COPY --from=hermes-build /opt/hermes /opt/hermes
 RUN ln -s workbench-tools /usr/local/bin/hermes-runner && \
     ln -s workbench-tools /usr/local/bin/hermes-matrix && \
