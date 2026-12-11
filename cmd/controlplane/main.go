@@ -39,7 +39,13 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-	db, e := store.Open(ctx, dsn)
+	limits := store.DefaultWorkerMetadataLimits()
+	limits.History.Rows = shared.IntEnv("WORKER_HISTORY_MAX_ROWS", limits.History.Rows)
+	limits.History.Bytes = shared.IntEnv("WORKER_HISTORY_MAX_BYTES", limits.History.Bytes)
+	limits.Tasks.Rows = shared.IntEnv("WORKER_OBSERVATION_MAX_ROWS", limits.Tasks.Rows)
+	limits.Tasks.Bytes = shared.IntEnv("WORKER_OBSERVATION_MAX_BYTES", limits.Tasks.Bytes)
+	limits.ReportOnly = os.Getenv("WORKER_METADATA_REPORT_ONLY") == "true"
+	db, e := store.OpenWithMetadataLimits(ctx, dsn, limits)
 	if e != nil {
 		if errors.Is(e, store.ErrPreReleaseSchema) {
 			slog.Error(store.ErrPreReleaseSchema.Error())

@@ -2,6 +2,7 @@ package api
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -50,11 +51,8 @@ func (s *Server) captureEvents(ctx context.Context, ws shared.Workspace, body []
 		batch = append(batch, shared.ActivityEvent{ID: shared.NewID("evt_"), At: s.now(), Source: "workspace", Kind: "workspace.state", Status: ws.State})
 	}
 	// Native task metadata provides baseline history for older guest images.
-	var tasks struct {
-		Items []shared.Task `json:"items"`
-	}
-	if !list.Supported && json.Unmarshal(body, &tasks) == nil {
-		for i, t := range tasks.Items {
+	if !list.Supported {
+		for i, t := range decodeObservedTasks(body, ws.ID) {
 			if i >= 1000 {
 				break
 			}
@@ -125,4 +123,22 @@ func (s *Server) registerEvents(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, map[string]any{"items": events})
 	})
+}
+
+func decodeObservedTasks(body []byte, workspace string) []shared.Task {
+	var list struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if len(body) > store.WorkerMetadataResponseLimit || json.Unmarshal(body, &list) != nil {
+		return nil
+	}
+	tasks := make([]shared.Task, 0)
+	for _, raw := range list.Items {
+		var task shared.Task
+		if len(raw) <= store.WorkerMetadataRecordLimit && json.Unmarshal(raw, &task) == nil && validTask(task, workspace) {
+			task.ErrorCode = sanitizedTaskError(task.ErrorCode)
+			tasks = append(tasks, task)
+		}
+	}
+	return tasks
 }
