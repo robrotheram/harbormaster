@@ -40,9 +40,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		w.Write([]byte(`{"id":123}`))
 	}))
 	defer remote.Close()
-	previous := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = previous })
+	s.forgeHTTP = remote.Client()
 	save := func(token string, revision int, address string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]any{"name": "Office GitLab", "provider": "gitlab", "api_url": address, "token": token, "revision": revision})
 		return request(t, s, "POST", "/v1/forge-hosts", string(body))

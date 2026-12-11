@@ -41,7 +41,7 @@ func (s *Server) boardForge(ctx context.Context, id string) (forge.Client, strin
 			}
 			for _, h := range hosts {
 				if h.Name == c.Host {
-					return forge.Client{Host: h}, c.Repository, nil
+					return forge.Client{HTTP: s.forgeHTTP, Host: h}, c.Repository, nil
 				}
 			}
 			return forge.Client{}, "", shared.CodedError{Status: http.StatusBadGateway, Code: "FORGE_HOST_REQUIRED"}

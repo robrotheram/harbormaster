@@ -98,9 +98,7 @@ func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"iid": 12, "title": remoteTitle, "description": remoteBody, "state": remoteState, "web_url": "https://example.test/issues/12"})
 	}))
 	defer remote.Close()
-	prior := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = prior })
+	s.forgeHTTP = remote.Client()
 	path := filepath.Join(t.TempDir(), "hosts.json")
 	b, _ := json.Marshal([]map[string]string{{"name": "office", "provider": "gitlab", "api_url": remote.URL, "token": "synthetic-token"}})
 	os.WriteFile(path, b, 0600)

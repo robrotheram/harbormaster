@@ -59,9 +59,7 @@ func TestForgeImportPlansAtCapacityAndDeduplicates(t *testing.T) {
 		w.Write([]byte(`{"iid":12,"title":"Fix issue","description":"Private requirement","web_url":"https://example.test/issue/12","state":"opened"}`))
 	}))
 	defer remote.Close()
-	previous := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = previous })
+	s.forgeHTTP = remote.Client()
 	path := filepath.Join(t.TempDir(), "hosts.json")
 	hosts, _ := json.Marshal([]map[string]string{{"name": "office", "provider": "gitlab", "api_url": remote.URL + "/api/v4", "token": "private-token"}})
 	os.WriteFile(path, hosts, 0600)
