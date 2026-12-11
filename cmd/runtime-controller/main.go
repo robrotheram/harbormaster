@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -57,9 +58,22 @@ func main() {
 		slog.Error("grant signing secret unavailable")
 		os.Exit(1)
 	}
-	c, e := docker.NewController(docker.NewDocker(shared.Env("DOCKER_SOCKET", "/var/run/docker.sock")), docker.ControllerConfig{ProjectWorktrees: shared.Env("PROJECT_WORKTREES", "false") == "true", EgressContainer: shared.Env("EGRESS_CONTAINER", ""), MemoryLimit: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Console: shared.Env("WORKSPACE_T3", "true") == "true", DefaultProvider: shared.Env("WORKSPACE_AGENT", ""), CodexModel: shared.Env("CODEX_MODEL", ""), ClaudeModel: shared.Env("CLAUDE_MODEL", ""), Token: token, GatewayServiceToken: service, GrantSecret: secret, Deployment: shared.Env("DEPLOYMENT_ID", "awb"), Image: shared.Env("WORKSPACE_IMAGE", "agent-workbench-workspace:dev"), RuntimeType: shared.Env("WORKSPACE_RUNTIME", "docker"), RequireVerified: shared.Env("REQUIRE_VERIFIED_ISOLATION", "false") == "true", SelfContainer: shared.Env("CONTROLLER_CONTAINER", "awb-runtime-controller"), InferenceContainer: shared.Env("INFERENCE_CONTAINER", "awb-inference-gateway"), BrokerContainer: shared.Env("BROKER_CONTAINER", "awb-credential-broker"), Model: shared.Env("INFERENCE_MODEL", "fixture")})
+	dataQuota, dataErr := strconv.ParseInt(shared.Env("DOCKER_DATA_QUOTA_BYTES", "0"), 10, 64)
+	projectQuota, projectErr := strconv.ParseInt(shared.Env("DOCKER_PROJECT_QUOTA_BYTES", "0"), 10, 64)
+	if dataErr != nil || projectErr != nil {
+		slog.Error("invalid Docker volume quota bytes")
+		os.Exit(1)
+	}
+	c, e := docker.NewController(docker.NewDocker(shared.Env("DOCKER_SOCKET", "/var/run/docker.sock")), docker.ControllerConfig{DataQuota: dataQuota, ProjectQuota: projectQuota, ProjectWorktrees: shared.Env("PROJECT_WORKTREES", "false") == "true", EgressContainer: shared.Env("EGRESS_CONTAINER", ""), MemoryLimit: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Console: shared.Env("WORKSPACE_T3", "true") == "true", DefaultProvider: shared.Env("WORKSPACE_AGENT", ""), CodexModel: shared.Env("CODEX_MODEL", ""), ClaudeModel: shared.Env("CLAUDE_MODEL", ""), Token: token, GatewayServiceToken: service, GrantSecret: secret, Deployment: shared.Env("DEPLOYMENT_ID", "awb"), Image: shared.Env("WORKSPACE_IMAGE", "agent-workbench-workspace:dev"), RuntimeType: shared.Env("WORKSPACE_RUNTIME", "docker"), RequireVerified: shared.Env("REQUIRE_VERIFIED_ISOLATION", "false") == "true", SelfContainer: shared.Env("CONTROLLER_CONTAINER", "awb-runtime-controller"), InferenceContainer: shared.Env("INFERENCE_CONTAINER", "awb-inference-gateway"), BrokerContainer: shared.Env("BROKER_CONTAINER", "awb-credential-broker"), Model: shared.Env("INFERENCE_MODEL", "fixture")})
 	if e != nil {
 		slog.Error("invalid runtime controller configuration")
+		os.Exit(1)
+	}
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 30*time.Second)
+	err := c.ProbeVolumeQuota(probeCtx)
+	cancelProbe()
+	if err != nil {
+		slog.Error("Docker volume quota probe failed", "error", err)
 		os.Exit(1)
 	}
 	address := shared.Env("LISTEN_ADDR", ":8080")

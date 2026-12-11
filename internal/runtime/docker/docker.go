@@ -70,8 +70,9 @@ func (d *Docker) call(ctx context.Context, method, path string, body any, out an
 }
 
 type containerInfo struct {
-	ID    string `json:"Id"`
-	State struct {
+	Mounts []struct{ Type, Name, Destination string }
+	ID     string `json:"Id"`
+	State  struct {
 		Running bool `json:"Running"`
 	} `json:"State"`
 	Config struct {
@@ -88,6 +89,7 @@ type containerInfo struct {
 	} `json:"NetworkSettings"`
 }
 type ControllerConfig struct {
+	DataQuota, ProjectQuota                                                                                                            int64
 	ProjectWorktrees                                                                                                                   bool
 	EgressContainer                                                                                                                    string
 	MemoryLimit                                                                                                                        int64
@@ -111,6 +113,9 @@ func NewController(d *Docker, c ControllerConfig) (*Controller, error) {
 	}
 	if c.RuntimeType != "" && c.RuntimeType != "docker" {
 		return nil, errors.New("unsupported runtime")
+	}
+	if c.DataQuota < 0 || c.ProjectQuota < 0 || (c.DataQuota == 0) != (c.ProjectQuota == 0) {
+		return nil, errors.New("configure positive byte limits for both Docker volumes")
 	}
 	if c.MemoryLimit == 0 {
 		c.MemoryLimit = 512 << 20
@@ -227,6 +232,28 @@ func (c *Controller) ensure(ctx context.Context, id string, spec protocol.Worksp
 
 		// New starts get new grants. Keep named workspace volumes and leave a
 		// running generation intact on idempotent start requests.
+		if c.cfg.DataQuota > 0 && info.State.Running {
+			expected := map[string]string{"/data": volumeName(c.name(id)+"-data", c.cfg.DataQuota)}
+			if c.cfg.ProjectWorktrees || info.Config.Labels["workbench.project-checkouts"] != "" {
+				expected["/project"] = volumeName(c.name("project-"+spec.ProjectID)+"-checkouts", c.cfg.ProjectQuota)
+			}
+			for _, mount := range info.Mounts {
+				if name, ok := expected[mount.Destination]; ok && mount.Type == "volume" && mount.Name == name {
+					delete(expected, mount.Destination)
+				}
+			}
+			if len(expected) != 0 {
+				return info, errors.New("running workspace mounts do not match storage policy")
+			}
+			if _, err := c.persistentVolume(ctx, c.name(id)+"-data", c.ownedLabels(id, spec), c.cfg.DataQuota); err != nil {
+				return info, err
+			}
+			if c.cfg.ProjectWorktrees || info.Config.Labels["workbench.project-checkouts"] != "" {
+				if _, err := c.projectVolume(ctx, spec.ProjectID); err != nil {
+					return info, err
+				}
+			}
+		}
 		if !info.State.Running {
 			if e = c.Docker.call(ctx, "DELETE", "/containers/"+info.ID, nil, nil); e != nil {
 				return info, e
@@ -245,24 +272,9 @@ func (c *Controller) ensure(ctx context.Context, id string, spec protocol.Worksp
 	if e = c.ensureOwnedNetwork(ctx, id, spec); e != nil {
 		return info, e
 	}
-	volume := c.name(id) + "-data"
-	var vol struct {
-		Labels map[string]string `json:"Labels"`
-	}
-	e = c.Docker.call(ctx, "GET", "/volumes/"+volume, nil, &vol)
+	volume, e := c.persistentVolume(ctx, c.name(id)+"-data", c.ownedLabels(id, spec), c.cfg.DataQuota)
 	if e != nil {
-		if !errors.As(e, &de) || de.Status != 404 {
-			return info, e
-		}
-		if e = c.Docker.call(ctx, "POST", "/volumes/create", map[string]any{"Name": volume, "Labels": c.ownedLabels(id, spec)}, nil); e != nil {
-			return info, e
-		}
-		vol.Labels = c.ownedLabels(id, spec)
-	} else if vol.Labels["workbench.workspace"] != id || vol.Labels["workbench.deployment"] != c.cfg.Deployment {
-		return info, errors.New("volume ownership mismatch")
-	}
-	if e == nil && protocol.CheckOwnership(vol.Labels, spec) != nil {
-		return info, errors.New("volume project ownership mismatch")
+		return info, e
 	}
 	generation := shared.NewID("gen_")
 	labels := c.ownedLabels(id, spec)

@@ -147,3 +147,47 @@ code, plus relevant sanitized logs. Do not attach `.env`, secret files, database
 URLs, authorization headers, private transcripts, raw backups or browser traces
 from a real operator session to public issues. Rotate any accidentally disclosed
 credential; deleting an issue does not revoke it.
+
+## Limit Docker workspace storage
+
+For shared Docker hosts, place the Docker daemon's volume store on dedicated XFS
+storage mounted with `pquota`. Keep PostgreSQL, object storage and host logs on
+separate filesystems. Reserve enough capacity for the sum of workspace and
+project quotas, images and administrative overhead.
+
+Set `DOCKER_DATA_QUOTA_BYTES` and `DOCKER_PROJECT_QUOTA_BYTES` to positive
+decimal byte counts in the Compose environment. For example, 4294967296 bytes
+limits each worker home to 4 GiB and 17179869184 bytes limits each shared project
+to 16 GiB. Set both values to zero to select the original local-volume policy.
+Deploy the worker image and controller together. The controller starts a
+disposable worker at startup and requires a kernel quota error after a successful
+write. Inspect its startup logs if it cannot serve requests. Mounts verify the
+volume name, Docker driver, size option and ownership labels.
+
+The Docker local volume driver applies XFS project quotas on mount. Inspect
+`docker volume inspect VOLUME` for the configured size and ownership.
+On the host, use `xfs_quota -x -c 'report -pbh' MOUNT` to monitor usage and
+`df -h MOUNT` for remaining host capacity. A full volume reports a quota error to
+its writer. Preserve the volume and stop the worker before recovering files.
+
+### Migrate existing volumes
+
+1. Stop provisioning and all writers, including every worker sharing a project.
+   Back up both worker and project volumes. Verify the backup can be restored.
+2. Inspect each old volume with `docker volume inspect VOLUME`. Compare its
+   allocated bytes with the proposed limit. Refuse migration if the contents
+   exceed that limit. Include headroom for metadata and writes during recovery.
+3. Create a local volume named `VOLUME-bounded` with
+   `docker volume create --driver local --opt size=BYTES`, supplying the old
+   volume's `workbench.*` labels with one `--label key=value` argument per label
+   and the new name as the last argument. Use the project limit for shared
+   checkout volumes. Each project has one shared volume across its workers.
+4. Mount both volumes in an offline maintenance container. Mount the source
+   read-only. Copy with `rsync -aHAX --numeric-ids /source/ /target/`.
+   Run `rsync -aHAXnci --delete --numeric-ids /source/ /target/` and require
+   successful exit and empty output to verify contents, ownership and metadata.
+5. Keep the source volume. Enable the limits, recreate stopped workers and check
+   their files. The controller refuses to create an empty replacement when a
+   volume from the other policy exists. To roll back, stop all writers, back up
+   the bounded volumes and synchronize subsequent writes to the original volumes
+   before restoring the original policy and recreating workers.
