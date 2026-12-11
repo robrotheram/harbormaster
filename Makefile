@@ -1,12 +1,16 @@
 HUGO ?= $(or $(wildcard .local/tools/hugo),hugo)
 
-.PHONY: bootstrap build test test-timings check fmt-check frontend-check browser-check hermes-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace up down logs smoke
+.PHONY: bootstrap build test source-test test-timings check fmt-check frontend-check browser-check hermes-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace up down logs smoke
 bootstrap:
 	go run ./cmd/workbench bootstrap
 build:
 	go build ./cmd/...
 test:
 	GORACE="$(GORACE) atexit_sleep_ms=0" go test -race ./...
+# CI and make check run deployment tests separately with pinned Kustomize.
+source-test:
+	packages=$$(go list -f '{{if ne .Dir "$(CURDIR)/deploy/kubernetes"}}{{.ImportPath}}{{end}}' ./...) && \
+		GORACE="$(GORACE) atexit_sleep_ms=0" go test -race $$packages
 test-timings:
 	bash -o pipefail -c 'go test -race -count=1 -json ./... | python3 .github/scripts/test-timings.py'
 fmt-check:
@@ -20,13 +24,13 @@ hermes-check:
 kubernetes-check:
 	@mkdir -p .local/tools
 	GOBIN="$(CURDIR)/.local/tools" go install sigs.k8s.io/kustomize/kustomize/v5@v5.8.1
-	KUSTOMIZE_BINARY="$(CURDIR)/.local/tools/kustomize" go test -count=1 ./deploy/kubernetes
+	KUSTOMIZE_BINARY="$(CURDIR)/.local/tools/kustomize" GORACE="$(GORACE) atexit_sleep_ms=0" go test -race -count=1 ./deploy/kubernetes
 go-vuln-check:
 	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 postgres-check:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'Set TEST_DATABASE_URL to a test PostgreSQL URL'; exit 1)
 	go test -race -tags integration ./internal/store -run TestPostgresMetadataContract -count=1
-check: fmt-check build test frontend-check hermes-check kubernetes-check
+check: fmt-check build source-test frontend-check hermes-check kubernetes-check
 	go vet ./...
 docs-build:
 	$(HUGO) --source docs --destination "$(CURDIR)/public" --cleanDestinationDir --panicOnWarning

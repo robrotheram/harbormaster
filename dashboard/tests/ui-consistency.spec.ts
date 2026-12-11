@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+const workerName = "Development agent " + "x".repeat(80);
 async function fixture(page: Page) {
   const timestamp = "2026-11-11T12:00:00Z";
   const project = {
@@ -11,7 +12,7 @@ async function fixture(page: Page) {
   const worker = {
     id: "ws_audit",
     project_id: project.id,
-    name: "Development agent " + "x".repeat(80),
+    name: workerName,
     agent_kind: "codex",
     state: "READY",
     ready: true,
@@ -129,49 +130,49 @@ async function fixture(page: Page) {
     };
     await route.fulfill({ json: responses[path] || { items: [] } });
   });
-  const pages = [
-    ["projects", "/app/", "Projects"],
-    ["infrastructure", "/app/platform", "Platform"],
-    ["services", "/app/platform?tab=services", "Platform"],
-    ["network-profiles", "/app/platform?tab=network-profiles", "Platform"],
-    ["connections", "/app/connections", "Connections"],
-    ["help", "/app/help", "Getting started"],
-    ["repositories", "/app/repositories", "Connections"],
-    [
-      "worker-detail",
-      "/app/projects/audit/workspaces/ws_audit?panel=settings",
-      worker.name,
-    ],
-    [
-      "assistant",
-      "/app/projects/audit/assistant?tab=hermes",
-      "Project assistant",
-    ],
-    ...[
-      ["board", "Overview"],
-      ["work", "Project work"],
-      ["files", "Project files"],
-      ["workspaces", "Workers"],
-      ["settings", "Project settings"],
-    ].map(([key, title]) => [key, `/app/projects/audit/${key}`, title]),
-  ];
-  return { pages, worker };
 }
 
-test("all application pages preserve readable controls and fit narrow screens", async ({
-  page,
-}) => {
-  test.setTimeout(180000);
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  const { pages, worker } = await fixture(page);
-  for (const width of [1440, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const [key, path, title] of pages) {
+const pages = [
+  ["projects", "/app/", "Projects"],
+  ["infrastructure", "/app/platform", "Platform"],
+  ["services", "/app/platform?tab=services", "Platform"],
+  ["network-profiles", "/app/platform?tab=network-profiles", "Platform"],
+  ["connections", "/app/connections", "Connections"],
+  ["help", "/app/help", "Getting started"],
+  ["repositories", "/app/repositories", "Connections"],
+  [
+    "worker-detail",
+    "/app/projects/audit/workspaces/ws_audit?panel=settings",
+    workerName,
+  ],
+  [
+    "assistant",
+    "/app/projects/audit/assistant?tab=hermes",
+    "Project assistant",
+  ],
+  ...[
+    ["board", "Overview"],
+    ["work", "Project work"],
+    ["files", "Project files"],
+    ["workspaces", "Workers"],
+    ["settings", "Project settings"],
+  ].map(([key, title]) => [key, `/app/projects/audit/${key}`, title]),
+];
+
+for (const [key, path, title] of pages) {
+  test(`${key} has a descriptive title, accessible controls and responsive layout`, async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await fixture(page);
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
       await expect(
         page.getByRole("heading", { name: title, exact: true, level: 1 }),
       ).toBeVisible();
+      await expect(page).toHaveTitle(`${title} · Harbormaster`);
       await expect(page.locator("main [data-slot=skeleton]")).toHaveCount(0);
       await expect(
         page.locator("main").getByText(/^(Loading|Retrieving).*…$/),
@@ -274,27 +275,61 @@ test("all application pages preserve readable controls and fit narrow screens", 
           expect(new Set(boxes.map((box) => box.y)).size).toBe(1);
         const table = await page.locator(".infra-table").boundingBox();
         const name = await page
-          .getByRole("link", { name: worker.name, exact: true })
+          .getByRole("link", { name: workerName, exact: true })
           .boundingBox();
         expect(name!.x - table!.x).toBeGreaterThanOrEqual(20);
       }
+      await checkReflow(page, key, title, width);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+async function checkReflow(
+  page: Page,
+  key: string,
+  title: string,
+  width: number,
+) {
+  const spacing = await page.addStyleTag({
+    content:
+      "* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }",
+  });
+  const dimensions = await page.evaluate(() => ({
+    viewport: innerWidth,
+    document: document.documentElement.scrollWidth,
+  }));
+  expect
+    .soft(dimensions.document, `${title} text spacing at ${width}px`)
+    .toBeLessThanOrEqual(dimensions.viewport);
+  await spacing.evaluate((style) => style.parentNode?.removeChild(style));
+
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await page.evaluate(() => document.fonts.ready);
+  if (key === "assistant") {
+    for (const tab of ["Agent", "Matrix"]) {
+      await page.getByRole("tab", { name: tab, exact: true }).click();
+      for (const button of await page.locator("main button:visible").all()) {
+        const box = await button.evaluate((el) => ({
+          text: el.textContent,
+          width: el.clientWidth,
+          scroll: el.scrollWidth,
+        }));
+        expect
+          .soft(box.scroll, `${tab}: ${box.text} at ${width}px`)
+          .toBeLessThanOrEqual(box.width + 1);
+      }
     }
   }
-  expect(errors).toEqual([]);
-});
-
-test("every main page identifies itself in the browser title", async ({
-  page,
-}) => {
-  const { pages } = await fixture(page);
-  for (const [, path, title] of pages) {
-    await page.goto(path);
-    await expect(
-      page.getByRole("heading", { name: title, exact: true, level: 1 }),
-    ).toBeVisible();
-    await expect(page).toHaveTitle(`${title} · Harbormaster`);
-  }
-});
+  expect
+    .soft(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      `${title} enlarged base text at ${width}px`,
+    )
+    .toBeLessThanOrEqual(width);
+}
 
 test("keyboard navigation moves to new content and skip links focus main", async ({
   page,
@@ -341,78 +376,5 @@ test("keyboard navigation moves to new content and skip links focus main", async
     await expect(
       page.getByRole("heading", { name: "Projects", exact: true }),
     ).toBeFocused();
-  }
-});
-
-test("all pages reflow with increased text spacing", async ({ page }) => {
-  test.setTimeout(90000);
-  const { pages } = await fixture(page);
-  for (const width of [1440, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const [, path, title] of pages) {
-      await page.goto(path);
-      await expect(
-        page.getByRole("heading", { name: title, exact: true, level: 1 }),
-      ).toBeVisible();
-      await expect(page.locator("main [data-slot=skeleton]")).toHaveCount(0);
-      await expect(
-        page.locator("main").getByText(/^(Loading|Retrieving).*…$/),
-      ).toHaveCount(0);
-      await page.addStyleTag({
-        content:
-          "* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }",
-      });
-      const dimensions = await page.evaluate(() => ({
-        viewport: innerWidth,
-        document: document.documentElement.scrollWidth,
-      }));
-      expect
-        .soft(dimensions.document, `${title} text spacing at ${width}px`)
-        .toBeLessThanOrEqual(dimensions.viewport);
-    }
-  }
-});
-
-test("all main pages reflow with a doubled base font size", async ({
-  page,
-}) => {
-  test.setTimeout(90000);
-  const { pages } = await fixture(page);
-  for (const width of [1440, 320]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const [key, path, title] of pages) {
-      await page.goto(path);
-      await expect(
-        page.getByRole("heading", { name: title, exact: true, level: 1 }),
-      ).toBeVisible();
-      await expect(page.locator("main [data-slot=skeleton]")).toHaveCount(0);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "200%";
-      });
-      await page.evaluate(() => document.fonts.ready);
-      if (key === "hermes") {
-        for (const tab of ["Agent", "Matrix"]) {
-          await page.getByRole("tab", { name: tab, exact: true }).click();
-          for (const button of await page
-            .locator("main button:visible")
-            .all()) {
-            const box = await button.evaluate((el) => ({
-              text: el.textContent,
-              width: el.clientWidth,
-              scroll: el.scrollWidth,
-            }));
-            expect
-              .soft(box.scroll, `${tab}: ${box.text} at ${width}px`)
-              .toBeLessThanOrEqual(box.width + 1);
-          }
-        }
-      }
-      expect
-        .soft(
-          await page.evaluate(() => document.documentElement.scrollWidth),
-          `${title} enlarged base text at ${width}px`,
-        )
-        .toBeLessThanOrEqual(width);
-    }
   }
 });

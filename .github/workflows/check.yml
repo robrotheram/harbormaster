@@ -115,7 +115,7 @@ jobs:
       - name: Build and race-test Go packages
         run: |
           make fmt-check build
-          go test -race -tags integration ./...
+          GOFLAGS=-tags=integration make source-test
       - name: Check reachable Go vulnerabilities
         run: make go-vuln-check
 
@@ -196,6 +196,8 @@ jobs:
         run: npx playwright install --with-deps chromium firefox
       - name: Browser interactions
         id: browser
+        env:
+          DASHBOARD_PREBUILT: '1'
         run: make browser-check
       - name: Upload browser failure traces
         if: ${{ !cancelled() && steps.browser.outcome == 'failure' }}

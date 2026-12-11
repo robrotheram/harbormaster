@@ -15,7 +15,10 @@ export default defineConfig({
   outputDir: "artifacts/test-results",
   reporter: [["list"]],
   webServer: {
-    command: "npm run build && node tests/host.mjs",
+    command:
+      process.env.DASHBOARD_PREBUILT === "1"
+        ? "node tests/host.mjs"
+        : "npm run build && node tests/host.mjs",
     url: "http://127.0.0.1:4173/app/",
     reuseExistingServer: false,
     timeout: 30000,
