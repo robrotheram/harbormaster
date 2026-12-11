@@ -14,6 +14,9 @@ func TestConsoleTicketsAndOriginBoundary(t *testing.T) {
 	var calls int
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if r.Header.Get("Cookie") != "" {
+			t.Error("console proxy forwarded browser cookies")
+		}
 		if r.Header.Get("Authorization") != "Bearer private-control-token" {
 			t.Error("missing internal control authority")
 		}

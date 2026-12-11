@@ -96,3 +96,18 @@ Fully open is never enabled by default or silently selected.
 Workspace supervisors run alongside agent code. Treat their activity, results,
 and artifact metadata as untrusted. The control plane checks work-item download
 bytes against the SHA-256 digest recorded for the artifact before serving them.
+
+
+## Hosted worker and preview domains
+
+The hosted console and previews currently share a registrable domain with the dashboard.
+A worker page can set parent-domain cookies that browsers then send to the dashboard.
+The console proxy strips browser cookies after checking the console session.
+
+For a deployment that hosts untrusted worker content, allocate a separate registrable domain
+for worker and preview hosts. Moving the wildcard DNS record alone is insufficient.
+The hosted ingress, generated connection URLs, dashboard frame policy, preview ticket host
+checks, and browser URL validation must all use the worker domain. Route that domain to the
+worker ingress with its own TLS certificate. Keep the identity provider callback on the
+dashboard domain. Verify embedded previews with browsers that block third-party cookies
+before enabling the deployment.

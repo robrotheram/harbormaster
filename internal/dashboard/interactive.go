@@ -197,6 +197,7 @@ func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.H
 				writeConnectionError(w, r, 401, "OPEN_FROM_WORKSPACE_LAUNCHER", "worker")
 				return
 			}
+			r.Header.Del("Cookie")
 			shared.Proxy(w, r, controlURL, "/v1/workspaces/"+id+"/console"+r.URL.Path, humanToken(r, token))
 			return
 		}
