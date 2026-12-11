@@ -169,9 +169,9 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 			return
 		}
 		if input.TTL == 0 {
-			input.TTL = 86400
+			input.TTL = 3600
 		}
-		if input.TTL < 60 || input.TTL > 604800 {
+		if input.TTL < 60 || input.TTL > 3600 {
 			shared.Error(w, 400, "INVALID_REQUEST")
 			return
 		}

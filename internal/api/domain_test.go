@@ -180,7 +180,7 @@ func TestIssuedProjectAccessCannotEscalateOrSurviveExpiry(t *testing.T) {
 	if w := domainRequest(t, s, access.Token, "POST", "/v1/projects/"+b.ID+"/agent-access", `{}`); w.Code != 403 {
 		t.Fatal("project credential minted another credential")
 	}
-	for _, ttl := range []string{"1", "-1", "604801"} {
+	for _, ttl := range []string{"1", "-1", "3601", "604801"} {
 		if w := request(t, s, "POST", "/v1/projects/"+a.ID+"/agent-access", `{"ttl_seconds":`+ttl+`}`); w.Code != 400 {
 			t.Fatal("unbounded credential TTL accepted")
 		}
