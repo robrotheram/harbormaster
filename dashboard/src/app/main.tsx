@@ -17,7 +17,7 @@ if (
   navigator.serviceWorker
     .register(`${import.meta.env.BASE_URL}sw.js`)
     .catch((error) => {
-      console.warn("Workbench offline support is unavailable.", error);
+      console.warn("Harbormaster offline support is unavailable.", error);
     });
 }
 

@@ -6,7 +6,7 @@ export function RouteRecovery({ missing = false }: { missing?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const title = missing ? "Page not found" : "This page could not load";
   useEffect(() => {
-    document.title = `${title} · Workbench`;
+    document.title = `${title} · Harbormaster`;
     heading.current?.focus();
   }, [title]);
   return (
@@ -17,14 +17,14 @@ export function RouteRecovery({ missing = false }: { missing?: boolean }) {
         ) : (
           <AlertCircle aria-hidden="true" />
         )}
-        <span>Workbench</span>
+        <span>Harbormaster</span>
       </div>
       <h1 id="recovery-title" ref={heading} tabIndex={-1}>
         {title}
       </h1>
       <p className="leading-relaxed text-muted-foreground">
         {missing
-          ? "This address does not match a Workbench page. Open Projects to choose where to continue."
+          ? "This address does not match a Harbormaster page. Open Projects to choose where to continue."
           : "Reload this page to try again. If it still cannot load, share the support code below with your administrator."}
       </p>
       {!missing && (

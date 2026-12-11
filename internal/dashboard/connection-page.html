@@ -3,27 +3,27 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{.Title}} · Workbench</title>
+    <title>{{.Title}} · Harbormaster</title>
     <link rel="stylesheet" href="/_workbench/connection.css">
     <script src="/connect.js" defer></script>
   </head>
   <body>
     <main id="connection" data-code="{{.Code}}" data-embedded="{{.Embedded}}" data-messages="{{.Messages}}">
-      {{if not .Embedded}}<div class="brand"><span aria-hidden="true" class="brand-mark">W</span>Workbench</div>{{end}}
+      {{if not .Embedded}}<div class="brand"><span aria-hidden="true" class="brand-mark">H</span>Harbormaster</div>{{end}}
       <section aria-labelledby="heading">
         <h1 id="heading" tabindex="-1">{{.Title}}</h1>
         <p id="status" role="status">{{.Body}}</p>
         {{if .Embedded}}
         <p class="hint" id="embedded-recovery" {{if not .Code}}hidden{{end}}>Use Reload preview above this panel to reconnect.</p>
         {{else}}
-        <a class="action" href="{{.Workbench}}" target="_blank" rel="noopener noreferrer">Open Workbench <span aria-hidden="true">↗</span></a>
-        <p class="hint">Opens in a new tab. You can also return to your existing Workbench tab.</p>
+        <a class="action" href="{{.Workbench}}" target="_blank" rel="noopener noreferrer">Open Harbormaster <span aria-hidden="true">↗</span></a>
+        <p class="hint">Opens in a new tab. You can also return to your existing Harbormaster tab.</p>
         {{end}}
         <details id="support" {{if not .Code}}hidden{{end}}>
           <summary>Support details</summary>
           <dl><dt>Code</dt><dd id="support-code">{{.Code}}</dd><dt id="http-label">HTTP status</dt><dd id="http-status">{{.Status}}</dd></dl>
         </details>
-        <noscript><p class="notice">JavaScript is required to open this connection. Enable it, then open a fresh link from Workbench.</p></noscript>
+        <noscript><p class="notice">JavaScript is required to open this connection. Enable it, then open a fresh link from Harbormaster.</p></noscript>
       </section>
     </main>
   </body>

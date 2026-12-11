@@ -296,7 +296,7 @@ test("every main page identifies itself in the browser title", async ({
     await expect(
       page.getByRole("heading", { name: title, exact: true, level: 1 }),
     ).toBeVisible();
-    await expect(page).toHaveTitle(`${title} · Workbench`);
+    await expect(page).toHaveTitle(`${title} · Harbormaster`);
   }
 });
 
@@ -325,7 +325,7 @@ test("keyboard navigation moves to new content and skip links focus main", async
       await page.getByRole("button", { name: "Open navigation" }).focus();
       await page.keyboard.press("Enter");
       await expect(
-        page.getByRole("dialog", { name: "Factory navigation" }),
+        page.getByRole("dialog", { name: "Harbormaster navigation" }),
       ).toBeVisible();
     }
     await page

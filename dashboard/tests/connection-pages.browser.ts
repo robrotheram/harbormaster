@@ -23,10 +23,10 @@ test("missing links recover without a POST and fit both themes at desktop and ph
         await page.emulateMedia({ colorScheme });
         await page.goto(url(host));
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-          /Open this (preview|worker) from Workbench/,
+          /Open this (preview|worker) from Harbormaster/,
         );
         await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-        const link = page.getByRole("link", { name: "Open Workbench" });
+        const link = page.getByRole("link", { name: "Open Harbormaster" });
         await expect(link).toHaveAttribute(
           "href",
           "http://localhost:5191/app/",
@@ -148,7 +148,7 @@ test("direct unauthenticated navigation gets a recovery page and fetches retain 
     const response = await page.goto(url(host, "/"));
     expect(response!.status()).toBe(401);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      /Open this (preview|worker) from Workbench/,
+      /Open this (preview|worker) from Harbormaster/,
     );
     const api = await request.get(url(host, "/"));
     expect(api.status()).toBe(401);
@@ -179,9 +179,9 @@ test("embedded recovery preserves the editor focus and uses the parent preview c
   await expect(frame.getByRole("heading", { level: 1 })).toHaveText(
     "This connection link has expired",
   );
-  await expect(frame.getByRole("link", { name: "Open Workbench" })).toHaveCount(
-    0,
-  );
+  await expect(
+    frame.getByRole("link", { name: "Open Harbormaster" }),
+  ).toHaveCount(0);
   await expect(
     frame.getByText(/Use Reload preview above this panel/),
   ).toBeVisible();

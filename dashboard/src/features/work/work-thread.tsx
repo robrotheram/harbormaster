@@ -1515,7 +1515,7 @@ export function WorkConversation({
                   <div className="px-4 pb-4 sm:px-6">
                     <ErrorNotice
                       error={attemptQuery.error}
-                      message="Workbench could not load the run history for this analysis."
+                      message="Harbormaster could not load the run history for this analysis."
                       onRetry={() => void attemptQuery.refetch()}
                       retrying={attemptQuery.isFetching}
                     />

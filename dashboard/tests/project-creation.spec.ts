@@ -161,7 +161,7 @@ test("phone navigation and project dialogs keep keyboard focus contained and res
   await open.focus();
   await page.keyboard.press("Enter");
   const navigation = page.getByRole("dialog", {
-    name: "Factory navigation",
+    name: "Harbormaster navigation",
     exact: true,
   });
   await expect(navigation).toBeVisible();
