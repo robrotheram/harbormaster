@@ -500,6 +500,9 @@ function HermesForm({
           </section>
         </Tabs.Content>
         <Tabs.Content value="matrix" className="min-w-0 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Matrix is experimental and requires a Firecracker worker.
+          </p>
           {matrixEnabled ? (
             <section
               className="settings-panel"

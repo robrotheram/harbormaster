@@ -15,7 +15,7 @@ function PowerError({ worker, error }: { worker: Workspace; error: unknown }) {
   return (
     <ErrorNotice
       error={error}
-      title={`Couldn’t ${worker.ready ? "stop" : "start"} ${worker.name || worker.id}`}
+      title={`Could not ${worker.ready ? "stop" : "start"} ${worker.name || worker.id}`}
       message={
         worker.ready &&
         error instanceof APIError &&

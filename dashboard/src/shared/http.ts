@@ -266,7 +266,7 @@ const messages: Record<string, string> = {
   SETUP_NETWORK_BLOCKED:
     "The worker’s connection policy blocked the download. Check the allowed destinations in Connection settings.",
   SETUP_DOWNLOAD_FAILED:
-    "Couldn’t prepare the download. Check the worker’s connection settings and confirm the version or repository is available.",
+    "Could not prepare the download. Check the worker’s connection settings and confirm the version or repository is available.",
   SETUP_STORAGE_FAILED:
     "The worker couldn’t save the setup change. Check available disk space and try again.",
   SETUP_INTERRUPTED: "Setup preparation was interrupted. Try the change again.",
@@ -287,7 +287,7 @@ const messages: Record<string, string> = {
   DEFAULT_PROJECT_DELETE_UNSUPPORTED:
     "The default project owns the shared worker in this deployment.",
   SHARED_WORKSPACE_ONLY:
-    "This environment uses one shared workspace. Open the existing worker; creating, branching or deleting workers is disabled.",
+    "This environment uses one shared worker. Open the existing worker; creating, branching or deleting workers is disabled.",
   PROJECT_MISMATCH:
     "This action does not match the selected project. Reopen the intended project and check the worker selection before trying again.",
   CROSS_PROJECT_DENIED: "Content cannot be transferred between projects.",
