@@ -2,6 +2,7 @@ package firecracker
 
 import (
 	"agent-workbench/internal/runtime/internal/contracttest"
+	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"context"
 	"errors"

@@ -90,6 +90,22 @@ func (s *Server) streamWorkHistory(w http.ResponseWriter, r *http.Request, repo 
 	if !flush("retry: 1000\n\n") {
 		return
 	}
+	s.sendWorkHistoryEvents(filter, ctx, repo, project, attempt, flush)
+}
+
+func validWorkHistoryPage(page shared.HistoryPage, episode string, after int64) bool {
+	last := after
+	for _, record := range page.Records {
+		if record.EpisodeID != episode || record.Seq <= last || record.Seq > page.HighWatermark ||
+			record.SchemaVersion != 1 || !shared.ValidID(record.ID) || len(record.Content) > 32<<10 {
+			return false
+		}
+		last = record.Seq
+	}
+	return page.NextAfter == 0 || (last > after && page.NextAfter == last)
+}
+
+func (s *Server) sendWorkHistoryEvents(filter store.HistoryFilter, ctx context.Context, repo orchestration.Repository, project string, attempt shared.WorkAttempt, flush func(frame string) bool) {
 	cursor := filter.After
 	p, _ := ctx.Value(principalKey{}).(principal)
 	for ctx.Err() == nil {
@@ -141,16 +157,4 @@ func (s *Server) streamWorkHistory(w http.ResponseWriter, r *http.Request, repo 
 			}
 		}
 	}
-}
-
-func validWorkHistoryPage(page shared.HistoryPage, episode string, after int64) bool {
-	last := after
-	for _, record := range page.Records {
-		if record.EpisodeID != episode || record.Seq <= last || record.Seq > page.HighWatermark ||
-			record.SchemaVersion != 1 || !shared.ValidID(record.ID) || len(record.Content) > 32<<10 {
-			return false
-		}
-		last = record.Seq
-	}
-	return page.NextAfter == 0 || (last > after && page.NextAfter == last)
 }

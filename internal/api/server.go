@@ -224,173 +224,19 @@ func (s *Server) Handler() http.Handler {
 		}
 		s.Runtime.Console(w, r, id, path)
 	}))
-	shared.PostWorkspaces.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		var req workspaceCreate
-		if !decodeRouteBody(w, r, &req) {
-			return nil
-		}
-		actor := principalFrom(r)
-		ws, created, err := s.createWorkspace(r.Context(), actor, req)
-		if err != nil {
-			return requestFailure.wrap(err)
-		}
-		shared.JSON(w, createStatus(created), ws)
-		return nil
-	}))
-	shared.GetWorkspaces.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		items, e := s.Store.Workspaces(r.Context())
-		if e != nil {
-			return storageFailure.wrap(e)
-		}
-		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
-		if !ok {
-			return nil
-		}
-		filtered := []shared.Workspace{}
-		for i := range items {
-			if (s.cfg.SharedWorkspaceID != "" && !s.sharedWorkspace(items[i])) || (project != "" && !s.workspaceInProject(items[i], project)) {
-				continue
-			}
-			unlock := s.operations.Lock(items[i].ID)
-			current, err := s.Store.Workspace(r.Context(), items[i].ID)
-			if err != nil {
-				unlock()
-				continue
-			}
-			items[i] = current
-			_ = s.refresh(r.Context(), &items[i])
-			s.reportWrite("observe", items[i].ID, s.Store.Save(r.Context(), items[i]))
-			items[i].Shared = s.sharedWorkspace(items[i])
-			filtered = append(filtered, items[i])
-			unlock()
-		}
-		shared.JSON(w, 200, map[string]any{"items": filtered})
-		return nil
-	}))
-	shared.GetWorkspace.Register(secured, func(w http.ResponseWriter, r *http.Request) {
-		unlock := s.operations.Lock(r.PathValue("id"))
-		defer unlock()
-		ws, ok := s.workspace(w, r)
-		if !ok {
-			return
-		}
-		_ = s.refresh(r.Context(), &ws)
-		s.reportWrite("observe", ws.ID, s.Store.Save(r.Context(), ws))
-		shared.JSON(w, 200, ws)
-	})
-	shared.GetWorkspaceStartReadiness.Register(secured, func(w http.ResponseWriter, r *http.Request) {
-		ws, ok := s.workspace(w, r)
-		if !ok {
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		defer cancel()
-		w.Header().Set("Cache-Control", "no-store")
-		shared.JSON(w, 200, s.Service.StartReadiness(ctx, ws))
-	})
-	shared.PostWorkspaceStart.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		if !mutationKey(w, r) {
-			return nil
-		}
-		unlock := s.operations.Lock(r.PathValue("id"))
-		defer unlock()
-		ws, ok := s.workspace(w, r)
-		if !ok {
-			return nil
-		}
-		if e := s.resolveConnectionProfile(r.Context(), &ws); e != nil {
-			return runtimeFailure.wrap(e)
-		}
-		if e := s.start(r.Context(), &ws); e != nil {
-			return runtimeFailure.wrap(e)
-		}
-		shared.JSON(w, 200, ws)
-		return nil
-	}))
-	shared.PostWorkspaceStop.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		if !mutationKey(w, r) {
-			return nil
-		}
-		unlock := s.operations.Lock(r.PathValue("id"))
-		defer unlock()
-		ws, ok := s.workspace(w, r)
-		if !ok {
-			return nil
-		}
-		if e := s.stop(r.Context(), &ws); e != nil {
-			return runtimeFailure.wrap(e)
-		}
-		shared.JSON(w, 200, ws)
-		return nil
-	}))
-	shared.PostWorkspaceForceStop.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		if !s.admin(w, r) || !mutationKey(w, r) {
-			return nil
-		}
-		unlock := s.operations.Lock(r.PathValue("id"))
-		defer unlock()
-		ws, ok := s.workspace(w, r)
-		if !ok {
-			return nil
-		}
-		if err := s.Service.ForceStop(r.Context(), &ws); err != nil {
-			return runtimeFailure.wrap(err)
-		}
-		shared.JSON(w, 200, ws)
-		return nil
-	}))
+	shared.PostWorkspaces.Register(secured, handleRequest(s.postWorkspaces))
+	shared.GetWorkspaces.Register(secured, handleRequest(s.getWorkspaces))
+	shared.GetWorkspace.Register(secured, s.getWorkspace)
+	shared.GetWorkspaceStartReadiness.Register(secured, s.getWorkspaceStartReadiness)
+	shared.PostWorkspaceStart.Register(secured, handleRequest(s.postWorkspaceStart))
+	shared.PostWorkspaceStop.Register(secured, handleRequest(s.postWorkspaceStop))
+	shared.PostWorkspaceForceStop.Register(secured, handleRequest(s.postWorkspaceForceStop))
 
-	shared.PostWorkspaceTasks.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		var req struct {
-			Instruction string `json:"instruction"`
-			Key         string `json:"idempotency_key"`
-			Provider    string `json:"provider,omitempty"`
-		}
-		if !decodeRouteBody(w, r, &req) {
-			return nil
-		}
-		if !shared.ValidKey(req.Key) || req.Instruction == "" || len(req.Instruction) > 64<<10 || (req.Provider != "" && req.Provider != "codex" && req.Provider != "claude" && req.Provider != "hermes") {
-			return invalidRequest
-		}
-		unlock := s.operations.Lock(r.PathValue("id"))
-		defer unlock()
-		ws, ok := s.workspace(w, r)
-		if !ok {
-			return nil
-		}
-		if ws.AgentKind == "hermes" {
-			req.Provider = "hermes"
-		} else if req.Provider == "hermes" {
-			return invalidRequest
-		}
-		b, _ := json.Marshal(req)
-		if e := s.start(r.Context(), &ws); e != nil {
-			return runtimeFailure.wrap(e)
-		}
-		s.forward(w, r, ws.ID, "POST", "/v1/tasks", b, true)
-		return nil
-	}))
-	shared.GetWorkspaceTask.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "", false) })
-	shared.GetWorkspaceTaskResult.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "/result", false) })
-	shared.PostWorkspaceTaskCancel.Register(secured, func(w http.ResponseWriter, r *http.Request) { s.taskRoute(w, r, "/cancel", true) })
-	shared.GetUsage.Register(secured, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
-		items, e := s.Store.Workspaces(r.Context())
-		if e != nil {
-			return storageFailure.wrap(e)
-		}
-		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
-		if !ok {
-			return nil
-		}
-		filtered := []shared.Workspace{}
-		for _, ws := range items {
-			if project == "" || project == ws.ProjectID {
-				filtered = append(filtered, ws)
-			}
-		}
-		shared.JSON(w, 200, s.usage(filtered))
-		return nil
-	}))
+	shared.PostWorkspaceTasks.Register(secured, handleRequest(s.postWorkspaceTasks))
+	shared.GetWorkspaceTask.Register(secured, s.getWorkspaceTask)
+	shared.GetWorkspaceTaskResult.Register(secured, s.getWorkspaceTaskResult)
+	shared.PostWorkspaceTaskCancel.Register(secured, s.postWorkspaceTaskCancel)
+	shared.GetUsage.Register(secured, handleRequest(s.getUsage))
 	mux.Handle("/v1/", s.authenticate(secured))
 	return mux
 }
@@ -770,6 +616,195 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	if len(req.Name) > 80 || strings.ContainsAny(req.Name, "\r\n\x00") || (req.ParentID != "" && !shared.ValidID(req.ParentID)) || (req.Branch != "" && !shared.ValidBranch(req.Branch)) {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
+
+	return s.createWorkspaceLocked(ctx, actor, req)
+}
+
+func (s *Server) postWorkspaces(w http.ResponseWriter, r *http.Request) error {
+	var req workspaceCreate
+	if !decodeRouteBody(w, r, &req) {
+		return nil
+	}
+	actor := principalFrom(r)
+	ws, created, err := s.createWorkspace(r.Context(), actor, req)
+	if err != nil {
+		return requestFailure.wrap(err)
+	}
+	shared.JSON(w, createStatus(created), ws)
+	return nil
+}
+
+func (s *Server) getWorkspaces(w http.ResponseWriter, r *http.Request) error {
+	items, e := s.Store.Workspaces(r.Context())
+	if e != nil {
+		return storageFailure.wrap(e)
+	}
+	project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
+	if !ok {
+		return nil
+	}
+	filtered := []shared.Workspace{}
+	for i := range items {
+		if (s.cfg.SharedWorkspaceID != "" && !s.sharedWorkspace(items[i])) || (project != "" && !s.workspaceInProject(items[i], project)) {
+			continue
+		}
+		unlock := s.operations.Lock(items[i].ID)
+		current, err := s.Store.Workspace(r.Context(), items[i].ID)
+		if err != nil {
+			unlock()
+			continue
+		}
+		items[i] = current
+		_ = s.refresh(r.Context(), &items[i])
+		s.reportWrite("observe", items[i].ID, s.Store.Save(r.Context(), items[i]))
+		items[i].Shared = s.sharedWorkspace(items[i])
+		filtered = append(filtered, items[i])
+		unlock()
+	}
+	shared.JSON(w, 200, map[string]any{"items": filtered})
+	return nil
+}
+
+func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
+	unlock := s.operations.Lock(r.PathValue("id"))
+	defer unlock()
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	_ = s.refresh(r.Context(), &ws)
+	s.reportWrite("observe", ws.ID, s.Store.Save(r.Context(), ws))
+	shared.JSON(w, 200, ws)
+}
+
+func (s *Server) getWorkspaceStartReadiness(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	w.Header().Set("Cache-Control", "no-store")
+	shared.JSON(w, 200, s.Service.StartReadiness(ctx, ws))
+}
+
+func (s *Server) postWorkspaceStart(w http.ResponseWriter, r *http.Request) error {
+	if !mutationKey(w, r) {
+		return nil
+	}
+	unlock := s.operations.Lock(r.PathValue("id"))
+	defer unlock()
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return nil
+	}
+	if e := s.resolveConnectionProfile(r.Context(), &ws); e != nil {
+		return runtimeFailure.wrap(e)
+	}
+	if e := s.start(r.Context(), &ws); e != nil {
+		return runtimeFailure.wrap(e)
+	}
+	shared.JSON(w, 200, ws)
+	return nil
+}
+
+func (s *Server) postWorkspaceStop(w http.ResponseWriter, r *http.Request) error {
+	if !mutationKey(w, r) {
+		return nil
+	}
+	unlock := s.operations.Lock(r.PathValue("id"))
+	defer unlock()
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return nil
+	}
+	if e := s.stop(r.Context(), &ws); e != nil {
+		return runtimeFailure.wrap(e)
+	}
+	shared.JSON(w, 200, ws)
+	return nil
+}
+
+func (s *Server) postWorkspaceForceStop(w http.ResponseWriter, r *http.Request) error {
+	if !s.admin(w, r) || !mutationKey(w, r) {
+		return nil
+	}
+	unlock := s.operations.Lock(r.PathValue("id"))
+	defer unlock()
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return nil
+	}
+	if err := s.Service.ForceStop(r.Context(), &ws); err != nil {
+		return runtimeFailure.wrap(err)
+	}
+	shared.JSON(w, 200, ws)
+	return nil
+}
+
+func (s *Server) postWorkspaceTasks(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		Instruction string `json:"instruction"`
+		Key         string `json:"idempotency_key"`
+		Provider    string `json:"provider,omitempty"`
+	}
+	if !decodeRouteBody(w, r, &req) {
+		return nil
+	}
+	if !shared.ValidKey(req.Key) || req.Instruction == "" || len(req.Instruction) > 64<<10 || (req.Provider != "" && req.Provider != "codex" && req.Provider != "claude" && req.Provider != "hermes") {
+		return invalidRequest
+	}
+	unlock := s.operations.Lock(r.PathValue("id"))
+	defer unlock()
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return nil
+	}
+	if ws.AgentKind == "hermes" {
+		req.Provider = "hermes"
+	} else if req.Provider == "hermes" {
+		return invalidRequest
+	}
+	b, _ := json.Marshal(req)
+	if e := s.start(r.Context(), &ws); e != nil {
+		return runtimeFailure.wrap(e)
+	}
+	s.forward(w, r, ws.ID, "POST", "/v1/tasks", b, true)
+	return nil
+}
+
+func (s *Server) getWorkspaceTask(w http.ResponseWriter, r *http.Request) {
+	s.taskRoute(w, r, "", false)
+}
+
+func (s *Server) getWorkspaceTaskResult(w http.ResponseWriter, r *http.Request) {
+	s.taskRoute(w, r, "/result", false)
+}
+
+func (s *Server) postWorkspaceTaskCancel(w http.ResponseWriter, r *http.Request) {
+	s.taskRoute(w, r, "/cancel", true)
+}
+
+func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) error {
+	items, e := s.Store.Workspaces(r.Context())
+	if e != nil {
+		return storageFailure.wrap(e)
+	}
+	project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
+	if !ok {
+		return nil
+	}
+	filtered := []shared.Workspace{}
+	for _, ws := range items {
+		if project == "" || project == ws.ProjectID {
+			filtered = append(filtered, ws)
+		}
+	}
+	shared.JSON(w, 200, s.usage(filtered))
+	return nil
+}
+
+func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req workspaceCreate) (shared.Workspace, bool, error) {
 	old, e := s.Store.ByProjectKey(ctx, req.Project, req.Key)
 	if e == nil {
 		if old.ProjectID != req.Project {

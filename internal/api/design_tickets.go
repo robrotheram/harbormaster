@@ -107,44 +107,7 @@ func (s *Server) suggestDesignTickets(w http.ResponseWriter, r *http.Request) {
 	if covered.Len() > 0 {
 		question.Scene += "\n\nExisting proposals and project tickets. Suggest only uncovered work:" + covered.String()
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), shared.DesignAnswerTimeout)
-	defer cancel()
-	var tickets []store.DesignTicket
-	for attempt := 0; attempt < 2; attempt++ {
-		reply, err := s.designReply(ctx, in.Workspace, question)
-		if err != nil && !errors.Is(err, errDesignReply) {
-			shared.WriteHTTPError(w, err, designUnavailable)
-			return
-		}
-		if err == nil {
-			if tickets, ok = parseDesignTickets(reply.Proposal); ok {
-				break
-			}
-		}
-		if attempt == 1 {
-			shared.Error(w, 502, "INVALID_TICKET_SUGGESTIONS")
-			return
-		}
-		question.Question += "\nThe last response could not be read. Start proposal with '### ' and put each ticket description on the following lines."
-	}
-	for i := range tickets {
-		tickets[i].Section = section
-	}
-	prompt := "Suggest tasks"
-	if section != "" {
-		prompt += " for " + section
-	}
-	added, err := s.Store.SaveDesignTickets(r.Context(), in.room.Project, in.Revision, actor, prompt, tickets, in.Thread)
-	if errors.Is(err, store.ErrNotFound) {
-		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
-		return
-	}
-	if err != nil {
-		storageFailure.write(w, err)
-		return
-	}
-	s.designEvents.signal(in.room.Project)
-	shared.JSON(w, 200, map[string]int{"revision": in.Revision + 1, "added": added})
+	s.requestDesignTickets(w, r, in, question, section, actor)
 }
 
 func (s *Server) createDesignTicket(w http.ResponseWriter, r *http.Request) {
@@ -241,4 +204,46 @@ func (s *Server) finishDesignReview(w http.ResponseWriter, project string, err e
 	}
 	s.designEvents.signal(project)
 	shared.JSON(w, 200, map[string]bool{"saved": true})
+}
+
+func (s *Server) requestDesignTickets(w http.ResponseWriter, r *http.Request, in designAction, question shared.DesignQuestion, section, actor string) {
+	ctx, cancel := context.WithTimeout(r.Context(), shared.DesignAnswerTimeout)
+	defer cancel()
+	var tickets []store.DesignTicket
+	for attempt := 0; attempt < 2; attempt++ {
+		reply, err := s.designReply(ctx, in.Workspace, question)
+		if err != nil && !errors.Is(err, errDesignReply) {
+			shared.WriteHTTPError(w, err, designUnavailable)
+			return
+		}
+		if err == nil {
+			var ok bool
+			if tickets, ok = parseDesignTickets(reply.Proposal); ok {
+				break
+			}
+		}
+		if attempt == 1 {
+			shared.Error(w, 502, "INVALID_TICKET_SUGGESTIONS")
+			return
+		}
+		question.Question += "\nThe last response could not be read. Start proposal with '### ' and put each ticket description on the following lines."
+	}
+	for i := range tickets {
+		tickets[i].Section = section
+	}
+	prompt := "Suggest tasks"
+	if section != "" {
+		prompt += " for " + section
+	}
+	added, err := s.Store.SaveDesignTickets(r.Context(), in.room.Project, in.Revision, actor, prompt, tickets, in.Thread)
+	if errors.Is(err, store.ErrNotFound) {
+		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
+		return
+	}
+	if err != nil {
+		storageFailure.write(w, err)
+		return
+	}
+	s.designEvents.signal(in.room.Project)
+	shared.JSON(w, 200, map[string]int{"revision": in.Revision + 1, "added": added})
 }

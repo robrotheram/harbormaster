@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strings"
 
-	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"strconv"
@@ -185,15 +184,7 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.projectHumanActor(w, r); !ok {
 		return
 	}
-	var in struct {
-		DiagramID    string          `json:"diagram_id,omitempty"`
-		Rename       *string         `json:"rename_diagram,omitempty"`
-		NewTitle     string          `json:"new_diagram_title,omitempty"`
-		Revision     int             `json:"revision"`
-		Elements     json.RawMessage `json:"elements"`
-		Source       *string         `json:"source"`
-		ApplyDiagram bool            `json:"apply_diagram"`
-	}
+	var in designRoomUpdate
 	if !decodeRouteBody(w, r, &in) {
 		return
 	}
@@ -236,54 +227,7 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		shared.JSON(w, 200, map[string]int{"revision": in.Revision + 1})
 		return
 	}
-	var elements []struct {
-		ID, Type            string
-		Version             int
-		X, Y, Width, Height *float64
-	}
-	if in.Revision < 0 || (!(in.ApplyDiagram && in.Elements == nil) && (json.Unmarshal(in.Elements, &elements) != nil || elements == nil || len(elements) > 4000)) {
-		shared.Error(w, 400, "INVALID_DESIGN_SCENE")
-		return
-	}
-	seen := map[string]bool{}
-	for _, e := range elements {
-		switch e.Type {
-		case "layer", "text", "rectangle", "diamond", "ellipse", "line", "arrow", "freedraw", "frame":
-		default:
-			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
-			return
-		}
-		if e.ID == "" || seen[e.ID] || e.Version < 1 || e.X == nil || e.Y == nil || e.Width == nil || e.Height == nil {
-			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
-			return
-		}
-		seen[e.ID] = true
-	}
-	if in.ApplyDiagram {
-		turn, err := s.Store.ApplyDesignDiagram(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
-		if errors.Is(err, store.ErrNotFound) {
-			shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
-			return
-		}
-		if err != nil {
-			storageFailure.write(w, err)
-			return
-		}
-		s.designEvents.signal(r.PathValue("id"))
-		shared.JSON(w, 200, map[string]any{"revision": in.Revision + 1, "turn": turn})
-		return
-	}
-	changed, err := s.Store.SaveDesignRoom(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
-	if err != nil {
-		storageFailure.write(w, err)
-		return
-	}
-	if !changed {
-		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
-		return
-	}
-	s.designEvents.signal(r.PathValue("id"))
-	shared.JSON(w, 200, map[string]int{"revision": in.Revision + 1})
+	s.saveDesignRoomElements(in, w, r)
 }
 
 type designAction struct {
@@ -387,7 +331,7 @@ func (s *Server) approveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.designEvents.signal(project)
-	s.runWork(w, r, orchestration.Repository{DB: s.Store.DB}, item.ID, workRunInput{ProjectID: project, Key: fmt.Sprintf("design-room-run-%d", in.Revision), Selection: in.Selection})
+	s.runWork(w, r, s.workRepository(), item.ID, workRunInput{ProjectID: project, Key: fmt.Sprintf("design-room-run-%d", in.Revision), Selection: in.Selection})
 }
 
 func (s *Server) prepareDesignQuestion(w http.ResponseWriter, r *http.Request, in designAction, scene string) (shared.DesignQuestion, bool) {
@@ -518,26 +462,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 502, "INVALID_DESIGN_REPLY")
 		return
 	}
-	var views []store.DesignView
-	if reply.Source != nil {
-		var valid bool
-		views, valid = designroom.SplitViews(*reply.Source)
-		if !valid {
-			shared.Error(w, 502, "INVALID_DESIGN_REPLY")
-			return
-		}
-	}
-	turn, err := s.Store.SaveDesignViewTurn(r.Context(), in.room.Project, in.Revision, actor, strings.TrimSpace(in.Question), reply, in.EditBoard, in.DiagramID, views, in.Thread)
-	if errors.Is(err, store.ErrNotFound) {
-		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
-		return
-	}
-	if err != nil {
-		storageFailure.write(w, err)
-		return
-	}
-	s.designEvents.signal(r.PathValue("id"))
-	shared.JSON(w, 200, map[string]any{"revision": turn.Revision, "diagram_id": turn.DiagramID, "diagram_updated": reply.Diagram != nil || reply.Source != nil, "proposal": reply.Proposal})
+	s.saveDesignAnswer(w, r, in, actor, reply)
 }
 
 // Guard model edits against changes made after the question was sent. Arrow
@@ -753,4 +678,88 @@ func (s *Server) changeDesignThreadState(w http.ResponseWriter, r *http.Request)
 	}
 	s.designEvents.signal(project)
 	shared.JSON(w, 200, map[string]int{"revision": *in.Revision + 1})
+}
+
+type designRoomUpdate struct {
+	DiagramID    string          `json:"diagram_id,omitempty"`
+	Rename       *string         `json:"rename_diagram,omitempty"`
+	NewTitle     string          `json:"new_diagram_title,omitempty"`
+	Revision     int             `json:"revision"`
+	Elements     json.RawMessage `json:"elements"`
+	Source       *string         `json:"source"`
+	ApplyDiagram bool            `json:"apply_diagram"`
+}
+
+func (s *Server) saveDesignRoomElements(in designRoomUpdate, w http.ResponseWriter, r *http.Request) {
+	var elements []struct {
+		ID, Type            string
+		Version             int
+		X, Y, Width, Height *float64
+	}
+	if in.Revision < 0 || (!(in.ApplyDiagram && in.Elements == nil) && (json.Unmarshal(in.Elements, &elements) != nil || elements == nil || len(elements) > 4000)) {
+		shared.Error(w, 400, "INVALID_DESIGN_SCENE")
+		return
+	}
+	seen := map[string]bool{}
+	for _, e := range elements {
+		switch e.Type {
+		case "layer", "text", "rectangle", "diamond", "ellipse", "line", "arrow", "freedraw", "frame":
+		default:
+			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
+			return
+		}
+		if e.ID == "" || seen[e.ID] || e.Version < 1 || e.X == nil || e.Y == nil || e.Width == nil || e.Height == nil {
+			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
+			return
+		}
+		seen[e.ID] = true
+	}
+	if in.ApplyDiagram {
+		turn, err := s.Store.ApplyDesignDiagram(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
+		if errors.Is(err, store.ErrNotFound) {
+			shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
+			return
+		}
+		if err != nil {
+			storageFailure.write(w, err)
+			return
+		}
+		s.designEvents.signal(r.PathValue("id"))
+		shared.JSON(w, 200, map[string]any{"revision": in.Revision + 1, "turn": turn})
+		return
+	}
+	changed, err := s.Store.SaveDesignRoom(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
+	if err != nil {
+		storageFailure.write(w, err)
+		return
+	}
+	if !changed {
+		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
+		return
+	}
+	s.designEvents.signal(r.PathValue("id"))
+	shared.JSON(w, 200, map[string]int{"revision": in.Revision + 1})
+}
+
+func (s *Server) saveDesignAnswer(w http.ResponseWriter, r *http.Request, in designAction, actor string, reply shared.DesignReply) {
+	var views []store.DesignView
+	if reply.Source != nil {
+		var valid bool
+		views, valid = designroom.SplitViews(*reply.Source)
+		if !valid {
+			shared.Error(w, 502, "INVALID_DESIGN_REPLY")
+			return
+		}
+	}
+	turn, err := s.Store.SaveDesignViewTurn(r.Context(), in.room.Project, in.Revision, actor, strings.TrimSpace(in.Question), reply, in.EditBoard, in.DiagramID, views, in.Thread)
+	if errors.Is(err, store.ErrNotFound) {
+		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
+		return
+	}
+	if err != nil {
+		storageFailure.write(w, err)
+		return
+	}
+	s.designEvents.signal(r.PathValue("id"))
+	shared.JSON(w, 200, map[string]any{"revision": turn.Revision, "diagram_id": turn.DiagramID, "diagram_updated": reply.Diagram != nil || reply.Source != nil, "proposal": reply.Proposal})
 }
