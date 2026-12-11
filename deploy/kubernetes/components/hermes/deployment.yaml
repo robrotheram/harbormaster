@@ -16,6 +16,7 @@ spec:
         workbench.role: gateway
         workbench.project: default
     spec:
+      enableServiceLinks: false
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -25,7 +26,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: mcp
-          image: ghcr.io/robrotheram/harbormaster/mcp
+          image: ghcr.io/robrotheram/harbormaster/mcp@sha256:e216769edf944e2e4b6bfa9c4da5cc71bf78489c008b57aecb108f4e42c8fd56
           ports: [{containerPort: 8080}]
           env:
             - {name: CONTROLPLANE_URL, value: 'http://controlplane.harbormaster.svc:8080'}

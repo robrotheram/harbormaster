@@ -17,10 +17,11 @@ spec:
         workbench.project: default
         workbench.role: gateway
     spec:
+      enableServiceLinks: false
       automountServiceAccountToken: false
       containers:
       - name: egress-gateway
-        image: ghcr.io/robrotheram/harbormaster/egress-gateway
+        image: ghcr.io/robrotheram/harbormaster/egress-gateway@sha256:eb9a37297e060ff21e1dbabd5210a5e6f92fcba48f3d7adb9006a9e2156cba02
         ports:
         - containerPort: 8080
         env:

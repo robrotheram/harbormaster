@@ -29,7 +29,7 @@ spec:
       variables.labels['workbench.security'] == 'enforced'
   validations:
   - expression: >-
-      request.namespace == 'harbormaster'
+      request.namespace == 'hm-wrk-default'
       ? object.type == 'Opaque' &&
         object.metadata.name in ['harbormaster-ws-shared-grant', 'harbormaster-ws-shared-network']
       : 'app.kubernetes.io/managed-by' in variables.labels &&

@@ -15,10 +15,11 @@ spec:
       labels:
         app: dashboard
     spec:
+      enableServiceLinks: false
       automountServiceAccountToken: false
       containers:
       - name: dashboard
-        image: ghcr.io/robrotheram/harbormaster/dashboard
+        image: ghcr.io/robrotheram/harbormaster/dashboard@sha256:ffcf8f64f9d8c67fe817c8916feed2ccc8977a480a5daa58de68b585dda21427
         ports:
         - containerPort: 8080
         env:

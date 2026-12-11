@@ -128,6 +128,9 @@ func TestPlatformSecurityAndExampleContract(t *testing.T) {
 					deployments++
 					name := field(raw, "metadata", "name")
 					pod := field(raw, "spec", "template", "spec")
+					if field(pod, "enableServiceLinks") != false {
+						t.Fatalf("unexpected service environment: %v", name)
+					}
 					if field(pod, "automountServiceAccountToken") != (name == "runtime-controller" || name == "agent-sandbox-controller") {
 						t.Fatalf("unexpected Kubernetes token access: %v", name)
 					}
@@ -141,7 +144,7 @@ func TestPlatformSecurityAndExampleContract(t *testing.T) {
 					}
 					for _, c := range list(field(pod, "containers")) {
 						image, _ := field(c, "image").(string)
-						if !digest.MatchString(image) && image != "ghcr.io/robrotheram/harbormaster/"+fmt.Sprint(name) {
+						if !digest.MatchString(image) {
 							t.Fatalf("invalid image reference: %s", image)
 						}
 						if field(c, "securityContext", "allowPrivilegeEscalation") != false || field(c, "securityContext", "readOnlyRootFilesystem") != true {
@@ -162,8 +165,8 @@ func TestPlatformSecurityAndExampleContract(t *testing.T) {
 			if values["RUNTIME_BACKEND"] != "kubernetes" || values["KUBERNETES_DISCOVER_GATEWAYS"] != "true" {
 				t.Fatal("invalid runtime configuration")
 			}
-			if values["REQUIRE_VERIFIED_ISOLATION"] != "true" || values["WORKSPACE_IMAGE"] != "ghcr.io/robrotheram/harbormaster/workspace" {
-				t.Fatal("deployment source must fail closed until configured with a pinned workspace image")
+			if values["REQUIRE_VERIFIED_ISOLATION"] != "true" || !digest.MatchString(values["WORKSPACE_IMAGE"]) {
+				t.Fatal("deployment must retain verified isolation and a pinned workspace image")
 			}
 			if path == "base" {
 				for _, o := range objects {
@@ -280,7 +283,7 @@ func TestConsolidatedCoreRetainsWorkspaceBoundary(t *testing.T) {
 				}
 				switch o["kind"] {
 				case "Deployment", "Service", "Cluster", "Certificate", "Middleware", "Ingress", "ConfigMap", "ServiceAccount":
-					if ns != "harbormaster" {
+					if ns != "harbormaster" && !(o["kind"] == "ServiceAccount" && name == "workspace" && ns == "hm-wrk-default") {
 						t.Fatalf("core resource outside consolidated namespace: %s", key(raw))
 					}
 				}
@@ -288,7 +291,7 @@ func TestConsolidatedCoreRetainsWorkspaceBoundary(t *testing.T) {
 					t.Fatal("obsolete cross-namespace service alias")
 				}
 			}
-			expected := map[string]bool{"harbormaster": true}
+			expected := map[string]bool{"harbormaster": true, "hm-wrk-default": true}
 			if !reflect.DeepEqual(namespaces, expected) {
 				t.Fatalf("unexpected namespace layout: %v", namespaces)
 			}
@@ -297,8 +300,8 @@ func TestConsolidatedCoreRetainsWorkspaceBoundary(t *testing.T) {
 			}
 			for _, policyName := range []string{"workspace-controller-ingress", "workspace-project-egress"} {
 				policy := map[string]any(find(t, objects, "NetworkPolicy", policyName))
-				if field(policy, "metadata", "namespace") != "harbormaster" {
-					t.Fatal("workspace policy must share the core namespace")
+				if field(policy, "metadata", "namespace") != "hm-wrk-default" {
+					t.Fatal("workspace policy must select the default worker namespace")
 				}
 				direction, peers := "egress", "to"
 				if policyName == "workspace-controller-ingress" {
@@ -332,7 +335,7 @@ func TestExampleUsesIsolatedProjectWorkers(t *testing.T) {
 		t.Fatal("isolated worker provisioning not configured")
 	}
 	quota := map[string]any(find(t, objects, "ResourceQuota", "project-quota"))
-	if field(quota, "metadata", "namespace") != "harbormaster" || field(quota, "spec", "hard", "pods") != "1" {
+	if field(quota, "metadata", "namespace") != "hm-wrk-default" || field(quota, "spec", "hard", "pods") != "1" {
 		t.Fatal("legacy namespace must retain its one-worker limit")
 	}
 }
