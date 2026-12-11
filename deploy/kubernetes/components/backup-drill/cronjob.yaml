@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: verify-backup
+spec:
+  suspend: true
+  schedule: "0 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: verify-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+            fsGroup: 70
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: verify
+              image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+              command: ["/bin/sh", "/verifier/verify.sh"]
+              envFrom:
+                - configMapRef: {name: restore-targets}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              volumeMounts:
+                - {name: backup, mountPath: /backup, readOnly: true}
+                - {name: key-version, mountPath: /recovery, readOnly: true}
+                - {name: verifier, mountPath: /verifier, readOnly: true}
+                - {name: scratch, mountPath: /tmp}
+          volumes:
+            - name: backup
+              persistentVolumeClaim: {claimName: recovery-export, readOnly: true}
+            - name: key-version
+              secret: {secretName: recovery-key-version}
+            - name: verifier
+              configMap: {name: restore-verifier}
+            - name: scratch
+              emptyDir: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-backup-verifier
+spec:
+  podSelector:
+    matchLabels: {app: verify-backup}
+  policyTypes: [Ingress, Egress]
