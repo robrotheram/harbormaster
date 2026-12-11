@@ -17,13 +17,19 @@ ADD --checksum=sha256:2fd4b495e19d8a10dcfc0e0badea539fd745bd697473b59d18acc2ee8e
 
 # T3's standalone executable needs glibc, libatomic and its adjacent assets.
 # Trixie provides the Xwayland version required by xwayland-satellite.
-FROM node:26-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS workspace-tools
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS workspace-tools
 ARG TARGETARCH
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep libatomic1 && \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep libatomic1 libc-bin libc6 libzstd1 && \
     rm -rf /var/lib/apt/lists/*
 COPY workspace/package.json workspace/package-lock.json /opt/workspace-tools/
 COPY --from=mise-download --chmod=755 /opt/mise/${TARGETARCH}/mise /usr/local/bin/mise
-RUN --mount=type=cache,target=/root/.npm npm ci --prefix /opt/workspace-tools --omit=dev --no-audit --no-fund && \
+# Use the patched archive library for both skills and npm's bundled tar reader.
+RUN --mount=type=bind,source=workspace/npm-tar8.patch,target=/tmp/npm-tar8.patch \
+    --mount=type=cache,target=/root/.npm npm ci --prefix /opt/workspace-tools --omit=dev --no-audit --no-fund && \
+    npm_tar="$(npm root --global)/npm/node_modules/tar" && \
+    test -f "$npm_tar/package.json" && rm -r "$npm_tar" && \
+    cp -a /opt/workspace-tools/node_modules/tar "$npm_tar" && \
+    git -C "$(npm root --global)/npm" apply /tmp/npm-tar8.patch && \
     for cli in codex claude skills; do ln -s "/opt/workspace-tools/node_modules/.bin/$cli" "/usr/local/bin/$cli"; done && \
     T3_VERSION=$(node -p 'require("/opt/workspace-tools/node_modules/t3/package.json").version') && \
     T3CODE_HOME=/tmp/t3 /opt/workspace-tools/node_modules/.bin/t3 --version && \
