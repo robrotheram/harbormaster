@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -29,18 +30,36 @@ func field(o any, keys ...string) any {
 	return o
 }
 func list(o any) []any { v, _ := o.([]any); return v }
-func build(t *testing.T, path string) []object {
+
+// Cache the manifest bytes so each test still decodes its own mutable objects.
+var manifests = struct {
+	sync.Mutex
+	byCommand map[[2]string][]byte
+}{byCommand: make(map[[2]string][]byte)}
+
+func render(t *testing.T, binary, path string) []byte {
 	t.Helper()
-	binary := os.Getenv("KUSTOMIZE_BINARY")
-	args := []string{"build", path}
-	if binary == "" {
-		t.Skip("run make kubernetes-check to use the pinned Kustomize tool")
+	manifests.Lock()
+	defer manifests.Unlock()
+	key := [2]string{binary, path}
+	if data, ok := manifests.byCommand[key]; ok {
+		return data
 	}
-	out, err := exec.Command(binary, args...).CombinedOutput()
+	out, err := exec.Command(binary, "build", path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("kustomize %s: %v\n%s", path, err, out)
 	}
-	decoder := yaml.NewDecoder(bytes.NewReader(out))
+	manifests.byCommand[key] = out
+	return out
+}
+
+func build(t *testing.T, path string) []object {
+	t.Helper()
+	binary := os.Getenv("KUSTOMIZE_BINARY")
+	if binary == "" {
+		t.Skip("run make kubernetes-check to use the pinned Kustomize tool")
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(render(t, binary, path)))
 	var objects []object
 	seen := map[string]bool{}
 	for {
