@@ -88,15 +88,14 @@ func (s *Server) captureEvents(ctx context.Context, ws shared.Workspace, body []
 	}
 }
 func (s *Server) registerEvents(mux *shared.ManagementMux) {
-	shared.GetWorkspaceLogs.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceLogs.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		events, e := s.Store.Events(r.Context(), ws.ProjectID, ws.ID)
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(e)
 		}
 		services := []map[string]string{}
 		if ws.Ready && ws.AgentKind == "hermes" {
@@ -112,17 +111,18 @@ func (s *Server) registerEvents(mux *shared.ManagementMux) {
 			}
 		}
 		shared.JSON(w, 200, map[string]any{"items": events, "services": services, "workspace_id": ws.ID, "project_id": ws.ProjectID, "state": ws.State, "active_runs": ws.ActiveRuns, "background_jobs": ws.BackgroundJobs})
-	})
-	shared.GetAllWorkspaceLogs.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetAllWorkspaceLogs.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		events, e := s.Store.Events(r.Context(), project, "")
 		if e != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(e)
 		}
 		shared.JSON(w, 200, map[string]any{"items": events})
-	})
+		return nil
+	}))
 }

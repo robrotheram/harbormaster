@@ -11,28 +11,27 @@ import (
 
 func (s *Server) registerWorkFiles(mux *shared.ManagementMux, repo orchestration.Repository) {
 	for _, routes := range []struct{ work, project shared.ManagementRoute }{{shared.GetWorkItemFiles, shared.GetProjectCheckoutFiles}, {shared.PostWorkItemFiles, shared.PostProjectCheckoutFiles}} {
-		routes.work.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		routes.work.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 			project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 			if !ok {
-				return
+				return nil
 			}
 			if project == "" {
 				shared.Error(w, 400, "PROJECT_REQUIRED")
-				return
+				return nil
 			}
 			if s.cfg.SharedWorkspaceID != "" && !s.admin(w, r) {
-				return
+				return nil
 			}
 			ctx := r.Context()
 			item, err := repo.Work(ctx, project, r.PathValue("id"))
 			if err != nil {
-				workError(w, err)
-				return
+				return workFailure.wrap(err)
 			}
 			ws, err := s.Store.Workspace(ctx, item.WorkspaceID)
 			if err != nil || !s.workspaceInProject(ws, project) {
 				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-				return
+				return nil
 			}
 			if ws.ProjectWorktrees && item.FileSpace == "" && !s.sharedWorkspace(ws) {
 				// A new work item has no files until dispatch creates its worktree.
@@ -41,8 +40,7 @@ func (s *Server) registerWorkFiles(mux *shared.ManagementMux, repo orchestration
 				if !pending {
 					a, err := repo.Attempt(ctx, project, item.ID, item.LatestAttemptID)
 					if err != nil {
-						workError(w, err)
-						return
+						return workFailure.wrap(err)
 					}
 					pending = a.FileSpace == "auto"
 				}
@@ -52,11 +50,12 @@ func (s *Server) registerWorkFiles(mux *shared.ManagementMux, repo orchestration
 					} else {
 						shared.Error(w, 404, "FILE_UNAVAILABLE")
 					}
-					return
+					return nil
 				}
 			}
 			s.browseCheckout(w, r, ws, item.CheckoutEndpoint("/v1/files"))
-		})
+			return nil
+		}))
 		routes.project.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 			in := shared.ProjectBrowseRequest{Action: "list"}
 			if r.Method == http.MethodPost {
@@ -72,20 +71,20 @@ func (s *Server) registerWorkFiles(mux *shared.ManagementMux, repo orchestration
 			s.projectCheckout(w, r, repo, in)
 		})
 	}
-	shared.PostProjectCheckoutRepository.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectCheckoutRepository.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var query shared.RepositoryQuery
 		if !decodeRouteBody(w, r, &query) {
-			return
+			return nil
 		}
 		if !query.Valid() {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		if query.Remote != nil && !s.projectAdmin(w, r, r.PathValue("id")) {
-			return
+			return nil
 		}
 		s.projectCheckout(w, r, repo, shared.ProjectBrowseRequest{Action: "repository", Query: query})
-	})
+		return nil
+	}))
 
 }
 
@@ -159,7 +158,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 			decision = "accepted"
 		}
 	}
-	actor, _ := r.Context().Value(principalKey{}).(principal)
+	actor := principalFrom(r)
 	if writeReview {
 		unlock := s.operations.Lock("work:" + id)
 		defer unlock()
@@ -167,7 +166,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 	if id != "main" {
 		item, err := repo.Work(r.Context(), project, id)
 		if err != nil {
-			workError(w, err)
+			workFailure.write(w, err)
 			return
 		}
 		if decision != "" {
@@ -204,13 +203,13 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 		return
 	}
 	if review != nil && review.Action == "merge-complete" && len(meta.Repositories) > 1 {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	in.Checkout = id
 	in.Repositories = meta.Repositories
 	if !in.Valid() {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	respond := func(data []byte) {
@@ -225,7 +224,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 				reviewer = ""
 			}
 			if _, err := repo.ReviewRevisionBy(r.Context(), project, id, decision, review.Attempt, reviewer, "", s.now()); err != nil {
-				workError(w, err)
+				workFailure.write(w, err)
 				return
 			}
 		}
@@ -233,7 +232,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 	}
 	items, err := s.Store.Workspaces(r.Context())
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	var worker *shared.Workspace

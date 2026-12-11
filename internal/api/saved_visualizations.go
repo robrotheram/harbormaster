@@ -16,7 +16,7 @@ func (s *Server) visualizationDetails(w http.ResponseWriter, r *http.Request) {
 	if !s.AuthorizeProject(w, r, project) {
 		return
 	}
-	p, _ := r.Context().Value(principalKey{}).(principal)
+	p := principalFrom(r)
 	owner := visualizationOwner(p)
 	if owner == "" {
 		shared.Error(w, 403, "FORBIDDEN")
@@ -25,7 +25,7 @@ func (s *Server) visualizationDetails(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		edits, err := s.Store.VisualizationEdits(r.Context(), project, owner)
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, err)
 			return
 		}
 		shared.JSON(w, 200, map[string]any{"titles": edits})
@@ -37,7 +37,7 @@ func (s *Server) visualizationDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	if !shared.ValidID(item.WorkerID) || !shared.ValidID(item.ArtifactID) ||
 		(item.Title == nil && item.Description == nil) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	s.editVisualizationDetails(w, r, p, project, owner, item)
@@ -58,7 +58,7 @@ func (s *Server) savedVisualizations(w http.ResponseWriter, r *http.Request) {
 	if !s.AuthorizeProject(w, r, project) {
 		return
 	}
-	p, _ := r.Context().Value(principalKey{}).(principal)
+	p := principalFrom(r)
 	owner := visualizationOwner(p)
 	if owner == "" {
 		shared.Error(w, 403, "FORBIDDEN")
@@ -69,12 +69,12 @@ func (s *Server) savedVisualizations(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		items, err := s.Store.SavedVisualizations(ctx, project, owner)
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, err)
 			return
 		}
 		edits, err := s.Store.VisualizationEdits(ctx, project, owner)
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, err)
 			return
 		}
 		shared.JSON(w, 200, map[string]any{"items": items, "titles": edits})
@@ -91,7 +91,7 @@ func (s *Server) savedVisualizations(w http.ResponseWriter, r *http.Request) {
 	editDetails := input.Title != nil || input.Description != nil
 	if !shared.ValidID(input.WorkerID) || !shared.ValidID(input.ArtifactID) ||
 		(input.Saved != nil) == editDetails {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	if editDetails {
@@ -101,7 +101,7 @@ func (s *Server) savedVisualizations(w http.ResponseWriter, r *http.Request) {
 	if !*input.Saved {
 		// A saved reference can be removed after its worker has been deleted.
 		if err := s.Store.RemoveSavedVisualization(ctx, project, owner, input.WorkerID, input.ArtifactID); err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, err)
 			return
 		}
 		shared.JSON(w, 200, map[string]bool{"saved": false})
@@ -113,7 +113,7 @@ func (s *Server) savedVisualizations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.SaveVisualization(ctx, project, owner, item, s.now().UnixNano()); err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	shared.JSON(w, 200, map[string]bool{"saved": true})
@@ -141,7 +141,7 @@ func (s *Server) editVisualizationDetails(w http.ResponseWriter, r *http.Request
 	ctx := r.Context()
 	known, err := s.Store.HasVisualizationReference(ctx, project, owner, item.WorkerID, item.ArtifactID)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	if !known {
@@ -150,7 +150,7 @@ func (s *Server) editVisualizationDetails(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if err := s.Store.UpdateVisualizationDetails(ctx, project, owner, item); err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	shared.JSON(w, 200, item)

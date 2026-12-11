@@ -9,28 +9,28 @@ import (
 )
 
 func (s *Server) registerAgentModels(mux *shared.ManagementMux) {
-	shared.GetWorkspaceModels.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspaceModels.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if err := s.refresh(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		if !ws.Ready {
 			shared.Error(w, 409, "WORKSPACE_STOPPED")
-			return
+			return nil
 		}
 		status, body, err := s.Runtime.Agent(r.Context(), ws.ID, "GET", "/v1/models", nil)
 		var catalog shared.AgentModels
 		if err != nil || status != 200 || json.Unmarshal(body, &catalog) != nil || catalog.WorkspaceID != ws.ID {
 			shared.Error(w, 503, "MODEL_CATALOG_UNAVAILABLE")
-			return
+			return nil
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
 		shared.JSON(w, 200, catalog)
-	})
+		return nil
+	}))
 }
 
 func validExplicitSelection(selection *shared.AgentModel) bool {

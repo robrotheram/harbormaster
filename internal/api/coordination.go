@@ -98,14 +98,14 @@ func (s *Server) RegisterCoordination(mux *shared.ManagementMux, service *coordi
 		x, b, e := service.Read(r.Context(), project, r.PathValue("id"))
 		reply(w, map[string]any{"export": x, "body": string(b)}, e)
 	})
-	shared.PostExchangeExportSubmit.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostExchangeExportSubmit.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
 			ProjectID string `json:"project_id"`
 		}
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
-			return
+			return nil
 		}
-		actor, _ := r.Context().Value(principalKey{}).(principal)
+		actor := principalFrom(r)
 		var item shared.WorkItem
 		var created bool
 		var createErr error
@@ -128,15 +128,15 @@ func (s *Server) RegisterCoordination(mux *shared.ManagementMux, service *coordi
 			return item.ID, createErr
 		})
 		if createErr != nil {
-			writeWorkCreateError(w, createErr)
-			return
+			return requestFailure.wrap(createErr)
 		}
 		if e == nil {
 			shared.JSON(w, createStatus(created), item)
-			return
+			return nil
 		}
 		reply(w, nil, e)
-	})
+		return nil
+	}))
 
 	shared.PostNotePublications.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

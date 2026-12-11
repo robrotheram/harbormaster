@@ -27,14 +27,14 @@ func (s *Server) checkConnectionTransition(w shared.Workspace) error {
 	return lifecycle.CheckConnections(w)
 }
 func (s *Server) registerConnectionProfiles(mux *shared.ManagementMux) {
-	shared.GetConnectionProfiles.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetConnectionProfiles.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		profiles, err := s.Store.ConnectionProfiles(r.Context())
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, map[string]any{"items": profiles})
-	})
+		return nil
+	}))
 	save := func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
@@ -50,21 +50,20 @@ func (s *Server) registerConnectionProfiles(mux *shared.ManagementMux) {
 		}
 		input.Name = strings.TrimSpace(input.Name)
 		if input.Name == "" || len(input.Name) > 80 || len(input.Description) > 500 || strings.ContainsAny(input.Name+input.Description, "\r\n\x00") || !input.Policy.Valid() {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 		id := r.PathValue("id")
 		expected := input.Revision
-		status := 200
+		status := createStatus(id == "")
 		if id == "" {
 			if expected != 0 {
-				shared.Error(w, 400, "INVALID_REQUEST")
+				requestFailure.write(w, invalidRequest)
 				return
 			}
 			id = shared.NewID("np_")
-			status = 201
 		} else if !shared.ValidID(id) || expected < 1 {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 		p := shared.ConnectionProfile{ID: id, Name: input.Name, Description: input.Description, Policy: input.Policy, Revision: expected + 1, UpdatedAt: s.now()}
@@ -72,26 +71,25 @@ func (s *Server) registerConnectionProfiles(mux *shared.ManagementMux) {
 			if errors.Is(err, store.ErrProfileConflict) {
 				shared.Error(w, 409, "PROFILE_REVISION_CONFLICT")
 			} else {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+				storageFailure.write(w, err)
 			}
 			return
 		}
 		shared.JSON(w, status, p)
 	}
-	shared.PostConnectionProfileDelete.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostConnectionProfileDelete.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) {
-			return
+			return nil
 		}
 		var input struct {
 			Revision int `json:"revision"`
 		}
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		id := r.PathValue("id")
 		if !shared.ValidID(id) || input.Revision < 1 {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		if err := s.Store.DeleteConnectionProfile(r.Context(), id, input.Revision); err != nil {
 			switch {
@@ -100,12 +98,13 @@ func (s *Server) registerConnectionProfiles(mux *shared.ManagementMux) {
 			case errors.Is(err, store.ErrProfileConflict):
 				shared.Error(w, 409, "PROFILE_REVISION_CONFLICT")
 			default:
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+				storageFailure.write(w, err)
 			}
-			return
+			return nil
 		}
 		shared.JSON(w, 200, map[string]bool{"deleted": true})
-	})
+		return nil
+	}))
 	shared.PostConnectionProfiles.Register(mux, save)
 	shared.PostConnectionProfile.Register(mux, save)
 }

@@ -4,7 +4,6 @@ import (
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
-	"agent-workbench/internal/subscriptions"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,24 +12,6 @@ import (
 	"strings"
 )
 
-func workError(w http.ResponseWriter, err error) {
-	var response error
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		response = shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
-	case errors.Is(err, orchestration.ErrConflict):
-		response = shared.CodedError{Status: http.StatusConflict, Code: "WORK_STATE_CONFLICT"}
-	case errors.Is(err, subscriptions.ErrRefreshUnavailable):
-		response = subscriptions.ErrRefreshUnavailable
-	case errors.Is(err, subscriptionRequired):
-		response = subscriptionRequired
-	case errors.Is(err, agentSelectionRequired):
-		response = agentSelectionRequired
-	case errors.Is(err, orchestration.ErrInvalidWork):
-		response = orchestration.ErrInvalidWork
-	}
-	shared.WriteHTTPError(w, response, storageUnavailable)
-}
 func (s *Server) registerWorkExecution(mux *shared.ManagementMux, repo orchestration.Repository) {
 	s.registerWorkImages(mux, repo)
 	s.registerWorkFiles(mux, repo)
@@ -42,65 +23,65 @@ func (s *Server) registerWorkExecution(mux *shared.ManagementMux, repo orchestra
 		}
 		s.runWork(w, r, repo, r.PathValue("id"), in)
 	})
-	shared.GetWorkItemAttempts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkItemAttempts.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		if project == "" {
 			shared.Error(w, 400, "PROJECT_REQUIRED")
-			return
+			return nil
 		}
 		items, err := repo.Attempts(r.Context(), project, r.PathValue("id"))
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
-	})
-	shared.GetWorkItemAttemptChanges.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetWorkItemAttemptChanges.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		if project == "" {
 			shared.Error(w, 400, "PROJECT_REQUIRED")
-			return
+			return nil
 		}
 		ctx := r.Context()
 		attempt, err := repo.Attempt(ctx, project, r.PathValue("id"), r.PathValue("attempt"))
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		var changes *shared.TaskChanges
 		if attempt.TaskID == "" || shared.Active(attempt.State) {
 			shared.JSON(w, 200, changes)
-			return
+			return nil
 		}
 		ws, err := s.Store.Workspace(ctx, attempt.WorkspaceID)
 		if err != nil || !s.workspaceInProject(ws, project) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
+			return nil
 		}
 		unlock := s.operations.Lock(ws.ID)
 		defer unlock()
 		if err := s.Service.ObserveTask(ctx, &ws); err != nil {
 			shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-			return
+			return nil
 		}
 		status, data, err := s.Runtime.Agent(ctx, ws.ID, "GET", "/v1/tasks/"+attempt.TaskID+"/changes", nil)
 		if err != nil {
 			shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-			return
+			return nil
 		}
 		if status != 404 && (status != 200 || json.Unmarshal(data, &changes) != nil || changes == nil || changes.Files == nil) {
 			shared.Error(w, 503, "TASK_CHANGES_UNAVAILABLE")
-			return
+			return nil
 		}
 		shared.JSON(w, 200, changes)
-	})
-	shared.PostWorkItemReview.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkItemReview.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
 			ProjectID         string `json:"project_id"`
 			Accepted          *bool  `json:"accepted"`
@@ -109,31 +90,29 @@ func (s *Server) registerWorkExecution(mux *shared.ManagementMux, repo orchestra
 			ExpectedAttemptID string `json:"expected_attempt_id"`
 		}
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
-			return
+			return nil
 		}
 		if (in.Decision != "" && in.Decision != "closed") || (in.Decision == "closed" && in.Accepted != nil) || (in.Decision == "" && in.Accepted == nil) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock("work:" + r.PathValue("id"))
 		defer unlock()
 		current, err := repo.Work(r.Context(), in.ProjectID, r.PathValue("id"))
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		if current.State != "awaiting_review" && in.ExpectedAttemptID == "" {
 			shared.Error(w, 409, "WORK_STATE_CONFLICT")
-			return
+			return nil
 		}
 		if (current.State == "awaiting_review" || in.ExpectedAttemptID != "") && (in.ExpectedAttemptID == "" || current.LatestAttemptID != in.ExpectedAttemptID) {
 			shared.Error(w, 409, "WORK_STATE_CONFLICT")
-			return
+			return nil
 		}
-		actor, _ := r.Context().Value(principalKey{}).(principal)
+		actor := principalFrom(r)
 		if current.ReviewerID != "" && !actor.admin && actor.human.ID != current.ReviewerID {
 			shared.Error(w, 403, "ASSIGNED_REVIEWER_REQUIRED")
-			return
+			return nil
 		}
 		decision := "changes_requested"
 		if in.Decision == "closed" {
@@ -141,38 +120,37 @@ func (s *Server) registerWorkExecution(mux *shared.ManagementMux, repo orchestra
 		} else if *in.Accepted {
 			if current.FileSpace == "worktree" {
 				shared.Error(w, 409, "WORKTREE_APPROVAL_REQUIRED")
-				return
+				return nil
 			}
 			decision = "accepted"
 		}
 		feedback := strings.TrimSpace(in.Feedback)
 		if decision == "changes_requested" && (feedback == "" || len(feedback) > 4000) {
 			shared.Error(w, 400, "REVIEW_FEEDBACK_REQUIRED")
-			return
+			return nil
 		}
 		if decision != "changes_requested" {
 			feedback = ""
 		}
 		item, err := repo.ReviewRevisionBy(r.Context(), in.ProjectID, r.PathValue("id"), decision, in.ExpectedAttemptID, actor.human.ID, feedback, s.now())
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		shared.JSON(w, 200, item)
-	})
-	shared.GetWorkItemArtifactContent.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetWorkItemArtifactContent.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		if project == "" {
 			shared.Error(w, 400, "PROJECT_REQUIRED")
-			return
+			return nil
 		}
 		attempts, err := repo.Attempts(r.Context(), project, r.PathValue("id"))
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		for _, a := range attempts {
 			for _, artifact := range a.Artifacts {
@@ -182,38 +160,39 @@ func (s *Server) registerWorkExecution(mux *shared.ManagementMux, repo orchestra
 				ws, err := s.Store.Workspace(r.Context(), a.WorkspaceID)
 				if err != nil || !s.workspaceInProject(ws, project) {
 					shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-					return
+					return nil
 				}
 				unlock := s.operations.Lock(ws.ID)
 				defer unlock()
 				if err := s.Service.ObserveTask(r.Context(), &ws); err != nil {
 					shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-					return
+					return nil
 				}
 				status, b, err := s.Runtime.Agent(r.Context(), ws.ID, "GET", "/v1/artifacts/"+artifact.ID+"/content", nil)
 				if err != nil {
 					shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-					return
+					return nil
 				}
 				if status != 200 {
 					shared.Error(w, 503, "ARTIFACT_UNAVAILABLE")
-					return
+					return nil
 				}
 				digest := sha256.Sum256(b)
 				if artifact.SHA256 != hex.EncodeToString(digest[:]) {
 					shared.Error(w, http.StatusBadGateway, "ARTIFACT_DIGEST_MISMATCH")
-					return
+					return nil
 				}
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("Content-Disposition", "attachment")
 				w.Header().Set("Cache-Control", "private, no-store")
 				w.Header().Set("X-Content-Type-Options", "nosniff")
 				w.Write(b)
-				return
+				return nil
 			}
 		}
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-	})
+		return nil
+	}))
 }
 
 type workRunInput struct {
@@ -229,33 +208,33 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 		return
 	}
 	if !shared.ValidKey(in.Key) || !validExplicitSelection(in.Selection) {
-		workError(w, orchestration.ErrInvalidWork)
+		workFailure.write(w, orchestration.ErrInvalidWork)
 		return
 	}
 
 	if existing, err := repo.AttemptByDeliveryKey(r.Context(), in.ProjectID, id, in.Key); err == nil {
 		if in.Selection != nil && (existing.Provider != in.Selection.Provider || existing.Model != in.Selection.Model || existing.ReasoningEffort != in.Selection.ReasoningEffort) {
-			workError(w, orchestration.ErrConflict)
+			workFailure.write(w, orchestration.ErrConflict)
 			return
 		}
 		shared.JSON(w, 202, existing)
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
-		workError(w, err)
+		workFailure.write(w, err)
 		return
 	}
 	item, err := repo.Work(r.Context(), in.ProjectID, id)
 	if err != nil {
-		workError(w, err)
+		workFailure.write(w, err)
 		return
 	}
 	if item.SpecificationPath == "" {
-		workError(w, orchestration.ErrConflict)
+		workFailure.write(w, orchestration.ErrConflict)
 		return
 	}
 	card, err := s.Store.BoardItem(r.Context(), in.ProjectID, item.ID)
 	if err != nil {
-		workError(w, err)
+		workFailure.write(w, err)
 		return
 	}
 	if !s.checkWorkDependencies(w, r, repo, card) {
@@ -266,7 +245,7 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 		provider = in.Selection.Provider
 	}
 	if err = s.prepareWorkSubscription(r, item.WorkspaceID, provider); err != nil {
-		workError(w, err)
+		workFailure.write(w, err)
 		return
 	}
 	if in.Selection != nil {
@@ -278,17 +257,17 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 			return
 		}
 		if err := s.start(r.Context(), &ws); err != nil {
-			apiError(w, err)
+			runtimeFailure.write(w, err)
 			return
 		}
 		if err := s.checkAgentSelection(r.Context(), ws.ID, in.Selection); err != nil {
-			apiError(w, err)
+			runtimeFailure.write(w, err)
 			return
 		}
 	}
 	a, err := repo.RunWorkWithSelection(r.Context(), in.ProjectID, id, in.Key, in.Selection, s.now())
 	if err != nil {
-		workError(w, err)
+		workFailure.write(w, err)
 		return
 	}
 	s.notifyWorkReady()

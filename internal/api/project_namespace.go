@@ -23,7 +23,7 @@ func (s *Server) provisionProjectNamespace(w http.ResponseWriter, r *http.Reques
 	}
 	project.DeploymentNamespace, project.NamespaceReady = namespace, true
 	if err := s.Store.SaveProjectNamespace(r.Context(), *project); err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return false
 	}
 	return true

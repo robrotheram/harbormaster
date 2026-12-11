@@ -18,117 +18,115 @@ func (s *Server) registerWork(mux *shared.ManagementMux) {
 	s.registerWorkExecution(mux, repo)
 	s.registerWorkConversation(mux, repo)
 	s.registerWorkResponsibility(mux, repo)
-	shared.GetWorkItems.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkItems.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		if project == "" {
 			shared.Error(w, 400, "PROJECT_REQUIRED")
-			return
+			return nil
 		}
 		items, err := repo.WorkItems(r.Context(), project)
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
-	})
-	shared.GetWorkItem.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetWorkItem.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
-			return
+			return nil
 		}
 		if project == "" || !shared.ValidID(r.PathValue("id")) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		item, err := repo.Work(r.Context(), project, r.PathValue("id"))
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			} else {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+				storageFailure.write(w, err)
 			}
-			return
+			return nil
 		}
 		shared.JSON(w, 200, item)
-	})
-	shared.PostWorkItemArchive.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkItemArchive.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var input struct {
 			ProjectID string `json:"project_id"`
 			Archived  *bool  `json:"archived"`
 		}
 		if !decodeRouteBody(w, r, &input) || !s.AuthorizeProject(w, r, input.ProjectID) {
-			return
+			return nil
 		}
 		id := r.PathValue("id")
 		if !shared.ValidID(id) || input.Archived == nil {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock("work:" + id)
 		defer unlock()
 		item, err := repo.Work(r.Context(), input.ProjectID, id)
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		if !s.checkWorkController(w, r, item) {
-			return
+			return nil
 		}
 		item, err = repo.SetWorkArchived(r.Context(), item, *input.Archived)
 		if err != nil {
-			workError(w, err)
-			return
+			return workFailure.wrap(err)
 		}
 		shared.JSON(w, 200, item)
-	})
-	shared.PostWorkItemCancel.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostWorkItemCancel.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var input struct {
 			ProjectID string `json:"project_id"`
 		}
 		if !decodeRouteBody(w, r, &input) || !s.AuthorizeProject(w, r, input.ProjectID) {
-			return
+			return nil
 		}
 		if !shared.ValidID(r.PathValue("id")) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		unlock := s.operations.Lock("work:" + r.PathValue("id"))
 		defer unlock()
 		if !s.authorizeWorkController(w, r, input.ProjectID, r.PathValue("id"), repo) {
-			return
+			return nil
 		}
 		item, err := repo.CancelWork(r.Context(), input.ProjectID, r.PathValue("id"), s.now())
 		if errors.Is(err, orchestration.ErrConflict) {
 			shared.Error(w, 409, "WORK_STATE_CONFLICT")
-			return
+			return nil
 		}
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			} else {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+				storageFailure.write(w, err)
 			}
-			return
+			return nil
 		}
 		shared.JSON(w, 200, item)
-	})
+		return nil
+	}))
 
-	shared.PostWorkItems.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostWorkItems.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var input workItemCreate
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
-		actor, _ := r.Context().Value(principalKey{}).(principal)
+		actor := principalFrom(r)
 		item, created, err := s.createWorkItem(r.Context(), actor, input)
 		if err != nil {
-			writeWorkCreateError(w, err)
-			return
+			return requestFailure.wrap(err)
 		}
 		shared.JSON(w, createStatus(created), item)
-	})
+		return nil
+	}))
 }
 
 type workItemCreate struct {
@@ -237,7 +235,7 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 		release := s.operations.Lock(ws.ID)
 		defer release()
 		if err := s.start(ctx, &ws); err != nil {
-			return shared.WorkItem{}, false, runtimeRequestError(err)
+			return shared.WorkItem{}, false, runtimeFailure.wrap(err)
 		}
 		if err := s.publishConversationFile(ctx, ws.ID, input.Path, []byte(instruction)); err != nil {
 			return shared.WorkItem{}, false, err
@@ -259,13 +257,3 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 type workWorkspaceCreateError struct{ error }
 
 func (e workWorkspaceCreateError) Unwrap() error { return e.error }
-
-func writeWorkCreateError(w http.ResponseWriter, err error) {
-	if _, ok := err.(workWorkspaceCreateError); ok {
-		response := shared.ResolveHTTPError(err, storageUnavailable)
-		w.WriteHeader(response.Status)
-		_ = json.NewEncoder(w).Encode(shared.NewAPIError(response.Status, response.Code))
-		return
-	}
-	writeRequestError(w, err)
-}

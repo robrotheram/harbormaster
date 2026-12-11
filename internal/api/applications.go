@@ -19,26 +19,26 @@ func (s *Server) registerApplications(mux *shared.ManagementMux) {
 		}
 		s.Runtime.Application(w, r, ws.ID, service+"/"+r.PathValue("path"))
 	})
-	shared.GetWorkspacePorts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetWorkspacePorts.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		ws, ok := s.workspace(w, r)
 		if !ok {
-			return
+			return nil
 		}
 		if err := s.refresh(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		if !ws.Ready {
 			shared.JSON(w, 200, map[string]any{"items": []any{}, "workspace_stopped": true})
-			return
+			return nil
 		}
 		s.factoryForward(w, r, ws.ID, "/v1/ports", nil)
-	})
+		return nil
+	}))
 	for _, route := range []shared.ManagementRoute{shared.GetWorkspaceApplications, shared.PostWorkspaceApplications} {
-		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		route.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 			ws, ok := s.workspace(w, r)
 			if !ok {
-				return
+				return nil
 			}
 			unlock := s.operations.Lock(ws.ID)
 			defer unlock()
@@ -50,28 +50,27 @@ func (s *Server) registerApplications(mux *shared.ManagementMux) {
 					TTL         int                      `json:"ttl_seconds"`
 				}
 				if !decodeRouteBody(w, r, &in) {
-					return
+					return nil
 				}
 				if !in.Application.Valid() || !shared.ValidKey(in.Key) || in.TTL < 1 || in.TTL > 86400 {
 					shared.Error(w, 400, "INVALID_APPLICATION")
-					return
+					return nil
 				}
 				if err := s.start(r.Context(), &ws); err != nil {
-					apiError(w, err)
-					return
+					return runtimeFailure.wrap(err)
 				}
 				body, _ = json.Marshal(in)
 			} else {
 				if err := s.refresh(r.Context(), &ws); err != nil {
-					apiError(w, err)
-					return
+					return runtimeFailure.wrap(err)
 				}
 				if !ws.Ready {
 					shared.JSON(w, 200, map[string]any{"items": []any{}, "workspace_stopped": true})
-					return
+					return nil
 				}
 			}
 			s.factoryForward(w, r, ws.ID, "/v1/services", body)
-		})
+			return nil
+		}))
 	}
 }

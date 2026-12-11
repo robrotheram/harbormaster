@@ -16,69 +16,62 @@ import (
 	"time"
 )
 
-// Forge routes historically forward the error text for uncoded failures.
-func writeForgeError(w http.ResponseWriter, status int, err error) {
-	shared.WriteHTTPError(w, err, shared.CodedError{Status: status, Code: err.Error()})
-}
-
 func (s *Server) registerForges(mux *shared.ManagementMux) {
 	s.registerForgeAccounts(mux)
-	shared.GetForgeHosts.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetForgeHosts.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) {
-			return
+			return nil
 		}
 		hosts, err := s.forgeAccountSummaries(r.Context())
 		if err != nil {
-			writeForgeError(w, http.StatusServiceUnavailable, err)
-			return
+			return forgeFailure.wrap(err)
 		}
 		shared.JSON(w, 200, map[string]any{"items": hosts})
-	})
-	shared.GetForgeConnections.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.GetForgeConnections.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) {
-			return
+			return nil
 		}
 		items, err := s.Store.ForgeConnections(r.Context())
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, map[string]any{"items": items})
-	})
-	shared.PostForgeConnections.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostForgeConnections.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		if !s.admin(w, r) {
-			return
+			return nil
 		}
 		var input store.ForgeConnection
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		hosts, err := s.forgeHosts(r.Context())
 		if err != nil {
-			writeForgeError(w, http.StatusServiceUnavailable, err)
-			return
+			return forgeFailure.wrap(err)
 		}
 		for _, host := range hosts {
 			if host.Name == input.Host {
 				if !forge.ValidRepository(host.Provider, input.Repository) {
 					shared.Error(w, 400, "INVALID_REPOSITORY")
-					return
+					return nil
 				}
 				if _, err = (forge.Client{Host: host, HTTP: s.cfg.ForgeHTTP}).List(r.Context(), input.Repository, 1); err != nil {
-					writeForgeError(w, http.StatusBadGateway, err)
-					return
+					return forgeGatewayFailure.wrap(err)
 				}
 				input.ID = shared.NewID("forge_")
-				if s.Store.SaveForge(r.Context(), input) != nil {
-					shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-					return
+				if err := s.Store.SaveForge(r.Context(), input); err != nil {
+					return storageFailure.wrap(err)
 				}
 				shared.JSON(w, 201, input)
-				return
+				return nil
 			}
 		}
 		shared.Error(w, 400, "FORGE_HOST_REQUIRED")
-	})
+		return nil
+	}))
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
@@ -107,7 +100,7 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 		}
 		connections, err := s.Store.ForgeConnections(r.Context())
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, err)
 			return
 		}
 		var c store.ForgeConnection
@@ -121,8 +114,8 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/delete") {
-			if s.Store.DeleteForge(r.Context(), c.ID) != nil {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			if err := s.Store.DeleteForge(r.Context(), c.ID); err != nil {
+				storageFailure.write(w, err)
 				return
 			}
 			shared.JSON(w, 200, map[string]bool{"deleted": true})
@@ -130,7 +123,7 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 		}
 		hosts, err := s.forgeHosts(r.Context())
 		if err != nil {
-			writeForgeError(w, http.StatusServiceUnavailable, err)
+			forgeFailure.write(w, err)
 			return
 		}
 		var host forge.Host
@@ -148,7 +141,7 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 		if raw := r.PathValue("number"); raw != "" {
 			number, err = strconv.Atoi(raw)
 			if err != nil || number < 1 {
-				shared.Error(w, 400, "INVALID_REQUEST")
+				requestFailure.write(w, invalidRequest)
 				return
 			}
 		}
@@ -158,12 +151,12 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 				page, err = strconv.Atoi(raw)
 			}
 			if err != nil || page < 1 || page > 10000 {
-				shared.Error(w, 400, "INVALID_REQUEST")
+				requestFailure.write(w, invalidRequest)
 				return
 			}
 			items, e := client.List(r.Context(), c.Repository, page)
 			if e != nil {
-				writeForgeError(w, http.StatusBadGateway, e)
+				forgeGatewayFailure.write(w, e)
 				return
 			}
 			shared.JSON(w, 200, map[string]any{"items": items, "page": page})
@@ -179,12 +172,12 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 			repository := orchestration.Repository{DB: s.Store.DB}
 			item, lookupErr := repository.Work(r.Context(), project, id)
 			if lookupErr != nil && !errors.Is(lookupErr, store.ErrNotFound) {
-				workError(w, lookupErr)
+				workFailure.write(w, lookupErr)
 				return
 			}
 			board, e := s.Store.BoardItem(r.Context(), project, id)
 			if e != nil {
-				workError(w, e)
+				workFailure.write(w, e)
 				return
 			}
 			if lookupErr == nil && board.Source != nil {
@@ -193,16 +186,16 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 			}
 			issue, e := client.Get(r.Context(), c.Repository, number)
 			if e != nil {
-				writeForgeError(w, http.StatusBadGateway, e)
+				forgeGatewayFailure.write(w, e)
 				return
 			}
 			source := &store.BoardSource{ConnectionID: c.ID, Repository: c.Repository, Number: number, URL: issue.URL, Title: issue.Title, Description: &issue.Body, State: issue.State, SyncedAt: s.now().UTC().Format(time.RFC3339)}
 			if errors.Is(lookupErr, store.ErrNotFound) {
-				actor, _ := r.Context().Value(principalKey{}).(principal)
+				actor := principalFrom(r)
 				planned := shared.BoardCreate{ProjectID: project, Kind: "software", Title: issue.Title, Description: issue.Body, IdempotencyKey: key}
 				item, created, e := s.Store.CreatePlannedTask(r.Context(), planned, actor.human.ID, source, s.now())
 				if e != nil {
-					workError(w, e)
+					workFailure.write(w, e)
 					return
 				}
 				shared.JSON(w, createStatus(created), item)
@@ -218,19 +211,19 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 			}
 			board.Source = source
 			if e = s.Store.SaveBoardItem(r.Context(), board, board.Revision); e != nil {
-				workError(w, e)
+				workFailure.write(w, e)
 				return
 			}
 			shared.JSON(w, 200, item)
 			return
 		}
 		if (number == 0 && strings.TrimSpace(input.Title) == "") || len(input.Title) > 256 || len(input.Body) > 65536 || (number > 0 && input.State != "open" && input.State != "closed") {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 		issue, e := client.Save(r.Context(), c.Repository, number, input.Title, input.Body, input.State)
 		if e != nil {
-			writeForgeError(w, http.StatusBadGateway, e)
+			forgeGatewayFailure.write(w, e)
 			return
 		}
 		shared.JSON(w, 200, issue)

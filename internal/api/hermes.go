@@ -119,34 +119,29 @@ func (s *Server) onboarding() matrixOnboarding {
 	return matrixsetup.New()
 }
 func (s *Server) registerHermes(mux *shared.ManagementMux) {
-	shared.PostProjectHermesAssistant.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectHermesAssistant.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		id := r.PathValue("id")
 		if !s.AuthorizeProject(w, r, id) {
-			return
+			return nil
 		}
 		var input struct {
 			Key string `json:"idempotency_key"`
 		}
 		if !decodeRouteBody(w, r, &input) {
-			return
+			return nil
 		}
 		if !shared.ValidKey(input.Key) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
+			return invalidRequest
 		}
 		projectUnlock := s.operations.Lock("project:" + id)
 		defer projectUnlock()
 		ws, created, err := s.Service.EnsureAssistant(r.Context(), s.Store, id, input.Key, s.cfg.WorkspaceMemory, func() func() { s.createMu.Lock(); return s.createMu.Unlock })
 		if err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
-		status := 200
-		if created {
-			status = 201
-		}
-		shared.JSON(w, status, ws)
-	})
+		shared.JSON(w, createStatus(created), ws)
+		return nil
+	}))
 
 	shared.PostProjectHermesDiscover.Register(mux, func(w http.ResponseWriter, r *http.Request) {
 		if !s.projectAdmin(w, r, r.PathValue("id")) {
@@ -215,22 +210,21 @@ func (s *Server) registerHermes(mux *shared.ManagementMux) {
 		shared.JSON(w, 200, map[string]bool{"credential_configured": true})
 	})
 	for action, route := range map[string]shared.ManagementRoute{"start": shared.PostProjectHermesMatrixStart, "stop": shared.PostProjectHermesMatrixStop} {
-		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		route.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 			id := r.PathValue("id")
 			if !s.projectAdmin(w, r, id) {
-				return
+				return nil
 			}
 			c, err := s.Store.HermesSetup(r.Context(), id)
 			if err != nil || (action == "start" && c.Matrix == nil) {
 				shared.Error(w, 409, "MATRIX_SETTINGS_REQUIRED")
-				return
+				return nil
 			}
 			projectUnlock := s.operations.Lock("project:" + id)
 			defer projectUnlock()
 			items, err := s.Store.Workspaces(r.Context())
 			if err != nil {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-				return
+				return storageFailure.wrap(err)
 			}
 			var ws shared.Workspace
 			for _, item := range items {
@@ -241,33 +235,30 @@ func (s *Server) registerHermes(mux *shared.ManagementMux) {
 			}
 			if ws.ID == "" {
 				shared.Error(w, 409, "HERMES_WORKSPACE_REQUIRED")
-				return
+				return nil
 			}
 			unlock := s.operations.Lock(ws.ID)
 			defer unlock()
 			ws, err = s.Store.Workspace(r.Context(), ws.ID)
 			if err != nil {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-				return
+				return storageFailure.wrap(err)
 			}
 			if err = s.refresh(r.Context(), &ws); err != nil || !ws.Ready {
 				shared.Error(w, 409, "NOT_READY")
-				return
+				return nil
 			}
 			if action == "start" {
 				err = s.Runtime.MatrixAction(r.Context(), ws.ID, "enable", c.Matrix)
 				if coded, ok := shared.ErrorDetails(err); ok && coded.Code == "MATRIX_RESTART_REQUIRED" {
 					if ws.ActiveRuns > 0 || ws.BackgroundJobs > 0 {
 						shared.Error(w, 409, "WORKSPACE_BUSY")
-						return
+						return nil
 					}
 					if e := s.stop(r.Context(), &ws); e != nil {
-						apiError(w, e)
-						return
+						return runtimeFailure.wrap(e)
 					}
 					if e := s.start(r.Context(), &ws); e != nil {
-						apiError(w, e)
-						return
+						return runtimeFailure.wrap(e)
 					}
 					err = s.Runtime.MatrixAction(r.Context(), ws.ID, "enable", c.Matrix)
 				}
@@ -280,14 +271,14 @@ func (s *Server) registerHermes(mux *shared.ManagementMux) {
 						}
 					}
 					shared.WriteHTTPError(w, response, shared.CodedError{Status: http.StatusConflict, Code: "MATRIX_CREDENTIAL_REJECTED"})
-					return
+					return nil
 				}
 			}
 			code, b, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/matrix/"+action, nil)
 			if err != nil || (code != 200 && code != 202) {
 				_ = s.Runtime.MatrixAction(r.Context(), ws.ID, "disable", nil)
 				shared.Error(w, 503, "MATRIX_UNAVAILABLE")
-				return
+				return nil
 			}
 			if action == "stop" {
 				_ = s.Runtime.MatrixAction(r.Context(), ws.ID, "disable", nil)
@@ -295,44 +286,45 @@ func (s *Server) registerHermes(mux *shared.ManagementMux) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(code)
 			w.Write(b)
-		})
+			return nil
+		}))
 	}
-	shared.GetProjectHermes.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+	shared.GetProjectHermes.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		id := r.PathValue("id")
 		if !s.AuthorizeProject(w, r, id) {
-			return
+			return nil
 		}
 		c, err := s.Store.HermesSetup(r.Context(), id)
 		if err == store.ErrNotFound {
 			c = shared.HermesSetup{ProjectID: id, Provider: "openai-codex", Mode: "both"}
 		} else if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, s.hermesResponse(r.Context(), c))
-	})
-	shared.PostProjectHermes.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		return nil
+	}))
+	shared.PostProjectHermes.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		id := r.PathValue("id")
 		if !s.AuthorizeProject(w, r, id) {
-			return
+			return nil
 		}
 		var c shared.HermesSetup
 		if !decodeRouteBody(w, r, &c) {
-			return
+			return nil
 		}
 		if c.ProjectID != id {
 			shared.Error(w, 400, "PROJECT_MISMATCH")
-			return
+			return nil
 		}
 		if !validHermesSetup(c) {
 			shared.Error(w, 400, "INVALID_HERMES_SETUP")
-			return
+			return nil
 		}
 		if c.ConnectionProfileID != "" {
 			p, err := s.Store.ConnectionProfile(r.Context(), c.ConnectionProfileID)
 			if err != nil || p.Policy.Mode == "open" {
 				shared.Error(w, 400, "INVALID_HERMES_CONNECTION_PROFILE")
-				return
+				return nil
 			}
 		}
 		previous := c.Revision
@@ -342,12 +334,12 @@ func (s *Server) registerHermes(mux *shared.ManagementMux) {
 		err := s.Store.SaveHermesSetup(r.Context(), c, previous)
 		if errors.Is(err, store.ErrHermesRevision) {
 			shared.Error(w, 409, "HERMES_REVISION_CONFLICT")
-			return
+			return nil
 		}
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
 		shared.JSON(w, 200, s.hermesResponse(r.Context(), c))
-	})
+		return nil
+	}))
 }

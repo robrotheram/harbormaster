@@ -19,18 +19,18 @@ var reviewImagePath = regexp.MustCompile(`^work-requests/followup-[a-f0-9]{64}-s
 // artifacts. Read them from that work's private workspace, never a host path.
 func (s *Server) registerWorkImages(mux *shared.ManagementMux, repo orchestration.Repository) {
 	for kind, route := range map[string]shared.ManagementRoute{"image": shared.PostWorkItemImage, "data": shared.PostWorkItemData} {
-		route.Register(mux, func(w http.ResponseWriter, r *http.Request) {
+		route.Register(mux, handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 			var in struct {
 				ProjectID string `json:"project_id"`
 				AttemptID string `json:"attempt_id"`
 				Path      string `json:"path"`
 			}
 			if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
-				return
+				return nil
 			}
 			if !shared.ValidProjectFile(in.Path) || !shared.ValidID(in.AttemptID) {
 				shared.Error(w, 400, "INVALID_PROJECT_FILE")
-				return
+				return nil
 			}
 			ext := strings.ToLower(path.Ext(in.Path))
 			allowed := false
@@ -46,12 +46,11 @@ func (s *Server) registerWorkImages(mux *shared.ManagementMux, repo orchestratio
 			}
 			if !allowed {
 				shared.Error(w, 400, "INVALID_PROJECT_FILE")
-				return
+				return nil
 			}
 			item, err := repo.Work(r.Context(), in.ProjectID, r.PathValue("id"))
 			if err != nil {
-				workError(w, err)
-				return
+				return workFailure.wrap(err)
 			}
 			workspace := item.WorkspaceID
 			historical := item.LatestAttemptID != in.AttemptID
@@ -60,30 +59,30 @@ func (s *Server) registerWorkImages(mux *shared.ManagementMux, repo orchestratio
 				// named for its own follow-up specification.
 				if kind != "image" || !reviewImagePath.MatchString(in.Path) {
 					shared.Error(w, 404, "OUTPUT_NOT_RETAINED")
-					return
+					return nil
 				}
 				attempt, err := repo.Attempt(r.Context(), in.ProjectID, item.ID, in.AttemptID)
 				specification, isFollowup := strings.CutSuffix(attempt.SpecificationPath, ".md")
 				if err != nil || !isFollowup || !strings.HasPrefix(in.Path, specification+"-screenshot-") {
 					shared.Error(w, 404, "OUTPUT_NOT_RETAINED")
-					return
+					return nil
 				}
 				workspace = attempt.WorkspaceID
 			}
 			ws, err := s.Store.Workspace(r.Context(), workspace)
 			if err != nil || !s.workspaceInProject(ws, in.ProjectID) {
 				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-				return
+				return nil
 			}
 			unlock := s.operations.Lock(ws.ID)
 			defer unlock()
 			if err := s.refresh(r.Context(), &ws); err != nil {
 				shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-				return
+				return nil
 			}
 			if !ws.Ready {
 				shared.Error(w, 409, "WORKSPACE_STOPPED")
-				return
+				return nil
 			}
 			body, _ := json.Marshal(shared.FileHandoff{Path: in.Path})
 			endpoint := "/v1/files/read"
@@ -94,25 +93,26 @@ func (s *Server) registerWorkImages(mux *shared.ManagementMux, repo orchestratio
 			status, data, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", endpoint, body)
 			if err != nil {
 				shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-				return
+				return nil
 			}
 			if status != 200 {
 				shared.Error(w, status, "FILE_UNAVAILABLE")
-				return
+				return nil
 			}
 			var file shared.FileHandoff
 			if json.Unmarshal(data, &file) != nil || file.Path != in.Path || len(file.Content) > limit {
 				shared.Error(w, 503, "FILE_UNAVAILABLE")
-				return
+				return nil
 			}
 			if historical {
 				_, format, err := image.DecodeConfig(bytes.NewReader(file.Content))
 				if err != nil || "."+format != ext {
 					shared.Error(w, 503, "FILE_UNAVAILABLE")
-					return
+					return nil
 				}
 			}
 			shared.JSON(w, 200, file)
-		})
+			return nil
+		}))
 	}
 }
