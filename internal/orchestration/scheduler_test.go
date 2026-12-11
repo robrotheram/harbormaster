@@ -36,15 +36,7 @@ func (a finishedAgent) Agent(context.Context, string, string, string, []byte) (i
 func TestTransientWorkspaceReadDoesNotAbandonAcceptedRun(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "recovery.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	repo := Repository{DB: db}
-	if _, err := repo.DB.ExecContext(ctx, Schema); err != nil {
-		t.Fatal(err)
-	}
+	repo := newRepo(t, filepath.Join(t.TempDir(), "recovery.db"))
 	now := time.Now().UTC()
 	schedule := shared.Schedule{ID: "schedule_recovery", ProjectID: "project_recovery", WorkspaceID: "ws_recovery", CreatedAt: now}
 	if _, _, err := repo.CreateSchedule(ctx, schedule, "recovery"); err != nil {
@@ -122,15 +114,7 @@ func (r deleteAfterBatch) PendingRunsAfter(ctx context.Context, after string, li
 func TestDeletingScheduleAfterBatchReadDoesNotDispatchStaleQueuedRun(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "delete-race.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	repo := Repository{DB: db}
-	if _, err := repo.DB.ExecContext(ctx, Schema); err != nil {
-		t.Fatal(err)
-	}
+	repo := newRepo(t, filepath.Join(t.TempDir(), "delete-race.db"))
 	now := time.Now().UTC()
 	schedule := shared.Schedule{ID: "schedule_deleted", ProjectID: "project_one", WorkspaceID: "ws_one", RunAt: now, NextRunAt: now, CreatedAt: now}
 	if _, _, err := repo.CreateSchedule(ctx, schedule, "create"); err != nil {

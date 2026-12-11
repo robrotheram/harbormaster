@@ -23,11 +23,7 @@ type terminalReply struct {
 
 func TestTerminalInteractiveLifecycle(t *testing.T) {
 	t.Setenv("PRIVATE_MANAGEMENT_SECRET", "must-not-inherit")
-	m, err := New(Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	h := m.Handler()
 	if r := invoke(t, h, "POST", "/v1/terminals", `{"id":"terminal_test","cols":80,"rows":24}`); r.Code != 201 {
 		t.Fatal(r.Code, r.Body.String())
@@ -135,11 +131,7 @@ func TestTerminalBoundsExpiryAndAuthentication(t *testing.T) {
 }
 
 func TestTerminalCloseKillsJobsAndBoundsOutput(t *testing.T) {
-	m, err := New(Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	h := m.Handler()
 	if r := invoke(t, h, "POST", "/v1/terminals", `{"id":"terminal_test","cols":80,"rows":24}`); r.Code != 201 {
 		t.Fatal(r.Body.String())

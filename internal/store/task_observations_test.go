@@ -11,13 +11,9 @@ import (
 
 func TestObservedTasksSkipUnchangedRows(t *testing.T) {
 	t.Parallel()
-	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "metadata.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.DB.Close()
+	s := openStore(t, filepath.Join(t.TempDir(), "metadata.db"))
 	testObservedTasks(t, s)
-	_, err = s.DB.ExecContext(t.Context(), `CREATE TRIGGER reject_task_update BEFORE UPDATE ON task_metadata
+	_, err := s.DB.ExecContext(t.Context(), `CREATE TRIGGER reject_task_update BEFORE UPDATE ON task_metadata
 		BEGIN SELECT RAISE(ABORT, 'unexpected task rewrite'); END`)
 	if err != nil {
 		t.Fatal(err)
