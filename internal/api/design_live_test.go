@@ -15,6 +15,7 @@ import (
 )
 
 func TestDesignLivePublishesCommittedSource(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
@@ -52,18 +53,14 @@ func TestDesignLivePublishesCommittedSource(t *testing.T) {
 	read(a, 2)
 	read(b, 2)
 	saved := request(t, s, "POST", path, `{"revision":0,"source":"flowchart LR\n  Browser --> Lambda"}`)
-	if saved.Code != 200 {
-		t.Fatal(saved.Code, saved.Body.String())
-	}
+	checkStatus(t, saved, 200)
 	read(a, 2)
 	read(b, 2)
 	late := request(t, s, "GET", path, "")
 	if !strings.Contains(late.Body.String(), `"source":"flowchart LR\n  Browser --`) {
 		t.Fatal(late.Body.String())
 	}
-	if r := request(t, s, "POST", path, `{"revision":0,"source":"flowchart LR\n  discarded"}`); r.Code != 409 {
-		t.Fatal(r.Code)
-	}
+	checkStatus(t, request(t, s, "POST", path, `{"revision":0,"source":"flowchart LR\n  discarded"}`), 409)
 	source := "flowchart LR\n  Browser --> Lambda --> RDS"
 	if _, err = s.Store.SaveDesignTurn(ctx, "default", 0, "assistant", "stale", shared.DesignReply{Source: &source, Brief: "Draft", Proposal: "Revised."}, true); err == nil {
 		t.Fatal("stale agent replaced a human edit")
@@ -76,9 +73,7 @@ func TestDesignLivePublishesCommittedSource(t *testing.T) {
 		t.Fatal(room, err)
 	}
 	comment := request(t, s, "POST", path+"/discussion", `{"message":"Keep reviews human-led."}`)
-	if comment.Code != 200 {
-		t.Fatal(comment.Code, comment.Body.String())
-	}
+	checkStatus(t, comment, 200)
 	read(a, 2)
 	read(b, 2)
 	room, err = s.Store.DesignRoom(ctx, "default", -1)
@@ -89,6 +84,7 @@ func TestDesignLivePublishesCommittedSource(t *testing.T) {
 }
 
 func TestBoardAnnotationsShareLaserAndPersistIndependentNotes(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
@@ -151,9 +147,7 @@ func TestBoardAnnotationsShareLaserAndPersistIndependentNotes(t *testing.T) {
 	save := func(body string, expected int) {
 		t.Helper()
 		w := request(t, s, "POST", path+"/notes", body)
-		if w.Code != expected {
-			t.Fatal(w.Code, w.Body.String())
-		}
+		checkStatus(t, w, expected)
 	}
 	save(create, 200)
 	if read(bob).Connections != 2 {

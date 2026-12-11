@@ -29,7 +29,7 @@ type approvalRepository struct {
 func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id string, req shared.WorktreeReviewRequest) {
 	var result shared.WorktreeReview
 	err := withProjectLock(ctx, m.project, func() error {
-		tmp, err := os.MkdirTemp(m.project.Name(), ".review-")
+		tmp, err := os.MkdirTemp(reviewTemp(ctx, m.project.Name()), ".review-")
 		if err != nil {
 			return err
 		}

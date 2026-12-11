@@ -10,6 +10,7 @@ import (
 )
 
 func TestCoordinationCompositionKeepsBodiesInOwningWorkspace(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	source, dest := domainProject(t, s, "personal-coordination"), domainProject(t, s, "research-coordination")
 	s.cfg.ProjectTokens = map[string]string{"personal": source.ID, "research": dest.ID}
@@ -17,21 +18,13 @@ func TestCoordinationCompositionKeepsBodiesInOwningWorkspace(t *testing.T) {
 	destWS := domainWorkspace(t, s, "research", dest.ID, "research-store")
 	for _, binding := range []struct{ project, workspace string }{{source.ID, sourceWS.ID}, {dest.ID, destWS.ID}} {
 		body := `{"workspace_id":"` + binding.workspace + `","notes_enabled":true}`
-		if got := request(t, s, "POST", "/v1/projects/"+binding.project+"/coordination", body); got.Code != 200 {
-			t.Fatal(got.Code, got.Body.String())
-		}
+		checkStatus(t, request(t, s, "POST", "/v1/projects/"+binding.project+"/coordination", body), 200)
 	}
 	grant := `{"id":"personal-summary","source":"` + source.ID + `","destination":"` + dest.ID + `","operation":"summary"}`
-	if got := request(t, s, "POST", "/v1/project-exchanges", grant); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
-	if got := request(t, s, "POST", "/v1/project-exchanges/personal-summary/approve", `{"project_id":"`+dest.ID+`"}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/project-exchanges", grant), 200)
+	checkStatus(t, request(t, s, "POST", "/v1/project-exchanges/personal-summary/approve", `{"project_id":"`+dest.ID+`"}`), 200)
 	published := domainRequest(t, s, "personal", "POST", "/v1/project-exchanges/personal-summary/exports", `{"project_id":"`+source.ID+`","occurrence":"daily-one","body":"selected-summary-only"}`)
-	if published.Code != 200 {
-		t.Fatal(published.Code, published.Body.String())
-	}
+	checkStatus(t, published, 200)
 	var x coordination.Export
 	if err := json.Unmarshal(published.Body.Bytes(), &x); err != nil {
 		t.Fatal(err)
@@ -53,9 +46,7 @@ func TestCoordinationCompositionKeepsBodiesInOwningWorkspace(t *testing.T) {
 	if got := domainRequest(t, s, "personal", "POST", "/v1/note-publications", note); got.Code != 404 {
 		t.Fatal("foreign note write", got.Code)
 	}
-	if got := request(t, s, "POST", "/v1/project-exchanges/personal-summary/revoke", `{"project_id":"`+source.ID+`"}`); got.Code != 200 {
-		t.Fatal(got.Code)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/project-exchanges/personal-summary/revoke", `{"project_id":"`+source.ID+`"}`), 200)
 	if got := domainRequest(t, s, "research", "GET", "/v1/exchange-exports/"+x.ID, ""); got.Code != 403 {
 		t.Fatal("revoked export exposed", got.Code)
 	}

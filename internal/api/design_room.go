@@ -1,15 +1,15 @@
 package api
 
 import (
+	"agent-workbench/internal/designroom"
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
-	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"strconv"
@@ -85,27 +85,26 @@ func designContext(scene json.RawMessage, selected []string, forDrawing bool) (s
 	return string(b), err
 }
 
-func (s *Server) registerDesignRoom(mux *http.ServeMux) {
-	const room = "/v1/projects/{id}/design-room"
-	mux.HandleFunc("POST "+room+"/thread-state", s.changeDesignThreadState)
-	mux.HandleFunc("POST "+room+"/threads", s.createDesignThread)
-	mux.HandleFunc("POST "+room+"/rename-thread", s.renameDesignThread)
-	mux.HandleFunc("GET "+room+"/live", s.designLive)
-	mux.HandleFunc("POST "+room+"/notes", s.saveDesignNote)
-	mux.HandleFunc("POST "+room+"/discussion", s.postDesignComment)
-	mux.HandleFunc("GET "+room+"/discussion", s.readDesignDiscussion)
-	mux.HandleFunc("GET "+room, s.readDesignRoom)
-	mux.HandleFunc("GET "+room+"/tickets", s.readDesignTickets)
-	mux.HandleFunc("POST "+room, s.saveDesignRoom)
-	mux.HandleFunc("POST "+room+"/approve", s.approveDesignRoom)
-	mux.HandleFunc("POST "+room+"/delete-diagram", s.deleteDesignDiagram)
-	mux.HandleFunc("POST "+room+"/report", s.saveDesignReport)
-	mux.HandleFunc("POST "+room+"/draft-document", s.draftDesignDocument)
-	mux.HandleFunc("POST "+room+"/suggest-tickets", s.suggestDesignTickets)
-	mux.HandleFunc("POST "+room+"/save-proposal", s.saveDesignProposal)
-	mux.HandleFunc("POST "+room+"/ticket-comment", s.commentDesignTicket)
-	mux.HandleFunc("POST "+room+"/create-ticket", s.createDesignTicket)
-	mux.HandleFunc("POST "+room+"/ask", s.askDesignRoom)
+func (s *Server) registerDesignRoom(mux *shared.ManagementMux) {
+	shared.PostProjectDesignRoomThreadState.Register(mux, s.changeDesignThreadState)
+	shared.PostProjectDesignRoomThreads.Register(mux, s.createDesignThread)
+	shared.PostProjectDesignRoomRenameThread.Register(mux, s.renameDesignThread)
+	shared.GetProjectDesignRoomLive.Register(mux, s.designLive)
+	shared.PostProjectDesignRoomNotes.Register(mux, s.saveDesignNote)
+	shared.PostProjectDesignRoomDiscussion.Register(mux, s.postDesignComment)
+	shared.GetProjectDesignRoomDiscussion.Register(mux, s.readDesignDiscussion)
+	shared.GetProjectDesignRoom.Register(mux, s.readDesignRoom)
+	shared.GetProjectDesignRoomTickets.Register(mux, s.readDesignTickets)
+	shared.PostProjectDesignRoom.Register(mux, s.saveDesignRoom)
+	shared.PostProjectDesignRoomApprove.Register(mux, s.approveDesignRoom)
+	shared.PostProjectDesignRoomDeleteDiagram.Register(mux, s.deleteDesignDiagram)
+	shared.PostProjectDesignRoomReport.Register(mux, s.saveDesignReport)
+	shared.PostProjectDesignRoomDraftDocument.Register(mux, s.draftDesignDocument)
+	shared.PostProjectDesignRoomSuggestTickets.Register(mux, s.suggestDesignTickets)
+	shared.PostProjectDesignRoomSaveProposal.Register(mux, s.saveDesignProposal)
+	shared.PostProjectDesignRoomTicketComment.Register(mux, s.commentDesignTicket)
+	shared.PostProjectDesignRoomCreateTicket.Register(mux, s.createDesignTicket)
+	shared.PostProjectDesignRoomAsk.Register(mux, s.askDesignRoom)
 }
 
 func (s *Server) readDesignRoom(w http.ResponseWriter, r *http.Request) {
@@ -117,27 +116,27 @@ func (s *Server) readDesignRoom(w http.ResponseWriter, r *http.Request) {
 		after = -1
 	}
 	room, err := s.Store.DesignThreadRoom(r.Context(), r.PathValue("id"), r.URL.Query().Get("thread"), after)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 404, "DESIGN_THREAD_NOT_FOUND")
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	threads, err := s.Store.DesignThreads(r.Context(), room.Project)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	notes, err := s.Store.DesignNotes(r.Context(), room.Project)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	tickets, err := s.Store.ThreadTickets(r.Context(), room.Project, r.URL.Query().Get("thread"), room.Revision+1)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	var diagramNotes []shared.BoardNote
@@ -149,18 +148,18 @@ func (s *Server) readDesignRoom(w http.ResponseWriter, r *http.Request) {
 			diagramNotes = append(diagramNotes, note)
 		}
 	}
-	var templates []diagramTemplate
+	var templates []designroom.Template
 	if after < 0 {
-		templates = boardFormats.templates
+		templates = designroom.Templates()
 	}
 	shared.JSON(w, 200, struct {
 		store.DesignRoom
-		Threads      []store.DesignThread `json:"threads,omitempty"`
-		Notes        []shared.BoardNote   `json:"notes"`
-		DiagramNotes []shared.BoardNote   `json:"diagram_notes,omitempty"`
-		Tickets      []store.DesignTicket `json:"tickets,omitempty"`
-		Templates    []diagramTemplate    `json:"templates,omitempty"`
-		Source       string               `json:"source"`
+		Threads      []store.DesignThread  `json:"threads,omitempty"`
+		Notes        []shared.BoardNote    `json:"notes"`
+		DiagramNotes []shared.BoardNote    `json:"diagram_notes,omitempty"`
+		Tickets      []store.DesignTicket  `json:"tickets,omitempty"`
+		Templates    []designroom.Template `json:"templates,omitempty"`
+		Source       string                `json:"source"`
 	}{DesignRoom: room, Threads: threads, Notes: overviewNotes, DiagramNotes: diagramNotes, Tickets: tickets, Templates: templates, Source: store.MermaidSource(room.Elements)})
 }
 
@@ -170,12 +169,12 @@ func (s *Server) readDesignDiscussion(w http.ResponseWriter, r *http.Request) {
 	}
 	before, err := strconv.Atoi(r.URL.Query().Get("before"))
 	if err != nil || before < 1 {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	turns, err := s.Store.ThreadDiscussion(r.Context(), r.PathValue("id"), r.URL.Query().Get("thread"), before)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	shared.JSON(w, 200, turns)
@@ -185,21 +184,13 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.projectHumanActor(w, r); !ok {
 		return
 	}
-	var in struct {
-		DiagramID    string          `json:"diagram_id,omitempty"`
-		Rename       *string         `json:"rename_diagram,omitempty"`
-		NewTitle     string          `json:"new_diagram_title,omitempty"`
-		Revision     int             `json:"revision"`
-		Elements     json.RawMessage `json:"elements"`
-		Source       *string         `json:"source"`
-		ApplyDiagram bool            `json:"apply_diagram"`
-	}
+	var in designRoomUpdate
 	if !decodeRouteBody(w, r, &in) {
 		return
 	}
 	if in.Rename != nil {
-		if in.Revision < 0 || !validViewTitle(*in.Rename) || (in.DiagramID != "" && !shared.ValidID(in.DiagramID)) || in.NewTitle != "" || in.Source != nil || in.ApplyDiagram || in.Elements != nil {
-			shared.Error(w, 400, "INVALID_REQUEST")
+		if in.Revision < 0 || !designroom.ValidViewTitle(*in.Rename) || (in.DiagramID != "" && !shared.ValidID(in.DiagramID)) || in.NewTitle != "" || in.Source != nil || in.ApplyDiagram || in.Elements != nil {
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 		err := s.Store.RenameDesignView(r.Context(), r.PathValue("id"), in.Revision, in.DiagramID, strings.TrimSpace(*in.Rename))
@@ -207,7 +198,7 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.NewTitle != "" || in.DiagramID != "" {
-		if in.Revision < 0 || in.ApplyDiagram || in.Elements != nil || (in.NewTitle != "" && (!validViewTitle(in.NewTitle) || in.DiagramID != "" || in.Source != nil)) || (in.DiagramID != "" && (!shared.ValidID(in.DiagramID) || in.Source == nil || !shared.ValidBoardSource(*in.Source))) {
+		if in.Revision < 0 || in.ApplyDiagram || in.Elements != nil || (in.NewTitle != "" && (!designroom.ValidViewTitle(in.NewTitle) || in.DiagramID != "" || in.Source != nil)) || (in.DiagramID != "" && (!shared.ValidID(in.DiagramID) || in.Source == nil || !shared.ValidBoardSource(*in.Source))) {
 			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
 			return
 		}
@@ -225,7 +216,7 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		}
 		ok, err := s.Store.SaveDesignRoom(r.Context(), r.PathValue("id"), in.Revision, store.SourceScene(*in.Source, in.Revision+1))
 		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+			storageFailure.write(w, err)
 			return
 		}
 		if !ok {
@@ -236,54 +227,7 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		shared.JSON(w, 200, map[string]int{"revision": in.Revision + 1})
 		return
 	}
-	var elements []struct {
-		ID, Type            string
-		Version             int
-		X, Y, Width, Height *float64
-	}
-	if in.Revision < 0 || (!(in.ApplyDiagram && in.Elements == nil) && (json.Unmarshal(in.Elements, &elements) != nil || elements == nil || len(elements) > 4000)) {
-		shared.Error(w, 400, "INVALID_DESIGN_SCENE")
-		return
-	}
-	seen := map[string]bool{}
-	for _, e := range elements {
-		switch e.Type {
-		case "layer", "text", "rectangle", "diamond", "ellipse", "line", "arrow", "freedraw", "frame":
-		default:
-			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
-			return
-		}
-		if e.ID == "" || seen[e.ID] || e.Version < 1 || e.X == nil || e.Y == nil || e.Width == nil || e.Height == nil {
-			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
-			return
-		}
-		seen[e.ID] = true
-	}
-	if in.ApplyDiagram {
-		turn, err := s.Store.ApplyDesignDiagram(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
-		if errors.Is(err, sql.ErrNoRows) {
-			shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
-			return
-		}
-		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
-		}
-		s.designEvents.signal(r.PathValue("id"))
-		shared.JSON(w, 200, map[string]any{"revision": in.Revision + 1, "turn": turn})
-		return
-	}
-	changed, err := s.Store.SaveDesignRoom(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
-	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-		return
-	}
-	if !changed {
-		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
-		return
-	}
-	s.designEvents.signal(r.PathValue("id"))
-	shared.JSON(w, 200, map[string]int{"revision": in.Revision + 1})
+	s.saveDesignRoomElements(in, w, r)
 }
 
 type designAction struct {
@@ -306,16 +250,16 @@ func (s *Server) designAction(w http.ResponseWriter, r *http.Request, forDrawing
 		return in, "", false
 	}
 	if !shared.ValidID(in.Workspace) || !validExplicitSelection(in.Selection) || len(in.Question) > 4096 {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return in, "", false
 	}
 	room, err := s.Store.DesignThreadRoom(r.Context(), r.PathValue("id"), in.Thread, -1)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 404, "DESIGN_THREAD_NOT_FOUND")
 		return in, "", false
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return in, "", false
 	}
 	if room.Revision != in.Revision || room.Architecture != nil {
@@ -323,7 +267,7 @@ func (s *Server) designAction(w http.ResponseWriter, r *http.Request, forDrawing
 		return in, "", false
 	}
 	in.room = room
-	active, others, exists := viewContext(room, in.DiagramID)
+	active, others, exists := designroom.ViewContext(room, in.DiagramID)
 	if !exists {
 		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
 		return in, "", false
@@ -348,7 +292,7 @@ func (s *Server) designAction(w http.ResponseWriter, r *http.Request, forDrawing
 	}
 	if len(others) > 0 {
 		context = "Active diagram: " + active.Title + "\n" + context
-		context += relatedViewContext(others, min(12000, 56000-len(context)))
+		context += designroom.RelatedViewContext(others, min(12000, 56000-len(context)))
 	}
 	return in, context, true
 }
@@ -363,12 +307,12 @@ func (s *Server) approveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if scene == "" || in.Question != "" {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	project := r.PathValue("id")
 	if in.Selection == nil && s.cfg.RequireAgentSelection {
-		workError(w, agentSelectionRequired)
+		workFailure.write(w, agentSelectionRequired)
 		return
 	}
 	instruction := fmt.Sprintf("Implement the agreed design in project %s, design room revision %d. Use the labels, relationships and acceptance criteria on this board. Report the result and how you verified it.\n\n%s", project, in.Revision, scene)
@@ -376,18 +320,18 @@ func (s *Server) approveDesignRoom(w http.ResponseWriter, r *http.Request) {
 	if in.Selection != nil {
 		input.Provider, input.Model, input.ReasoningEffort = in.Selection.Provider, in.Selection.Model, in.Selection.ReasoningEffort
 	}
-	p, _ := r.Context().Value(principalKey{}).(principal)
+	p := principalFrom(r)
 	item, _, err := s.createWorkItem(r.Context(), p, input)
 	if err != nil {
-		writeWorkCreateError(w, err)
+		requestFailure.write(w, err)
 		return
 	}
 	if err = s.Store.RecordDesignHandoff(r.Context(), project, in.Revision, item.ID, actor); err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(project)
-	s.runWork(w, r, orchestration.Repository{DB: s.Store.DB}, item.ID, workRunInput{ProjectID: project, Key: fmt.Sprintf("design-room-run-%d", in.Revision), Selection: in.Selection})
+	s.runWork(w, r, s.workRepository(), item.ID, workRunInput{ProjectID: project, Key: fmt.Sprintf("design-room-run-%d", in.Revision), Selection: in.Selection})
 }
 
 func (s *Server) prepareDesignQuestion(w http.ResponseWriter, r *http.Request, in designAction, scene string) (shared.DesignQuestion, bool) {
@@ -400,17 +344,17 @@ func (s *Server) prepareDesignQuestion(w http.ResponseWriter, r *http.Request, i
 	if in.Selection != nil {
 		provider = in.Selection.Provider
 		if provider != "codex" && provider != "claude" {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return shared.DesignQuestion{}, false
 		}
 	}
 	if err = s.prepareWorkSubscription(r, ws.ID, provider); err != nil {
-		workError(w, err)
+		workFailure.write(w, err)
 		return shared.DesignQuestion{}, false
 	}
 	notes, err := s.Store.DesignNotes(r.Context(), ws.ProjectID)
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return shared.DesignQuestion{}, false
 	}
 	if len(notes) > 0 {
@@ -460,7 +404,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(in.Question) == "" {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	question, ok := s.prepareDesignQuestion(w, r, in, scene)
@@ -469,18 +413,18 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	scene = question.Scene
 	mermaid := in.DiagramID != "" || in.BoardFormat == "mermaid" || store.IsSourceScene(in.room.Elements)
-	target := requestedFormat(in.Question)
+	target := designroom.RequestedFormat(in.Question)
 	if mermaid {
 		intent := "Discuss the design. Only change the diagram if the user's message calls for it."
 		if in.EditBoard {
 			intent = "Update the diagram to implement the latest request."
 		}
-		guidance := mermaidBoardGuidance
+		guidance := designroom.MermaidBoardGuidance
 		guidance += " For a request for additional or separate views, leave the active diagram intact and put each new diagram in source, starting each section with a line '%% New diagram: ' followed by its short descriptive title, then its complete Mermaid document. Repeat for each requested view. An unmarked first document edits the active diagram. For a blank active diagram, use it for the first requested view. For revisions or format conversions, return only the unmarked revised document. Other diagrams supplied as references are context only."
-		if hint := formatGuidance(target, in.active.Source); hint != "" {
+		if hint := designroom.FormatGuidance(target, in.active.Source); hint != "" {
 			guidance += "\n" + hint
-		} else if target == "classDiagram" && c4Mention.MatchString(in.Question) {
-			guidance += "\n" + c4BoardGuidance
+		} else if target == "classDiagram" && designroom.MentionsC4(in.Question) {
+			guidance += "\n" + designroom.C4BoardGuidance
 		}
 		scene = "Shared board format: Mermaid. " + intent + "\n" + guidance + "\n\n" + scene
 	} else if in.EditBoard {
@@ -493,7 +437,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 	if mermaid {
 		correction := ""
 		if err == nil {
-			correction = viewCorrection(reply, target, in)
+			correction = designroom.ViewCorrection(reply, target, in.EditBoard, in.active.Source, in.Question)
 		} else if errors.Is(err, errDesignReply) && in.EditBoard && target != "" {
 			correction = "The worker could not read the previous answer. Return one complete JSON response using the board format instructions."
 		}
@@ -501,7 +445,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 			// Repair once within the original deadline, before committing anything.
 			question.Scene += "\n\nCorrection to the previous attempt: " + correction
 			reply, err = s.designReply(ctx, in.Workspace, question)
-			if err == nil && viewCorrection(reply, target, in) != "" {
+			if err == nil && designroom.ViewCorrection(reply, target, in.EditBoard, in.active.Source, in.Question) != "" {
 				err = errDesignReply
 			}
 		}
@@ -518,26 +462,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 502, "INVALID_DESIGN_REPLY")
 		return
 	}
-	var views []store.DesignView
-	if reply.Source != nil {
-		var valid bool
-		views, valid = splitDesignViews(*reply.Source)
-		if !valid {
-			shared.Error(w, 502, "INVALID_DESIGN_REPLY")
-			return
-		}
-	}
-	turn, err := s.Store.SaveDesignViewTurn(r.Context(), in.room.Project, in.Revision, actor, strings.TrimSpace(in.Question), reply, in.EditBoard, in.DiagramID, views, in.Thread)
-	if errors.Is(err, sql.ErrNoRows) {
-		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
-		return
-	}
-	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-		return
-	}
-	s.designEvents.signal(r.PathValue("id"))
-	shared.JSON(w, 200, map[string]any{"revision": turn.Revision, "diagram_id": turn.DiagramID, "diagram_updated": reply.Diagram != nil || reply.Source != nil, "proposal": reply.Proposal})
+	s.saveDesignAnswer(w, r, in, actor, reply)
 }
 
 // Guard model edits against changes made after the question was sent. Arrow
@@ -626,12 +551,12 @@ func (s *Server) saveDesignReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rev, err := s.Store.SaveDesignReport(r.Context(), r.PathValue("id"), *in.Base, *in.Markdown)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "PLAN_REPORT_CHANGED")
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(r.PathValue("id"))
@@ -652,16 +577,16 @@ func (s *Server) postDesignComment(w http.ResponseWriter, r *http.Request) {
 	}
 	message := strings.TrimSpace(in.Message)
 	if message == "" || len(message) > 16000 {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	turn, err := s.Store.PostDesignComment(r.Context(), r.PathValue("id"), author, message, in.Thread)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 404, "DESIGN_THREAD_NOT_FOUND")
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(r.PathValue("id"))
@@ -677,17 +602,17 @@ func (s *Server) createDesignThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.Title = strings.TrimSpace(t.Title)
-	if t.Archived || !shared.ValidID(t.ID) || (t.Title != "" && !validViewTitle(t.Title)) || t.Fork < 0 || (t.Parent != "" && (!shared.ValidID(t.Parent) || t.Fork == 0 || t.Parent == t.ID)) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+	if t.Archived || !shared.ValidID(t.ID) || (t.Title != "" && !designroom.ValidViewTitle(t.Title)) || t.Fork < 0 || (t.Parent != "" && (!shared.ValidID(t.Parent) || t.Fork == 0 || t.Parent == t.ID)) {
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	err := s.Store.CreateDesignThread(r.Context(), r.PathValue("id"), t)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_THREAD_CONFLICT")
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(r.PathValue("id"))
@@ -707,17 +632,17 @@ func (s *Server) renameDesignThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
-	if !shared.ValidID(in.ID) || !validViewTitle(in.Title) || !validViewTitle(in.Previous) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+	if !shared.ValidID(in.ID) || !designroom.ValidViewTitle(in.Title) || !designroom.ValidViewTitle(in.Previous) {
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	err := s.Store.RenameDesignThread(r.Context(), r.PathValue("id"), in.ID, in.Previous, in.Title)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_THREAD_CONFLICT")
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(r.PathValue("id"))
@@ -738,19 +663,103 @@ func (s *Server) changeDesignThreadState(w http.ResponseWriter, r *http.Request)
 	}
 	if in.ID == nil || (*in.ID != "" && !shared.ValidID(*in.ID)) || in.Revision == nil || *in.Revision < 0 ||
 		(in.State != "archived" && in.State != "active" && in.State != "deleted") {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	project := r.PathValue("id")
 	err := s.Store.ChangeDesignThreadState(r.Context(), project, *in.ID, in.State, *in.Revision)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_THREAD_CONFLICT")
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(project)
 	shared.JSON(w, 200, map[string]int{"revision": *in.Revision + 1})
+}
+
+type designRoomUpdate struct {
+	DiagramID    string          `json:"diagram_id,omitempty"`
+	Rename       *string         `json:"rename_diagram,omitempty"`
+	NewTitle     string          `json:"new_diagram_title,omitempty"`
+	Revision     int             `json:"revision"`
+	Elements     json.RawMessage `json:"elements"`
+	Source       *string         `json:"source"`
+	ApplyDiagram bool            `json:"apply_diagram"`
+}
+
+func (s *Server) saveDesignRoomElements(in designRoomUpdate, w http.ResponseWriter, r *http.Request) {
+	var elements []struct {
+		ID, Type            string
+		Version             int
+		X, Y, Width, Height *float64
+	}
+	if in.Revision < 0 || (!(in.ApplyDiagram && in.Elements == nil) && (json.Unmarshal(in.Elements, &elements) != nil || elements == nil || len(elements) > 4000)) {
+		shared.Error(w, 400, "INVALID_DESIGN_SCENE")
+		return
+	}
+	seen := map[string]bool{}
+	for _, e := range elements {
+		switch e.Type {
+		case "layer", "text", "rectangle", "diamond", "ellipse", "line", "arrow", "freedraw", "frame":
+		default:
+			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
+			return
+		}
+		if e.ID == "" || seen[e.ID] || e.Version < 1 || e.X == nil || e.Y == nil || e.Width == nil || e.Height == nil {
+			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
+			return
+		}
+		seen[e.ID] = true
+	}
+	if in.ApplyDiagram {
+		turn, err := s.Store.ApplyDesignDiagram(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
+		if errors.Is(err, store.ErrNotFound) {
+			shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
+			return
+		}
+		if err != nil {
+			storageFailure.write(w, err)
+			return
+		}
+		s.designEvents.signal(r.PathValue("id"))
+		shared.JSON(w, 200, map[string]any{"revision": in.Revision + 1, "turn": turn})
+		return
+	}
+	changed, err := s.Store.SaveDesignRoom(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
+	if err != nil {
+		storageFailure.write(w, err)
+		return
+	}
+	if !changed {
+		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
+		return
+	}
+	s.designEvents.signal(r.PathValue("id"))
+	shared.JSON(w, 200, map[string]int{"revision": in.Revision + 1})
+}
+
+func (s *Server) saveDesignAnswer(w http.ResponseWriter, r *http.Request, in designAction, actor string, reply shared.DesignReply) {
+	var views []store.DesignView
+	if reply.Source != nil {
+		var valid bool
+		views, valid = designroom.SplitViews(*reply.Source)
+		if !valid {
+			shared.Error(w, 502, "INVALID_DESIGN_REPLY")
+			return
+		}
+	}
+	turn, err := s.Store.SaveDesignViewTurn(r.Context(), in.room.Project, in.Revision, actor, strings.TrimSpace(in.Question), reply, in.EditBoard, in.DiagramID, views, in.Thread)
+	if errors.Is(err, store.ErrNotFound) {
+		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
+		return
+	}
+	if err != nil {
+		storageFailure.write(w, err)
+		return
+	}
+	s.designEvents.signal(r.PathValue("id"))
+	shared.JSON(w, 200, map[string]any{"revision": turn.Revision, "diagram_id": turn.DiagramID, "diagram_updated": reply.Diagram != nil || reply.Source != nil, "proposal": reply.Proposal})
 }

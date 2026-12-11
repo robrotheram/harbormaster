@@ -26,6 +26,7 @@ func boardWork(t *testing.T, s *Server) shared.WorkItem {
 	return work
 }
 func TestBoardMovesAreDurableAndDoNotRewriteExecution(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	response := request(t, s, "GET", "/v1/board?project_id=default", "")
@@ -34,9 +35,7 @@ func TestBoardMovesAreDurableAndDoNotRewriteExecution(t *testing.T) {
 	}
 	for i, stage := range []string{"running", "done", "archived", "planned"} {
 		response = request(t, s, "POST", "/v1/board/"+work.ID, fmt.Sprintf(`{"project_id":"default","revision":%d,"stage":%q}`, i, stage))
-		if response.Code != 200 {
-			t.Fatal(response.Code, response.Body)
-		}
+		checkStatus(t, response, 200)
 		stored, err := s.Store.BoardItem(context.Background(), "default", work.ID)
 		if err != nil || stored.Stage != stage || stored.Revision != i+1 {
 			t.Fatal(stored, err)
@@ -47,20 +46,15 @@ func TestBoardMovesAreDurableAndDoNotRewriteExecution(t *testing.T) {
 		t.Fatal("board movement changed execution", err)
 	}
 	response = request(t, s, "POST", "/v1/board/"+work.ID, `{"project_id":"default","revision":0,"stage":"done"}`)
-	if response.Code != 409 {
-		t.Fatal("stale revision accepted", response.Code)
-	}
+	checkStatus(t, response, 409)
 	foreign := domainProject(t, s, "foreign-board")
 	response = request(t, s, "POST", "/v1/board/"+work.ID, fmt.Sprintf(`{"project_id":%q,"revision":4,"stage":"done"}`, foreign.ID))
-	if response.Code != 404 {
-		t.Fatal("cross-project change", response.Code)
-	}
+	checkStatus(t, response, 404)
 	response = request(t, s, "POST", "/v1/board/"+work.ID, `{"project_id":"default","revision":4,"stage":"made-up"}`)
-	if response.Code != 400 {
-		t.Fatal("invalid stage accepted")
-	}
+	checkStatus(t, response, 400)
 }
 func TestBoardRenamePreservesStage(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	response := request(t, s, "POST", "/v1/board/"+work.ID, `{"project_id":"default","revision":0,"title":"My thread"}`)
@@ -71,6 +65,7 @@ func TestBoardRenamePreservesStage(t *testing.T) {
 }
 
 func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	remoteTitle, remoteState := "Original issue", "opened"
@@ -98,13 +93,11 @@ func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"iid": 12, "title": remoteTitle, "description": remoteBody, "state": remoteState, "web_url": "https://example.test/issues/12"})
 	}))
 	defer remote.Close()
-	prior := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = prior })
+	s.cfg.ForgeHTTP = remote.Client()
 	path := filepath.Join(t.TempDir(), "hosts.json")
 	b, _ := json.Marshal([]map[string]string{{"name": "office", "provider": "gitlab", "api_url": remote.URL, "token": "synthetic-token"}})
 	os.WriteFile(path, b, 0600)
-	t.Setenv("WORKBENCH_FORGE_CONFIG", path)
+	s.cfg.ForgeConfigPath = path
 	if err := s.Store.SaveForge(context.Background(), store.ForgeConnection{ID: "forge_sync", Host: "office", Repository: "team/repo"}); err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +115,9 @@ func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
 		body["revision"] = old.Revision
 		payload, _ := json.Marshal(body)
 		response := request(t, s, "POST", "/v1/board/"+work.ID+suffix, string(payload))
-		if response.Code != status {
-			t.Fatal(response.Code, response.Body)
-		}
+		checkStatus(t, response, status)
 		var out boardCard
-		json.Unmarshal(response.Body.Bytes(), &out)
+		decodeResponse(t, response, &out)
 		return out
 	}
 	mutate("", map[string]any{"stage": "done", "title": "Resolved issue"}, 200)
@@ -187,6 +178,7 @@ func TestBoardSyncRoundTripAndConflictProtection(t *testing.T) {
 }
 
 func TestStandaloneBoardIssueCreateAndRetry(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "local-board")
 	body := `{"project_id":"` + project.ID + `","title":"Improve search","description":"Support partial matches","kind":"desktop","idempotency_key":"local-issue"}`
@@ -211,9 +203,7 @@ func TestStandaloneBoardIssueCreateAndRetry(t *testing.T) {
 	}
 
 	moved := request(t, s, "POST", "/v1/board/"+card.ID, fmt.Sprintf(`{"project_id":%q,"revision":%d,"stage":"archived","title":"New title"}`, project.ID, card.Revision))
-	if moved.Code != 200 {
-		t.Fatal(moved.Code, moved.Body.String())
-	}
+	checkStatus(t, moved, 200)
 	retry := request(t, s, "POST", "/v1/board", body)
 	if retry.Code != 200 && retry.Code != 201 {
 		t.Fatal(retry.Code, retry.Body.String())
@@ -222,9 +212,7 @@ func TestStandaloneBoardIssueCreateAndRetry(t *testing.T) {
 		t.Fatal("retry overwrote edits", retry.Body.String())
 	}
 	conflict := request(t, s, "POST", "/v1/board", strings.Replace(body, "Improve search", "Another issue", 1))
-	if conflict.Code != 409 {
-		t.Fatal("changed retry accepted", conflict.Code, conflict.Body.String())
-	}
+	checkStatus(t, conflict, 409)
 	foreign := domainProject(t, s, "other-board")
 	cred, _ := shared.IssueProjectAccess("control-token", foreign.ID, time.Now().Add(time.Hour))
 	denied := domainRequest(t, s, cred, "POST", "/v1/board", body)

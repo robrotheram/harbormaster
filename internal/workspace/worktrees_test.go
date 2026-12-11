@@ -16,6 +16,7 @@ import (
 )
 
 func TestProjectTaskCheckoutAcrossWorkers(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input struct{ Messages []Message }
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
@@ -97,6 +98,7 @@ func TestProjectTaskCheckoutAcrossWorkers(t *testing.T) {
 }
 
 func TestConcurrentProjectWorktreeCreation(t *testing.T) {
+	t.Parallel()
 	project := t.TempDir()
 	var wg sync.WaitGroup
 	for range 4 {
@@ -127,6 +129,7 @@ func TestConcurrentProjectWorktreeCreation(t *testing.T) {
 }
 
 func TestEveryRepositoryFollowsTheTaskAcrossWorkers(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	volume := t.TempDir()
 	repositories := []shared.ProjectRepository{{Name: "api"}, {Name: "web"}}
@@ -219,6 +222,7 @@ func TestEveryRepositoryFollowsTheTaskAcrossWorkers(t *testing.T) {
 }
 
 func TestSingleNamedRepositoryUsesCheckoutRoot(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	repos := []shared.ProjectRepository{{Name: "api"}}
 	dir := t.TempDir()
@@ -249,25 +253,29 @@ func TestSingleNamedRepositoryUsesCheckoutRoot(t *testing.T) {
 }
 
 func TestProjectFileReviewSize(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	root, err := openProject(t.Context(), dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	name := filepath.Join(dir, "main", "large.bin")
+	name := filepath.Join(dir, "large.bin")
 	f, err := os.Create(name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	for _, size := range []int64{shared.FileReviewLimit, shared.FileReviewLimit + 1} {
+	const limit = 32
+	m := Manager{root: root}
+	for _, size := range []int64{limit, limit + 1} {
 		if err := f.Truncate(size); err != nil {
 			t.Fatal(err)
 		}
 		w := httptest.NewRecorder()
-		BrowseProject(dir, shared.ProjectBrowseRequest{Checkout: "main", Action: "inspect", Path: "large.bin"}, w)
-		if size > shared.FileReviewLimit {
+		r := httptest.NewRequest(http.MethodPost, "/project", strings.NewReader(`{"path":"large.bin"}`))
+		m.inspectReviewFileWithLimit(w, r, limit)
+		if size > limit {
 			if w.Code != http.StatusRequestEntityTooLarge {
 				t.Fatalf("oversized file: %d", w.Code)
 			}

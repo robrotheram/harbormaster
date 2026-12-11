@@ -15,6 +15,7 @@ import (
 )
 
 func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.Runtime = projectFilesNoRuntime{}
 	s.cfg.ProjectTokens = map[string]string{"project-agent-token": "default"}
@@ -40,36 +41,26 @@ func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
 		}
 	}))
 	defer remote.Close()
-	previous := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = previous })
+	s.cfg.ForgeHTTP = remote.Client()
 	config := filepath.Join(t.TempDir(), "forge.json")
 	hosts, _ := json.Marshal([]map[string]string{{"name": "office", "provider": "github", "api_url": remote.URL, "token": "forge-private-token"}})
 	if err := os.WriteFile(config, hosts, 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WORKBENCH_FORGE_CONFIG", config)
+	s.cfg.ForgeConfigPath = config
 	if err := s.Store.SaveForge(t.Context(), store.ForgeConnection{ID: id, Host: "office", Repository: "team/repo"}); err != nil {
 		t.Fatal(err)
 	}
 	path := root + "/" + id + "/tree"
-	if got := request(t, s, "GET", path, ""); got.Code != 404 {
-		t.Fatalf("unlinked browse: %d", got.Code)
-	}
-	if got := request(t, s, "POST", root, `{"connection_id":"forge_project","enabled":true}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "GET", path, ""), 404)
+	checkStatus(t, request(t, s, "POST", root, `{"connection_id":"forge_project","enabled":true}`), 200)
 	if got := domainRequest(t, s, "project-agent-token", "GET", path, ""); got.Code != 404 {
 		t.Fatalf("agent browse: %d", got.Code)
 	}
 	foreign := domainProject(t, s, "elsewhere")
-	if got := request(t, s, "GET", "/v1/projects/"+foreign.ID+"/repositories/"+id+"/tree", ""); got.Code != 404 {
-		t.Fatalf("foreign browse: %d", got.Code)
-	}
+	checkStatus(t, request(t, s, "GET", "/v1/projects/"+foreign.ID+"/repositories/"+id+"/tree", ""), 404)
 	member := "browser@example.com"
-	if got := request(t, s, "POST", "/v1/projects/default/members", `{"email":"browser@example.com","role":"member","revision":0,"action":"invite"}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/projects/default/members", `{"email":"browser@example.com","role":"member","revision":0,"action":"invite"}`), 200)
 	if got := humanRequest(t, s, member, "POST", "/v1/projects/default/accept-invitation", `{"revision":1}`); got.Code != 200 {
 		t.Fatal(got.Code, got.Body)
 	}
@@ -85,15 +76,14 @@ func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
 	if got := humanRequest(t, s, member, "GET", root+"/"+id+"/file?name=README.md&commit="+commit, ""); got.Code != 200 || got.Body.String() != "hello" || !strings.HasPrefix(got.Header().Get("Content-Disposition"), "attachment") {
 		t.Fatal(got.Code, got.Body)
 	}
-	if got := request(t, s, "POST", root, `{"connection_id":"forge_project","enabled":false}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", root, `{"connection_id":"forge_project","enabled":false}`), 200)
 	if got := humanRequest(t, s, member, "GET", path, ""); got.Code != 404 {
 		t.Fatalf("unlink did not revoke access: %d", got.Code)
 	}
 }
 
 func TestProjectCreationRecordsAllRepositorySeeds(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	body := `{"name":"Services","idempotency_key":"repo-seed","repositories":[{"name":"api"},{"name":"web","remote":"https://example.org/team/web.git"}]}`
 	first := request(t, s, "POST", "/v1/projects", body)

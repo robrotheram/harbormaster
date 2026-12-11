@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -29,13 +30,14 @@ func authRequest(h http.Handler, method, path string, cookie *http.Cookie) *http
 		r.Header.Set("Origin", "http://127.0.0.1:8080")
 		r.Header.Set("X-Workbench-Request", "1")
 	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	return w
+	return serveRequest(h, r)
 }
+
+var authSigningKey = sync.OnceValues(func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) })
+
 func authFixture(t *testing.T) (*authHandler, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := authSigningKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,16 +287,8 @@ func TestAuthKitRefreshAndExpiry(t *testing.T) {
 		t.Fatal("expired local session")
 	}
 }
-func TestAuthKitHostBoundary(t *testing.T) {
+func TestAuthKitSecureCookie(t *testing.T) {
 	a, _, _ := authFixture(t)
-	for _, host := range []string{"localhost:8080", "evil.example", "evil.localhost:8080"} {
-		r := httptest.NewRequest("GET", "http://"+host+"/ui-api/projects", nil)
-		w := httptest.NewRecorder()
-		a.ServeHTTP(w, r)
-		if w.Code != 403 {
-			t.Fatal("host bypass", host, w.Code)
-		}
-	}
 	a.secure = true
 	w := authRequest(a, "GET", "/auth/login", nil)
 	if !w.Result().Cookies()[0].Secure {
@@ -317,6 +311,8 @@ func TestAuthKitLoopbackEntryRedirect(t *testing.T) {
 		{"GET", "localhost:8080", "/auth/session", 403},
 		{"GET", "localhost:8080", "/ui-api/projects", 403},
 		{"GET", "localhost:8081", "/", 403},
+		{"GET", "evil.example", "/ui-api/projects", 403},
+		{"GET", "evil.localhost:8080", "/ui-api/projects", 403},
 		{"GET", "evil.example:8080", "/", 403},
 		{"GET", "evil.localhost:8080", "/", 403},
 	} {
@@ -339,5 +335,32 @@ func TestAuthKitLoopbackEntryRedirect(t *testing.T) {
 	a.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost:8080/", nil))
 	if w.Code != 403 {
 		t.Fatal("HTTPS origin accepted loopback alias")
+	}
+}
+
+func TestLoginClientAddress(t *testing.T) {
+	proxy := netip.MustParsePrefix("192.0.2.8/32")
+	for _, tc := range []struct{ peer, header, want string }{
+		{"192.0.2.8:8888", "198.51.100.2", "198.51.100.2"},
+		{"192.0.2.9:1234", "198.51.100.2", "192.0.2.9"},
+		{"192.0.2.8:8888", "198.51.100.2, 198.51.100.3", "192.0.2.8"},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = tc.peer
+		r.Header.Set("X-Real-IP", tc.header)
+		if got := loginClientAddress(r, proxy); got != tc.want {
+			t.Errorf("peer %q header %q: got %q", tc.peer, tc.header, got)
+		}
+	}
+}
+
+func TestAuthKitTransportSecurity(t *testing.T) {
+	for _, secure := range []bool{false, true} {
+		h := &authHandler{secure: secure, host: "reference.example"}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
+		if got := w.Header().Get("Strict-Transport-Security"); (got == "max-age=31536000") != secure {
+			t.Errorf("secure %t: header %q", secure, got)
+		}
 	}
 }

@@ -3,7 +3,17 @@ title = "Operate and release Harbormaster"
 linkTitle = "Operations"
 +++
 
-## Supported deployment
+## Support status
+
+| Deployment or feature | Supported use | Operator requirements |
+| --- | --- | --- |
+| Kubernetes Agent Sandbox with Kata | Single team or trusted pilot | Verify Kata, CNI policy, separate project namespaces, and retained storage on your cluster. Complete the [deployment checks](../k3s.md#verify-the-cluster). |
+| Docker Compose | Local development | Bind published ports to loopback. Use synthetic workloads. |
+| Firecracker | Experimental | Use a dedicated KVM host and pinned artifacts. Validate the jail and host channels before running work. |
+| Hermes and Matrix | Experimental | Approve the Hermes image on each runtime. Matrix requires the Firecracker room and token broker. |
+| Multi-tenant hosting | Unsupported | The control plane keeps locks and quota reservations in process. Tenant capacity controls and recovery require further work. |
+
+## Deployment limits
 
 Run one control-plane replica. Its lifecycle locks and quota reservations are
 process-local; increasing replicas is not a supported availability strategy.
@@ -12,7 +22,7 @@ files, and agent homes. PostgreSQL backups cover metadata and encrypted credenti
 Back up workspace volumes separately to preserve user work.
 
 The default Compose deployment is a local development installation. Keep its
-published ports bound to loopback. The local dashboard requires the operator password. Hosted deployments combine approved sign-in with project membership for project routes. See [deployment setup](../deployment.md) and the [backend acceptance requirements](../architecture/_index.md#backend-support) before serving a shared installation.
+published ports bound to loopback. The local dashboard requires the operator password. Hosted deployments combine approved sign-in with project membership for project routes. See [deployment setup](../deployment.md) before serving a shared installation.
 
 ## Release gates
 
@@ -26,7 +36,7 @@ Before a release:
 
 1. Run `make check`, `make browser-check` and `docker compose config --quiet`.
    Run `make postgres-check` with `TEST_DATABASE_URL` pointing to disposable
-   PostgreSQL 17. See [CONTRIBUTING](../development/contributing.md).
+   PostgreSQL 18. See [CONTRIBUTING](../development/contributing.md).
 2. Run `make go-vuln-check` from the repository root and `npm audit` from `dashboard/`. Review findings in build dependencies and shipped code.
 3. Require a green GitHub Actions run on the exact commit being released. Review
    `git status --short` and `git diff --check`; ensure all required new source
@@ -49,6 +59,8 @@ For other deployments, provision a private RustFS bucket. Configure `PROJECT_FIL
 Back up PostgreSQL together with the RustFS bucket. Retain every object referenced by any supported database recovery point. Verify a restored project file’s digest with all workers stopped.
 
 ## Upgrade and recovery
+
+Use the [checkpoint verification drill](backup-drill.md) to test a disposable restore.
 
 For a Kubernetes worker that reports `NETWORK_POLICY_UNAVAILABLE` after resume, see [Repair a stale network policy label after resume](troubleshooting.md#network-policy-unavailable-after-a-kubernetes-worker-resumes).
 
@@ -147,3 +159,9 @@ code, plus relevant sanitized logs. Do not attach `.env`, secret files, database
 URLs, authorization headers, private transcripts, raw backups or browser traces
 from a real operator session to public issues. Rotate any accidentally disclosed
 credential; deleting an issue does not revoke it.
+
+### Worker metadata capacity
+
+The control plane measures the UTF-8 JSON bytes it persists for each workspace. History defaults to 20,000 rows and 64 MiB. Observed tasks default to 10,000 rows and 16 MiB. Set positive limits with `WORKER_HISTORY_MAX_ROWS`, `WORKER_HISTORY_MAX_BYTES`, `WORKER_OBSERVATION_MAX_ROWS`, and `WORKER_OBSERVATION_MAX_BYTES`. These defaults are starting values for workload measurement.
+
+Set `WORKER_METADATA_REPORT_ONLY=true` to measure quota crossings during rollout. The 2 MiB response bound and 96 KiB per-record bound apply in both modes. The `worker_metadata_usage` table records local row and byte counts, attempted and admitted bytes, rejected records and the size of the first blocked history record. The history cursor advances through the accepted prefix. Raising capacity or pruning stored rows allows capture to resume. Control-plane task submissions retain their ownership records and can still be accepted at the observation cap. Existing data stays in place on upgrade.

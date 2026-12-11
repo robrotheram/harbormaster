@@ -1,4 +1,4 @@
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-source
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS go-source
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -17,13 +17,19 @@ ADD --checksum=sha256:2fd4b495e19d8a10dcfc0e0badea539fd745bd697473b59d18acc2ee8e
 
 # T3's standalone executable needs glibc, libatomic and its adjacent assets.
 # Trixie provides the Xwayland version required by xwayland-satellite.
-FROM node:26-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS workspace-tools
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS workspace-tools
 ARG TARGETARCH
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep libatomic1 && \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep libatomic1 libc-bin libc6 libzstd1 && \
     rm -rf /var/lib/apt/lists/*
 COPY workspace/package.json workspace/package-lock.json /opt/workspace-tools/
 COPY --from=mise-download --chmod=755 /opt/mise/${TARGETARCH}/mise /usr/local/bin/mise
-RUN --mount=type=cache,target=/root/.npm npm ci --prefix /opt/workspace-tools --omit=dev --no-audit --no-fund && \
+# Use the patched archive library for both skills and npm's bundled tar reader.
+RUN --mount=type=bind,source=workspace/npm-tar8.patch,target=/tmp/npm-tar8.patch \
+    --mount=type=cache,target=/root/.npm npm ci --prefix /opt/workspace-tools --omit=dev --no-audit --no-fund && \
+    npm_tar="$(npm root --global)/npm/node_modules/tar" && \
+    test -f "$npm_tar/package.json" && rm -r "$npm_tar" && \
+    cp -a /opt/workspace-tools/node_modules/tar "$npm_tar" && \
+    git -C "$(npm root --global)/npm" apply /tmp/npm-tar8.patch && \
     for cli in codex claude skills; do ln -s "/opt/workspace-tools/node_modules/.bin/$cli" "/usr/local/bin/$cli"; done && \
     T3_VERSION=$(node -p 'require("/opt/workspace-tools/node_modules/t3/package.json").version') && \
     T3CODE_HOME=/tmp/t3 /opt/workspace-tools/node_modules/.bin/t3 --version && \
@@ -42,7 +48,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --prefix /opt/workspace-tools --
     codex --version && codex-native --version && claude --version && t3 --version && mise --version && skills --version && \
     useradd -m -u 10001 workbench && mkdir -p /data/files /project && chown -R 10001:10001 /data /project
 
-FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS xwayland-satellite-build
+FROM rust:1.100-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS xwayland-satellite-build
 RUN apt-get update && apt-get install -y --no-install-recommends clang libxcb1-dev libxcb-cursor-dev && rm -rf /var/lib/apt/lists/*
 ADD --checksum=sha256:8b32873d7d740143ce9efa3cfb43c17d0176b89d2e8ffaa497db709f154fc478 https://codeload.github.com/Supreeeme/xwayland-satellite/tar.gz/refs/tags/v0.8.3 /tmp/xwayland-satellite.tgz
 WORKDIR /src
@@ -71,7 +77,7 @@ EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/service"]
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s CMD ["/usr/local/bin/healthcheck"]
 
-FROM python:3.15-slim-bookworm@sha256:96599df822d0e1c6bb700014a05c7f3c8cabc6e0f7ff3c4f9f69cee033b4b5d9 AS hermes-build
+FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS hermes-build
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential libolm-dev git && rm -rf /var/lib/apt/lists/*
 ARG HERMES_COMMIT
 ARG HERMES_SOURCE_SHA256
@@ -79,14 +85,26 @@ ADD --checksum=sha256:${HERMES_SOURCE_SHA256} https://codeload.github.com/NousRe
 WORKDIR /opt/hermes
 # Keep uv-managed interpreters with the virtualenv copied into the runtime image.
 ENV UV_PYTHON_INSTALL_DIR=/opt/hermes/.python
-RUN tar -xzf /tmp/hermes.tgz --strip-components=1 && rm /tmp/hermes.tgz && \
-    python -m pip install --no-cache-dir uv==0.13.7 && uv sync --frozen --no-dev --extra matrix --extra mcp
+COPY workspace/hermes-runtime.json /tmp/hermes-runtime.json
+# The upstream source archive declares 0.0.0. Package the verified release
+# version in both the installed distribution and its matching local lock entry.
+RUN tar -xzf /tmp/hermes.tgz --strip-components=1 && rm /tmp/hermes.tgz
+COPY workspace/set-hermes-version.py /tmp/set-hermes-version.py
+RUN python /tmp/set-hermes-version.py
+RUN python -m pip install --no-cache-dir uv==0.13.7 && uv sync --locked --no-dev --extra matrix --extra mcp
 COPY workspace/hermes /tmp/workbench-hermes
 RUN uv pip install --python /opt/hermes/.venv/bin/python --no-deps /tmp/workbench-hermes
 
+# uv owns this private interpreter. Omit its separate pip installation and
+# bundled bootstrap wheel when shipping the locked runtime.
+RUN hermes_python=$(/opt/hermes/.venv/bin/python -c 'import sys; print(sys._base_executable)') && \
+    uv pip uninstall --break-system-packages --python "$hermes_python" pip && \
+    "$hermes_python" -c 'import ensurepip, pathlib, shutil; shutil.rmtree(pathlib.Path(ensurepip.__file__).parent / "_bundled")'
+
 FROM workspace-base AS workspace-hermes-base
 RUN apt-get update && apt-get install -y --no-install-recommends libolm3 && rm -rf /var/lib/apt/lists/*
-COPY --from=hermes-build /usr/local/ /usr/local/
+COPY --from=hermes-build /usr/local/bin/uv /usr/local/bin/uv
+COPY --from=hermes-build /usr/local/bin/uvx /usr/local/bin/uvx
 COPY --from=hermes-build /opt/hermes /opt/hermes
 RUN ln -s workbench-tools /usr/local/bin/hermes-runner && \
     ln -s workbench-tools /usr/local/bin/hermes-matrix && \

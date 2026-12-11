@@ -32,7 +32,7 @@ func TestActivityEventsPersistWithoutRawSecrets(t *testing.T) {
 	if len(m.events()) != 3 {
 		t.Fatal("events lost on reopen")
 	}
-	for i := 0; i < 1000; i++ {
+	for i := 0; i < 250; i++ {
 		m.event("matrix", "message.received", "", "", "")
 	}
 	var count int

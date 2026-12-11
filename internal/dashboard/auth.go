@@ -12,9 +12,9 @@ import (
 	"errors"
 	"hash/maphash"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -32,12 +32,22 @@ import (
 type AuthConfig struct {
 	ClientID, APIKey, RedirectURI string
 	AllowedEmails                 []string
+	TrustedProxy                  netip.Prefix
 }
 
 func AuthConfigFromEnv() (AuthConfig, error) {
+	var proxy netip.Prefix
+	if cidr := os.Getenv("DASHBOARD_TRUSTED_PROXY_CIDR"); cidr != "" {
+		var err error
+		proxy, err = netip.ParsePrefix(cidr)
+		if err != nil {
+			return AuthConfig{}, errors.New("invalid DASHBOARD_TRUSTED_PROXY_CIDR")
+		}
+	}
 	key, err := shared.Secret("WORKOS_API_KEY")
 	return AuthConfig{
-		ClientID: strings.TrimSpace(os.Getenv("WORKOS_CLIENT_ID")), APIKey: key,
+		TrustedProxy: proxy,
+		ClientID:     strings.TrimSpace(os.Getenv("WORKOS_CLIENT_ID")), APIKey: key,
 		RedirectURI:   strings.TrimSpace(os.Getenv("WORKOS_REDIRECT_URI")),
 		AllowedEmails: strings.FieldsFunc(os.Getenv("WORKOS_ALLOWED_EMAILS"), func(r rune) bool { return r == ',' || r == '\n' }),
 	}, err
@@ -130,7 +140,13 @@ func (a *authHandler) cookie(w http.ResponseWriter, name, value string, age int)
 	}
 	http.SetCookie(w, c)
 }
+
+const strictTransportSecurity = "max-age=31536000"
+
 func (a *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if a.secure {
+		w.Header().Set("Strict-Transport-Security", strictTransportSecurity)
+	}
 	if a.secure && servePublicWorker(a.next, w, r, a.host) {
 		return
 	}
@@ -244,12 +260,25 @@ func (a *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 var loginBucketSeed = maphash.MakeSeed()
 
-func (a *authHandler) login(w http.ResponseWriter, r *http.Request) {
-	// Use the transport peer, never a caller-controlled forwarded address.
-	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+func loginClientAddress(r *http.Request, trustedProxy netip.Prefix) string {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
-		peer = r.RemoteAddr
+		return r.RemoteAddr
 	}
+	address := peer.Addr().Unmap()
+	if trustedProxy.Contains(address) {
+		values := r.Header.Values("X-Real-IP")
+		if len(values) == 1 {
+			if client, err := netip.ParseAddr(values[0]); err == nil && client.Zone() == "" {
+				return client.Unmap().String()
+			}
+		}
+	}
+	return address.String()
+}
+
+func (a *authHandler) login(w http.ResponseWriter, r *http.Request) {
+	peer := loginClientAddress(r, a.cfg.TrustedProxy)
 	if !a.loginLimits[maphash.String(loginBucketSeed, peer)%uint64(len(a.loginLimits))].Allow() {
 		writeError(w, 429, "RATE_LIMITED")
 		return

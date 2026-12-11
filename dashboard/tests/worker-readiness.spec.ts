@@ -155,7 +155,7 @@ test("a failed stop appears below the worker and support details stay on the lis
   const height = (await row.boundingBox())!.height;
   await button.click();
   const alert = page.getByRole("alert");
-  await expect(alert).toContainText(`Couldn’t stop ${worker.name}`);
+  await expect(alert).toContainText(`Could not stop ${worker.name}`);
   expect(
     Math.abs((await row.boundingBox())!.height - height),
   ).toBeLessThanOrEqual(1);
@@ -213,7 +213,6 @@ test("worker startup is read-only until checks pass and the user starts it", asy
     dialog.getByRole("button", { name: "Start worker", exact: true }),
   ).toBeDisabled();
   expect(state.starts).toHaveLength(0);
-  await page.screenshot({ path: "artifacts/worker-start-blocked.png" });
   state.canStart = true;
   await dialog
     .getByRole("button", { name: "Check again", exact: true })
@@ -310,7 +309,7 @@ test("a submitted start survives navigation and both lists expose the correct ac
   release();
   await expect.poll(() => state.starts.length).toBe(1);
   await page
-    .getByRole("navigation", { name: "Factory navigation" })
+    .getByRole("navigation", { name: "Harbormaster navigation" })
     .getByRole("link", { name: "Platform", exact: true })
     .click();
   await page
@@ -380,7 +379,6 @@ test("startup review fits mobile and cancellation never starts a worker", async 
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );
-  await page.screenshot({ path: "artifacts/worker-start-mobile.png" });
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(state.starts).toHaveLength(0);

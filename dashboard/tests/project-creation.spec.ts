@@ -119,7 +119,6 @@ test("large project portfolios remain searchable and keyboard reachable", async 
   await page
     .getByRole("button", { name: "Next page", exact: true })
     .scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "artifacts/project-pagination-phone.png" });
   await page.setViewportSize({ width: 1440, height: 900 });
   const search = page.getByRole("textbox", {
     name: "Search projects",
@@ -161,7 +160,7 @@ test("phone navigation and project dialogs keep keyboard focus contained and res
   await open.focus();
   await page.keyboard.press("Enter");
   const navigation = page.getByRole("dialog", {
-    name: "Factory navigation",
+    name: "Harbormaster navigation",
     exact: true,
   });
   await expect(navigation).toBeVisible();

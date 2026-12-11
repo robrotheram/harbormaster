@@ -72,7 +72,7 @@ func (m *Manager) tool(ctx context.Context, name string, raw json.RawMessage) st
 		if e != nil {
 			return `{"error":"PROVIDER_UNAVAILABLE"}`
 		}
-		req.Header.Set("Authorization", "Bearer "+m.cfg.Token)
+		req.Header.Set("Authorization", "Bearer "+m.cfg.Grants.Broker)
 		req.Header.Set("Content-Type", "application/json")
 		resp, e := m.cfg.HTTP.Do(req)
 		if e != nil {

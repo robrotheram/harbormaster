@@ -19,10 +19,7 @@ func TestDesktopUsesClientAuthorityAndRejectsForeignOrigin(t *testing.T) {
 		io.WriteString(w, `{"authenticated":true}`)
 	}))
 	defer upstream.Close()
-	h, err := NewInteractiveHandler(upstream.URL, upstream.URL, "control")
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := interactiveFixture(t, upstream.URL, "control")
 	for _, origin := range []string{"t3code://app", "https://evil.example"} {
 		r := httptest.NewRequest("GET", "/api/auth/session", nil)
 		r.Host = "desktop-ws-0123456789abcdef0123456789abcdef.localhost:8080"

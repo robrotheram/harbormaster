@@ -23,11 +23,7 @@ type terminalReply struct {
 
 func TestTerminalInteractiveLifecycle(t *testing.T) {
 	t.Setenv("PRIVATE_MANAGEMENT_SECRET", "must-not-inherit")
-	m, err := New(Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	h := m.Handler()
 	if r := invoke(t, h, "POST", "/v1/terminals", `{"id":"terminal_test","cols":80,"rows":24}`); r.Code != 201 {
 		t.Fatal(r.Code, r.Body.String())
@@ -74,8 +70,7 @@ func TestTerminalInteractiveLifecycle(t *testing.T) {
 	if !strings.Contains(output, m.cfg.DataDir+"/files") || !strings.Contains(output, "30 100") || strings.Contains(output, "must-not-inherit") {
 		t.Fatal(output)
 	}
-	exchange("sleep 30\r")
-	time.Sleep(100 * time.Millisecond)
+	collect("sh -c 'printf \"sleep-%s\\n\" ready; exec sleep 30'\r", "sleep-ready")
 	exchange("\x03")
 	collect("printf 'after-%s\\n' interrupt\r", "after-interrupt")
 	reply := exchange("exit\r")
@@ -95,7 +90,8 @@ func TestTerminalInteractiveLifecycle(t *testing.T) {
 }
 
 func TestTerminalBoundsExpiryAndAuthentication(t *testing.T) {
-	m, err := New(Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
+	t.Parallel()
+	m, err := New(Config{terminalSweepInterval: 10 * time.Millisecond, ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,11 +131,7 @@ func TestTerminalBoundsExpiryAndAuthentication(t *testing.T) {
 }
 
 func TestTerminalCloseKillsJobsAndBoundsOutput(t *testing.T) {
-	m, err := New(Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_terminal", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	h := m.Handler()
 	if r := invoke(t, h, "POST", "/v1/terminals", `{"id":"terminal_test","cols":80,"rows":24}`); r.Code != 201 {
 		t.Fatal(r.Body.String())

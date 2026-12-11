@@ -12,7 +12,7 @@ test("local profile remains accessible in expanded, collapsed, and mobile naviga
   await expect(profile).toBeVisible();
   await expect(
     page
-      .getByRole("navigation", { name: "Factory navigation" })
+      .getByRole("navigation", { name: "Harbormaster navigation" })
       .getByRole("link", { name: "Connections", exact: true }),
   ).toBeVisible();
   await profile.focus();

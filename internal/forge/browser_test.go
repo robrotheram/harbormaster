@@ -18,7 +18,7 @@ func TestBrowseGitProviders(t *testing.T) {
 	const blob = "cccccccccccccccccccccccccccccccccccccccc"
 	for _, provider := range []string{"github", "gitlab"} {
 		t.Run(provider, func(t *testing.T) {
-			content := strings.Repeat("abcd", 1<<20)
+			const content = "file contents"
 			var size atomic.Int64
 			size.Store(int64(len(content)))
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +45,7 @@ func TestBrowseGitProviders(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			c := Client{Host: Host{Provider: provider, APIURL: server.URL, Token: "secret"}}
+			c := Client{HTTP: server.Client(), Host: Host{Provider: provider, APIURL: server.URL, Token: "secret"}}
 			dir, err := c.Browse(t.Context(), "team/repo", "feature/name", "", "", 1)
 			if err != nil || dir.Commit != commit || len(dir.Items) != 2 || dir.Items[1].Kind != "symlink" {
 				t.Fatalf("directory: %+v %v", dir, err)
@@ -54,16 +54,21 @@ func TestBrowseGitProviders(t *testing.T) {
 			if err != nil || string(data) != content {
 				t.Fatalf("file: %d bytes, %v", len(data), err)
 			}
-			if _, err = c.BrowseFile(t.Context(), "team/repo", "feature/name", "", commit, "link", 1); err == nil || err.Error() != "GIT_PATH_NOT_FOUND" {
+			if _, err = c.BrowseFile(t.Context(), "team/repo", "feature/name", "", commit, "link", 1); !hasCode(err, "GIT_PATH_NOT_FOUND") {
 				t.Fatalf("symlink was served: %v", err)
 			}
-			if _, err = c.BrowseFile(t.Context(), "team/repo", "feature/name", "", blob, "README.md", 1); err == nil || err.Error() != "GIT_BRANCH_CHANGED" {
+			if _, err = c.BrowseFile(t.Context(), "team/repo", "feature/name", "", blob, "README.md", 1); !hasCode(err, "GIT_BRANCH_CHANGED") {
 				t.Fatalf("different commit was served: %v", err)
 			}
 			size.Store(shared.FileReviewLimit + 1)
-			if _, err := c.BrowseFile(t.Context(), "team/repo", "feature/name", "", commit, "README.md", 1); err == nil || err.Error() != "GIT_FILE_TOO_LARGE" {
+			if _, err := c.BrowseFile(t.Context(), "team/repo", "feature/name", "", commit, "README.md", 1); !hasCode(err, "GIT_FILE_TOO_LARGE") {
 				t.Fatalf("oversized blob: %v", err)
 			}
 		})
 	}
+}
+
+func hasCode(err error, want string) bool {
+	detail, ok := shared.ErrorDetails(err)
+	return ok && detail.Code == want
 }

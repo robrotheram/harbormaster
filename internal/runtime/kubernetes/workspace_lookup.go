@@ -126,13 +126,13 @@ func (k *Kubernetes) findInNamespace(ctx context.Context, id, namespace string) 
 	}
 	return item, nil
 }
-func (k *Kubernetes) findGrantWorkspace(ctx context.Context, token string) (kubeResource, error) {
+func (k *Kubernetes) findGrantWorkspace(ctx context.Context, token, audience string) (kubeResource, error) {
 	key := workspaceRouteKey{grant: sha256.Sum256([]byte(token))}
 	matches := func(item kubeResource) bool {
 		id := item.Metadata.Labels["workbench.workspace"]
 		generation := grantGeneration(item)
 		return generation != "" && k.owned(item, id) && sandboxReady(item) &&
-			subtle.ConstantTimeCompare([]byte(token), []byte(k.token(id, generation))) == 1
+			subtle.ConstantTimeCompare([]byte(token), []byte(protocol.Grant(k.cfg.GrantSecret, id, generation, audience))) == 1
 	}
 	// A cached grant identifies a namespace. The current generation, readiness,
 	// ownership and policy are verified again before returning any identity.

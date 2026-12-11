@@ -255,7 +255,7 @@ export function BulkWorkerAction({
     >
       <p className="form-note">
         {action === "delete"
-          ? "Remove these workers from Workbench. Compute must stop successfully first. Private disks and saved evidence remain on the host."
+          ? "Remove these workers from Harbormaster. Compute must stop successfully first. Private disks and saved evidence remain on the host."
           : action === "stop"
             ? "Stop compute for these workers while keeping files and history. Workers with active work may refuse to stop."
             : "Start these workers using their current settings and the available runtime capacity."}

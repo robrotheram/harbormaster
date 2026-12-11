@@ -49,6 +49,9 @@ func TestOAuthProxyValidatesSessionRatherThanForwardedIdentity(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer do-not-forward")
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
+			if w.Header().Get("Strict-Transport-Security") != "max-age=31536000" {
+				t.Fatal("missing HTTPS transport policy")
+			}
 			want := 503
 			if status == 200 || status == 202 {
 				want = 204
@@ -88,14 +91,8 @@ func TestOAuthProxySessionOriginAndLogout(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := func(method, path, origin string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "https://reference.example"+path, nil)
-		if origin != "" {
-			r.Header.Set("Origin", origin)
-		}
-		r.Header.Set("X-Workbench-Request", "1")
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w
+		r := browserRequest(method, "https://reference.example"+path, origin, "", nil)
+		return serveRequest(h, r)
 	}
 	w := request("GET", "/auth/session", "")
 	var data struct {

@@ -60,14 +60,7 @@ func (s *Server) validSubscription(ctx context.Context, owner, id, provider stri
 		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
 		next, refreshErr := s.refreshCodex(refreshCtx, c, now)
 		if refreshErr != nil {
-			next = c
-			next.RefreshLeaseUntil = 0
-			if errors.Is(refreshErr, subscriptions.ErrInvalid) {
-				next.RefreshToken = ""
-				next.ExpiresAt = 0
-			} else {
-				next.RetryAfter = now.Add(30 * time.Second).Unix()
-			}
+			next = failedRefresh(c, refreshErr, now)
 		}
 		sealed, err := s.sealSubscription(owner, id, next)
 		var swapped bool
@@ -89,4 +82,16 @@ func (s *Server) validSubscription(ctx context.Context, owner, id, provider stri
 		}
 		return next, nil
 	}
+}
+
+func failedRefresh(c subscriptions.Credential, refreshErr error, now time.Time) subscriptions.Credential {
+	next := c
+	next.RefreshLeaseUntil = 0
+	if errors.Is(refreshErr, subscriptions.ErrInvalid) {
+		next.RefreshToken = ""
+		next.ExpiresAt = 0
+	} else {
+		next.RetryAfter = now.Add(30 * time.Second).Unix()
+	}
+	return next
 }

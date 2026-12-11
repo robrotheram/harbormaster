@@ -2,10 +2,13 @@
   "name": "harbormaster-workspace-tools",
   "private": true,
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.238",
+    "@anthropic-ai/claude-code": "2.1.341",
     "@openai/codex": "0.171.0",
     "skills": "1.9.0",
     "t3": "0.1.11",
     "wland": "0.1.0-261124-3c987e5"
+  },
+  "overrides": {
+    "tar": "8.1.7"
   }
 }

@@ -216,7 +216,7 @@ func (f *Firecracker) checkArtifacts() error {
 	return nil
 }
 func (f *Firecracker) grant(v *fcVM) string {
-	return protocol.Grant(f.secret, v.ID, v.Generation)
+	return protocol.Grant(f.secret, v.ID, v.Generation, "workspace")
 }
 func fcCommand(ctx context.Context, name string, args ...string) error {
 	c := exec.CommandContext(ctx, name, args...)
@@ -369,7 +369,7 @@ func (f *Firecracker) launch(ctx context.Context, id string, spec protocol.Works
 		return nil, err
 	}
 	defer os.RemoveAll(configDir)
-	env := map[string]string{"WORKSPACE_ID": id, "PROJECT_ID": spec.ProjectID, "AGENT_HOME_ID": spec.HomeID, "AGENT_KIND": spec.AgentKind, "WORKSPACE_NAME": spec.Name, "WORKSPACE_BRANCH": spec.Branch, "WORKSPACE_TOKEN": f.grant(v), "WORKSPACE_CONNECTION_MODE": "blocked", "DATA_DIR": "/data", "INFERENCE_URL": "http://127.0.0.1:18081", "BROKER_URL": "http://127.0.0.1:18082", "EGRESS_URL": "http://127.0.0.1:18083", "WORKSPACE_AGENT": "codex", "CODEX_MODEL": "gpt-6.1-sol", "INFERENCE_MODEL": "fixture", "MONITOR_PROCESSES": "true", "WORKSPACE_T3": strconv.FormatBool(spec.AgentKind == "t3" || spec.ConsoleEnabled)}
+	env := map[string]string{"WORKSPACE_ID": id, "PROJECT_ID": spec.ProjectID, "AGENT_HOME_ID": spec.HomeID, "AGENT_KIND": spec.AgentKind, "WORKSPACE_NAME": spec.Name, "WORKSPACE_BRANCH": spec.Branch, "WORKSPACE_TOKEN": protocol.WorkerCredentials(f.secret, v.ID, v.Generation), "WORKSPACE_CONNECTION_MODE": "blocked", "DATA_DIR": "/data", "INFERENCE_URL": "http://127.0.0.1:18081", "BROKER_URL": "http://127.0.0.1:18082", "EGRESS_URL": "http://127.0.0.1:18083", "WORKSPACE_AGENT": "codex", "CODEX_MODEL": "gpt-6.1-sol", "INFERENCE_MODEL": "fixture", "MONITOR_PROCESSES": "true", "WORKSPACE_T3": strconv.FormatBool(spec.AgentKind == "t3" || spec.ConsoleEnabled)}
 	if isHermes {
 		env["WORKSPACE_AGENT"] = "hermes"
 		env["HERMES_MODEL"] = spec.HermesModel
@@ -834,7 +834,7 @@ func (f *Firecracker) verify(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	var found *fcVM
 	for _, v := range f.vms {
-		if v.running && !v.stopping && subtle.ConstantTimeCompare([]byte(f.grant(v)), []byte(q.Token)) == 1 {
+		if v.running && !v.stopping && subtle.ConstantTimeCompare([]byte(protocol.Grant(f.secret, v.ID, v.Generation, q.Audience)), []byte(q.Token)) == 1 {
 			found = v
 			break
 		}

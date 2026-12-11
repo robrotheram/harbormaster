@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"agent-workbench/internal/testutil"
 	"archive/tar"
 	"bytes"
 	"context"
@@ -75,7 +76,7 @@ func TestProjectSeedScopeAndUnpauseOnFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c.agentHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			c.agentHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				body := `{"status":"ok"}`
 				if r.URL.Path == "/v1/activity" {
 					var data bytes.Buffer

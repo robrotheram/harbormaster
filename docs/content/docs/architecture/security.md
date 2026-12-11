@@ -3,7 +3,7 @@ title = "Security boundaries and verification"
 aliases = ["/docs/security/"]
 +++
 
-The default Docker Compose deployment is for local development and synthetic data. Review the [backend support table](_index.md#backend-support) before choosing a runtime.
+The default Docker Compose deployment is for local development and synthetic data. Review the [support status](../operations/_index.md#support-status) before choosing a runtime.
 
 The optional [Firecracker backend](../firecracker.md) replaces workspace containers
 with jailed microVMs that have no network interface. Install it on a dedicated KVM host and run the host acceptance checks before use.
@@ -26,7 +26,7 @@ The controller is trusted to manage host compute. Workers can run agent-supplied
 - Each workspace receives its own container, internal network and persistent volume; it runs as a non-root user with a read-only root filesystem, dropped capabilities, no new privileges and CPU/memory/PID bounds.
 - Workspace grants are derived from a controller-held secret and a container generation. Gateways validate them against currently running, deployment-owned containers. The controller rejects new requests using a stopped container's grant.
 - Separate processes handle inference and certificate-backed operations. Provider credentials and certificate keys stay in trusted services. Gateways accept named destinations and operations.
-- The inference gateway resolves Codex and Claude subscriptions through a saved worker binding. It enforces provider, model, and destination allowlists. Workers receive generation grants. Active inference streams recheck authorization and stop after revocation. See [subscription credentials](../subscription-agents.md).
+- The inference gateway resolves Codex and Claude subscriptions through a saved worker binding. It enforces provider, model, and destination allowlists. Workers receive a separate generation grant for each audience. A grant accepted by the inference gateway cannot authorize broker, egress, Matrix, Hermes MCP, or workspace API requests. Active inference streams recheck authorization and stop after revocation. See [subscription credentials](../subscription-agents.md).
 - The dashboard read credential grants access to the allowlisted operational snapshot. Hosted project routes use separate signed human claims. The [history cache](../workspace-history.md) contains private recorded content and requires project authorization.
 - MCP and the management API require provisioned credentials. Local mode uses one operator identity. Hosted project operations also check project membership.
 - The local launcher uses workspace-specific browser origins and scoped, one-use connection tickets. It forwards native T3 HTTP/WebSocket traffic to that workspace, with native credentials held by the workspace supervisor. The local dashboard requires Basic authentication and carries local operator authority.
@@ -62,6 +62,14 @@ The Docker socket grants root-equivalent host authority to the runtime controlle
 
 No test involving mocks or ordinary containers establishes these gates. Review [Docker daemon security](https://docs.docker.com/engine/security/) and the [Kata threat model](https://github.com/kata-containers/kata-containers/blob/main/docs/threat-model/threat-model.md) before changing this boundary.
 
+## Upgrade worker credentials
+
+Drain running workers before upgrading the controller and worker images together.
+Recreate Docker worker containers with the new worker image while retaining their
+owned volumes. For Kubernetes, suspend each sandbox and update to the new worker
+image before resuming it. Rebuild and restage the Firecracker guest image before
+starting new VMs. The controller rejects grants issued by the previous version.
+
 ## Workspace connection profiles
 
 Workspace Settings select Blocked, GitHub only, Custom allowlist or Fully open.
@@ -71,6 +79,12 @@ fallback. HTTP and HTTPS use the trusted egress proxy, which resolves destinatio
 rejects private/loopback/link-local addresses and verifies a generation-bound grant.
 HTTP redirects are returned to clients; each subsequent request is checked again.
 CONNECT checks the destination. Encrypted paths, methods, and payloads are opaque to the proxy. Private/LAN targets are excluded from custom allowlists.
+
+Only platform administrators can select a profile with Fully open policy. On a
+dedicated Linux Docker host using iptables, run
+`sudo ./deploy/docker/block-instance-metadata` after Docker starts and after
+each firewall reset. This drops traffic to the instance metadata address from
+Docker's user-defined bridges (`br-*`), including new workspace internet bridges.
 
 Fully open is an explicit per-workspace opt-out from destination restrictions. It
 adds a separate owned non-internal Docker bridge and normal external DNS; native
@@ -90,3 +104,18 @@ Fully open is never enabled by default or silently selected.
 Workspace supervisors run alongside agent code. Treat their activity, results,
 and artifact metadata as untrusted. The control plane checks work-item download
 bytes against the SHA-256 digest recorded for the artifact before serving them.
+
+
+## Hosted worker and preview domains
+
+The hosted console and previews currently share a registrable domain with the dashboard.
+A worker page can set parent-domain cookies that browsers then send to the dashboard.
+The console proxy strips browser cookies after checking the console session.
+
+For a deployment that hosts untrusted worker content, allocate a separate registrable domain
+for worker and preview hosts. Moving the wildcard DNS record alone is insufficient.
+The hosted ingress, generated connection URLs, dashboard frame policy, preview ticket host
+checks, and browser URL validation must all use the worker domain. Route that domain to the
+worker ingress with its own TLS certificate. Keep the identity provider callback on the
+dashboard domain. Verify embedded previews with browsers that block third-party cookies
+before enabling the deployment.

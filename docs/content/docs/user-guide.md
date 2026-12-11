@@ -32,7 +32,15 @@ Everything you do with an agent belongs to a project. The project name in the si
 
 The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
 
-A **thread** keeps the messages and revisions for a piece of work. An **agent** executes your instructions. A **worker** is the environment where the agent runs and where its files live. The APIs also call this environment a workspace.
+## Dashboard terms
+
+| Term | Meaning |
+| --- | --- |
+| Worker | The environment where the agent runs and stores its files. The API calls it a workspace. |
+| Workspace | The project page where you open a thread and review the agent’s work. |
+| Thread | A conversation that keeps your instructions, the agent’s replies, and revisions together. |
+| Task | A unit of work you can plan, assign, and review on the project board. |
+| Project assistant | The project page where you configure Hermes and start a conversation with it. |
 
 ## Project documentation
 

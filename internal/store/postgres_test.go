@@ -1,3 +1,5 @@
+//go:build integration
+
 package store
 
 import (
@@ -19,7 +21,7 @@ import (
 func TestPostgresMetadataContract(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("set TEST_DATABASE_URL to exercise PostgreSQL persistence")
+		t.Fatal("set TEST_DATABASE_URL to exercise PostgreSQL persistence")
 	}
 	u, err := url.Parse(dsn)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
@@ -46,6 +48,7 @@ func TestPostgresMetadataContract(t *testing.T) {
 	q := u.Query()
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
+	t.Setenv("POSTGRES_MAX_OPEN_CONNS", "3")
 	s, err := Open(ctx, u.String())
 	if err != nil {
 		t.Fatal("migrate PostgreSQL metadata:", err)
@@ -55,12 +58,22 @@ func TestPostgresMetadataContract(t *testing.T) {
 			s.DB.Close()
 		}
 	}()
+	if got := s.DB.Stats().MaxOpenConnections; got != 3 {
+		t.Fatalf("open connection limit = %d, want 3", got)
+	}
+	// Reserve one connection while the contract exercises the rest of the pool.
+	held, err := s.DB.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
 	var count, version int
-	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != 21 || version != 21 {
-		t.Fatal("expected PostgreSQL schema version 21", count, version, err)
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != len(s.migrationSteps()) || version != count {
+		t.Fatal("PostgreSQL migration count and version", count, version, err)
 	}
 	t.Run("design thread forks", func(t *testing.T) { testDesignThreads(t, s) })
 	t.Run("task observations", func(t *testing.T) { testObservedTasks(t, s) })
+	t.Run("metadata limits", func(t *testing.T) { testWorkerMetadataAdmission(t, s) })
 
 	now := time.Now().UTC()
 	project := shared.Project{ID: "project_test", Name: "Test project", CreatedAt: now}

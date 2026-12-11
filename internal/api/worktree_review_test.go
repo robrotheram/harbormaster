@@ -11,13 +11,12 @@ import (
 )
 
 func TestWorktreeReviewWriteAuthorization(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "worktree-review")
 	path := "/v1/projects/" + project.ID
 	const member = "reader@example.com"
-	if got := request(t, s, "POST", path+"/members", `{"email":"reader@example.com","role":"member","revision":0,"action":"invite"}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", path+"/members", `{"email":"reader@example.com","role":"member","revision":0,"action":"invite"}`), 200)
 	if got := humanRequest(t, s, member, "POST", path+"/accept-invitation", `{"revision":1}`); got.Code != 200 {
 		t.Fatal(got.Code, got.Body)
 	}
@@ -35,9 +34,7 @@ func TestWorktreeReviewWriteAuthorization(t *testing.T) {
 		if got := humanRequest(t, s, "outside@example.com", "POST", endpoint, body); got.Code != 404 {
 			t.Fatal(got.Code, got.Body)
 		}
-		if got := request(t, s, "POST", path+"/checkouts/main/repository", body); got.Code != 400 {
-			t.Fatal(got.Code, got.Body)
-		}
+		checkStatus(t, request(t, s, "POST", path+"/checkouts/main/repository", body), 400)
 	}
 	item.State = "running"
 	b, _ := json.Marshal(item)
@@ -84,6 +81,7 @@ func (rt *finishReviewRuntime) BrowseProject(_ context.Context, _ string, in sha
 }
 
 func TestFinishTaskAfterRepositoryAction(t *testing.T) {
+	t.Parallel()
 	for action, state := range map[string]string{"discard": "closed", "merge-complete": "completed", "approve": "completed"} {
 		t.Run(action, func(t *testing.T) {
 			s, rt := setup(t)

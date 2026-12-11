@@ -14,22 +14,18 @@ type policyRuntime struct {
 	applications int
 }
 
-type firecrackerSettingsRuntime struct{ *embeddedRuntime }
-
-func (r *firecrackerSettingsRuntime) Inspect(ctx context.Context, id string) (shared.Observation, error) {
-	o, err := r.embeddedRuntime.Inspect(ctx, id)
-	o.RuntimeType = "firecracker"
-	return o, err
-}
 func TestFirecrackerRefusesOpenSettingsBeforePersistingAndCanRecoverLegacyPolicy(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
-	s.Runtime = &firecrackerSettingsRuntime{rt}
+	rt.onInspect = func(ctx context.Context, id string) (shared.Observation, error) {
+		o, err := rt.inspectWorkspace(ctx, id)
+		o.RuntimeType = "firecracker"
+		return o, err
+	}
 	ws := create(t, s, "sandbox-network-settings")
 	path := "/v1/workspaces/" + ws.ID
 	w := request(t, s, "POST", path+"/settings", `{"idle_timeout_minutes":60,"connections":{"mode":"open","destinations":[]}}`)
-	if w.Code != 409 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, w, 409)
 	stored, _ := s.Store.Workspace(context.Background(), ws.ID)
 	if stored.Connections != nil {
 		t.Fatal("forbidden policy persisted")
@@ -45,9 +41,7 @@ func TestFirecrackerRefusesOpenSettingsBeforePersistingAndCanRecoverLegacyPolicy
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = request(t, s, "POST", path+"/settings", `{"idle_timeout_minutes":60,"connections":{"mode":"blocked","destinations":[]}}`)
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, w, 200)
 	w = request(t, s, "POST", path+"/start", `{"idempotency_key":"recovered-blocked-policy"}`)
 	if w.Code != 200 || rt.starts != 1 {
 		t.Fatal(w.Code, w.Body.String())
@@ -60,6 +54,7 @@ func (r *policyRuntime) ConfigureConnections(_ context.Context, _ string, policy
 	return nil
 }
 func TestSettingsAndReopenControlIdleShutdown(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	policy := &policyRuntime{embeddedRuntime: rt}
 	s.Runtime = policy
@@ -75,9 +70,7 @@ func TestSettingsAndReopenControlIdleShutdown(t *testing.T) {
 		payload, _ := json.Marshal(map[string]any{"idle_timeout_minutes": minutes, "connections": policy})
 		body := string(payload)
 		w := request(t, s, "POST", path+"/settings", body)
-		if w.Code != 200 {
-			t.Fatal(w.Code, w.Body)
-		}
+		checkStatus(t, w, 200)
 	}
 	save(30, shared.ConnectionPolicy{Mode: "allowlist", Destinations: []string{"registry.npmjs.org:443"}})
 	if policy.applications != 0 || rt.starts != 0 {
@@ -97,7 +90,7 @@ func TestSettingsAndReopenControlIdleShutdown(t *testing.T) {
 		t.Fatal("reopening recreated workspace")
 	}
 	var current shared.Workspace
-	json.Unmarshal(w.Body.Bytes(), &current)
+	decodeResponse(t, w, &current)
 	if current.IdleStopAt == nil || !current.IdleStopAt.Equal(now.Add(30*time.Minute)) {
 		t.Fatal("open did not reset deadline")
 	}
@@ -123,44 +116,36 @@ func TestSettingsAndReopenControlIdleShutdown(t *testing.T) {
 	}
 }
 func TestInvalidSettingsDoNotMutateWorkspace(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ws := create(t, s, "invalid-settings")
 	for _, body := range []string{`{}`, `{"idle_timeout_minutes":-1,"connections":{"mode":"blocked","destinations":[]}}`, `{"idle_timeout_minutes":1,"connections":{"mode":"blocked","destinations":[]}}`, `{"idle_timeout_minutes":1441,"connections":{"mode":"blocked","destinations":[]}}`, `{"idle_timeout_minutes":60,"connections":{"mode":"blocked","destinations":[]},"domains":["evil.test"]}`} {
 		w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/settings", body)
-		if w.Code != 400 {
-			t.Fatalf("accepted invalid settings: %d", w.Code)
-		}
+		checkStatus(t, w, 400)
 	}
 }
 
 func TestOpenProfileRequiresStoppedWorkspaceAndPersistsAcrossRestart(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "open-policy")
 	path := "/v1/workspaces/" + ws.ID
 	r := request(t, s, "POST", path+"/start", `{"idempotency_key":"start"}`)
-	if r.Code != 200 {
-		t.Fatal(r.Body)
-	}
+	checkStatus(t, r, 200)
 	r = request(t, s, "POST", path+"/settings", `{"idle_timeout_minutes":60,"connections":{"mode":"open","destinations":[]}}`)
-	if r.Code != 409 {
-		t.Fatal("open policy changed running networking", r.Code)
-	}
+	checkStatus(t, r, 409)
 	w, _ := s.Store.Workspace(context.Background(), ws.ID)
 	if w.Connections != nil {
 		t.Fatal("rejected change persisted")
 	}
 	r = request(t, s, "POST", path+"/stop", `{"idempotency_key":"stop"}`)
-	if r.Code != 200 {
-		t.Fatal(r.Body)
-	}
+	checkStatus(t, r, 200)
 	r = request(t, s, "POST", path+"/settings", `{"idle_timeout_minutes":60,"connections":{"mode":"open","destinations":[]}}`)
-	if r.Code != 200 {
-		t.Fatal(r.Code, r.Body)
-	}
+	checkStatus(t, r, 200)
 	restarted := New(s.Store, rt, Config{Token: "control-token"})
 	r = request(t, restarted, "GET", path, "")
 	var saved shared.Workspace
-	json.Unmarshal(r.Body.Bytes(), &saved)
+	decodeResponse(t, r, &saved)
 	if saved.Connections == nil || saved.Connections.Mode != "open" {
 		t.Fatal("profile lost after control-plane restart")
 	}

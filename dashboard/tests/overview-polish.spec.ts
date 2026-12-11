@@ -180,11 +180,6 @@ test("Overview edits, assigns, links dependencies and launches the same task", a
   await expect(
     rows.first().getByRole("button", { name: "Start work", exact: true }),
   ).toBeEnabled();
-  await page.screenshot({
-    path: "artifacts/overview-polished.png",
-    fullPage: true,
-    animations: "disabled",
-  });
   await page
     .getByRole("button", { name: "Add task search and filters", exact: true })
     .click();
@@ -207,11 +202,6 @@ test("Overview edits, assigns, links dependencies and launches the same task", a
     );
   });
   expect(inline).toBe(true);
-  await page.screenshot({
-    path: "artifacts/task-pane-polished.png",
-    fullPage: true,
-    animations: "disabled",
-  });
   await dialog
     .getByRole("button", { name: "Assign to me", exact: true })
     .click();
@@ -322,11 +312,6 @@ test("Import explains access without forbidden requests, and the task pane reflo
     .getByRole("button", { name: "Build a welcome page", exact: true })
     .click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({
-    path: "artifacts/overview-mobile.png",
-    fullPage: true,
-    animations: "disabled",
-  });
   const dialog = page.getByRole("dialog");
   await expect(
     dialog.getByRole("button", { name: "Start work", exact: true }),
@@ -347,11 +332,6 @@ test("Import explains access without forbidden requests, and the task pane reflo
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.screenshot({
-    path: "artifacts/task-pane-mobile.png",
-    fullPage: true,
-    animations: "disabled",
-  });
 });
 
 test("Overview and task details remain readable in light mode", async ({
@@ -374,11 +354,6 @@ test("Overview and task details remain readable in light mode", async ({
     .include('[role="dialog"]')
     .analyze();
   expect(paneAudit.violations).toEqual([]);
-  await page.screenshot({
-    path: "artifacts/task-pane-light.png",
-    fullPage: true,
-    animations: "disabled",
-  });
 });
 
 test("all open tasks stay discoverable and actions fit at desktop and phone sizes", async ({

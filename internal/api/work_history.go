@@ -1,8 +1,8 @@
 package api
 
 import (
+	"agent-workbench/internal/store"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +28,7 @@ func (s *Server) workHistory(repo orchestration.Repository, live bool) http.Hand
 		ctx := r.Context()
 		attempt, err := repo.Attempt(ctx, project, r.PathValue("id"), r.PathValue("attempt"))
 		if err != nil {
-			workError(w, err)
+			workFailure.write(w, err)
 			return
 		}
 		if !shared.ValidID(attempt.TaskID) || !shared.ValidID(attempt.WorkspaceID) {
@@ -36,7 +36,7 @@ func (s *Server) workHistory(repo orchestration.Repository, live bool) http.Hand
 			return
 		}
 		ws, err := s.Store.Workspace(ctx, attempt.WorkspaceID)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrNotFound) {
 			// Attempt provenance survives workspace deletion.
 			ws = shared.Workspace{ID: attempt.WorkspaceID, State: "DELETED"}
 		} else if err != nil || !s.workspaceInProject(ws, project) {
@@ -59,7 +59,7 @@ func (s *Server) streamWorkHistory(w http.ResponseWriter, r *http.Request, repo 
 	query := r.URL.Query()
 	for key, values := range query {
 		if (key != "after" && key != "project_id") || len(values) != 1 {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 	}
@@ -70,7 +70,7 @@ func (s *Server) streamWorkHistory(w http.ResponseWriter, r *http.Request, repo 
 		filter.After = max(filter.After, after)
 	}
 	if !valid {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 
@@ -90,6 +90,22 @@ func (s *Server) streamWorkHistory(w http.ResponseWriter, r *http.Request, repo 
 	if !flush("retry: 1000\n\n") {
 		return
 	}
+	s.sendWorkHistoryEvents(filter, ctx, repo, project, attempt, flush)
+}
+
+func validWorkHistoryPage(page shared.HistoryPage, episode string, after int64) bool {
+	last := after
+	for _, record := range page.Records {
+		if record.EpisodeID != episode || record.Seq <= last || record.Seq > page.HighWatermark ||
+			record.SchemaVersion != 1 || !shared.ValidID(record.ID) || len(record.Content) > 32<<10 {
+			return false
+		}
+		last = record.Seq
+	}
+	return page.NextAfter == 0 || (last > after && page.NextAfter == last)
+}
+
+func (s *Server) sendWorkHistoryEvents(filter store.HistoryFilter, ctx context.Context, repo orchestration.Repository, project string, attempt shared.WorkAttempt, flush func(frame string) bool) {
 	cursor := filter.After
 	p, _ := ctx.Value(principalKey{}).(principal)
 	for ctx.Err() == nil {
@@ -141,16 +157,4 @@ func (s *Server) streamWorkHistory(w http.ResponseWriter, r *http.Request, repo 
 			}
 		}
 	}
-}
-
-func validWorkHistoryPage(page shared.HistoryPage, episode string, after int64) bool {
-	last := after
-	for _, record := range page.Records {
-		if record.EpisodeID != episode || record.Seq <= last || record.Seq > page.HighWatermark ||
-			record.SchemaVersion != 1 || !shared.ValidID(record.ID) || len(record.Content) > 32<<10 {
-			return false
-		}
-		last = record.Seq
-	}
-	return page.NextAfter == 0 || (last > after && page.NextAfter == last)
 }

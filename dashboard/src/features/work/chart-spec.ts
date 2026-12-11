@@ -110,7 +110,7 @@ export function parseChartSpec(
     )
   )
     throw new Error(
-      "Unsupported chart setting. Use the Workbench chart format.",
+      "Unsupported chart setting. Use the Harbormaster chart format.",
     );
   if (spec.version !== 1 || !chartTypes.includes(spec.type as ChartType))
     throw new Error("Use chart version 1 and a supported chart type.");

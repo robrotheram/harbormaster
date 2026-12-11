@@ -9,84 +9,12 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerWorkFiles(mux *http.ServeMux, repo orchestration.Repository) {
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		mux.HandleFunc(method+" /v1/work-items/{id}/files", func(w http.ResponseWriter, r *http.Request) {
-			project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
-			if !ok {
-				return
-			}
-			if project == "" {
-				shared.Error(w, 400, "PROJECT_REQUIRED")
-				return
-			}
-			if s.cfg.SharedWorkspaceID != "" && !s.admin(w, r) {
-				return
-			}
-			ctx := r.Context()
-			item, err := repo.Work(ctx, project, r.PathValue("id"))
-			if err != nil {
-				workError(w, err)
-				return
-			}
-			ws, err := s.Store.Workspace(ctx, item.WorkspaceID)
-			if err != nil || !s.workspaceInProject(ws, project) {
-				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-				return
-			}
-			if ws.ProjectWorktrees && item.FileSpace == "" && !s.sharedWorkspace(ws) {
-				// A new work item has no files until dispatch creates its worktree.
-				// Historical attempts without a placement still use the private root.
-				pending := item.LatestAttemptID == ""
-				if !pending {
-					a, err := repo.Attempt(ctx, project, item.ID, item.LatestAttemptID)
-					if err != nil {
-						workError(w, err)
-						return
-					}
-					pending = a.FileSpace == "auto"
-				}
-				if pending {
-					if method == http.MethodGet {
-						shared.JSON(w, 200, shared.WorkspaceFiles{Paths: []string{}})
-					} else {
-						shared.Error(w, 404, "FILE_UNAVAILABLE")
-					}
-					return
-				}
-			}
-			s.browseCheckout(w, r, ws, item.CheckoutEndpoint("/v1/files"))
-		})
-		mux.HandleFunc(method+" /v1/projects/{id}/checkouts/{checkout}/files", func(w http.ResponseWriter, r *http.Request) {
-			in := shared.ProjectBrowseRequest{Action: "list"}
-			if method == http.MethodPost {
-				var file struct {
-					Path string `json:"path"`
-				}
-				if !decodeRouteBody(w, r, &file) {
-					return
-				}
-				in.Action = "inspect"
-				in.Path = file.Path
-			}
-			s.projectCheckout(w, r, repo, in)
-		})
+func (s *Server) registerWorkFiles(mux *shared.ManagementMux) {
+	for _, routes := range []struct{ work, project shared.ManagementRoute }{{shared.GetWorkItemFiles, shared.GetProjectCheckoutFiles}, {shared.PostWorkItemFiles, shared.PostProjectCheckoutFiles}} {
+		routes.work.Register(mux, handleRequest(s.browseWorkFiles))
+		routes.project.Register(mux, s.browseProjectWorkFiles)
 	}
-	mux.HandleFunc("POST /v1/projects/{id}/checkouts/{checkout}/repository", func(w http.ResponseWriter, r *http.Request) {
-		var query shared.RepositoryQuery
-		if !decodeRouteBody(w, r, &query) {
-			return
-		}
-		if !query.Valid() {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
-		}
-		if query.Remote != nil && !s.projectAdmin(w, r, r.PathValue("id")) {
-			return
-		}
-		s.projectCheckout(w, r, repo, shared.ProjectBrowseRequest{Action: "repository", Query: query})
-	})
-
+	shared.PostProjectCheckoutRepository.Register(mux, handleRequest(s.postProjectCheckoutRepository))
 }
 
 func (s *Server) browseCheckout(w http.ResponseWriter, r *http.Request, ws shared.Workspace, endpoint string) {
@@ -110,7 +38,7 @@ func (s *Server) browseCheckout(w http.ResponseWriter, r *http.Request, ws share
 
 	unlock := s.operations.Lock(ws.ID)
 	defer unlock()
-	if err := s.lifecycle().ObserveTask(ctx, &ws); err != nil {
+	if err := s.Service.ObserveTask(ctx, &ws); err != nil {
 		shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 		return
 	}
@@ -159,7 +87,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 			decision = "accepted"
 		}
 	}
-	actor, _ := r.Context().Value(principalKey{}).(principal)
+	actor := principalFrom(r)
 	if writeReview {
 		unlock := s.operations.Lock("work:" + id)
 		defer unlock()
@@ -167,7 +95,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 	if id != "main" {
 		item, err := repo.Work(r.Context(), project, id)
 		if err != nil {
-			workError(w, err)
+			workFailure.write(w, err)
 			return
 		}
 		if decision != "" {
@@ -198,128 +126,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 			return
 		}
 	}
-	meta, err := s.Store.Project(r.Context(), project)
-	if err != nil {
-		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-		return
-	}
-	if review != nil && review.Action == "merge-complete" && len(meta.Repositories) > 1 {
-		shared.Error(w, 400, "INVALID_REQUEST")
-		return
-	}
-	in.Checkout = id
-	in.Repositories = meta.Repositories
-	if !in.Valid() {
-		shared.Error(w, 400, "INVALID_REQUEST")
-		return
-	}
-	respond := func(data []byte) {
-		if decision != "" {
-			var result shared.RepositoryView
-			if json.Unmarshal(data, &result) != nil || result.Review == nil || result.Review.Version != review.Version {
-				shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
-				return
-			}
-			reviewer := actor.human.ID
-			if actor.admin {
-				reviewer = ""
-			}
-			if _, err := repo.ReviewRevisionBy(r.Context(), project, id, decision, review.Attempt, reviewer, "", s.now()); err != nil {
-				workError(w, err)
-				return
-			}
-		}
-		writeProjectCheckout(w, in, data)
-	}
-	items, err := s.Store.Workspaces(r.Context())
-	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-		return
-	}
-	var worker *shared.Workspace
-	for i := range items {
-		ws := &items[i]
-		if ws.ProjectID != project || ws.Shared || !ws.ProjectWorktrees {
-			continue
-		}
-		if worker == nil || ws.Ready {
-			worker = ws
-		}
-		if ws.Ready {
-			break
-		}
-	}
-	var status int
-	var data []byte
-	// Prefer the current project reader for graph metadata even when an older worker is running.
-	graph := in.Action == "repository" && r.URL.Query().Get("view") == "graph" && in.Query.Review == nil && in.Query.Remote == nil && in.Query.Commit == "" && !in.Query.Files
-	triedReader := worker == nil || !worker.Ready || graph
-	if triedReader && !in.Query.Compare && s.tryProjectReader(w, r, project, in, worker != nil, respond) {
-		return
-	}
-	if worker == nil && in.Query.Compare {
-		shared.Error(w, 409, "REMOTE_CHECK_REQUIRES_WORKER")
-		return
-	}
-	if worker == nil {
-		shared.Error(w, 503, "WORKTREE_UNAVAILABLE")
-		return
-	}
-	unlock := s.operations.Lock(worker.ID)
-	defer unlock()
-	if err := s.lifecycle().ObserveTask(r.Context(), worker); err != nil {
-		shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-		return
-	}
-	method := "POST"
-	path := "/v1/worktrees/" + id + "/"
-	var body []byte
-	switch in.Action {
-	case "repository":
-		path += "repository"
-		body, _ = json.Marshal(in.Query)
-	case "list":
-		method = "GET"
-		path += "files"
-	case "inspect":
-		path += "files/inspect"
-		body, _ = json.Marshal(map[string]string{"path": in.Path})
-	}
-	status, data, err = s.Runtime.Agent(r.Context(), worker.ID, method, path, body)
-	if err != nil || status != 200 {
-		// Workers from before Review reject the new query before running Git.
-		if err == nil && (status == 400 || status == 404) && in.Query.Review != nil && !triedReader && s.tryProjectReader(w, r, project, in, true, respond) {
-			return
-		}
-		switch status {
-		case 409:
-			if writeReviewError(w, in, data) {
-				return
-			}
-			var problem shared.APIError
-			if json.Unmarshal(data, &problem) == nil && (problem.Code == "REPOSITORY_CLONE_FAILED" || problem.Code == "REPOSITORY_CLONE_REQUIRES_WORKER") {
-				shared.Error(w, status, problem.Code)
-				return
-			}
-			if in.Query.Compare {
-				shared.Error(w, 409, "REMOTE_CHECK_FAILED")
-			} else {
-				shared.Error(w, 409, "REPOSITORY_VIEW_UNAVAILABLE")
-			}
-		case 413:
-			// A running worker may still use the old 1 MiB inspection limit.
-			if in.Action == "inspect" && !triedReader && s.tryProjectReader(w, r, project, in, true, respond) {
-				return
-			}
-			shared.Error(w, 413, "WORKSPACE_FILE_TOO_LARGE")
-		case 404:
-			shared.Error(w, 404, "FILE_UNAVAILABLE")
-		default:
-			shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
-		}
-		return
-	}
-	respond(data)
+	s.browseProjectCheckout(w, r, in, decision, repo)
 }
 
 func (s *Server) tryProjectReader(w http.ResponseWriter, r *http.Request, project string, in shared.ProjectBrowseRequest, hasWorker bool, respond func([]byte)) bool {
@@ -393,4 +200,216 @@ func writeReviewError(w http.ResponseWriter, in shared.ProjectBrowseRequest, dat
 		return true
 	}
 	return false
+}
+
+func (s *Server) browseWorkFiles(w http.ResponseWriter, r *http.Request) error {
+	repo := s.workRepository()
+
+	project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
+	if !ok {
+		return nil
+	}
+	if project == "" {
+		shared.Error(w, 400, "PROJECT_REQUIRED")
+		return nil
+	}
+	if s.cfg.SharedWorkspaceID != "" && !s.admin(w, r) {
+		return nil
+	}
+	ctx := r.Context()
+	item, err := repo.Work(ctx, project, r.PathValue("id"))
+	if err != nil {
+		return workFailure.wrap(err)
+	}
+	ws, err := s.Store.Workspace(ctx, item.WorkspaceID)
+	if err != nil || !s.workspaceInProject(ws, project) {
+		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		return nil
+	}
+	if ws.ProjectWorktrees && item.FileSpace == "" && !s.sharedWorkspace(ws) {
+		// A new work item has no files until dispatch creates its worktree.
+		// Historical attempts without a placement still use the private root.
+		pending := item.LatestAttemptID == ""
+		if !pending {
+			a, err := repo.Attempt(ctx, project, item.ID, item.LatestAttemptID)
+			if err != nil {
+				return workFailure.wrap(err)
+			}
+			pending = a.FileSpace == "auto"
+		}
+		if pending {
+			if r.Method == http.MethodGet {
+				shared.JSON(w, 200, shared.WorkspaceFiles{Paths: []string{}})
+			} else {
+				shared.Error(w, 404, "FILE_UNAVAILABLE")
+			}
+			return nil
+		}
+	}
+	s.browseCheckout(w, r, ws, item.CheckoutEndpoint("/v1/files"))
+	return nil
+}
+
+func (s *Server) browseProjectWorkFiles(w http.ResponseWriter, r *http.Request) {
+	repo := s.workRepository()
+
+	in := shared.ProjectBrowseRequest{Action: "list"}
+	if r.Method == http.MethodPost {
+		var file struct {
+			Path string `json:"path"`
+		}
+		if !decodeRouteBody(w, r, &file) {
+			return
+		}
+		in.Action = "inspect"
+		in.Path = file.Path
+	}
+	s.projectCheckout(w, r, repo, in)
+}
+
+func (s *Server) postProjectCheckoutRepository(w http.ResponseWriter, r *http.Request) error {
+	repo := s.workRepository()
+
+	var query shared.RepositoryQuery
+	if !decodeRouteBody(w, r, &query) {
+		return nil
+	}
+	if !query.Valid() {
+		return invalidRequest
+	}
+	if query.Remote != nil && !s.projectAdmin(w, r, r.PathValue("id")) {
+		return nil
+	}
+	s.projectCheckout(w, r, repo, shared.ProjectBrowseRequest{Action: "repository", Query: query})
+	return nil
+}
+
+func (s *Server) browseProjectCheckout(w http.ResponseWriter, r *http.Request, in shared.ProjectBrowseRequest, decision string, repo orchestration.Repository) {
+	project, id := r.PathValue("id"), r.PathValue("checkout")
+	review := in.Query.Review
+	meta, err := s.Store.Project(r.Context(), project)
+	if err != nil {
+		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		return
+	}
+	if review != nil && review.Action == "merge-complete" && len(meta.Repositories) > 1 {
+		requestFailure.write(w, invalidRequest)
+		return
+	}
+	in.Checkout = id
+	in.Repositories = meta.Repositories
+	if !in.Valid() {
+		requestFailure.write(w, invalidRequest)
+		return
+	}
+	respond := func(data []byte) {
+		if decision != "" {
+			var result shared.RepositoryView
+			if json.Unmarshal(data, &result) != nil || result.Review == nil || result.Review.Version != review.Version {
+				shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
+				return
+			}
+			actor := principalFrom(r)
+			reviewer := actor.human.ID
+			if actor.admin {
+				reviewer = ""
+			}
+			if _, err := repo.ReviewRevisionBy(r.Context(), project, id, decision, review.Attempt, reviewer, "", s.now()); err != nil {
+				workFailure.write(w, err)
+				return
+			}
+		}
+		writeProjectCheckout(w, in, data)
+	}
+	items, err := s.Store.Workspaces(r.Context())
+	if err != nil {
+		storageFailure.write(w, err)
+		return
+	}
+	var worker *shared.Workspace
+	for i := range items {
+		ws := &items[i]
+		if ws.ProjectID != project || ws.Shared || !ws.ProjectWorktrees {
+			continue
+		}
+		if worker == nil || ws.Ready {
+			worker = ws
+		}
+		if ws.Ready {
+			break
+		}
+	}
+	// Prefer the current project reader for graph metadata even when an older worker is running.
+	graph := in.Action == "repository" && r.URL.Query().Get("view") == "graph" && in.Query.Review == nil && in.Query.Remote == nil && in.Query.Commit == "" && !in.Query.Files
+	triedReader := worker == nil || !worker.Ready || graph
+	if triedReader && !in.Query.Compare && s.tryProjectReader(w, r, project, in, worker != nil, respond) {
+		return
+	}
+	if worker == nil && in.Query.Compare {
+		shared.Error(w, 409, "REMOTE_CHECK_REQUIRES_WORKER")
+		return
+	}
+	if worker == nil {
+		shared.Error(w, 503, "WORKTREE_UNAVAILABLE")
+		return
+	}
+	s.browseWorkerCheckout(w, r, worker, in, triedReader, project, respond)
+}
+
+func (s *Server) browseWorkerCheckout(w http.ResponseWriter, r *http.Request, worker *shared.Workspace, in shared.ProjectBrowseRequest, triedReader bool, project string, respond func([]byte)) {
+	unlock := s.operations.Lock(worker.ID)
+	defer unlock()
+	if err := s.Service.ObserveTask(r.Context(), worker); err != nil {
+		shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
+		return
+	}
+	method := "POST"
+	path := "/v1/worktrees/" + in.Checkout + "/"
+	var body []byte
+	switch in.Action {
+	case "repository":
+		path += "repository"
+		body, _ = json.Marshal(in.Query)
+	case "list":
+		method = "GET"
+		path += "files"
+	case "inspect":
+		path += "files/inspect"
+		body, _ = json.Marshal(map[string]string{"path": in.Path})
+	}
+	status, data, err := s.Runtime.Agent(r.Context(), worker.ID, method, path, body)
+	if err != nil || status != 200 {
+		// Workers from before Review reject the new query before running Git.
+		if err == nil && (status == 400 || status == 404) && in.Query.Review != nil && !triedReader && s.tryProjectReader(w, r, project, in, true, respond) {
+			return
+		}
+		switch status {
+		case 409:
+			if writeReviewError(w, in, data) {
+				return
+			}
+			var problem shared.APIError
+			if json.Unmarshal(data, &problem) == nil && (problem.Code == "REPOSITORY_CLONE_FAILED" || problem.Code == "REPOSITORY_CLONE_REQUIRES_WORKER") {
+				shared.Error(w, status, problem.Code)
+				return
+			}
+			if in.Query.Compare {
+				shared.Error(w, 409, "REMOTE_CHECK_FAILED")
+			} else {
+				shared.Error(w, 409, "REPOSITORY_VIEW_UNAVAILABLE")
+			}
+		case 413:
+			// A running worker may still use the old 1 MiB inspection limit.
+			if in.Action == "inspect" && !triedReader && s.tryProjectReader(w, r, project, in, true, respond) {
+				return
+			}
+			shared.Error(w, 413, "WORKSPACE_FILE_TOO_LARGE")
+		case 404:
+			shared.Error(w, 404, "FILE_UNAVAILABLE")
+		default:
+			shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
+		}
+		return
+	}
+	respond(data)
 }

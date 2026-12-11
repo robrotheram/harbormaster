@@ -41,7 +41,7 @@ func (m *Manager) startConsole() error {
 	if err := os.MkdirAll(codexHome, 0700); err != nil {
 		return err
 	}
-	config := "model = " + tomlString(m.cfg.CodexModel) + "\nmodel_provider = \"workbench\"\n[model_providers.workbench]\nname = \"Workbench subscription\"\nbase_url = " + tomlString(strings.TrimRight(m.cfg.InferenceURL, "/")+"/codex") + "\nwire_api = \"responses\"\nenv_key = \"WORKBENCH_INFERENCE_GRANT\"\nsupports_websockets = false\n"
+	config := "model = " + tomlString(m.cfg.CodexModel) + "\nmodel_provider = \"workbench\"\n[model_providers.workbench]\nname = \"Harbormaster subscription\"\nbase_url = " + tomlString(strings.TrimRight(m.cfg.InferenceURL, "/")+"/codex") + "\nwire_api = \"responses\"\nenv_key = \"WORKBENCH_INFERENCE_GRANT\"\nsupports_websockets = false\n"
 	config += toolconfig.CodexTOML()
 	configPath := filepath.Join(codexHome, "config.toml")
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
@@ -67,7 +67,7 @@ func (m *Manager) startConsole() error {
 	settingsPath := filepath.Join(base, "userdata/settings.json")
 	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
 		selection := map[string]any{"instanceId": "codex", "model": m.cfg.CodexModel, "options": []any{}}
-		settings := map[string]any{"enableProviderUpdateChecks": false, "enableAgentBrowserAccess": false, "defaultRuntimeMode": "full-access", "defaultModelSelection": selection, "textGenerationModelSelection": selection, "branchNamingMode": "static", "providerInstances": map[string]any{"codex": map[string]any{"driver": "codex", "enabled": true, "displayName": "Codex · Workbench subscription", "config": map[string]any{"binaryPath": "/usr/local/bin/codex-native", "homePath": codexHome, "setupMode": "existing"}}, "claudeAgent": map[string]any{"driver": "claudeAgent", "enabled": m.cfg.ClaudeModel != ""}, "opencode": map[string]any{"driver": "opencode", "enabled": false}}}
+		settings := map[string]any{"enableProviderUpdateChecks": false, "enableAgentBrowserAccess": false, "defaultRuntimeMode": "full-access", "defaultModelSelection": selection, "textGenerationModelSelection": selection, "branchNamingMode": "static", "providerInstances": map[string]any{"codex": map[string]any{"driver": "codex", "enabled": true, "displayName": "Codex · Harbormaster subscription", "config": map[string]any{"binaryPath": "/usr/local/bin/codex-native", "homePath": codexHome, "setupMode": "existing"}}, "claudeAgent": map[string]any{"driver": "claudeAgent", "enabled": m.cfg.ClaudeModel != ""}, "opencode": map[string]any{"driver": "opencode", "enabled": false}}}
 		b, _ := json.Marshal(settings)
 		if err = os.WriteFile(settingsPath, b, 0600); err != nil {
 			return err
@@ -77,9 +77,9 @@ func (m *Manager) startConsole() error {
 	if err := repairEmptyConsoleModel(configPath, settingsPath, m.cfg.CodexModel); err != nil {
 		return err
 	}
-	env := []string{"PATH=" + setup.Path(m.homePath()), "HOME=" + home, "LANG=C.UTF-8", "TMPDIR=/tmp", "T3CODE_HOME=" + base, "CODEX_HOME=" + codexHome, "OPENAI_API_KEY=" + m.cfg.Token, "WORKBENCH_INFERENCE_GRANT=" + m.cfg.Token, "WORKBENCH_WORKSPACE_GRANT=" + m.cfg.Token, "T3CODE_TELEMETRY_ENABLED=false", "T3CODE_OTEL_SDK_DISABLED=true", "DISABLE_AUTOUPDATER=1", "DISABLE_UPDATES=1", "DATA_DIR=" + m.cfg.DataDir}
+	env := []string{"PATH=" + setup.Path(m.homePath()), "HOME=" + home, "LANG=C.UTF-8", "TMPDIR=/tmp", "T3CODE_HOME=" + base, "CODEX_HOME=" + codexHome, "OPENAI_API_KEY=" + m.cfg.Grants.Inference, "WORKBENCH_INFERENCE_GRANT=" + m.cfg.Grants.Inference, "WORKBENCH_WORKSPACE_GRANT=" + m.cfg.Token, "T3CODE_TELEMETRY_ENABLED=false", "T3CODE_OTEL_SDK_DISABLED=true", "DISABLE_AUTOUPDATER=1", "DISABLE_UPDATES=1", "DATA_DIR=" + m.cfg.DataDir}
 	if m.cfg.ClaudeModel != "" {
-		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+m.cfg.Token, "ANTHROPIC_BASE_URL="+strings.TrimRight(m.cfg.InferenceURL, "/")+"/claude", "ANTHROPIC_MODEL="+m.cfg.ClaudeModel, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
+		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+m.cfg.Grants.Inference, "ANTHROPIC_BASE_URL="+strings.TrimRight(m.cfg.InferenceURL, "/")+"/claude", "ANTHROPIC_MODEL="+m.cfg.ClaudeModel, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	}
 	if m.cfg.EgressURL != "" && m.cfg.ConnectionMode != "open" {
 		env = egress.Environment(env, m.cfg.InferenceURL, m.cfg.BrokerURL)

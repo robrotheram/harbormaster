@@ -57,7 +57,7 @@ export function ReviewScreenshotEditor({
       }
       onSave({ ...next, note });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to save the markup.");
+      setError(e instanceof Error ? e.message : "Could not save the markup.");
     }
   }
 
@@ -89,7 +89,7 @@ export function ReviewScreenshotEditor({
                   height: event.currentTarget.naturalHeight,
                 })
               }
-              onError={() => setError("Unable to open this screenshot.")}
+              onError={() => setError("Could not open this screenshot.")}
             />
             {layer}
           </div>

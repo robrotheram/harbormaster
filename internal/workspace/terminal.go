@@ -177,7 +177,7 @@ func (m *Manager) runTerminal(id string, s *terminalSession) {
 	}()
 	exited := make(chan struct{})
 	go func() { _ = s.cmd.Wait(); close(exited) }()
-	ticker := time.NewTicker(5 * time.Second)
+	ticker := time.NewTicker(m.cfg.terminalSweepInterval)
 	defer ticker.Stop()
 	for {
 		select {

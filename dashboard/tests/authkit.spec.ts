@@ -137,7 +137,7 @@ for (const width of [375, 1280]) {
       route.fulfill({ json: { status: "anonymous" } }),
     );
     await page.goto("/app/");
-    await expect(page).toHaveTitle("Workbench · A home for your agent work");
+    await expect(page).toHaveTitle("Harbormaster · A home for your agent work");
     await expect(
       page.getByRole("heading", { name: "A home for your agent work." }),
     ).toBeVisible();
@@ -150,7 +150,7 @@ for (const width of [375, 1280]) {
     await expect(
       page.getByRole("button", { name: "Sign in with AuthKit" }),
     ).toBeVisible();
-    await expect(page).toHaveTitle("Sign in · Workbench");
+    await expect(page).toHaveTitle("Sign in · Harbormaster");
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

@@ -237,7 +237,7 @@ func (k *Kubernetes) name(id string) string {
 	return strings.ReplaceAll(k.cfg.Deployment+"-"+strings.ToLower(id), "_", "-")
 }
 func (k *Kubernetes) token(id, generation string) string {
-	return protocol.Grant(k.cfg.GrantSecret, id, generation)
+	return protocol.Grant(k.cfg.GrantSecret, id, generation, "workspace")
 }
 func (k *Kubernetes) namespaces() []string {
 	ns := []string{}
@@ -447,7 +447,7 @@ func (k *Kubernetes) StartConfigured(ctx context.Context, id string, spec protoc
 			if !errors.As(secretErr, &missing) || missing.Status != 404 {
 				return shared.Observation{}, secretErr
 			}
-			body := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": secretName, "namespace": namespace, "labels": labels}, "type": "Opaque", "data": map[string][]byte{"token": []byte(k.token(id, labels["workbench.generation"]))}}
+			body := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": secretName, "namespace": namespace, "labels": labels}, "type": "Opaque", "data": map[string][]byte{"token": []byte(protocol.WorkerCredentials(k.cfg.GrantSecret, id, labels["workbench.generation"]))}}
 			if err = k.call(ctx, "POST", "/api/v1/namespaces/"+namespace+"/secrets", body, nil); err != nil {
 				return shared.Observation{}, err
 			}

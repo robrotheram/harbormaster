@@ -317,7 +317,7 @@ function ProjectConversations({ project }: { project: Project }) {
         {titleState.failed > 0 && (
           <div className="conversation-muted px-2 py-2" role="status">
             <p>
-              Couldn’t load the first message for {titleState.failed}{" "}
+              Could not load the first message for {titleState.failed}{" "}
               {titleState.failed === 1 ? "thread" : "threads"} to show{" "}
               {titleState.failed === 1 ? "its title" : "their titles"}.{" "}
               {term

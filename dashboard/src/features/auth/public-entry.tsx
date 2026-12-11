@@ -16,11 +16,11 @@ import "./public-entry.css";
 
 function Brand() {
   return (
-    <a className="entry-brand" href="/app/" aria-label="Workbench home">
+    <a className="entry-brand" href="/app/" aria-label="Harbormaster home">
       <span className="entry-mark">
         <Factory aria-hidden="true" />
       </span>
-      Workbench
+      Harbormaster
     </a>
   );
 }
@@ -44,10 +44,10 @@ export function PublicEntry({
     !["/", "/app", "/app/"].includes(window.location.pathname);
   useEffect(() => {
     document.title = loading
-      ? "Connecting · Workbench"
+      ? "Connecting · Harbormaster"
       : login
-        ? "Sign in · Workbench"
-        : "Workbench · A home for your agent work";
+        ? "Sign in · Harbormaster"
+        : "Harbormaster · A home for your agent work";
   }, [loading, login]);
 
   async function beginSignIn() {
@@ -161,7 +161,8 @@ export function PublicEntry({
             <div className="entry-access">
               <h2>Need access?</h2>
               <p>
-                Ask your Workbench administrator to approve your email address.
+                Ask your Harbormaster administrator to approve your email
+                address.
               </p>
             </div>
           </section>
@@ -242,7 +243,7 @@ export function PublicEntry({
               </div>
             </div>
           </section>
-          <section className="entry-features" aria-label="Inside Workbench">
+          <section className="entry-features" aria-label="Inside Harbormaster">
             <article>
               <FolderGit2 aria-hidden="true" />
               <h2>Start with a project</h2>
@@ -267,7 +268,7 @@ export function PublicEntry({
         </main>
       )}
       <footer className="entry-footer">
-        <span>Workbench</span>
+        <span>Harbormaster</span>
         <span>Projects. Agents. Progress.</span>
       </footer>
     </div>

@@ -104,7 +104,7 @@ test("repository connections are platform-wide and imports choose a project", as
     page.locator(".project-section-nav").filter({ hasText: "Repositories" }),
   ).toHaveCount(0);
   const navigation = page.getByRole("navigation", {
-    name: "Factory navigation",
+    name: "Harbormaster navigation",
   });
   await expect(
     navigation.getByRole("link", { name: "Connections" }),

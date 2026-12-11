@@ -38,7 +38,7 @@ To remove a result, select **Delete visualization** and confirm. The dataset and
 
 ## Build and export a report
 
-Open **Report** in a data science task. When the agent updates the same report file, Workbench keeps one entry. Use the **Report version** menu to preview or export an earlier captured version.
+Open **Report** in a data science task. When the agent updates the same report file, Harbormaster keeps one entry. Use the **Report version** menu to preview or export an earlier captured version.
 
 1. Select **New report** or open an existing report and select **Edit**.
 2. Set the title and write your findings. Use the formatting toolbar for headings, lists, links, and other Markdown formatting.

@@ -278,10 +278,6 @@ test("all application pages preserve readable controls and fit narrow screens", 
           .boundingBox();
         expect(name!.x - table!.x).toBeGreaterThanOrEqual(20);
       }
-      await page.screenshot({
-        path: `artifacts/audit-${key}-${width}.png`,
-        fullPage: true,
-      });
     }
   }
   expect(errors).toEqual([]);
@@ -296,7 +292,7 @@ test("every main page identifies itself in the browser title", async ({
     await expect(
       page.getByRole("heading", { name: title, exact: true, level: 1 }),
     ).toBeVisible();
-    await expect(page).toHaveTitle(`${title} · Workbench`);
+    await expect(page).toHaveTitle(`${title} · Harbormaster`);
   }
 });
 
@@ -325,7 +321,7 @@ test("keyboard navigation moves to new content and skip links focus main", async
       await page.getByRole("button", { name: "Open navigation" }).focus();
       await page.keyboard.press("Enter");
       await expect(
-        page.getByRole("dialog", { name: "Factory navigation" }),
+        page.getByRole("dialog", { name: "Harbormaster navigation" }),
       ).toBeVisible();
     }
     await page
@@ -353,7 +349,7 @@ test("all pages reflow with increased text spacing", async ({ page }) => {
   const { pages } = await fixture(page);
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [key, path, title] of pages) {
+    for (const [, path, title] of pages) {
       await page.goto(path);
       await expect(
         page.getByRole("heading", { name: title, exact: true, level: 1 }),
@@ -373,10 +369,6 @@ test("all pages reflow with increased text spacing", async ({ page }) => {
       expect
         .soft(dimensions.document, `${title} text spacing at ${width}px`)
         .toBeLessThanOrEqual(dimensions.viewport);
-      await page.screenshot({
-        path: `artifacts/spacing-${key}-${width}.png`,
-        fullPage: true,
-      });
     }
   }
 });
@@ -421,10 +413,6 @@ test("all main pages reflow with a doubled base font size", async ({
           `${title} enlarged base text at ${width}px`,
         )
         .toBeLessThanOrEqual(width);
-      await page.screenshot({
-        path: `artifacts/enlarged-${key}-${width}.png`,
-        fullPage: true,
-      });
     }
   }
 });

@@ -8,15 +8,12 @@ import (
 )
 
 func TestConcurrentRevocationsCannotRemoveBothAdministrators(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "members.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.DB.Close()
+	s := openStore(t, filepath.Join(t.TempDir(), "members.db"))
 	members := []ProjectMember{{ProjectID: "default", Email: "alice@example.com", UserID: "user_alice", Role: "admin", Status: "active"}, {ProjectID: "default", Email: "bob@example.com", UserID: "user_bob", Role: "admin", Status: "active"}}
 	for _, m := range members {
-		if err = s.SaveMember(ctx, m, 0, "", true); err != nil {
+		if err := s.SaveMember(ctx, m, 0, "", true); err != nil {
 			t.Fatal(err)
 		}
 	}
