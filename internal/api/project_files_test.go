@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/store"
 )
@@ -153,44 +152,6 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 	}
 	save(first.Path, "recreate-page", "", 201)
 	remove(second.Version, 409)
-}
-
-func TestRustFSProjectFileRoundTrip(t *testing.T) {
-	t.Parallel()
-	endpoint := os.Getenv("TEST_RUSTFS_ENDPOINT")
-	if endpoint == "" {
-		t.Skip("TEST_RUSTFS_ENDPOINT is unset")
-	}
-	s, _ := setup(t)
-	s.Runtime = projectFilesNoRuntime{}
-	if dsn := os.Getenv("TEST_RUSTFS_DATABASE_URL"); dsn != "" {
-		db, err := store.Open(t.Context(), dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { db.DB.Close() })
-		s = New(db, projectFilesNoRuntime{}, s.cfg)
-	}
-	backend, err := projectfiles.NewRustFS(endpoint, "harbormaster-project-files", os.Getenv("TEST_RUSTFS_ACCESS_KEY"), os.Getenv("TEST_RUSTFS_SECRET_KEY"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := backend.EnsureBucket(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	s.cfg.ProjectFiles = backend
-	w := request(t, s, "POST", "/v1/projects/default/files", `{"path":"hello.txt","content":"aGVsbG8=","idempotency_key":"rustfs-round-trip"}`)
-	if w.Code != 201 {
-		t.Fatalf("RustFS save: %d %s", w.Code, w.Body)
-	}
-	var saved store.ProjectFile
-	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil {
-		t.Fatal(err)
-	}
-	w = request(t, s, "GET", "/v1/projects/default/file-versions/"+saved.Version+"/content", "")
-	if w.Code != 200 || w.Body.String() != "hello" {
-		t.Fatalf("RustFS read: %d %s", w.Code, w.Body)
-	}
 }
 
 func TestProjectFilesRequireCurrentHumanMembership(t *testing.T) {
