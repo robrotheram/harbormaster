@@ -320,8 +320,5 @@ func (s *Server) registerDomains(mux *http.ServeMux) {
 		}
 		shared.JSON(w, 200, project)
 	})
-	mux.HandleFunc("GET /v1/templates", func(w http.ResponseWriter, r *http.Request) {
-		items := []map[string]any{{"id": "development-v1", "name": "Development workspace", "description": "Pinned native T3 and Codex tools in private persistent workspace storage.", "agent_kinds": []string{"t3", "codex"}, "mcps": []string{"workspace-files", "project-git"}, "isolation_status": "unverified"}}
-		shared.JSON(w, 200, map[string]any{"items": items})
-	})
+
 }

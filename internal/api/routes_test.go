@@ -36,7 +36,7 @@ func TestSharedHumanRouteParity(t *testing.T) {
 		{"POST", "/v1/projects/project_one/hermes", false},
 		{"POST", "/v1/projects/project_one/agent-access", false},
 		{"POST", "/v1/project-invitations", true},
-		{"HEAD", "/v1/templates", true},
+		{"HEAD", "/v1/templates", false},
 		{"GET", "/v1/board", true},
 		{"HEAD", "/v1/board", false},
 		{"POST", "/v1/board/invalid.id/", true},

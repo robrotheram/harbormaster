@@ -41,7 +41,7 @@ func TestCodedErrorResponses(t *testing.T) {
 			code:   "RUNTIME_UNAVAILABLE", retryable: true,
 		},
 		{
-			name: "create body only", write: writeRequestErrorBody,
+			name: "create body only", write: func(w http.ResponseWriter, err error) { writeWorkCreateError(w, workWorkspaceCreateError{err}) },
 			err:    &shared.CodedError{Status: http.StatusConflict, Code: "WORKSPACE_BUSY"},
 			status: http.StatusConflict,
 			code:   "WORKSPACE_BUSY", retryable: false,
