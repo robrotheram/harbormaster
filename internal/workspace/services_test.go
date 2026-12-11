@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -58,34 +59,31 @@ func TestRetainedSnapshotSurvivesCodingAndRetainedRestart(t *testing.T) {
 }
 
 func TestRetainedPreviewBackgroundExpiryReleasesIdleReservation(t *testing.T) {
-	m, err := New(Config{ID: "ws_expiry", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
-	_, err = m.db.Exec(`INSERT INTO retained_services VALUES('service_expiring','active',?,'{}')`, time.Now().Unix()+3600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Activity().BackgroundJobs != 1 {
-		t.Fatal("service failed to reserve compute")
-	}
-	m.db.Exec(`UPDATE retained_services SET expires_at=?`, time.Now().Unix()-1)
-	deadline := time.Now().Add(3 * time.Second)
-	for {
+	synctest.Test(t, func(t *testing.T) {
+		m, err := New(Config{ID: "ws_expiry", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer m.Close()
+		_, err = m.db.Exec(`INSERT INTO retained_services VALUES('service_expiring','active',?,'{}')`, time.Now().Unix()+3600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Activity().BackgroundJobs != 1 {
+			t.Fatal("service failed to reserve compute")
+		}
+		m.db.Exec(`UPDATE retained_services SET expires_at=?`, time.Now().Unix()-1)
+		synctest.Wait()
+		time.Sleep(time.Second)
+		synctest.Wait()
 		var state string
-		m.db.QueryRow(`SELECT state FROM retained_services WHERE id='service_expiring'`).Scan(&state)
-		if state == "expired" {
-			break
+		if err := m.db.QueryRow("SELECT state FROM retained_services WHERE id='service_expiring'").Scan(&state); err != nil || state != "expired" {
+			t.Fatalf("background expiry: state %q, error %v", state, err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("automatic reconciliation did not expire service")
+		if m.Activity().BackgroundJobs != 0 {
+			t.Fatal("expired service retained idle reservation")
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if m.Activity().BackgroundJobs != 0 {
-		t.Fatal("expired service retained idle reservation")
-	}
+	})
 }
 
 func TestRetainedPreviewRejectsHostTargetsAndArchiveLinks(t *testing.T) {
