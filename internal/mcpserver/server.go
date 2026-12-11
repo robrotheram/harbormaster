@@ -73,6 +73,10 @@ func validToken(s string) bool {
 }
 
 func New(c Config) (http.Handler, error) {
+	return newServer(c, 100*time.Millisecond)
+}
+
+func newServer(c Config, retryDelay time.Duration) (http.Handler, error) {
 	u, err := url.Parse(c.ControlplaneURL)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return nil, errors.New("invalid control-plane URL")
@@ -90,7 +94,7 @@ func New(c Config) (http.Handler, error) {
 		}
 		c.AllowedHosts[i] = h
 	}
-	cp := &controlClient{base: strings.TrimRight(c.ControlplaneURL, "/"), token: c.ControlToken, client: &http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	cp := &controlClient{retryDelay: retryDelay, base: strings.TrimRight(c.ControlplaneURL, "/"), token: c.ControlToken, client: &http.Client{Timeout: 35 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	server := mcp.NewServer(&mcp.Implementation{Name: "agent-workbench", Version: "0.1.0"}, nil)
 	registerTools(server, cp)
 	projectServer := mcp.NewServer(&mcp.Implementation{Name: "workbench-project", Version: "1"}, nil)

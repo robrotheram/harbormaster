@@ -27,7 +27,7 @@ func setup(t *testing.T, up http.Handler) (*mcp.ClientSession, *httptest.Server)
 	t.Helper()
 	cp := httptest.NewServer(up)
 	t.Cleanup(cp.Close)
-	h, err := New(Config{ControlplaneURL: cp.URL, ControlToken: "control-test", MCPToken: "caller-test"})
+	h, err := newServer(Config{ControlplaneURL: cp.URL, ControlToken: "control-test", MCPToken: "caller-test"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

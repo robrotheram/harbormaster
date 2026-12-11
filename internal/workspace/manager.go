@@ -29,9 +29,10 @@ import (
 )
 
 type Config struct {
-	Repositories       []shared.ProjectRepository
-	ProjectDir         string
-	HermesMCPTransport nativeagent.MCPTransport
+	terminalSweepInterval time.Duration
+	Repositories          []shared.ProjectRepository
+	ProjectDir            string
+	HermesMCPTransport    nativeagent.MCPTransport
 
 	HermesMatrix                                       *shared.HermesMatrix
 	HermesModel                                        string
@@ -109,6 +110,9 @@ type ToolCall struct {
 }
 
 func New(cfg Config) (*Manager, error) {
+	if cfg.terminalSweepInterval == 0 {
+		cfg.terminalSweepInterval = 5 * time.Second
+	}
 	if cfg.ID == "" || cfg.Token == "" || cfg.DataDir == "" {
 		return nil, fmt.Errorf("workspace configuration missing")
 	}
