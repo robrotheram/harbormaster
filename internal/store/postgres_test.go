@@ -1,3 +1,5 @@
+//go:build integration
+
 package store
 
 import (
@@ -19,7 +21,7 @@ import (
 func TestPostgresMetadataContract(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("set TEST_DATABASE_URL to exercise PostgreSQL persistence")
+		t.Fatal("set TEST_DATABASE_URL to exercise PostgreSQL persistence")
 	}
 	u, err := url.Parse(dsn)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {

@@ -25,7 +25,7 @@ go-vuln-check:
 	go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 postgres-check:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'Set TEST_DATABASE_URL to a test PostgreSQL URL'; exit 1)
-	go test -race ./internal/store -run TestPostgresMetadataContract -count=1
+	go test -race -tags integration ./internal/store -run TestPostgresMetadataContract -count=1
 check: fmt-check build test frontend-check hermes-check kubernetes-check
 	go vet ./...
 docs-build:
