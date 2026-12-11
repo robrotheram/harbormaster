@@ -11,8 +11,15 @@ import (
 	"agent-workbench/internal/shared"
 )
 
+func previewFixture(t *testing.T, token string, upstream http.HandlerFunc) *previewIngress {
+	t.Helper()
+	server := httptest.NewServer(upstream)
+	t.Cleanup(server.Close)
+	return newPreviewIngress(server.Client(), server.URL, token)
+}
+
 func TestLivePreviewRecoveryPreservesApplicationResponses(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p := previewFixture(t, "operator", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/stopped") {
 			w.Header().Set(shared.ApplicationProxyFailureHeader, "1")
 			shared.Error(w, 503, "APPLICATION_NOT_READY")
@@ -21,9 +28,7 @@ func TestLivePreviewRecoveryPreservesApplicationResponses(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		w.WriteHeader(503)
 		w.Write([]byte("<h1>Application maintenance</h1>"))
-	}))
-	defer upstream.Close()
-	p := newPreviewIngress(upstream.Client(), upstream.URL, "operator")
+	})
 	host := "preview-one.localhost"
 	p.sessions["session"] = previewBinding{
 		Application: true, Workspace: "ws_one", Service: "service_one",
@@ -52,18 +57,14 @@ func TestLivePreviewRecoveryPreservesApplicationResponses(t *testing.T) {
 }
 
 func TestPreviewIngressBudgetsMethodsAndSessionExpiry(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(strings.Repeat("x", (3<<20)+1))) }))
-	defer upstream.Close()
-	p := newPreviewIngress(upstream.Client(), upstream.URL, "root-secret")
+	p := previewFixture(t, "root-secret", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(strings.Repeat("x", (3<<20)+1))) })
 	binding := previewBinding{Workspace: "ws_one", Service: "service_one", Host: "preview-one.localhost", Expiry: time.Now().Add(time.Hour)}
 	p.sessions["session"] = binding
 	invoke := func(method, path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, nil)
 		req.Host = binding.Host
 		req.AddCookie(&http.Cookie{Name: "awb_preview", Value: "session"})
-		out := httptest.NewRecorder()
-		p.serve(out, req)
-		return out
+		return serveRequest(http.HandlerFunc(p.serve), req)
 	}
 	if out := invoke("GET", "/"); out.Code != 503 {
 		t.Fatalf("response budget: %d", out.Code)
@@ -115,7 +116,7 @@ func TestPreviewConnectExpiredTicketsAndBodyBudget(t *testing.T) {
 }
 
 func TestApplicationPreviewForwardsHTTPWithoutManagementCredentials(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p := previewFixture(t, "operator-only", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/workspaces/ws_app/application-proxy/service_app/api" || r.Header.Get("Authorization") != "Bearer operator-only" {
 			t.Error("incorrect management authority")
 		}
@@ -130,9 +131,7 @@ func TestApplicationPreviewForwardsHTTPWithoutManagementCredentials(t *testing.T
 		w.Header().Set("Set-Cookie", "app_session=next; Path=/; Domain=localhost; HttpOnly")
 		w.WriteHeader(201)
 		w.Write([]byte("ok"))
-	}))
-	defer upstream.Close()
-	p := newPreviewIngress(upstream.Client(), upstream.URL, "operator-only")
+	})
 	p.sessions["session"] = previewBinding{Application: true, Workspace: "ws_app", Service: "service_app", Host: "preview-one.localhost", Expiry: time.Now().Add(time.Hour)}
 	for _, origin := range []string{"http://foreign.localhost", "http://preview-one.localhost"} {
 		req := httptest.NewRequest("POST", "http://preview-one.localhost/api?x=1", strings.NewReader("hello"))
@@ -159,13 +158,11 @@ func TestApplicationPreviewForwardsHTTPWithoutManagementCredentials(t *testing.T
 }
 
 func TestEmbeddedPreviewUsesPartitionedSessionAndBoundInspector(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p := previewFixture(t, "operator", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Write([]byte("<h1>Application</h1>"))
-	}))
-	defer upstream.Close()
-	p := newPreviewIngress(upstream.Client(), upstream.URL, "operator")
+	})
 	host := "preview-test.localhost:8080"
 	p.tickets["ticket"] = previewBinding{Embedded: true, Application: true, ParentOrigin: "http://127.0.0.1:8080", Workspace: "ws_one", Service: "service_one", Host: host, Expiry: time.Now().Add(time.Minute), ServiceExpiry: time.Now().Add(time.Hour)}
 	req := httptest.NewRequest("POST", "http://"+host+"/connect", strings.NewReader(`{"ticket":"ticket"}`))
@@ -194,7 +191,7 @@ func TestEmbeddedPreviewUsesPartitionedSessionAndBoundInspector(t *testing.T) {
 }
 
 func TestDesktopPreviewEnablesWebAssembly(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p := previewFixture(t, "operator", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/workspaces/ws_one":
 			shared.JSON(w, 200, map[string]string{"project_id": "project_one"})
@@ -206,9 +203,7 @@ func TestDesktopPreviewEnablesWebAssembly(t *testing.T) {
 		default:
 			w.WriteHeader(200)
 		}
-	}))
-	defer upstream.Close()
-	p := newPreviewIngress(upstream.Client(), upstream.URL, "operator")
+	})
 	out := httptest.NewRecorder()
 	p.issue(out, httptest.NewRequest("POST", "http://localhost:8080/connect", strings.NewReader(`{}`)), "ws_one", "service_one")
 	if out.Code != 200 || len(p.tickets) != 1 {

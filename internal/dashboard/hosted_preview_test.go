@@ -41,10 +41,7 @@ func TestHostedPreviewConnection(t *testing.T) {
 		}
 	}))
 	defer up.Close()
-	interactive, err := NewInteractiveHandler(up.URL, up.URL, "control")
-	if err != nil {
-		t.Fatal(err)
-	}
+	interactive := interactiveFixture(t, up.URL, "control")
 	authCalls := 0
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authCalls++
@@ -58,19 +55,11 @@ func TestHostedPreviewConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := func(method, address, origin, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, address, strings.NewReader(body))
+		r := browserRequest(method, address, origin, body, cookie)
 		// Simulate TLS termination: only authenticated ingress context is trusted.
 		r.TLS = nil
-		r.Header.Set("Origin", origin)
-		r.Header.Set("X-Workbench-Request", "1")
-		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-Forwarded-Host", "attacker.example")
-		if cookie != nil {
-			r.AddCookie(cookie)
-		}
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w
+		return serveRequest(h, r)
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<main>Workbench</main>"), 0600); err != nil {

@@ -30,13 +30,14 @@ func authRequest(h http.Handler, method, path string, cookie *http.Cookie) *http
 		r.Header.Set("Origin", "http://127.0.0.1:8080")
 		r.Header.Set("X-Workbench-Request", "1")
 	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	return w
+	return serveRequest(h, r)
 }
+
+var authSigningKey = sync.OnceValues(func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) })
+
 func authFixture(t *testing.T) (*authHandler, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := authSigningKey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,16 +287,8 @@ func TestAuthKitRefreshAndExpiry(t *testing.T) {
 		t.Fatal("expired local session")
 	}
 }
-func TestAuthKitHostBoundary(t *testing.T) {
+func TestAuthKitSecureCookie(t *testing.T) {
 	a, _, _ := authFixture(t)
-	for _, host := range []string{"localhost:8080", "evil.example", "evil.localhost:8080"} {
-		r := httptest.NewRequest("GET", "http://"+host+"/ui-api/projects", nil)
-		w := httptest.NewRecorder()
-		a.ServeHTTP(w, r)
-		if w.Code != 403 {
-			t.Fatal("host bypass", host, w.Code)
-		}
-	}
 	a.secure = true
 	w := authRequest(a, "GET", "/auth/login", nil)
 	if !w.Result().Cookies()[0].Secure {
@@ -318,6 +311,8 @@ func TestAuthKitLoopbackEntryRedirect(t *testing.T) {
 		{"GET", "localhost:8080", "/auth/session", 403},
 		{"GET", "localhost:8080", "/ui-api/projects", 403},
 		{"GET", "localhost:8081", "/", 403},
+		{"GET", "evil.example", "/ui-api/projects", 403},
+		{"GET", "evil.localhost:8080", "/ui-api/projects", 403},
 		{"GET", "evil.example:8080", "/", 403},
 		{"GET", "evil.localhost:8080", "/", 403},
 	} {

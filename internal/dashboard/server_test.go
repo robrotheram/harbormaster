@@ -11,6 +11,34 @@ import (
 	"testing"
 )
 
+func interactiveFixture(t *testing.T, upstream, token string) http.Handler {
+	t.Helper()
+	h, err := NewInteractiveHandler(upstream, upstream, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func browserRequest(method, address, origin, body string, cookie *http.Cookie) *http.Request {
+	r := httptest.NewRequest(method, address, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Workbench-Request", "1")
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	return r
+}
+
+func serveRequest(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
 func handler(t *testing.T, upstream string) http.Handler {
 	t.Helper()
 	h, err := NewHandler(upstream, "")
