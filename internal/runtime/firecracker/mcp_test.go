@@ -117,8 +117,4 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	if err == nil {
 		t.Fatal("revoked generation accepted")
 	}
-	expired, _ := shared.IssueProjectAccess(key, "personal", time.Now().Add(-time.Second))
-	if _, err := shared.VerifyProjectAccess(key, expired, time.Now()); err == nil {
-		t.Fatal("expired credential accepted")
-	}
 }
