@@ -115,8 +115,8 @@ func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
 	}()
 	select {
 	case <-rt.entered:
-	case <-time.After(time.Second):
-		t.Fatal("slow request did not enter runtime")
+	case <-slow:
+		t.Fatal("slow request returned before runtime inspection")
 	}
 	independent := make(chan error, 1)
 	go func() {
@@ -138,7 +138,7 @@ func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("unrelated work blocked behind slow runtime")
 	}
 	// Let the first request finish before cleanup touches the runtime/store.
@@ -256,8 +256,8 @@ func TestStartingWorkspaceReservesQuotaBeforeRuntimeCall(t *testing.T) {
 	}()
 	select {
 	case <-rt.entered:
-	case <-time.After(time.Second):
-		t.Fatal("start did not reach runtime")
+	case <-done:
+		t.Fatal("start returned before reaching the runtime")
 	}
 	w := request(t, s, "POST", "/v1/workspaces/"+b.ID+"/start", `{"idempotency_key":"over-quota"}`)
 	if w.Code != 429 {

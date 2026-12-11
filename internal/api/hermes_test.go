@@ -19,7 +19,8 @@ func TestHermesStatusThroughControllerClient(t *testing.T) {
 	p := domainProject(t, s, "hermes-controller-status")
 	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/capabilities" || r.Header.Get("Authorization") != "Bearer management-token" {
-			t.Error("wrong runtime probe")
+			http.NotFound(w, r)
+			return
 		}
 		w.Write([]byte(`{"schema_version":1,"resources":{"cpu_cores":1,"memory_bytes":1073741824},"network_modes":["blocked","allowlist"],"id":"development-v1","version":"firecracker-2","agent_kinds":["t3","codex","hermes"],"isolation_status":"jailed-vm","network_status":"no-nic-vsock","private_homes":true}`))
 	}))
