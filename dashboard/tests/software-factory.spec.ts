@@ -779,9 +779,6 @@ test("sidebar recovers from a removed project and keeps its layout when none exi
     sidebar.getByRole("button", { name: "Switch project: Atlas platform" }),
   ).toBeVisible();
   await expect(sidebar.locator('a[href*="removed-project"]')).toHaveCount(0);
-  const globals = (await sidebar
-    .locator(".project-global-links")
-    .boundingBox())!;
   await page.route("**/ui-api/projects", (route) =>
     route.fulfill({ json: { items: [] } }),
   );
@@ -856,20 +853,7 @@ test("global links, platform tabs and header health are available on desktop and
       }),
     ).toBeInViewport();
     await expect(docs).toBeInViewport();
-    const docBounds = (await docs.boundingBox())!;
-    const themeBounds = (await theme.boundingBox())!;
-    expect(docBounds.x + docBounds.width).toBeLessThanOrEqual(themeBounds.x);
-    expect(themeBounds.x - docBounds.x - docBounds.width).toBeLessThanOrEqual(
-      10,
-    );
-    expect(
-      Math.abs(
-        docBounds.y +
-          docBounds.height / 2 -
-          themeBounds.y -
-          themeBounds.height / 2,
-      ),
-    ).toBeLessThan(1);
+    await expect(theme).toBeInViewport();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

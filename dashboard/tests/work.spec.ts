@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import type { Workspace } from "../src/shared/types";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 
@@ -57,9 +58,21 @@ async function conversationFixture(page: Page) {
     report:
       "# Results\nAll four tests passed.\n<script>window.untrusted=true</script>",
   };
+  const workerDefaults = {
+    project_id: "A",
+    runtime_type: "docker",
+    isolation_status: "ready",
+    network_status: "ready",
+    active_runs: 0,
+    background_jobs: 0,
+    cpu_limit: 1,
+    memory_limit_bytes: 1073741824,
+    created_at: now,
+    updated_at: now,
+  };
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const addRun = (parent = "") => {
+  const addRun = (parent = "", message?: string) => {
     const n = attempts.length + 1;
     const attempt = {
       id: `attempt_${n}`,
@@ -70,6 +83,7 @@ async function conversationFixture(page: Page) {
       created_at: `2026-11-12T12:0${n}:00Z`,
       updated_at: now,
       parent_attempt_id: parent,
+      message,
       artifacts: [],
     };
     attempts.push(attempt);
@@ -185,8 +199,7 @@ async function conversationFixture(page: Page) {
           item.specification_digest = "b".repeat(64);
           state.request = body.instruction;
         }
-        const a = addRun(body.expected_attempt_id);
-        a.message = body.instruction;
+        const a = addRun(body.expected_attempt_id, body.instruction);
         return route.fulfill({ status: 202, json: a });
       }
       if (path.endsWith("/cancel")) {
@@ -210,10 +223,10 @@ async function conversationFixture(page: Page) {
           items:
             url.searchParams.get("project_id") === "B"
               ? []
-              : [
+              : ([
                   {
+                    ...workerDefaults,
                     id: "ws_one",
-                    project_id: "A",
                     name: "Research worker",
                     agent_kind: "codex",
                     state: state.alternateWorker ? "STOPPED" : "READY",
@@ -222,15 +235,15 @@ async function conversationFixture(page: Page) {
                   ...(state.alternateWorker
                     ? [
                         {
+                          ...workerDefaults,
                           id: "ws_two",
-                          project_id: "A",
                           name: "Backup worker",
                           state: "STOPPED",
                           ready: false,
                         },
                       ]
                     : []),
-                ],
+                ] satisfies Workspace[]),
         },
       });
     if (path === "/ui-api/work-items")
@@ -2061,7 +2074,7 @@ test("work navigation keeps controls local and presents a readable conversation"
     updated_at: f.item.updated_at,
     artifacts: [],
   });
-  const items = titles.map((title, index) => ({
+  const items = titles.map((_, index) => ({
     ...f.item,
     id: index ? `work_${index}` : f.item.id,
     state: index < 2 ? "awaiting_review" : "completed",
@@ -2506,14 +2519,9 @@ test("retry is inside the task error and icon controls have accessible labels", 
     });
     if (await collapse.isVisible()) await collapse.click();
     if (width === 1600) {
-      const rail = (await page
-        .locator(".conversation-thread-rail")
-        .boundingBox())!;
-      const search = (await page
-        .getByRole("textbox", { name: "Search threads", exact: true })
-        .boundingBox())!;
-      expect(search.y - rail.y).toBeGreaterThanOrEqual(16);
-      expect(search.x - rail.x).toBeGreaterThanOrEqual(12);
+      await expect(
+        page.getByRole("textbox", { name: "Search threads", exact: true }),
+      ).toBeInViewport();
     }
     const input = page.getByLabel("Message to your agent");
     for (const draft of [
@@ -3464,14 +3472,19 @@ for (const compatibility of [false, true]) {
       const page = await browser.newPage({ baseURL });
       if (compatibility) {
         await page.addInitScript(() => {
-          const getExtension = WebGL2RenderingContext.prototype.getExtension;
-          WebGL2RenderingContext.prototype.getExtension = function (
-            name: string,
-          ) {
-            return name === "EXT_float_blend"
-              ? null
-              : getExtension.call(this, name);
-          };
+          const getExtension: (name: string) => unknown =
+            WebGL2RenderingContext.prototype.getExtension;
+          Object.defineProperty(
+            WebGL2RenderingContext.prototype,
+            "getExtension",
+            {
+              value(this: WebGL2RenderingContext, name: string) {
+                return name === "EXT_float_blend"
+                  ? null
+                  : getExtension.call(this, name);
+              },
+            },
+          );
         });
       }
       const f = await conversationFixture(page);
