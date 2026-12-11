@@ -15,9 +15,15 @@ make browser-check
 npm --prefix dashboard run test:connections
 ```
 
-If Linux needs browser system packages, run `npx playwright install --with-deps chromium firefox` from `dashboard/`. To run one spec, use `npx playwright test tests/work.spec.ts` from that directory.
+If Linux needs browser system packages, run `npx playwright install --with-deps chromium firefox` from `dashboard/`.
 
-The main suite builds the current frontend. The drawing board tests cover rendering Mermaid in Firefox and concurrent source edits in Chromium. It uses a synthetic ingress on loopback ports 4173 and 4174 and serves the bundle with the dashboard's production content security policy. The connection-page suite needs the Go toolchain. The connection spec loads Go HTTP handler responses into Chromium and checks recovery, keyboard focus, layout, and accessibility. Go tests exercise ticket exchange and replay through the dashboard handler. Both suites use synthetic data and write test output under `dashboard/artifacts/`.
+Local runs build the current frontend and use two Playwright workers. To run one spec with a single worker, use `npx playwright test tests/work.spec.ts --workers=1` from `dashboard/`.
+
+Pull requests that affect the dashboard run Chromium tests across four runners. Each runner uses one worker and the same frontend build. To reproduce the first group, run `npx playwright test --project=chromium --shard=1/4 --workers=1` from `dashboard/`. CI records a trace on the first retry and uploads it with the failing group’s test results.
+
+Pushes to `main`, release tags and manual builds skip Playwright. Run `make browser-check` locally for the full suite, including the Firefox tests in `*-firefox.spec.ts`.
+
+The drawing board tests cover rendering Mermaid in Firefox and concurrent source edits in Chromium. The main suite uses a synthetic ingress on loopback ports 4173 and 4174 and serves the bundle with the dashboard's production content security policy. The connection-page suite needs the Go toolchain. The connection spec loads Go HTTP handler responses into Chromium and checks recovery, keyboard focus, layout, and accessibility. Go tests exercise ticket exchange and replay through the dashboard handler. Both suites use synthetic data and write test output under `dashboard/artifacts/`.
 
 | Workflow | Spec |
 | --- | --- |

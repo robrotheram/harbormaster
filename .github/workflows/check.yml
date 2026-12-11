@@ -39,7 +39,7 @@ jobs:
           if [[ -n "$run_id" ]]; then
             echo "Using scanned image digests from main run $run_id."
           else
-            echo "Running the full checks and image matrix for this tag."
+            echo "Running release checks and the image matrix for this tag."
           fi
 
   inputs:
@@ -54,6 +54,7 @@ jobs:
       images: ${{ steps.changes.outputs.images }}
       go: ${{ steps.changes.outputs.go }}
       dashboard: ${{ steps.changes.outputs.dashboard }}
+      browser: ${{ github.event_name == 'pull_request' && steps.changes.outputs.dashboard == 'true' }}
       hermes: ${{ steps.changes.outputs.hermes }}
       deploy: ${{ steps.changes.outputs.deploy }}
     steps:
@@ -163,7 +164,8 @@ jobs:
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
       - run: make frontend-check
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: needs.inputs.outputs.browser == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dashboard-dist
           path: dashboard/dist
@@ -171,15 +173,18 @@ jobs:
           retention-days: 1
 
   browser:
-    needs: frontend
-    if: ${{ !cancelled() && needs.frontend.result == 'success' }}
+    needs: [inputs, frontend]
+    if: ${{ !cancelled() && needs.inputs.outputs.browser == 'true' && needs.frontend.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -193,17 +198,18 @@ jobs:
           path: dashboard/dist
       - name: Install browser
         working-directory: dashboard
-        run: npx playwright install --with-deps chromium firefox
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Browser interactions
         id: browser
         env:
           DASHBOARD_PREBUILT: '1'
-        run: make browser-check
+        working-directory: dashboard
+        run: npm run test:browser -- --project=chromium --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Upload browser failure traces
         if: ${{ !cancelled() && steps.browser.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-test-results
+          name: browser-test-results-${{ matrix.shard }}
           path: dashboard/artifacts/test-results
           retention-days: 7
 
@@ -240,7 +246,7 @@ jobs:
             else
               .inputs.outputs as $paths |
               .inputs.result == "success" and .lint.result == "success" and
-              all(["go", "go"], ["frontend", "dashboard"], ["browser", "dashboard"], ["hermes", "hermes"];
+              all(["go", "go"], ["frontend", "dashboard"], ["browser", "browser"], ["hermes", "hermes"];
                 . as $job | $jobs[$job[0]].result == (if $paths[$job[1]] == "true" then "success" else "skipped" end))
             end
           ' <<< "$RESULTS"

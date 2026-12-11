@@ -399,9 +399,9 @@ test("factory layout review at desktop and mobile widths", async ({ page }) => {
     page.getByRole("heading", { name: "Project work", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  for (const width of [320, 768, 1024, 1280]) {
+  const widths = [320, 768, 1024, 1280];
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/app/projects/atlas/work");
     if (width < 1200)
       await page
         .getByRole("button", { name: "Switch thread", exact: true })
@@ -418,7 +418,10 @@ test("factory layout review at desktop and mobile widths", async ({ page }) => {
       `Project work at ${width}px`,
     ).toBe(true);
     if (width < 1200) await page.keyboard.press("Escape");
-    await page.goto("/app/infrastructure");
+  }
+  await page.goto("/app/infrastructure");
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
     await expect(
       page.getByRole("cell", { name: "Kata Containers", exact: true }).first(),
     ).toBeVisible();

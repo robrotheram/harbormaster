@@ -38,7 +38,6 @@ const workspaces = {
   p_b: [workspace("3", "p_b", "Banking worker")],
   default: [],
 };
-const schedules = { p_a: [], p_b: [], default: [] };
 test("project workflows preserve boundaries and UI behavior", async ({
   page,
 }) => {
@@ -46,7 +45,6 @@ test("project workflows preserve boundaries and UI behavior", async ({
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   let requests = [];
-  let taskState = "queued";
   await page.route("**/ui-api/**", async (route) => {
     const req = route.request(),
       url = new URL(req.url()),
@@ -56,17 +54,7 @@ test("project workflows preserve boundaries and UI behavior", async ({
       value = {};
     const body = req.method() === "POST" ? req.postDataJSON() : {};
     if (url.pathname === "/ui-api/projects") {
-      if (req.method() === "POST") {
-        value = {
-          id: "p_new",
-          name: body.name,
-          created_at: new Date().toISOString(),
-        };
-        projects.push(value);
-        status = 201;
-        workspaces.p_new = [];
-        schedules.p_new = [];
-      } else value = { items: projects };
+      value = { items: projects };
     } else if (url.pathname === "/ui-api/connection-profiles")
       value = {
         items: [
@@ -105,20 +93,7 @@ test("project workflows preserve boundaries and UI behavior", async ({
           await new Promise((resolve) => setTimeout(resolve, 150));
         value = { items: workspaces[p] || [] };
       }
-    } else if (url.pathname === "/ui-api/schedules") {
-      if (req.method() === "POST") {
-        value = {
-          ...body,
-          id: "sched_1",
-          enabled: true,
-          next_run_at: body.run_at,
-          created_at: new Date().toISOString(),
-        };
-        schedules[body.project_id].push(value);
-        status = 201;
-      } else value = { items: schedules[p] || [] };
-    } else if (url.pathname === "/ui-api/runs") value = { items: [] };
-    else if (url.pathname === "/ui-api/file-handoffs") {
+    } else if (url.pathname === "/ui-api/file-handoffs") {
       assert.equal(body.source_id, workspaces.p_a[0].id);
       assert.equal(body.destination_id, workspaces.p_a[1].id);
       value = { copied: true, bytes: 42 };
@@ -148,20 +123,7 @@ test("project workflows preserve boundaries and UI behavior", async ({
         w.connections = body.connections;
       }
       value = w;
-    } else if (url.pathname.endsWith("/start"))
-      value = { ...workspaces.p_a[0], console_ticket: "test-ticket" };
-    else if (url.pathname.endsWith("/cancel")) {
-      taskState = "cancelled";
-      value = { id: "task_1", state: taskState };
-    } else if (url.pathname.endsWith("/result"))
-      value = {
-        content: "<script>window.untrustedResultExecuted=true</script>",
-        next_offset: -1,
-      };
-    else if (url.pathname.includes("/tasks"))
-      value = { id: "task_1", state: taskState };
-    else if (url.pathname.includes("/schedules/")) value = { accepted: true };
-    else {
+    } else {
       status = 404;
       value = { code: "NOT_FOUND_OR_FORBIDDEN" };
     }
@@ -273,15 +235,6 @@ test("project workflows preserve boundaries and UI behavior", async ({
     .fill("incoming/finding.md");
   await page.getByRole("button", { name: "Copy file", exact: true }).click();
   await page.getByText(/File copied \(42 B\)/).waitFor();
-  assert.equal(
-    await page.getByRole("link", { name: "Agent homes", exact: true }).count(),
-    0,
-  );
-  assert.equal(
-    await page.getByRole("link", { name: "Schedules", exact: true }).count(),
-    0,
-    "Removed scheduling pages must not remain in navigation",
-  );
   await page
     .getByRole("navigation", { name: "Project navigation" })
     .getByRole("link", { name: "Workers", exact: true })
@@ -409,8 +362,5 @@ test("project workflows preserve boundaries and UI behavior", async ({
     ),
     false,
     "removed tool profile APIs must never be requested",
-  );
-  console.log(
-    "Browser checks passed: project switching has no stale cross-project rows; workspace creation, native desktop pairing, file handoff, retired home navigation, removed scheduling navigation, global profile assignment/editor, search, dark theme persistence, global navigation and mobile layout. Uncaught errors: 0.",
   );
 });

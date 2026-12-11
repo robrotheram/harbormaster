@@ -26,17 +26,6 @@ async function fixture(page: Page) {
     created_at: timestamp,
     updated_at: timestamp,
   };
-  const schedule = {
-    id: "schedule_audit",
-    project_id: project.id,
-    workspace_id: worker.id,
-    name: "Subscription connectivity check",
-    instruction_path: "SCHEDULE.md",
-    enabled: false,
-    interval_seconds: 0,
-    run_at: timestamp,
-    created_at: timestamp,
-  };
   await page.route("**/dashboard-api/**", (route) =>
     route.fulfill({
       json: {
@@ -75,21 +64,6 @@ async function fixture(page: Page) {
       "/ui-api/projects/audit/checkouts/main/files": { paths: ["README.md"] },
       "/ui-api/workspaces": { items: [worker] },
       "/ui-api/work-items": { items: [] },
-      "/ui-api/schedules": { items: [schedule] },
-      "/ui-api/runs": {
-        items: [
-          {
-            id: "run_audit",
-            project_id: project.id,
-            workspace_id: worker.id,
-            schedule_id: schedule.id,
-            state: "succeeded",
-            task_id: "task_" + "b".repeat(32),
-            created_at: timestamp,
-            updated_at: timestamp,
-          },
-        ],
-      },
       "/ui-api/connection-profiles": {
         items: [
           {

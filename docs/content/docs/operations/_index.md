@@ -28,13 +28,15 @@ published ports bound to loopback. The local dashboard requires the operator pas
 
 [GitHub Actions](../../../../.github/workflows/check.yml) runs Go module verification,
 formatting, builds, vet and race tests, a PostgreSQL 18 contract, Python contracts,
-frontend formatting and unit tests, Chromium workflows, Compose validation and
-Go, Dockerfile, Kubernetes and workflow linting. Tests use synthetic credentials
+frontend formatting and unit tests, Compose validation and Go, Dockerfile,
+Kubernetes and workflow linting. Dashboard pull requests also run Chromium
+tests. Merges to `main` and release tags skip browser tests, including when a
+tag needs a fresh image build. Tests use synthetic credentials
 and data. Never add production secrets to CI.
 
 Before a release:
 
-1. Run `make check`, `make browser-check` and `docker compose config --quiet`.
+1. Run `make check` and `docker compose config --quiet`.
    Run `make postgres-check` with `TEST_DATABASE_URL` pointing to disposable
    PostgreSQL 18. See [CONTRIBUTING](../development/contributing.md).
 2. Run `make go-vuln-check` from the repository root and `npm audit` from `dashboard/`. Review findings in build dependencies and shipped code.

@@ -7,9 +7,10 @@ checks on pushes to `main`, version tags, pull requests and manual dispatch.
 Documentation, deployment pin updates and other changes outside the image inputs
 skip container work. A version tag reuses the scanned image digests from a
 successful `main` push for the same commit if all nine artifacts are available.
-Otherwise, the tag runs the full checks and image matrix. Manual runs check the
-full image matrix. Pull requests and manual runs on feature branches build and
-scan on the CI runner. Registry publishing is limited to `main` and version tags.
+Otherwise, the tag runs release checks and builds the image matrix.
+Only pull requests that affect the dashboard run browser tests.
+Manual runs check the full image matrix. Pull requests and manual runs on
+feature branches build and scan on the CI runner. Registry publishing is limited to `main` and version tags.
 
 ## Images and tags
 

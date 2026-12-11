@@ -8,7 +8,6 @@ async function editExample(page: Page, label: string) {
   await page.getByRole("button", { name: "Edit source" }).click();
   await page.getByLabel("Mermaid source").fill(example.lines.join("\n"));
 }
-test.use({ browserName: "firefox" });
 test.beforeEach(async ({ page }) => {
   let source = "",
     revision = 0;
@@ -404,8 +403,21 @@ test("the same note keeps its paper, wrapping and position across autosave and e
     await page.getByRole("button", { name: "Note", exact: true }).click();
     await board.scrollIntoViewIfNeeded();
     const box = (await board.boundingBox())!;
-    await board.click({ position: { x: box.width - 9, y: box.height - 8 } });
-    const corner = (await paper.boundingBox())!;
+    const position = { x: box.width - 9, y: box.height - 8 };
+    await board.click({ position });
+    // ResizeObserver repositions the paper after the note font or text changes.
+    const expectAnchored = async () => {
+      await expect
+        .poll(async () => {
+          const rect = (await paper.boundingBox())!;
+          return Math.max(
+            Math.abs(rect.x + rect.width - (box.x + position.x)),
+            Math.abs(rect.y + rect.height - (box.y + position.y)),
+          );
+        })
+        .toBeLessThan(2);
+    };
+    await expectAnchored();
     const value =
       "Review the request\nwith the scheduling team before assigning a carer.";
     await field.fill(value);
@@ -413,13 +425,8 @@ test("the same note keeps its paper, wrapping and position across autosave and e
       board.getByRole("button", { name: "Delete note" }),
     ).toBeVisible();
     await page.evaluate(() => document.fonts.ready.then(() => {}));
+    await expectAnchored();
     const editing = await geometry();
-    expect(
-      Math.abs(editing.box[0] + editing.box[2] - corner.x - corner.width),
-    ).toBeLessThan(2);
-    expect(
-      Math.abs(editing.box[1] + editing.box[3] - corner.y - corner.height),
-    ).toBeLessThan(2);
     await field.press("Enter");
     await expect(card).toBeVisible();
     expect(await geometry()).toEqual(editing);
@@ -427,6 +434,7 @@ test("the same note keeps its paper, wrapping and position across autosave and e
     await expect(field).toBeFocused();
     expect(await geometry()).toEqual(editing);
     await field.fill("Agreed");
+    await expectAnchored();
     const short = await geometry();
     await field.press("Enter");
     await expect(card).toBeVisible();
