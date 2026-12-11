@@ -15,13 +15,13 @@ import (
 	"time"
 )
 
-func TestFactoryAPIRetainsSnapshotAfterCodingStop(t *testing.T) {
-	t.Parallel()
-	testFactoryAPIRetention(t, false)
-}
-func TestFactoryAPIReconcilesExpiryAfterPlatformRestart(t *testing.T) {
-	t.Parallel()
-	testFactoryAPIRetention(t, true)
+func TestFactoryAPIRetention(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		expire bool
+	}{{"revoke", false}, {"expire after restart", true}} {
+		t.Run(tc.name, func(t *testing.T) { t.Parallel(); testFactoryAPIRetention(t, tc.expire) })
+	}
 }
 func testFactoryAPIRetention(t *testing.T, expire bool) {
 	s, rt := setup(t)
