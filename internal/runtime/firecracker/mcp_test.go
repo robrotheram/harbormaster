@@ -1,6 +1,7 @@
 package firecracker
 
 import (
+	"agent-workbench/internal/mcpauth"
 	"agent-workbench/internal/mcpserver"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
@@ -22,7 +23,9 @@ import (
 func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	const key = "host-only-signing-authority"
 	calls := 0
-	cp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", key, "test-static-token-at-least-32-bytes", nil, time.Now))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		project, err := shared.VerifyProjectAccess(key, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), time.Now())
 		if err != nil || project != "personal" || r.URL.Query().Get("project_id") != "personal" {
 			http.Error(w, `{"code":"NOT_FOUND_OR_FORBIDDEN"}`, 404)
@@ -35,9 +38,10 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"items":[]}`))
-	}))
+	})
+	cp := httptest.NewServer(mux)
 	defer cp.Close()
-	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: key, MCPToken: "operator-only", AllowedHosts: []string{"127.0.0.1"}})
+	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes", HermesEnabled: false, AllowedHosts: []string{"127.0.0.1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

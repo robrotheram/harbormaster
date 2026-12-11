@@ -43,6 +43,10 @@ spec:
               name: controlplane-secrets
               key: dashboard_human_signing_key
               optional: true
+        - name: MCP_TOKEN
+          valueFrom: {secretKeyRef: {name: controlplane-secrets, key: mcp_token, optional: true}}
+        - name: MCP_EXCHANGE_TOKEN
+          valueFrom: {secretKeyRef: {name: controlplane-secrets, key: mcp_exchange_token, optional: true}}
         - name: PROJECT_SIGNING_KEY
           valueFrom:
             secretKeyRef:

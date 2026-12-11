@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"agent-workbench/internal/gateway"
+	"agent-workbench/internal/mcpauth"
 	"agent-workbench/internal/mcpserver"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
@@ -47,7 +49,16 @@ func TestHermesApprovalAndGenerationMCP(t *testing.T) {
 	controller := httptest.NewServer(k.Handler())
 	defer controller.Close()
 	var acceptedCalls atomic.Int32
-	cp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	verifier, err := gateway.NewVerifier(controller.URL, k.cfg.GatewayServiceToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", strings.Repeat("s", 32), "test-static-token-at-least-32-bytes", func(ctx context.Context, grant string) (string, error) {
+		id, err := verifier(ctx, grant, "hermes-mcp")
+		return id.ProjectID, err
+	}, time.Now))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		project, err := shared.VerifyProjectAccess(strings.Repeat("s", 32), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), time.Now())
 		if err != nil || project != "proj_one" {
 			t.Error("project authority escaped verified metadata")
@@ -59,9 +70,10 @@ func TestHermesApprovalAndGenerationMCP(t *testing.T) {
 		acceptedCalls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"items":[]}`))
-	}))
+	})
+	cp := httptest.NewServer(mux)
 	defer cp.Close()
-	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: strings.Repeat("s", 32), MCPToken: strings.Repeat("m", 32), ControllerURL: controller.URL, GatewayServiceToken: k.cfg.GatewayServiceToken, AllowedHosts: []string{"example.test"}})
+	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes", HermesEnabled: true, AllowedHosts: []string{"example.test"}})
 	if err != nil {
 		t.Fatal(err)
 	}

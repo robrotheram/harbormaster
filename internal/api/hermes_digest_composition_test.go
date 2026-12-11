@@ -32,9 +32,10 @@ func TestPinnedHermesDigestPublishesThroughRealMCPAndWorkspace(t *testing.T) {
 	if binding.Code != 200 {
 		t.Fatal(binding.Code, binding.Body.String())
 	}
+	s.cfg.MCPExchangeToken = "test-exchange-key-at-least-32-bytes"
 	cp := httptest.NewServer(s.Handler())
 	defer cp.Close()
-	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: s.cfg.Token, MCPToken: "separate-mcp-credential", AllowedHosts: []string{"127.0.0.1"}})
+	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes", AllowedHosts: []string{"127.0.0.1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,9 +96,10 @@ func TestPinnedHermesConsumerCreatesOneProjectWorkAttempt(t *testing.T) {
 	if _, err := s.coordination.Publish(ctx, personal.ID, grant.ID, "digest-task-one", payload); err != nil {
 		t.Fatal(err)
 	}
+	s.cfg.MCPExchangeToken = "test-exchange-key-at-least-32-bytes"
 	cp := httptest.NewServer(s.Handler())
 	defer cp.Close()
-	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: s.cfg.Token, MCPToken: "separate-mcp-credential", AllowedHosts: []string{"127.0.0.1"}})
+	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes", AllowedHosts: []string{"127.0.0.1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

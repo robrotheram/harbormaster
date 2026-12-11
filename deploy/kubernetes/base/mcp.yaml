@@ -30,10 +30,8 @@ spec:
           value: http://controlplane:8081
         - name: MCP_ALLOWED_HOSTS
           value: localhost,127.0.0.1,mcp,mcp.harbormaster.svc,mcp.harbormaster.svc.cluster.local
-        - name: PROJECT_SIGNING_KEY_FILE
-          value: /run/secrets/project_signing_key
-        - name: MCP_TOKEN_FILE
-          value: /run/secrets/mcp_token
+        - name: MCP_EXCHANGE_TOKEN_FILE
+          value: /run/secrets/mcp_exchange_token
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -69,10 +67,8 @@ spec:
         secret:
           secretName: mcp-secrets
           items:
-          - key: project_signing_key
-            path: project_signing_key
-          - key: mcp_token
-            path: mcp_token
+          - key: mcp_exchange_token
+            path: mcp_exchange_token
       - name: tmp
         emptyDir:
           sizeLimit: 64Mi
