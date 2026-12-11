@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"agent-workbench/internal/runtime/controllerclient"
+	"agent-workbench/internal/runtime/internal/contracttest"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/testutil"
 	"context"
@@ -255,9 +256,10 @@ func TestKubernetesFixedSandboxOwnershipPersistenceAndObservedReadiness(t *testi
 			t.Fatal("custom Pod/exec API used instead of Agent Sandbox")
 		}
 	}
-	if _, err = k.StartConfigured(ctx, "ws_test", protocol.WorkspaceSpec{ProjectID: "proj_two", HomeID: "home_one", AgentKind: "t3"}); err == nil {
-		t.Fatal("workspace moved to another project")
-	}
+	contracttest.RejectOwnershipChanges(t, spec, func(changed protocol.WorkspaceSpec) bool {
+		_, err := k.StartConfigured(ctx, "ws_test", changed)
+		return err == nil
+	})
 	if err = k.Stop(ctx, "ws_test"); err != nil {
 		t.Fatal(err)
 	}
@@ -282,9 +284,7 @@ func TestKubernetesFixedSandboxOwnershipPersistenceAndObservedReadiness(t *testi
 	if rotated == "" || rotated != staged || rotated == originalGrant || labels["workbench.generation"] != originalGrant {
 		t.Fatal("resume did not rotate grant independently of the disk fence")
 	}
-	if _, err := k.findGrantWorkspace(ctx, protocol.Grant(k.cfg.GrantSecret, "ws_test", originalGrant, "inference"), "inference"); !isNotFound(err) {
-		t.Fatal("previous grant remained valid", err)
-	}
+	contracttest.RejectedGrant(t, k.Handler(), k.cfg.GatewayServiceToken, protocol.Grant(k.cfg.GrantSecret, "ws_test", originalGrant, "inference"))
 	if _, err := k.findGrantWorkspace(ctx, protocol.Grant(k.cfg.GrantSecret, "ws_test", rotated, "inference"), "inference"); err != nil {
 		t.Fatal("rotated grant rejected", err)
 	}
@@ -292,9 +292,7 @@ func TestKubernetesFixedSandboxOwnershipPersistenceAndObservedReadiness(t *testi
 		t.Fatal("idempotent start rotated a live grant", err)
 	}
 	k.cfg.RequireVerified = true
-	if _, err = k.StartConfigured(ctx, "ws_test", spec); err == nil {
-		t.Fatal("secure gate bypassed")
-	}
+	contracttest.RequireVerifiedStart(t, k.Handler(), k.cfg.Token, spec)
 }
 
 func TestKubernetesReportsOnlyCurrentSchedulingFailure(t *testing.T) {

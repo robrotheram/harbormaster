@@ -17,12 +17,7 @@ import (
 
 func TestCapabilitiesThroughClient(t *testing.T) {
 	k, _ := kubeProvider(t)
-	server := httptest.NewServer(k.Handler())
-	defer server.Close()
-	caps, err := controllerclient.NewClient(server.URL, k.cfg.Token).Capabilities(context.Background())
-	if err != nil || caps.ID != protocol.DevelopmentTemplate || caps.SchemaVersion != 1 || caps.Backend != "kubernetes-agent-sandbox" || caps.NetworkModes == nil || len(caps.NetworkModes) != 2 || caps.BranchSeed {
-		t.Fatalf("capabilities contract: %+v, %v", caps, err)
-	}
+	contracttest.Capabilities(t, k.Handler(), k.cfg.Token, "kubernetes-agent-sandbox", []string{"blocked", "allowlist"}, false)
 }
 func TestHistoryThroughControllerAndWorkspace(t *testing.T) {
 	k, fake := kubeProvider(t)

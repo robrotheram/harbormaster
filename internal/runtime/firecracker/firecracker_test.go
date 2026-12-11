@@ -1,6 +1,7 @@
 package firecracker
 
 import (
+	"agent-workbench/internal/runtime/internal/contracttest"
 	"agent-workbench/internal/runtime/protocol"
 	"bytes"
 	"context"
@@ -127,16 +128,7 @@ func TestFirecrackerMissingHostNeverFallsBack(t *testing.T) {
 }
 func TestFirecrackerRejectsOwnershipChange(t *testing.T) {
 	a := protocol.WorkspaceSpec{ProjectID: "one", HomeID: "home", AgentKind: "codex", TemplateID: protocol.DevelopmentTemplate}
-	b := a
-	b.ProjectID = "two"
-	if checkFCSpec(a, b) == nil {
-		t.Fatal("project reassignment accepted")
-	}
-	b = a
-	b.HomeID = "other"
-	if checkFCSpec(a, b) == nil {
-		t.Fatal("home reassignment accepted")
-	}
+	contracttest.RejectOwnershipChanges(t, a, func(spec protocol.WorkspaceSpec) bool { return checkFCSpec(a, spec) == nil })
 }
 func TestFirecrackerDevicesExcludeEscapeRoutes(t *testing.T) {
 	b, e := json.Marshal(fcConfig(1024))
@@ -170,10 +162,7 @@ func TestFirecrackerStoppedWorkspaceGrantRevoked(t *testing.T) {
 	f := testFC()
 	v := &fcVM{ID: "test", Generation: "one", running: false}
 	f.vms[v.ID] = v
-	w := fcRequest(f, "POST", "/v1/grants/verify", f.service, `{"token":"`+protocol.Grant(f.secret, v.ID, v.Generation, "inference")+`","audience":"inference"}`)
-	if w.Code != http.StatusForbidden {
-		t.Fatal(w.Code)
-	}
+	contracttest.RejectedGrant(t, f.Handler(), f.service, protocol.Grant(f.secret, v.ID, v.Generation, "inference"))
 	v2 := &fcVM{ID: v.ID, Generation: "two"}
 	if protocol.Grant(f.secret, v.ID, v.Generation, "inference") == protocol.Grant(f.secret, v2.ID, v2.Generation, "inference") {
 		t.Fatal("grant survived generation change")

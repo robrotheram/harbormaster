@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"agent-workbench/internal/runtime/internal/contracttest"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/testutil"
@@ -179,9 +180,7 @@ func TestFixedExecutionProfileAndGrantRevocation(t *testing.T) {
 	if r := controllerRequest(c, "POST", "/v1/workspaces/ws_test/stop", c.cfg.Token, ""); r.Code != 200 {
 		t.Fatal("stop failed")
 	}
-	if r := controllerRequest(c, "POST", "/v1/grants/verify", c.cfg.GatewayServiceToken, body); r.Code != 403 {
-		t.Fatal("stopped workspace retained authority")
-	}
+	contracttest.RejectedGrant(t, c.Handler(), c.cfg.GatewayServiceToken, token)
 }
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
@@ -213,8 +212,8 @@ func TestUnreachableRunningWorkerRequestsNetworkRepair(t *testing.T) {
 
 func TestVMRequiredModeFailsBeforeAllocation(t *testing.T) {
 	c, engine := controller(t, true)
-	r := controllerRequest(c, "POST", "/v1/workspaces/ws_test/start", c.cfg.Token, `{"home_id":"home_test"}`)
-	if r.Code != 503 || engine.created {
+	contracttest.RequireVerifiedStart(t, c.Handler(), c.cfg.Token, protocol.WorkspaceSpec{HomeID: "home_test"})
+	if engine.created {
 		t.Fatal("verified mode fell back to ordinary Docker")
 	}
 }
