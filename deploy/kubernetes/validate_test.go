@@ -113,7 +113,6 @@ func TestPlatformSecurityAndExampleContract(t *testing.T) {
 	for _, path := range []string{"base", "overlays/example"} {
 		t.Run(path, func(t *testing.T) {
 			objects := build(t, path)
-			deployments := 0
 			for _, o := range objects {
 				raw := map[string]any(o)
 				switch o["kind"] {
@@ -125,7 +124,6 @@ func TestPlatformSecurityAndExampleContract(t *testing.T) {
 						t.Fatalf("state protection missing: %s", key(raw))
 					}
 				case "Deployment":
-					deployments++
 					name := field(raw, "metadata", "name")
 					pod := field(raw, "spec", "template", "spec")
 					if field(pod, "enableServiceLinks") != false {
@@ -158,8 +156,8 @@ func TestPlatformSecurityAndExampleContract(t *testing.T) {
 					}
 				}
 			}
-			if deployments != 8 {
-				t.Fatalf("expected 8 platform deployments, got %d", deployments)
+			for _, name := range []string{"agent-sandbox-controller", "controlplane", "credential-broker", "dashboard", "egress-gateway", "inference-gateway", "mcp", "runtime-controller"} {
+				find(t, objects, "Deployment", name)
 			}
 			values := env(find(t, objects, "Deployment", "runtime-controller"))
 			if values["RUNTIME_BACKEND"] != "kubernetes" || values["KUBERNETES_DISCOVER_GATEWAYS"] != "true" {

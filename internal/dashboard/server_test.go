@@ -1,7 +1,9 @@
 package dashboard
 
 import (
+	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,15 +73,17 @@ func TestSnapshotProxyAndAllowlist(t *testing.T) {
 }
 
 func TestHeaderHealthReturnsOnlyStatusAndVersion(t *testing.T) {
+	const version = "v1.2.3-test"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != healthPath {
 			t.Errorf("unexpected upstream path %s", r.URL.Path)
 		}
-		_, _ = io.WriteString(w, `{"status":"degraded","version":"v0.6.3","services":["private"],"usage":{"cpu":42}}`)
+		_, _ = io.WriteString(w, `{"status":"degraded","version":"`+version+`","services":["private"],"usage":{"cpu":42}}`)
 	}))
 	defer upstream.Close()
 	w := request(handler(t, upstream.URL), "GET", healthPath)
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"degraded","version":"v0.6.3"}` {
+	var health map[string]string
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &health) != nil || !maps.Equal(health, map[string]string{"status": "degraded", "version": version}) {
 		t.Fatalf("health: %d %s", w.Code, w.Body)
 	}
 }
