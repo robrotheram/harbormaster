@@ -1,6 +1,7 @@
 package store
 
 import (
+	"agent-workbench/internal/leadership"
 	"agent-workbench/internal/shared"
 	"context"
 	"database/sql"
@@ -13,7 +14,7 @@ func (s *Store) SaveObservedTasks(ctx context.Context, workspace string, tasks [
 	if len(tasks) == 0 {
 		return nil
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := leadership.Begin(ctx, s.DB)
 	if err != nil {
 		return err
 	}

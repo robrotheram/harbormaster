@@ -1,6 +1,7 @@
 package store
 
 import (
+	"agent-workbench/internal/leadership"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -37,7 +38,7 @@ func (s *Store) CreateProject(ctx context.Context, p shared.Project, key string)
 	if err != nil {
 		return err
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := leadership.Begin(ctx, s.DB)
 	if err != nil {
 		return err
 	}
@@ -60,7 +61,7 @@ func (s *Store) ensureDefaultProject(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO projects(id,create_key,metadata) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING`, project.ID, ":default-project", string(body))
+	_, err = leadership.Exec(ctx, s.DB, `INSERT INTO projects(id,create_key,metadata) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING`, project.ID, ":default-project", string(body))
 	return err
 }
 
@@ -77,7 +78,7 @@ func (s *Store) createWorkspace(ctx context.Context, w shared.Workspace, key str
 	if !shared.ValidID(w.ProjectID) || !shared.ValidID(w.HomeID) || !shared.ValidAgentKind(w.AgentKind) {
 		return ErrOwnership
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := leadership.Begin(ctx, s.DB)
 	if err != nil {
 		return err
 	}
@@ -99,7 +100,7 @@ func (s *Store) saveWorkspace(ctx context.Context, w shared.Workspace) error {
 	if !shared.ValidID(w.HomeID) {
 		return ErrOwnership
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := leadership.Begin(ctx, s.DB)
 	if err != nil {
 		return err
 	}
@@ -130,7 +131,7 @@ func (s *Store) SaveProjectNamespace(ctx context.Context, p shared.Project) erro
 	if err != nil {
 		return err
 	}
-	result, err := s.DB.ExecContext(ctx, `UPDATE projects SET metadata=$1 WHERE id=$2 AND id NOT IN (SELECT id FROM deleted_resources WHERE kind='project')`, string(b), p.ID)
+	result, err := leadership.Exec(ctx, s.DB, `UPDATE projects SET metadata=$1 WHERE id=$2 AND id NOT IN (SELECT id FROM deleted_resources WHERE kind='project')`, string(b), p.ID)
 	if err != nil {
 		return err
 	}
@@ -152,7 +153,7 @@ func (s *Store) RenameProject(ctx context.Context, id, name string) (shared.Proj
 	if err != nil {
 		return p, err
 	}
-	result, err := s.DB.ExecContext(ctx, `UPDATE projects SET metadata=$1 WHERE id=$2 AND id NOT IN (SELECT id FROM deleted_resources WHERE kind='project')`, string(body), id)
+	result, err := leadership.Exec(ctx, s.DB, `UPDATE projects SET metadata=$1 WHERE id=$2 AND id NOT IN (SELECT id FROM deleted_resources WHERE kind='project')`, string(body), id)
 	if err != nil {
 		return p, err
 	}

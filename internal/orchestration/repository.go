@@ -3,6 +3,7 @@
 package orchestration
 
 import (
+	"agent-workbench/internal/leadership"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -41,7 +42,7 @@ var ErrConflict = &shared.CodedError{Status: shared.StatusConflict, Code: "IDEMP
 
 func (r Repository) CreateSchedule(ctx context.Context, s shared.Schedule, key string) (shared.Schedule, bool, error) {
 	b, _ := json.Marshal(s)
-	result, err := r.DB.ExecContext(ctx, `INSERT INTO schedules(id,project_id,create_key,metadata) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,create_key) DO NOTHING`, s.ID, s.ProjectID, key, string(b))
+	result, err := leadership.Exec(ctx, r.DB, `INSERT INTO schedules(id,project_id,create_key,metadata) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,create_key) DO NOTHING`, s.ID, s.ProjectID, key, string(b))
 	if err != nil {
 		return s, false, err
 	}
@@ -58,7 +59,7 @@ func (r Repository) CreateSchedule(ctx context.Context, s shared.Schedule, key s
 
 func (r Repository) SaveSchedule(ctx context.Context, s shared.Schedule) error {
 	b, _ := json.Marshal(s)
-	result, err := r.DB.ExecContext(ctx, `UPDATE schedules SET metadata=$1 WHERE id=$2 AND project_id=$3`, string(b), s.ID, s.ProjectID)
+	result, err := leadership.Exec(ctx, r.DB, `UPDATE schedules SET metadata=$1 WHERE id=$2 AND project_id=$3`, string(b), s.ID, s.ProjectID)
 	return updated(result, err)
 }
 
@@ -70,7 +71,7 @@ func Occurrence(s shared.Schedule, key string, now time.Time) shared.Run {
 func (r Repository) Enqueue(ctx context.Context, s shared.Schedule, key string, now time.Time) (shared.Run, error) {
 	run := Occurrence(s, key, now)
 	b, _ := json.Marshal(run)
-	_, err := r.DB.ExecContext(ctx, `INSERT INTO orchestration_runs(id,project_id,schedule_id,state,created_at,metadata) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING`, run.ID, run.ProjectID, run.ScheduleID, run.State, run.CreatedAt.Format(time.RFC3339Nano), string(b))
+	_, err := leadership.Exec(ctx, r.DB, `INSERT INTO orchestration_runs(id,project_id,schedule_id,state,created_at,metadata) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING`, run.ID, run.ProjectID, run.ScheduleID, run.State, run.CreatedAt.Format(time.RFC3339Nano), string(b))
 	if err != nil {
 		return run, err
 	}
@@ -95,7 +96,7 @@ func (r Repository) runs(ctx context.Context, project string) ([]shared.Run, err
 
 func (r Repository) SaveRun(ctx context.Context, run shared.Run) error {
 	b, _ := json.Marshal(run)
-	result, err := r.DB.ExecContext(ctx, `UPDATE orchestration_runs SET metadata=$1,state=$4 WHERE id=$2 AND project_id=$3`, string(b), run.ID, run.ProjectID, run.State)
+	result, err := leadership.Exec(ctx, r.DB, `UPDATE orchestration_runs SET metadata=$1,state=$4 WHERE id=$2 AND project_id=$3`, string(b), run.ID, run.ProjectID, run.State)
 	return updated(result, err)
 }
 
@@ -120,7 +121,7 @@ func (r Repository) PendingRunsAfter(ctx context.Context, after string, limit in
 // DeliverDue atomically records an occurrence and advances its trigger. Dispatch
 // remains at least once and uses the occurrence's durable workspace key.
 func (r Repository) DeliverDue(ctx context.Context, id string, now time.Time) error {
-	tx, err := r.DB.BeginTx(ctx, nil)
+	tx, err := leadership.Begin(ctx, r.DB)
 	if err != nil {
 		return err
 	}

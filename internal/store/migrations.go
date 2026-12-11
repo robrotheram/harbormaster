@@ -67,7 +67,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 
-	steps := []func(context.Context, *sql.Tx) error{s.initMetadata, initSubscriptionDefaults, s.migrateHistoryCache, migrateSavedVisualizations, migrateVisualizationTitles, migrateVisualizationDescriptions, migrateProjectFiles, migrateProjectRepositories, migrateDesignRooms, migrateDesignReports, migrateDesignDiscussion, migrateDesignNotes, migrateDesignNoteLabels, migrateDesignNoteColors, migrateDesignTickets, migrateDesignViews, migrateOverviewTitle, migrateDesignTicketReview, migrateDesignThreads, migrateDesignThreadTitles, migrateDesignThreadState, migrateWorkspaceAdmission, s.migrateWorkerMetadata}
+	steps := []func(context.Context, *sql.Tx) error{s.initMetadata, initSubscriptionDefaults, s.migrateHistoryCache, migrateSavedVisualizations, migrateVisualizationTitles, migrateVisualizationDescriptions, migrateProjectFiles, migrateProjectRepositories, migrateDesignRooms, migrateDesignReports, migrateDesignDiscussion, migrateDesignNotes, migrateDesignNoteLabels, migrateDesignNoteColors, migrateDesignTickets, migrateDesignViews, migrateOverviewTitle, migrateDesignTicketReview, migrateDesignThreads, migrateDesignThreadTitles, migrateDesignThreadState, migrateWorkspaceAdmission, s.migrateWorkerMetadata, migrateLeadership}
 	if version > len(steps) {
 		return fmt.Errorf("metadata schema version %d is newer than this binary supports (%d)", version, len(steps))
 	}
@@ -130,4 +130,12 @@ func (s *Store) initMetadata(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+func migrateLeadership(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "CREATE TABLE controlplane_leadership(id INTEGER PRIMARY KEY CHECK(id=1),generation BIGINT NOT NULL,holder TEXT NOT NULL)"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO controlplane_leadership VALUES(1,0,'')")
+	return err
 }

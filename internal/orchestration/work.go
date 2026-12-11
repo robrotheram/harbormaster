@@ -1,6 +1,7 @@
 package orchestration
 
 import (
+	"agent-workbench/internal/leadership"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -49,7 +50,7 @@ func (r Repository) CreateWork(ctx context.Context, item shared.WorkItem, key st
 	if err != nil {
 		return item, false, err
 	}
-	result, err := r.DB.ExecContext(ctx, `INSERT INTO work_items(id,project_id,create_key,metadata) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,create_key) DO NOTHING`, item.ID, item.ProjectID, key, string(body))
+	result, err := leadership.Exec(ctx, r.DB, `INSERT INTO work_items(id,project_id,create_key,metadata) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,create_key) DO NOTHING`, item.ID, item.ProjectID, key, string(body))
 	if err != nil {
 		return item, false, err
 	}
@@ -114,7 +115,7 @@ func (r Repository) replaceWork(ctx context.Context, previous, updated shared.Wo
 	if err != nil {
 		return err
 	}
-	result, err := r.DB.ExecContext(ctx, `UPDATE work_items SET metadata=$1 WHERE project_id=$2 AND id=$3 AND metadata=$4`, string(body), previous.ProjectID, previous.ID, string(old))
+	result, err := leadership.Exec(ctx, r.DB, `UPDATE work_items SET metadata=$1 WHERE project_id=$2 AND id=$3 AND metadata=$4`, string(body), previous.ProjectID, previous.ID, string(old))
 	if err != nil {
 		return err
 	}
@@ -128,7 +129,7 @@ func (r Repository) replaceWork(ctx context.Context, previous, updated shared.Wo
 // ClaimWorkRequest retains only a fingerprint, allowing partial provisioning to
 // reconcile without accepting a different request under the same delivery key.
 func (r Repository) ClaimWorkRequest(ctx context.Context, project, key, fingerprint string) error {
-	_, err := r.DB.ExecContext(ctx, `INSERT INTO work_create_requests(project_id,create_key,fingerprint) VALUES($1,$2,$3) ON CONFLICT(project_id,create_key) DO NOTHING`, project, key, fingerprint)
+	_, err := leadership.Exec(ctx, r.DB, `INSERT INTO work_create_requests(project_id,create_key,fingerprint) VALUES($1,$2,$3) ON CONFLICT(project_id,create_key) DO NOTHING`, project, key, fingerprint)
 	if err != nil {
 		return err
 	}

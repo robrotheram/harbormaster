@@ -1,6 +1,7 @@
 package orchestration
 
 import (
+	"agent-workbench/internal/leadership"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -51,7 +52,7 @@ func (r Repository) runWork(ctx context.Context, project, id, key string, revisi
 	if !shared.ValidKey(key) || (selection != nil && (!shared.ValidWorkSelection(selection.Provider, selection.Model) || !shared.ValidReasoningEffort(selection.Provider, selection.ReasoningEffort))) {
 		return shared.WorkAttempt{}, ErrInvalidWork
 	}
-	tx, err := r.DB.BeginTx(ctx, nil)
+	tx, err := leadership.Begin(ctx, r.DB)
 	if err != nil {
 		return shared.WorkAttempt{}, err
 	}
@@ -162,7 +163,7 @@ func (r Repository) runWork(ctx context.Context, project, id, key string, revisi
 	return a, tx.Commit()
 }
 func (r Repository) saveAttempt(ctx context.Context, project string, a shared.WorkAttempt) error {
-	tx, err := r.DB.BeginTx(ctx, nil)
+	tx, err := leadership.Begin(ctx, r.DB)
 	if err != nil {
 		return err
 	}
@@ -241,7 +242,7 @@ func (r Repository) ReviewRevisionBy(ctx context.Context, project, id, decision,
 	item.State = target
 	item.UpdatedAt = now.UTC()
 	b, _ := json.Marshal(item)
-	tx, err := r.DB.BeginTx(ctx, nil)
+	tx, err := leadership.Begin(ctx, r.DB)
 	if err != nil {
 		return item, err
 	}

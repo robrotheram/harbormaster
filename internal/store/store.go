@@ -2,6 +2,7 @@
 package store
 
 import (
+	"agent-workbench/internal/leadership"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -98,7 +99,7 @@ func (s *Store) SaveTask(ctx context.Context, t shared.Task) error {
 	if e != nil {
 		return e
 	}
-	tx, e := s.DB.BeginTx(ctx, nil)
+	tx, e := leadership.Begin(ctx, s.DB)
 	if e != nil {
 		return e
 	}
