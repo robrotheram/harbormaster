@@ -5,91 +5,16 @@ import (
 	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
 func TestWorkspaceNamespacesArePrivateRetainedAndRediscovered(t *testing.T) {
-	k, _ := kubeProvider(t)
+	k, fake := kubeProvider(t)
 	k.cfg.ProvisionWorkspaceNamespaces = true
 	k.cfg.SharedGatewayProject = "default"
-	objects := map[string]map[string]any{}
-	posts := 0
-	sandboxItems := []any{}
-	var requests []string
-	transport := testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		status := 200
-		var body any
-		path := r.URL.Path
-		requests = append(requests, r.URL.RequestURI())
-		switch {
-		case path == "/api/v1/namespaces/harbormaster/secrets/harbormaster-registry":
-			body = map[string]any{"type": "kubernetes.io/dockerconfigjson", "data": map[string]any{".dockerconfigjson": "e30="}}
-		case path == "/api/v1/namespaces" && r.Method == "GET":
-			if !strings.Contains(r.URL.Query().Get("labelSelector"), "harbormaster.io/purpose=workspace") {
-				t.Fatal("unscoped namespace discovery")
-			}
-			items := []any{}
-			for _, o := range objects {
-				if o["kind"] == "Namespace" {
-					name := o["metadata"].(map[string]any)["name"].(string)
-					if field := r.URL.Query().Get("fieldSelector"); field == "" || field == "metadata.name="+name {
-						items = append(items, o)
-					}
-				}
-			}
-			body = map[string]any{"items": items}
-		case strings.HasSuffix(path, "/sandboxes") && r.Method == "GET":
-			items := []any{}
-			for _, v := range sandboxItems {
-				o := v.(map[string]any)
-				ns := o["metadata"].(map[string]any)["namespace"].(string)
-				if path == k.collection(ns) {
-					items = append(items, o)
-				}
-			}
-			body = map[string]any{"items": items}
-		case strings.HasSuffix(path, "/networkpolicies") && r.Method == "GET":
-			items := []any{}
-			for key, o := range objects {
-				if strings.HasPrefix(key, path+"/") {
-					items = append(items, o)
-				}
-			}
-			body = map[string]any{"items": items}
-		case r.Method == "GET":
-			var ok bool
-			body, ok = objects[path]
-			if !ok {
-				status = 404
-			}
-		case r.Method == "POST":
-			var o map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&o); err != nil {
-				t.Fatal(err)
-			}
-			if o["kind"] == "Pod" || o["kind"] == "Sandbox" {
-				t.Fatal("provisioning created compute")
-			}
-			key := path + "/" + o["metadata"].(map[string]any)["name"].(string)
-			if objects[key] != nil {
-				status = 409
-			} else {
-				objects[key] = o
-				posts++
-				status = 201
-			}
-			body = o
-		default:
-			t.Fatalf("unexpected mutation %s %s", r.Method, path)
-		}
-		b, _ := json.Marshal(body)
-		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(b)))}, nil
-	})
-	k.apiHTTP = &http.Client{Transport: transport}
+	objects := fake.provisionNamespaces(k)
 	ctx := context.Background()
 	projects := []string{"prj_" + strings.Repeat("a", 32), "prj_" + strings.Repeat("b", 32)}
 	for _, p := range projects {
@@ -124,8 +49,8 @@ func TestWorkspaceNamespacesArePrivateRetainedAndRediscovered(t *testing.T) {
 			}
 		}
 	}
-	if posts != 16 {
-		t.Fatal("not idempotent", posts)
+	if fake.namespaceCreates != 16 {
+		t.Fatal("not idempotent", fake.namespaceCreates)
 	}
 	restarted := &Kubernetes{cfg: k.cfg, apiHTTP: k.apiHTTP}
 	namespaces, err := restarted.runtimeNamespaces(ctx)
@@ -133,17 +58,17 @@ func TestWorkspaceNamespacesArePrivateRetainedAndRediscovered(t *testing.T) {
 		t.Fatal("restart lost namespaces", namespaces, err)
 	}
 	labels := map[string]any{"workbench.deployment": k.cfg.Deployment, "workbench.workspace": "ws_private", "workbench.project": projects[0], "workbench.generation": "gen_private", "workbench.home": "home_private"}
-	sandboxItems = append(sandboxItems, map[string]any{"metadata": map[string]any{"name": k.name("ws_private"), "namespace": workspaceNamespace(projects[0]), "labels": labels, "generation": 1}, "spec": map[string]any{"operatingMode": "Running"}, "status": map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": "True", "observedGeneration": 1}}}})
+	fake.resources[workspaceNamespace(projects[0])+"/ws_private"] = map[string]any{"metadata": map[string]any{"name": k.name("ws_private"), "namespace": workspaceNamespace(projects[0]), "labels": labels, "generation": 1}, "spec": map[string]any{"operatingMode": "Running"}, "status": map[string]any{"conditions": []any{map[string]any{"type": "Ready", "status": "True", "observedGeneration": 1}}}}
 	ns := workspaceNamespace(projects[0])
 	if _, err := restarted.find(ctx, "ws_private"); err != nil {
 		t.Fatal("cold workspace discovery", err)
 	}
-	requests = nil
+	fake.requests = nil
 	if _, err := restarted.find(ctx, "ws_private"); err != nil {
 		t.Fatal("warm workspace lookup", err)
 	}
-	if len(requests) != 3 || !strings.HasPrefix(requests[0], k.collection(ns)+"?") || !strings.Contains(requests[1], "fieldSelector=metadata.name%3D"+ns) || !strings.HasSuffix(requests[2], "/namespaces/"+ns+"/rolebindings/workbench-runtime") {
-		t.Fatalf("warm workspace lookup searched unrelated namespaces: %v", requests)
+	if len(fake.requests) != 3 || !strings.HasPrefix(fake.requests[0], k.collection(ns)+"?") || !strings.Contains(fake.requests[1], "fieldSelector=metadata.name%3D"+ns) || !strings.HasSuffix(fake.requests[2], "/namespaces/"+ns+"/rolebindings/workbench-runtime") {
+		t.Fatalf("warm workspace lookup searched unrelated namespaces: %v", fake.requests)
 	}
 	verify := func() *httptest.ResponseRecorder {
 		b, _ := json.Marshal(map[string]string{"token": protocol.Grant(k.cfg.GrantSecret, "ws_private", "gen_private", "inference"), "audience": "inference"})
@@ -155,12 +80,12 @@ func TestWorkspaceNamespacesArePrivateRetainedAndRediscovered(t *testing.T) {
 	if got := verify(); got.Code != 200 || !strings.Contains(got.Body.String(), projects[0]) {
 		t.Fatal("dynamic workspace grant rejected after restart", got.Code, got.Body)
 	}
-	requests = nil
+	fake.requests = nil
 	if got := verify(); got.Code != 200 {
 		t.Fatal("warm grant rejected", got.Code, got.Body)
 	}
-	if len(requests) != 4 || !strings.HasPrefix(requests[0], k.collection(ns)+"?") || !strings.Contains(requests[1], "fieldSelector=metadata.name%3D"+ns) {
-		t.Fatalf("warm grant looked outside the workspace namespace: %v", requests)
+	if len(fake.requests) != 4 || !strings.HasPrefix(fake.requests[0], k.collection(ns)+"?") || !strings.Contains(fake.requests[1], "fieldSelector=metadata.name%3D"+ns) {
+		t.Fatalf("warm grant looked outside the workspace namespace: %v", fake.requests)
 	}
 	labels["workbench.generation"] = "gen_replacement"
 	if got := verify(); got.Code != 403 {

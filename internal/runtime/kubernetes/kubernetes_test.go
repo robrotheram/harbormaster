@@ -21,13 +21,17 @@ import (
 )
 
 type fakeKubernetes struct {
-	mu                 sync.Mutex
-	resources          map[string]map[string]any
-	secrets            map[string]map[string]any
-	creates            int
-	requests           []string
-	extraNetworkPolicy map[string]any
-	failResumeOnce     bool
+	t                   *testing.T
+	namespaceObjects    map[string]map[string]any
+	namespaceCreates    int
+	registryUnavailable bool
+	mu                  sync.Mutex
+	resources           map[string]map[string]any
+	secrets             map[string]map[string]any
+	creates             int
+	requests            []string
+	extraNetworkPolicy  map[string]any
+	failResumeOnce      bool
 }
 
 func (f *fakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +42,11 @@ func (f *fakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	f.requests = append(f.requests, r.Method+" "+r.URL.Path)
+	f.requests = append(f.requests, r.URL.RequestURI())
+	if f.namespaceObjects != nil {
+		f.serveNamespace(w, r)
+		return
+	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) < 5 {
 		w.WriteHeader(404)
@@ -180,9 +188,96 @@ func (f *fakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(404)
 }
 
+// Use the same authenticated API fixture with an initially empty set of
+// provisioned namespace objects. Synchronous requests let the test inject drift.
+func (f *fakeKubernetes) provisionNamespaces(k *Kubernetes) map[string]map[string]any {
+	f.namespaceObjects = map[string]map[string]any{}
+	k.apiHTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		f.serve(w, r)
+		return w.Result(), nil
+	})
+	return f.namespaceObjects
+}
+
+func (f *fakeKubernetes) serveNamespace(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	switch {
+	case r.Method == "GET" && path == "/api/v1/namespaces/harbormaster/secrets/harbormaster-registry":
+		if f.registryUnavailable {
+			w.WriteHeader(503)
+			return
+		}
+		shared.JSON(w, 200, map[string]any{"type": "kubernetes.io/dockerconfigjson", "data": map[string]string{".dockerconfigjson": "e30="}})
+	case r.Method == "GET" && path == "/api/v1/namespaces":
+		if !strings.Contains(r.URL.Query().Get("labelSelector"), "harbormaster.io/purpose=workspace") {
+			f.t.Error("unscoped namespace discovery")
+			w.WriteHeader(400)
+			return
+		}
+		items := []any{}
+		for _, obj := range f.namespaceObjects {
+			if obj["kind"] != "Namespace" {
+				continue
+			}
+			name := obj["metadata"].(map[string]any)["name"].(string)
+			if field := r.URL.Query().Get("fieldSelector"); field == "" || field == "metadata.name="+name {
+				items = append(items, obj)
+			}
+		}
+		shared.JSON(w, 200, map[string]any{"items": items})
+	case r.Method == "GET" && strings.HasSuffix(path, "/sandboxes"):
+		items := []any{}
+		for _, obj := range f.resources {
+			ns := obj["metadata"].(map[string]any)["namespace"].(string)
+			if strings.HasSuffix(path, "/namespaces/"+ns+"/sandboxes") {
+				items = append(items, obj)
+			}
+		}
+		shared.JSON(w, 200, map[string]any{"items": items})
+	case r.Method == "GET" && strings.HasSuffix(path, "/networkpolicies"):
+		items := []any{}
+		for key, obj := range f.namespaceObjects {
+			if strings.HasPrefix(key, path+"/") {
+				items = append(items, obj)
+			}
+		}
+		shared.JSON(w, 200, map[string]any{"items": items})
+	case r.Method == "GET":
+		obj, ok := f.namespaceObjects[path]
+		if !ok {
+			w.WriteHeader(404)
+			return
+		}
+		shared.JSON(w, 200, obj)
+	case r.Method == "POST":
+		var obj map[string]any
+		if json.NewDecoder(r.Body).Decode(&obj) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		if obj["kind"] == "Sandbox" || obj["kind"] == "Pod" {
+			f.t.Error("provisioning attempted to create compute")
+			w.WriteHeader(403)
+			return
+		}
+		key := path + "/" + obj["metadata"].(map[string]any)["name"].(string)
+		if f.namespaceObjects[key] != nil {
+			w.WriteHeader(409)
+			return
+		}
+		f.namespaceObjects[key] = obj
+		f.namespaceCreates++
+		shared.JSON(w, 201, obj)
+	default:
+		f.t.Errorf("unexpected namespace request %s %s", r.Method, path)
+		w.WriteHeader(405)
+	}
+}
+
 func kubeProvider(t *testing.T) (*Kubernetes, *fakeKubernetes) {
 	t.Helper()
-	fake := &fakeKubernetes{resources: map[string]map[string]any{}, secrets: map[string]map[string]any{}}
+	fake := &fakeKubernetes{t: t, resources: map[string]map[string]any{}, secrets: map[string]map[string]any{}}
 	server := httptest.NewTLSServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(server.Close)
 	ca := testutil.CAFile(t, server.Certificate())
