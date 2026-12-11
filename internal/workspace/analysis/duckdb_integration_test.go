@@ -12,6 +12,15 @@ import (
 	"testing"
 )
 
+func decoded[T any](t *testing.T, b []byte) T {
+	t.Helper()
+	var data T
+	if err := json.Unmarshal(b, &data); err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func duckPython(t *testing.T) string {
 	t.Helper()
 	python := os.Getenv("WORKBENCH_ANALYSIS_PYTHON")

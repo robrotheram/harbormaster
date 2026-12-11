@@ -41,7 +41,11 @@ func TestHealthProbesReuseConnections(t *testing.T) {
 	}
 	s.probeServices(t.Context())
 	s.probeServices(t.Context())
-	if len(peers) != 2 || <-peers != <-peers {
+	if len(peers) != 2 {
+		t.Fatalf("received %d health probes, want 2", len(peers))
+	}
+	first, second := <-peers, <-peers
+	if first != second {
 		t.Fatal("expected both health probes on the same connection")
 	}
 	if s.health["fixture"]["status"] != "healthy" {

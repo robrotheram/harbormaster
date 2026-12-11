@@ -3,7 +3,6 @@ package analysis
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,15 +30,6 @@ func call(t *testing.T, h http.Handler, method, route string, body io.Reader, st
 		t.Fatalf("%s %s: got %d, want %d: %s", method, route, w.Code, status, w.Body.String())
 	}
 	return w.Body.Bytes()
-}
-
-func decoded[T any](t *testing.T, b []byte) T {
-	t.Helper()
-	var data T
-	if err := json.Unmarshal(b, &data); err != nil {
-		t.Fatal(err)
-	}
-	return data
 }
 
 func TestArtifactCatalogAndDeletion(t *testing.T) {
