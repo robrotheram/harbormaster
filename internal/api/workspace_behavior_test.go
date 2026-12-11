@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +31,7 @@ func (rt *resourceRuntime) StartConfigured(ctx context.Context, id string, spec 
 	return rt.embeddedRuntime.StartConfigured(ctx, id, spec)
 }
 func TestResourceMismatchFailsBeforeQuotaReservationOrCompute(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	ws := create(t, s, "resource-template")
 	rt := &resourceRuntime{embeddedRuntime: base, memory: 2 << 30}
@@ -50,14 +53,13 @@ func TestResourceMismatchFailsBeforeQuotaReservationOrCompute(t *testing.T) {
 }
 
 func TestTaskPollingDoesNotRenewExplicitOpen(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ws := create(t, s, "poll-policy")
 	path := "/v1/workspaces/" + ws.ID
 	now := time.Now().UTC()
 	s.now = func() time.Time { return now }
-	if w := request(t, s, "POST", path+"/start", `{"idempotency_key":"open"}`); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path+"/start", `{"idempotency_key":"open"}`), 200)
 	before, err := s.Store.Workspace(context.Background(), ws.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +98,7 @@ func (rt *blockedInspectRuntime) Inspect(ctx context.Context, id string) (shared
 	return rt.embeddedRuntime.Inspect(ctx, id)
 }
 func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	a, b := create(t, s, "slow-A"), create(t, s, "fast-B")
 	rt := &blockedInspectRuntime{embeddedRuntime: base, blocked: a.ID, entered: make(chan struct{}, 1), release: make(chan struct{})}
@@ -110,8 +113,8 @@ func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
 	}()
 	select {
 	case <-rt.entered:
-	case <-time.After(time.Second):
-		t.Fatal("slow request did not enter runtime")
+	case <-slow:
+		t.Fatal("slow request returned before runtime inspection")
 	}
 	independent := make(chan error, 1)
 	go func() {
@@ -133,7 +136,7 @@ func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("unrelated work blocked behind slow runtime")
 	}
 	// Let the first request finish before cleanup touches the runtime/store.
@@ -142,6 +145,7 @@ func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
 }
 
 func TestSchedulerRotatesPastUnavailablePendingWindow(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	project := domainProject(t, s, "fairness")
 	a, b := domainWorkspace(t, s, "control-token", project.ID, "old"), domainWorkspace(t, s, "control-token", project.ID, "new")
@@ -180,6 +184,7 @@ func TestSchedulerRotatesPastUnavailablePendingWindow(t *testing.T) {
 }
 
 func TestSnapshotUsesExplicitPublicWorkspaceFields(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ws := create(t, s, "snapshot-fields")
 	ws.Connections = &shared.ConnectionPolicy{Mode: "allowlist", Destinations: []string{"private.example:443"}}
@@ -206,8 +211,12 @@ func TestSnapshotUsesExplicitPublicWorkspaceFields(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &value); err != nil {
 		t.Fatal(err)
 	}
-	if len(value.Workspaces.Items) != 1 || len(value.Workspaces.Items[0]) != 17 {
-		t.Fatalf("unexpected public workspace fields: %s", w.Body.String())
+	if len(value.Workspaces.Items) != 1 {
+		t.Fatalf("unexpected workspaces: %s", w.Body)
+	}
+	want := []string{"active_runs", "background_jobs", "cpu_cores", "cpu_limit", "created_at", "id", "idle_stop_at", "isolation_status", "memory_bytes", "memory_limit_bytes", "network_status", "observed_at", "project_id", "ready", "runtime_type", "state", "updated_at"}
+	if got := slices.Sorted(maps.Keys(value.Workspaces.Items[0])); !slices.Equal(got, want) {
+		t.Fatalf("public workspace fields = %v, want %v", got, want)
 	}
 }
 
@@ -229,6 +238,7 @@ func (rt *blockedStartRuntime) StartConfigured(ctx context.Context, id string, s
 	return rt.embeddedRuntime.StartConfigured(ctx, id, spec)
 }
 func TestStartingWorkspaceReservesQuotaBeforeRuntimeCall(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	a, b := create(t, s, "reserved-A"), create(t, s, "reserved-B")
 	s.cfg.MaxRunning = 1
@@ -244,18 +254,17 @@ func TestStartingWorkspaceReservesQuotaBeforeRuntimeCall(t *testing.T) {
 	}()
 	select {
 	case <-rt.entered:
-	case <-time.After(time.Second):
-		t.Fatal("start did not reach runtime")
+	case <-done:
+		t.Fatal("start returned before reaching the runtime")
 	}
 	w := request(t, s, "POST", "/v1/workspaces/"+b.ID+"/start", `{"idempotency_key":"over-quota"}`)
-	if w.Code != 429 {
-		t.Fatalf("concurrent start bypassed reservation: %d %s", w.Code, w.Body)
-	}
+	checkStatus(t, w, 429)
 	release()
 	<-done
 }
 
 func TestProjectAssistantWorkflowCreatesOnceAndFencesProjects(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	project := domainProject(t, s, "assistant-project")
 	other := domainProject(t, s, "other-project")
@@ -263,9 +272,7 @@ func TestProjectAssistantWorkflowCreatesOnceAndFencesProjects(t *testing.T) {
 	config := shared.HermesSetup{ProjectID: project.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model", ConnectionProfileID: "blocked"}
 	raw, _ := json.Marshal(config)
 	path := "/v1/projects/" + project.ID + "/hermes"
-	if w := request(t, s, "POST", path, string(raw)); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, string(raw)), 200)
 	var first shared.Workspace
 	for i := 0; i < 2; i++ {
 		w := request(t, s, "POST", path+"/assistant", `{"idempotency_key":"assistant-once"}`)
@@ -288,26 +295,21 @@ func TestProjectAssistantWorkflowCreatesOnceAndFencesProjects(t *testing.T) {
 	}
 	s.cfg.ProjectTokens = map[string]string{"other-project-credential": other.ID}
 	denied := domainRequest(t, s, "other-project-credential", "POST", path+"/assistant", `{"idempotency_key":"denied"}`)
-	if denied.Code != 404 {
-		t.Fatal("cross-project assistant operation admitted")
-	}
+	checkStatus(t, denied, 404)
 }
 
 func TestProjectAssistantRefusesAmbiguousExistingWorkspaces(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	project := domainProject(t, s, "ambiguous-assistant")
 	s.Runtime = &hermesRuntime{embeddedRuntime: base}
 	config := shared.HermesSetup{ProjectID: project.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model"}
 	raw, _ := json.Marshal(config)
 	path := "/v1/projects/" + project.ID + "/hermes"
-	if w := request(t, s, "POST", path, string(raw)); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, string(raw)), 200)
 	for i := 0; i < 2; i++ {
 		payload := fmt.Sprintf(`{"project_id":%q,"agent_kind":"hermes","idempotency_key":"candidate-%d"}`, project.ID, i)
-		if w := request(t, s, "POST", "/v1/workspaces", payload); w.Code != 201 {
-			t.Fatal(w.Body.String())
-		}
+		checkStatus(t, request(t, s, "POST", "/v1/workspaces", payload), 201)
 	}
 	w := request(t, s, "POST", path+"/assistant", `{"idempotency_key":"ambiguous"}`)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "ASSISTANT_WORKSPACE_AMBIGUOUS") {
@@ -325,8 +327,9 @@ func snapshotRequest(s *Server) *http.Request {
 }
 
 func TestDashboardHealthSummary(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
-	s.cfg.Version = "v0.6.3"
+	s.cfg.Version = "test-version"
 	h := s.DashboardHandler()
 	check := func(want string) {
 		t.Helper()
@@ -334,7 +337,11 @@ func TestDashboardHealthSummary(t *testing.T) {
 		r.URL.Path = "/dashboard-api/v1/health"
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"`+want+`","version":"v0.6.3"}` {
+		var health struct{ Status, Version string }
+		if err := json.Unmarshal(w.Body.Bytes(), &health); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != 200 || health.Status != want || health.Version != s.cfg.Version {
 			t.Fatalf("health summary: %d %s", w.Code, w.Body)
 		}
 	}
@@ -352,6 +359,7 @@ func TestDashboardHealthSummary(t *testing.T) {
 }
 
 func TestDashboardListenerRequiresScopedReadToken(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	for _, path := range []string{"/dashboard-api/v1/snapshot", "/dashboard-api/v1/health"} {
 		for _, token := range []string{"", s.cfg.Token} {

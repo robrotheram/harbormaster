@@ -6,72 +6,77 @@ import (
 	"net/http"
 )
 
-func (s *Server) registerApplications(mux *http.ServeMux) {
-	mux.HandleFunc("/v1/workspaces/{id}/application-proxy/{service}/{path...}", func(w http.ResponseWriter, r *http.Request) {
-		ws, ok := s.workspace(w, r)
-		if !ok {
-			return
+func (s *Server) registerApplications(mux *shared.ManagementMux) {
+	shared.WorkspaceApplicationProxyByServiceByPath.Register(mux, s.workspaceApplicationProxyByServiceByPath)
+	shared.GetWorkspacePorts.Register(mux, handleRequest(s.getWorkspacePorts))
+	for _, route := range []shared.ManagementRoute{shared.GetWorkspaceApplications, shared.PostWorkspaceApplications} {
+		route.Register(mux, handleRequest(s.applicationsAction))
+	}
+}
+
+func (s *Server) workspaceApplicationProxyByServiceByPath(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return
+	}
+	service := r.PathValue("service")
+	if !shared.ValidID(service) {
+		shared.Error(w, 404, "SERVICE_NOT_FOUND")
+		return
+	}
+	s.Runtime.Application(w, r, ws.ID, service+"/"+r.PathValue("path"))
+}
+
+func (s *Server) getWorkspacePorts(w http.ResponseWriter, r *http.Request) error {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return nil
+	}
+	if err := s.refresh(r.Context(), &ws); err != nil {
+		return runtimeFailure.wrap(err)
+	}
+	if !ws.Ready {
+		shared.JSON(w, 200, map[string]any{"items": []any{}, "workspace_stopped": true})
+		return nil
+	}
+	s.factoryForward(w, r, ws.ID, "/v1/ports", nil)
+	return nil
+}
+
+func (s *Server) applicationsAction(w http.ResponseWriter, r *http.Request) error {
+	ws, ok := s.workspace(w, r)
+	if !ok {
+		return nil
+	}
+	unlock := s.operations.Lock(ws.ID)
+	defer unlock()
+	var body []byte
+	if r.Method == "POST" {
+		var in struct {
+			Application shared.ApplicationConfig `json:"application"`
+			Key         string                   `json:"idempotency_key"`
+			TTL         int                      `json:"ttl_seconds"`
 		}
-		service := r.PathValue("service")
-		if !shared.ValidID(service) {
-			shared.Error(w, 404, "SERVICE_NOT_FOUND")
-			return
+		if !decodeRouteBody(w, r, &in) {
+			return nil
 		}
-		s.Runtime.Application(w, r, ws.ID, service+"/"+r.PathValue("path"))
-	})
-	mux.HandleFunc("GET /v1/workspaces/{id}/ports", func(w http.ResponseWriter, r *http.Request) {
-		ws, ok := s.workspace(w, r)
-		if !ok {
-			return
+		if !in.Application.Valid() || !shared.ValidKey(in.Key) || in.TTL < 1 || in.TTL > 86400 {
+			shared.Error(w, 400, "INVALID_APPLICATION")
+			return nil
 		}
+		if err := s.start(r.Context(), &ws); err != nil {
+			return runtimeFailure.wrap(err)
+		}
+		body, _ = json.Marshal(in)
+	} else {
 		if err := s.refresh(r.Context(), &ws); err != nil {
-			apiError(w, err)
-			return
+			return runtimeFailure.wrap(err)
 		}
 		if !ws.Ready {
 			shared.JSON(w, 200, map[string]any{"items": []any{}, "workspace_stopped": true})
-			return
+			return nil
 		}
-		s.factoryForward(w, r, ws.ID, "/v1/ports", nil)
-	})
-	for _, method := range []string{"GET", "POST"} {
-		mux.HandleFunc(method+" /v1/workspaces/{id}/applications", func(w http.ResponseWriter, r *http.Request) {
-			ws, ok := s.workspace(w, r)
-			if !ok {
-				return
-			}
-			unlock := s.operations.Lock(ws.ID)
-			defer unlock()
-			var body []byte
-			if r.Method == "POST" {
-				var in struct {
-					Application shared.ApplicationConfig `json:"application"`
-					Key         string                   `json:"idempotency_key"`
-					TTL         int                      `json:"ttl_seconds"`
-				}
-				if !decodeRouteBody(w, r, &in) {
-					return
-				}
-				if !in.Application.Valid() || !shared.ValidKey(in.Key) || in.TTL < 1 || in.TTL > 86400 {
-					shared.Error(w, 400, "INVALID_APPLICATION")
-					return
-				}
-				if err := s.start(r.Context(), &ws); err != nil {
-					apiError(w, err)
-					return
-				}
-				body, _ = json.Marshal(in)
-			} else {
-				if err := s.refresh(r.Context(), &ws); err != nil {
-					apiError(w, err)
-					return
-				}
-				if !ws.Ready {
-					shared.JSON(w, 200, map[string]any{"items": []any{}, "workspace_stopped": true})
-					return
-				}
-			}
-			s.factoryForward(w, r, ws.ID, "/v1/services", body)
-		})
 	}
+	s.factoryForward(w, r, ws.ID, "/v1/services", body)
+	return nil
 }

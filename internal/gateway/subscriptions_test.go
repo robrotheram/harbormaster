@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"io"
@@ -12,15 +13,10 @@ import (
 	"time"
 )
 
-type subscriptionRoundTrip func(*http.Request) (*http.Response, error)
-
-func (f subscriptionRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 func TestSubscriptionCredentialBoundary(t *testing.T) {
 	var expiry atomic.Int64
 	expiry.Store(time.Now().Add(time.Hour).Unix())
 	var reads, calls atomic.Int32
-	var slow atomic.Bool
 	cfg := Config{Mode: "fixture", Models: []string{"fixture"},
 		Subscriptions: &SubscriptionConfig{Providers: map[string]SubscriptionProvider{"codex": {Models: []string{"approved-codex"}, Network: NetworkPolicy{AllowedCIDRs: []string{"203.0.113.7/32"}}}, "claude": {Models: []string{"approved-claude"}, Network: NetworkPolicy{AllowedCIDRs: []string{"203.0.113.8/32"}}}}},
 		Verify: func(_ context.Context, token, audience string) (Identity, error) {
@@ -38,11 +34,8 @@ func TestSubscriptionCredentialBoundary(t *testing.T) {
 			return subscriptionCredential{AccessToken: "upstream-secret-marker", AccountID: "real-account", ExpiresAt: expiry.Load()}, nil
 		},
 	}
-	cfg.subscriptionHTTP = &http.Client{CheckRedirect: NoRedirect, Transport: subscriptionRoundTrip(func(r *http.Request) (*http.Response, error) {
+	cfg.subscriptionHTTP = &http.Client{CheckRedirect: NoRedirect, Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls.Add(1)
-		if slow.Load() {
-			time.Sleep(250 * time.Millisecond)
-		}
 		if r.Header.Get("Authorization") != "Bearer upstream-secret-marker" || r.Header.Get("X-Untrusted-Token") != "" || r.Header.Get("X-Api-Key") != "" || r.Header.Get("X-Identity") != "" {
 			t.Error("credential boundary failed")
 		}
@@ -95,10 +88,8 @@ func TestSubscriptionCredentialBoundary(t *testing.T) {
 		t.Fatal("invalid request reached the credential resolver")
 	}
 	t.Run("native responses survive the short server write timeout", func(t *testing.T) {
-		slow.Store(true)
-		defer slow.Store(false)
 		server := httptest.NewUnstartedServer(h)
-		server.Config.WriteTimeout = 50 * time.Millisecond
+		server.Config.WriteTimeout = time.Nanosecond
 		server.Start()
 		defer server.Close()
 		for _, tc := range []struct{ path, model string }{{"/codex/responses", "approved-codex"}, {"/claude/v1/messages", "approved-claude"}} {
@@ -160,7 +151,7 @@ func TestUserSubscriptionUsesVerifiedWorkerBinding(t *testing.T) {
 				}
 				return subscriptionCredential{AccessToken: "private-access", AccountID: "selected-account", ExpiresAt: time.Now().Add(time.Hour).Unix()}, nil
 			}}
-			cfg.subscriptionHTTP = &http.Client{Transport: subscriptionRoundTrip(func(r *http.Request) (*http.Response, error) {
+			cfg.subscriptionHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				calls.Add(1)
 				if r.Header.Get("Authorization") != "Bearer private-access" || (provider == "codex" && r.Header.Get("ChatGPT-Account-Id") != "selected-account") {
 					t.Error("wrong account")
@@ -217,7 +208,7 @@ func TestNativeAPIKeyDestinations(t *testing.T) {
 				return Identity{WorkspaceID: "ws_one", ProjectID: "default", PrincipalID: "alice"}, nil
 			},
 				ResolveSubscription: func(context.Context, string, string, string) (subscriptionCredential, error) { return cred, nil }}
-			cfg.subscriptionHTTP = &http.Client{Transport: subscriptionRoundTrip(func(r *http.Request) (*http.Response, error) {
+			cfg.subscriptionHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				calls++
 				if tc.provider == "claude" && r.Header.Get("Anthropic-Beta") != "thinking-beta" {
 					t.Error("wrong beta headers for API key")

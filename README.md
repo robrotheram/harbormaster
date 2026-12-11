@@ -6,7 +6,7 @@
 
 Harbormaster is an agent workbench for software and research projects. Give an agent a task, follow its work in a browser, and review the files or application it produces. Agents run in managed workers that keep their files and conversation history between stops.
 
-Use the project overview to plan work, the workspace to talk to an agent, and the task workspace to approve a result or request changes. You can also open a worker in T3 Code or connect an external agent through MCP.
+Use the project overview to plan work, the Workspace page to talk to an agent, and its thread to approve a result or request changes. You can also open a worker in T3 Code or connect an external agent through MCP.
 
 ## Try it locally
 

@@ -9,6 +9,7 @@ import (
 )
 
 func TestProjectRenamePreservesIdentityAndRequiresOperator(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p := domainProject(t, s, "Original")
 	p.DeploymentNamespace = "project-namespace"
@@ -24,28 +25,20 @@ func TestProjectRenamePreservesIdentityAndRequiresOperator(t *testing.T) {
 	}
 	for _, name := range []string{"", "   ", "line\nbreak", strings.Repeat("x", 81)} {
 		b, _ := json.Marshal(map[string]string{"name": name})
-		if w := request(t, s, "POST", path, string(b)); w.Code != 400 {
-			t.Fatal(name, w.Code)
-		}
+		checkStatus(t, request(t, s, "POST", path, string(b)), 400)
 	}
 	for i := 0; i < 2; i++ {
 		w := request(t, s, "POST", path, `{"name":"  Renamed  "}`)
-		if w.Code != 200 {
-			t.Fatal(w.Code, w.Body)
-		}
+		checkStatus(t, w, 200)
 	}
 	stored, err := s.Store.Project(context.Background(), p.ID)
 	p.Name = "Renamed"
 	if err != nil || !reflect.DeepEqual(stored, p) {
 		t.Fatal("rename changed project identity or namespace", stored, err)
 	}
-	if w := request(t, s, "POST", "/v1/projects/missing/rename", `{"name":"Missing"}`); w.Code != 404 {
-		t.Fatal(w.Code)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/projects/missing/rename", `{"name":"Missing"}`), 404)
 	if _, err := s.Store.DB.Exec(`INSERT INTO deleted_resources(kind,id) VALUES('project',$1)`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if w := request(t, s, "POST", path, `{"name":"Revive"}`); w.Code != 404 {
-		t.Fatal("renamed deleted project", w.Code)
-	}
+	checkStatus(t, request(t, s, "POST", path, `{"name":"Revive"}`), 404)
 }

@@ -29,7 +29,7 @@ func prepare(cfg Config, provider string) (invocation, string) {
 		env = append(env, "WORKBENCH_TASK_ID="+cfg.TaskID)
 	}
 	if cfg.AgentKind == "hermes" {
-		env = append(env, "WORKSPACE_TOKEN="+cfg.Token, "PROJECT_ID="+cfg.ProjectID, "WORKSPACE_ID="+cfg.WorkspaceID)
+		env = append(env, "WORKSPACE_TOKEN="+cfg.HermesGrant, "PROJECT_ID="+cfg.ProjectID, "WORKSPACE_ID="+cfg.WorkspaceID)
 	}
 	if cfg.EgressURL != "" && cfg.ConnectionMode != "open" {
 		env = egress.Environment(env, cfg.InferenceURL)

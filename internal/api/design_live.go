@@ -135,6 +135,9 @@ func (s *Server) designLive(w http.ResponseWriter, r *http.Request) {
 	} else {
 		ctx = conn.CloseRead(ctx)
 	}
+	s.streamDesignUpdates(ctx, conn, project, peer)
+}
+func (s *Server) streamDesignUpdates(ctx context.Context, conn *websocket.Conn, project string, peer *boardSubscriber) {
 	for {
 		var message any
 		select {
@@ -151,7 +154,7 @@ func (s *Server) designLive(w http.ResponseWriter, r *http.Request) {
 			}{laser}
 		}
 		send, done := context.WithTimeout(ctx, 3*time.Second)
-		err = wsjson.Write(send, conn, message)
+		err := wsjson.Write(send, conn, message)
 		done()
 		if err != nil {
 			return

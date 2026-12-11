@@ -49,15 +49,14 @@ func (rt *historyFixtureRuntime) Agent(ctx context.Context, id, method, path str
 	return 200, out, nil
 }
 func TestHistorySnapshotExportFeedbackAndScope(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "history")
 	before := rt.starts
 	if w := request(t, s, "GET", "/v1/workspaces/"+ws.ID+"/history", ""); w.Code != 409 || rt.starts != before {
 		t.Fatal("read woke stopped workspace", w.Code)
 	}
-	if w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-history"}`); w.Code != 200 {
-		t.Fatal(w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-history"}`), 200)
 	fixture := &historyFixtureRuntime{embeddedRuntime: rt}
 	s.Runtime = fixture
 	s.cfg.ProjectTokens = map[string]string{"project-token": "default", "foreign-token": "foreign"}
@@ -70,13 +69,9 @@ func TestHistorySnapshotExportFeedbackAndScope(t *testing.T) {
 		t.Fatal("non-operator supplied reward", w.Code)
 	}
 	for _, body := range []string{`{"episode_id":"ep_review"}`, `{"episode_id":"ep_review","rating":2}`} {
-		if w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/history/feedback", body); w.Code != 400 {
-			t.Fatal("invalid reward accepted", w.Code)
-		}
+		checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/history/feedback", body), 400)
 	}
-	if w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/history/feedback", `{"episode_id":"ep_review","rating":1}`); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/history/feedback", `{"episode_id":"ep_review","rating":1}`), 200)
 	fixture.reads = 0
 	w := request(t, s, "GET", "/v1/workspaces/"+ws.ID+"/history/export", "")
 	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Disposition"), "attachment") {
@@ -132,11 +127,10 @@ func TestHistorySnapshotExportFeedbackAndScope(t *testing.T) {
 }
 
 func TestHistoryPurposeUsesOperatorMetadataAndSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "history-purpose")
-	if w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-purpose"}`); w.Code != 200 {
-		t.Fatal(w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-purpose"}`), 200)
 	fixture := &historyFixtureRuntime{embeddedRuntime: rt}
 	s.Runtime = fixture
 	path := "/v1/workspaces/" + ws.ID + "/history"
@@ -160,16 +154,10 @@ func TestHistoryPurposeUsesOperatorMetadataAndSurvivesRestart(t *testing.T) {
 		}
 	}
 	for _, body := range []string{`{"episode_id":"ep_review","purpose":"invalid"}`, `{"episode_id":"ep_review"}`} {
-		if w := request(t, s, "POST", path+"/purpose", body); w.Code != 400 {
-			t.Fatal("invalid purpose accepted", w.Code)
-		}
+		checkStatus(t, request(t, s, "POST", path+"/purpose", body), 400)
 	}
-	if w := request(t, s, "POST", path+"/purpose", `{"episode_id":"ep_missing","purpose":"test"}`); w.Code != 404 {
-		t.Fatal("missing episode was annotated", w.Code)
-	}
-	if w := request(t, s, "POST", path+"/purpose", `{"episode_id":"ep_review","purpose":"test"}`); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", path+"/purpose", `{"episode_id":"ep_missing","purpose":"test"}`), 404)
+	checkStatus(t, request(t, s, "POST", path+"/purpose", `{"episode_id":"ep_review","purpose":"test"}`), 200)
 	restarted := New(s.Store, s.Runtime, s.cfg)
 	for _, v := range read(restarted).Records {
 		if v.Purpose != "test" || v.Content != "PRIVATE_HISTORY_CONTENT" {
@@ -204,18 +192,15 @@ func TestHistoryPurposeUsesOperatorMetadataAndSurvivesRestart(t *testing.T) {
 }
 
 func TestCachedHistoryBackfillsAndExportsOffline(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	ws := create(t, s, "cache-history")
 	path := "/v1/workspaces/" + ws.ID
-	if res := request(t, s, "POST", path+"/start", `{"idempotency_key":"start-cache"}`); res.Code != 200 {
-		t.Fatal(res.Code, res.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path+"/start", `{"idempotency_key":"start-cache"}`), 200)
 	fixture := &historyFixtureRuntime{embeddedRuntime: base}
 	s.Runtime = fixture
 	s.Reconcile(context.Background())
-	if res := request(t, s, "POST", path+"/stop", `{"idempotency_key":"stop-cache"}`); res.Code != 200 {
-		t.Fatal(res.Code, res.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path+"/stop", `{"idempotency_key":"stop-cache"}`), 200)
 	reads := fixture.reads
 	s = New(s.Store, fixture, s.cfg)
 	res := request(t, s, "GET", path+"/history?order=desc", "")
@@ -240,6 +225,7 @@ func TestCachedHistoryBackfillsAndExportsOffline(t *testing.T) {
 }
 
 func TestProjectAuditScopesSharedWorkerEpisodes(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ctx := context.Background()
 	s.cfg.SharedWorkspaceID = "ws_shared"
@@ -254,9 +240,7 @@ func TestProjectAuditScopesSharedWorkerEpisodes(t *testing.T) {
 			t.Fatal(res.Code, res.Body.String())
 		}
 		run := request(t, s, "POST", "/v1/work-items/"+item.ID+"/run", fmt.Sprintf(`{"project_id":%q,"idempotency_key":"run"}`, project.ID))
-		if run.Code != 202 {
-			t.Fatal(run.Code, run.Body.String())
-		}
+		checkStatus(t, run, 202)
 		waitWorkReview(t, s, project.ID, item.ID)
 	}
 	s.Reconcile(ctx)

@@ -26,11 +26,12 @@ const KubernetesMCPURL = "http://hermes-mcp.harbormaster.svc:8080/hermes-mcp"
 const OutputLimit = 1 << 20
 
 type Config struct {
-	HermesMCPTransport  MCPTransport
-	DesktopEnv          []string
-	ReasoningEffort     string
-	ToolPath            string
-	WorkDir, WorkItemID string
+	InferenceGrant, HermesGrant string
+	HermesMCPTransport          MCPTransport
+	DesktopEnv                  []string
+	ReasoningEffort             string
+	ToolPath                    string
+	WorkDir, WorkItemID         string
 
 	DataDir, HomeDir, AgentKind, Token, InferenceURL, ProjectID, WorkspaceID, TaskID string
 	CodexModel, ClaudeModel, HermesModel                                             string

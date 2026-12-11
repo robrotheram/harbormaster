@@ -52,6 +52,7 @@ Run checks that exercise the changed behavior, then run `make check` from the re
 | Check | Command |
 | --- | --- |
 | Go formatting, build, race tests, vet, plus frontend, Hermes, and Kubernetes checks | `make check` |
+| Slowest Go tests and packages in a fresh race-enabled run | `make test-timings` |
 | Workspace HTTP and lifecycle tests | `go test -race ./internal/api ./internal/workspacesvc` |
 | Frontend unit tests | `npm --prefix dashboard test` |
 | TypeScript checks | `npm --prefix dashboard run typecheck` |
@@ -68,7 +69,8 @@ Run `npm --prefix dashboard run test:browser:install` to install Chromium and Fi
 
 ### Check PostgreSQL and the running platform
 
-1. For a metadata change, set `TEST_DATABASE_URL` to disposable PostgreSQL 17. Use a role that can create schemas. Run `make postgres-check`.
+1. For a metadata change, set `TEST_DATABASE_URL` to disposable PostgreSQL 18. Use a role that can create schemas. Run `make postgres-check`.
+   For DuckDB integration tests, set `WORKBENCH_ANALYSIS_PYTHON` to a Python interpreter with DuckDB installed and run `go test -race -tags integration ./internal/workspace/analysis`.
 2. For image, container lifecycle, or fixture execution changes, run `make up` and then `make smoke` on a local development installation.
 3. For provider, storage, ingress, or isolation changes, run the relevant [deployment acceptance procedure](../deployment.md) on the intended infrastructure.
 

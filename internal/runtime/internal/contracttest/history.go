@@ -5,6 +5,7 @@ import (
 	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/testutil"
 	"agent-workbench/internal/workspace"
 	"context"
 	"encoding/json"
@@ -12,10 +13,6 @@ import (
 	"net/http/httptest"
 	"testing"
 )
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func History(t *testing.T, handler http.Handler, token string, grant func() string, bindGuest func(*http.Client)) {
 	t.Helper()
@@ -32,7 +29,7 @@ func History(t *testing.T, handler http.Handler, token string, grant func() stri
 		t.Fatal(err)
 	}
 	defer guest.Close()
-	bindGuest(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	bindGuest(&http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		guest.Handler().ServeHTTP(w, r)
 		return w.Result(), nil

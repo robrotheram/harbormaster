@@ -566,7 +566,7 @@ export function WorkPreview({
           <PreviewUnavailable>
             <ErrorNotice
               error={applicationError}
-              message="Workbench could not check which apps are running on the worker."
+              message="Harbormaster could not check which apps are running on the worker."
             />
             <Button
               type="button"
@@ -905,7 +905,7 @@ function ConnectedPreview({
       <PreviewUnavailable>
         <ErrorNotice
           error={connection.error}
-          message="Workbench could not reach the app. Check that it is running, then reconnect the preview."
+          message="Harbormaster could not reach the app. Check that it is running, then reconnect the preview."
         />
         <Button
           variant="outline"

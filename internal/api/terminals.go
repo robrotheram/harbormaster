@@ -8,9 +8,9 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) registerTerminals(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/workspaces/{id}/terminals", s.terminalRoute)
-	mux.HandleFunc("POST /v1/workspaces/{id}/terminals/{terminal}/{action}", s.terminalRoute)
+func (s *Server) registerTerminals(mux *shared.ManagementMux) {
+	shared.PostWorkspaceTerminals.Register(mux, s.terminalRoute)
+	shared.PostWorkspaceTerminalByAction.Register(mux, s.terminalRoute)
 }
 
 func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
@@ -26,21 +26,21 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.RawQuery != "" {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	path := "/v1/terminals"
 	if id := r.PathValue("terminal"); id != "" {
 		action := r.PathValue("action")
 		if !shared.ValidID(id) || (action != "exchange" && action != "close") {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 		path += "/" + id + "/" + action
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, shared.APIBodyLimit(r.Pattern)))
 	if err != nil {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	// Never start compute as a side effect of opening or polling a terminal.

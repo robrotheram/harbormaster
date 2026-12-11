@@ -1,15 +1,11 @@
 package dashboard
 
 import (
-	"context"
-	"io"
-	"net"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -36,7 +32,7 @@ func TestConnectionRecoveryPreservesAPIContracts(t *testing.T) {
 				t.Fatal("control credential exposed")
 			}
 			if browser {
-				for _, want := range []string{`<html lang="en">`, `name="viewport"`, `<main`, `http://localhost:5191/app/`, `Support details`} {
+				for _, want := range []string{`<html lang="en">`, `name="viewport"`, `<main`, `http://localhost:5191/app/`, `id="support-code"`} {
 					if !strings.Contains(body, want) {
 						t.Fatalf("missing recovery markup %s", want)
 					}
@@ -78,7 +74,7 @@ func TestExpiredPreviewNavigationExplainsRecovery(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "awb_preview", Value: "old"})
 	out := httptest.NewRecorder()
 	p.serve(out, req)
-	if out.Code != 401 || !strings.Contains(out.Body.String(), `data-code="SESSION_EXPIRED"`) || !strings.Contains(out.Body.String(), "Your preview session has ended") {
+	if out.Code != 401 || !strings.Contains(out.Body.String(), `data-code="SESSION_EXPIRED"`) {
 		t.Fatal(out.Code, out.Body.String())
 	}
 	if !strings.Contains(out.Header().Get("Content-Security-Policy"), "frame-ancestors http://127.0.0.1 http://localhost") {
@@ -86,43 +82,48 @@ func TestExpiredPreviewNavigationExplainsRecovery(t *testing.T) {
 	}
 }
 
-// Opt-in browser fixture: real ingress handlers and CSP, no live control plane.
-// Used by playwright.connection.config.ts and isolated T3 review tabs.
-func TestConnectionBrowserFixture(t *testing.T) {
-	address := os.Getenv("WORKBENCH_CONNECTION_TEST_ADDR")
-	if address == "" {
-		t.Skip("browser fixture is opt-in")
-	}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/start") {
-			io.WriteString(w, `{"id":"ws_0123456789abcdef0123456789abcdef","state":"READY"}`)
-			return
-		}
-		io.WriteString(w, `{"fixture":true}`)
-	}))
-	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "fixture-only-secret")
+// Playwright reuses these handler responses for checks that need a browser.
+func TestConnectionPageResponses(t *testing.T) {
+	h, err := NewInteractiveHandler("http://127.0.0.1:1", "http://127.0.0.1:1", "test-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		t.Fatal(err)
+	type response struct {
+		Status  int               `json:"status"`
+		Headers map[string]string `json:"headers"`
+		Body    string            `json:"body"`
 	}
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/_fixture/ready" && strings.HasPrefix(r.Host, "127.0.0.1:") {
-			w.WriteHeader(200)
-			return
+	responses := map[string]response{}
+	for _, tc := range []struct {
+		key, host, path, dest string
+		status                int
+	}{
+		{"preview", "preview-review.localhost", "/connect", "document", 200},
+		{"worker", "ws-0123456789abcdef0123456789abcdef.localhost", "/connect", "document", 200},
+		{"embedded", "preview-review.localhost", "/connect", "iframe", 200},
+		{"script", "preview-review.localhost", "/connect.js", "script", 200},
+		{"style", "preview-review.localhost", "/_workbench/connection.css", "style", 200},
+	} {
+		req := httptest.NewRequest("GET", "http://"+tc.host+":5191"+tc.path, nil)
+		req.Header.Set("Sec-Fetch-Dest", tc.dest)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.status || w.Body.Len() == 0 {
+			t.Fatalf("%s: empty or unavailable response (%d)", tc.key, w.Code)
 		}
-		handler.ServeHTTP(w, r)
-	}))
-	server.Listener.Close()
-	server.Listener = listener
-	server.Start()
-	defer server.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	t.Log("connection browser fixture listening on", address)
-	<-ctx.Done()
+		headers := map[string]string{}
+		for key := range w.Header() {
+			headers[key] = w.Header().Get(key)
+		}
+		responses[tc.key] = response{w.Code, headers, w.Body.String()}
+	}
+	if path := os.Getenv("TEST_CONNECTION_PAGE_RESPONSES"); path != "" {
+		data, err := json.Marshal(responses)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

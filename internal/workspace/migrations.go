@@ -12,6 +12,8 @@ import (
 // ErrPreReleaseSchema identifies a database that needs recreation before startup.
 var ErrPreReleaseSchema = errors.New("incompatible pre-release workspace database: use a fresh workspace database; see docs/content/docs/operations/_index.md")
 
+var workspaceMigrationSteps = []func(context.Context, *sql.Tx) error{initWorkspaceSchema, addReasoningEffort, addTaskChanges}
+
 // The supervisor holds the workspace writer lock throughout database startup.
 func initWorkspaceDB(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -37,7 +39,7 @@ func initWorkspaceDB(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 
-	steps := []func(context.Context, *sql.Tx) error{initWorkspaceSchema, addReasoningEffort, addTaskChanges}
+	steps := workspaceMigrationSteps
 	if version > len(steps) {
 		return fmt.Errorf("workspace schema version %d is newer than this binary supports (%d)", version, len(steps))
 	}

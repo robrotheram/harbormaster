@@ -17,7 +17,7 @@ Open the task's thread and select **Workspace**.
 3. Write the change in the matching numbered comment. Scroll the app and repeat for up to six areas.
 4. Select **Send** in the Workspace composer. The agent receives one annotated image with the selected areas and their comments. Add an overall message in the composer if needed.
 
-Open **Conversation** to see the sent image below your message. To include an existing PNG or JPEG, open **Attach screenshots** in the composer. The request can include up to four images, including the annotated preview. Workbench limits each image to 1920 pixels on the longest side and 1 MiB.
+Open **Conversation** to see the sent image below your message. To include an existing PNG or JPEG, open **Attach screenshot** in the composer. The request can include up to four images, including the annotated preview. Harbormaster limits each image to 1920 pixels on the longest side and 1 MiB.
 
 ## Decide the revision
 

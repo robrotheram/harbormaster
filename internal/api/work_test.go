@@ -8,15 +8,14 @@ import (
 )
 
 func TestWorkDraftOwnershipIdempotencyAndCancellation(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "work-a"), domainProject(t, s, "work-b")
 	s.cfg.ProjectTokens = map[string]string{"a": a.ID, "b": b.ID}
 	ws := domainWorkspace(t, s, "a", a.ID, "workspace")
 	body := `{"project_id":"` + a.ID + `","workspace_id":"` + ws.ID + `","specification_path":"specs/task.json","specification_digest":"` + strings.Repeat("a", 64) + `","kind":"software","idempotency_key":"work"}`
 	response := domainRequest(t, s, "a", "POST", "/v1/work-items", body)
-	if response.Code != 201 {
-		t.Fatal(response.Code, response.Body.String())
-	}
+	checkStatus(t, response, 201)
 	var item shared.WorkItem
 	if err := json.Unmarshal(response.Body.Bytes(), &item); err != nil {
 		t.Fatal(err)
@@ -53,26 +52,23 @@ func TestWorkDraftOwnershipIdempotencyAndCancellation(t *testing.T) {
 }
 
 func TestWorkExecutionRoutesProjectFencing(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "execution-a"), domainProject(t, s, "execution-b")
 	s.cfg.ProjectTokens = map[string]string{"a": a.ID, "b": b.ID}
 	ws := domainWorkspace(t, s, "a", a.ID, "workspace")
 	body := `{"project_id":"` + a.ID + `","workspace_id":"` + ws.ID + `","specification_path":"work.json","specification_digest":"` + strings.Repeat("a", 64) + `","kind":"research","idempotency_key":"create"}`
 	response := domainRequest(t, s, "a", "POST", "/v1/work-items", body)
-	if response.Code != 201 {
-		t.Fatal(response.Code, response.Body.String())
-	}
+	checkStatus(t, response, 201)
 	var item shared.WorkItem
-	json.Unmarshal(response.Body.Bytes(), &item)
+	decodeResponse(t, response, &item)
 	runBody := `{"project_id":"` + a.ID + `","idempotency_key":"run"}`
 	var attempt shared.WorkAttempt
 	for i := 0; i < 2; i++ {
 		response = domainRequest(t, s, "a", "POST", "/v1/work-items/"+item.ID+"/run", runBody)
-		if response.Code != 202 {
-			t.Fatal(response.Code, response.Body.String())
-		}
+		checkStatus(t, response, 202)
 		var got shared.WorkAttempt
-		json.Unmarshal(response.Body.Bytes(), &got)
+		decodeResponse(t, response, &got)
 		if i > 0 && got.ID != attempt.ID {
 			t.Fatal("duplicate execution")
 		}
@@ -84,14 +80,10 @@ func TestWorkExecutionRoutesProjectFencing(t *testing.T) {
 	}
 	for _, suffix := range []string{"/attempts", "/artifacts/private/content"} {
 		response = domainRequest(t, s, "b", "GET", "/v1/work-items/"+item.ID+suffix, "")
-		if response.Code != 404 {
-			t.Fatal("foreign execution exposed", response.Code)
-		}
+		checkStatus(t, response, 404)
 	}
 	response = domainRequest(t, s, "a", "POST", "/v1/work-items/"+item.ID+"/review", `{"project_id":"`+a.ID+`","accepted":true}`)
-	if response.Code != 409 {
-		t.Fatal("queued work accepted", response.Code)
-	}
+	checkStatus(t, response, 409)
 	response = domainRequest(t, s, "a", "POST", "/v1/work-items/"+item.ID+"/cancel", `{"project_id":"`+a.ID+`"}`)
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"state":"running"`) {
 		t.Fatal(response.Code, response.Body.String())
@@ -99,6 +91,7 @@ func TestWorkExecutionRoutesProjectFencing(t *testing.T) {
 }
 
 func TestArchiveThread(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "archive-a"), domainProject(t, s, "archive-b")
 	s.cfg.ProjectTokens = map[string]string{"a": a.ID, "b": b.ID}
@@ -118,9 +111,7 @@ func TestArchiveThread(t *testing.T) {
 	for _, archived := range []bool{true, true, false, false} {
 		body, _ := json.Marshal(map[string]any{"project_id": a.ID, "archived": archived})
 		got := domainRequest(t, s, "a", "POST", path, string(body))
-		if got.Code != 200 {
-			t.Fatal(got.Code, got.Body.String())
-		}
+		checkStatus(t, got, 200)
 		list := domainRequest(t, s, "a", "GET", "/v1/work-items?project_id="+a.ID, "")
 		var result struct {
 			Items []shared.WorkItem `json:"items"`

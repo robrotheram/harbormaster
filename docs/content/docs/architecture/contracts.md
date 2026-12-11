@@ -101,7 +101,7 @@ Post `{id, version, title, description, section}` to `/save-proposal`. Use a cli
 
 ## MCP
 
-Separate Go binary with official pinned Go SDK, Streamable HTTP `/mcp` and health route. Environment `CONTROLPLANE_URL=http://controlplane:8080`, `PROJECT_SIGNING_KEY_FILE`, `MCP_TOKEN_FILE` (the bootstrap credential for `default`), `MCP_ALLOWED_HOSTS` default localhost,127.0.0.1,mcp. MCP forwards a fixed set of operations and checks the request Host and Origin. It requires authentication in local and hosted deployments. Long-running tools return application task IDs. See the [project MCP guide](../project-workbench.md).
+Separate Go binary with official pinned Go SDK, Streamable HTTP `/mcp` and health route. Environment `CONTROLPLANE_URL=http://controlplane:8080`, `MCP_EXCHANGE_TOKEN_FILE` (control-plane credential exchange), `MCP_ALLOWED_HOSTS` default localhost,127.0.0.1,mcp. MCP forwards a fixed set of operations and checks the request Host and Origin. It requires authentication in local and hosted deployments. Long-running tools return application task IDs. See the [project MCP guide](../project-workbench.md).
 
 ## Native T3 workspace process
 

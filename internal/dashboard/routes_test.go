@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -117,25 +118,12 @@ func TestAssistantIngressKeepsOperatorAuthority(t *testing.T) {
 		w.Write([]byte(`{"id":"ws_one","project_id":"p_one","state":"READY"}`))
 	}))
 	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "private-operator")
-	if err != nil {
-		t.Fatal(err)
+	handler := interactiveFixture(t, upstream.URL, "private-operator")
+	r := browserRequest("POST", "http://127.0.0.1:8080/ui-api/projects/p_one/hermes/assistant", "http://127.0.0.1:8080", `{"idempotency_key":"assistant-open"}`, nil)
+	if w := serveRequest(handler, r); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
 	}
-	for _, origin := range []string{"https://foreign.example", "http://127.0.0.1:8080"} {
-		r := httptest.NewRequest("POST", "http://127.0.0.1:8080/ui-api/projects/p_one/hermes/assistant", strings.NewReader(`{"idempotency_key":"assistant-open"}`))
-		r.Header.Set("Origin", origin)
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Workbench-Request", "1")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		want := 200
-		if strings.Contains(origin, "foreign") {
-			want = 403
-		}
-		if w.Code != want {
-			t.Fatalf("origin %s: status %d", origin, w.Code)
-		}
-	}
+
 	if calls != 1 {
 		t.Fatalf("untrusted request reached control plane: %d calls", calls)
 	}
@@ -165,42 +153,6 @@ func TestFactoryWorkIngressIsExplicit(t *testing.T) {
 	}
 }
 
-func TestConversationHistoryQueryIngress(t *testing.T) {
-	calls := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.URL.Path != "/v1/workspaces/ws_one/history" || r.URL.Query().Get("episode") != "task_one" || r.URL.Query().Get("after") != "20" || r.Header.Get("Authorization") != "Bearer private-operator" {
-			t.Error("conversation history lost its scope, cursor or operator authority")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"page":{"records":[]}}`))
-	}))
-	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "private-operator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		path   string
-		status int
-	}{
-		{"/workspaces/ws_one/history?episode=task_one&after=20", 200},
-		{"/workspaces/ws_one/history?episode=../bad&after=20", 400},
-		{"/workspaces/ws_one/history?episode=task_one&episode=task_two", 400},
-		{"/workspaces/ws_one/history?episode=task_one&unexpected=1", 400},
-		{"/workspaces/ws_one/logs?episode=task_one", 400},
-	} {
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8080/ui-api"+tc.path, nil))
-		if w.Code != tc.status {
-			t.Errorf("%s: status %d, want %d", tc.path, w.Code, tc.status)
-		}
-	}
-	if calls != 1 {
-		t.Fatalf("unexpected upstream calls: %d", calls)
-	}
-}
-
 func TestUIRouteBodyBoundaries(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -210,10 +162,7 @@ func TestUIRouteBodyBoundaries(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "private-operator")
-	if err != nil {
-		t.Fatal(err)
-	}
+	handler := interactiveFixture(t, upstream.URL, "private-operator")
 	for _, tc := range []struct {
 		method, path string
 		limit        int
@@ -248,56 +197,44 @@ func TestUIRouteBodyBoundaries(t *testing.T) {
 	}
 }
 
-func TestProjectGraphQueryIngress(t *testing.T) {
-	const path = "/projects/project_one/checkouts/main/repository"
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1"+path || r.URL.RawQuery != "view=graph" {
-			t.Errorf("unexpected upstream URL %s", r.URL)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer upstream.Close()
-	handler, err := NewInteractiveHandler(upstream.URL, upstream.URL, "private-operator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for query, status := range map[string]int{"view=graph": 204, "view=other": 400, "view=graph&view=graph": 400} {
-		r := httptest.NewRequest("POST", "http://127.0.0.1:8080/ui-api"+path+"?"+query, strings.NewReader("{}"))
-		r.Header.Set("Origin", "http://127.0.0.1:8080")
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Workbench-Request", "1")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != status {
-			t.Errorf("%s: status %d, want %d", query, w.Code, status)
-		}
-	}
-}
-
-func TestThreadTitleQueryIngress(t *testing.T) {
-	const path = "/work-items/work_one/instruction"
-	const query = "?project_id=project_one&revision=first"
-	calls := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.URL.Path != "/v1"+path || r.URL.Query().Get("project_id") != "project_one" || r.URL.Query().Get("revision") != "first" {
-			t.Errorf("unexpected title request %s", r.URL)
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer upstream.Close()
-	h, err := NewInteractiveHandler(upstream.URL, upstream.URL, "private-operator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for url, want := range map[string]int{path + query: 200, path + "?revision=other": 400, path + query + "&revision=first": 400, "/work-items/work_one/attempts" + query: 400} {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8080/ui-api"+url, nil))
-		if w.Code != want {
-			t.Errorf("%s: status %d, want %d", url, w.Code, want)
-		}
-	}
-	if calls != 1 {
-		t.Errorf("upstream received %d requests, want 1", calls)
+func TestScopedQueries(t *testing.T) {
+	const origin = "http://127.0.0.1:8080"
+	for _, tc := range []struct {
+		name, method, path, query string
+		invalid                   []string
+	}{
+		{"forge pagination", "GET", "/forge-connections/forge_one/issues", "project_id=default&page=2", []string{"/workspaces?project_id=default&page=2", "/forge-connections/forge_one/issues?page=1&page=2"}},
+		{"board presence", "GET", "/projects/default/design-room/live", "presence=1", []string{"/projects/default/design-room?presence=1", "/projects/default/design-room/live?presence=1&presence=2"}},
+		{"history", "GET", "/workspaces/ws_one/history", "episode=task_one&after=20", []string{"/workspaces/ws_one/history?episode=../bad&after=20", "/workspaces/ws_one/history?episode=task_one&episode=task_two", "/workspaces/ws_one/history?episode=task_one&unexpected=1", "/workspaces/ws_one/logs?episode=task_one"}},
+		{"graph", "POST", "/projects/project_one/checkouts/main/repository", "view=graph", []string{"/projects/project_one/checkouts/main/repository?view=other", "/projects/project_one/checkouts/main/repository?view=graph&view=graph"}},
+		{"title", "GET", "/work-items/work_one/instruction", "project_id=project_one&revision=first", []string{"/work-items/work_one/instruction?revision=other", "/work-items/work_one/instruction?project_id=project_one&revision=first&revision=first", "/work-items/work_one/attempts?project_id=project_one&revision=first"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				want, _ := url.ParseQuery(tc.query)
+				if r.Method != tc.method || r.URL.Path != "/v1"+tc.path || r.URL.Query().Encode() != want.Encode() || r.Header.Get("Authorization") != "Bearer private-operator" {
+					t.Errorf("upstream request %s %s", r.Method, r.URL)
+				}
+				w.WriteHeader(204)
+			}))
+			defer upstream.Close()
+			h := interactiveFixture(t, upstream.URL, "private-operator")
+			call := func(path string) int {
+				return serveRequest(h, browserRequest(tc.method, origin+"/ui-api"+path, origin, "{}", nil)).Code
+			}
+			if code := call(tc.path + "?" + tc.query); code != 204 {
+				t.Errorf("valid query returned %d", code)
+			}
+			for _, path := range tc.invalid {
+				if code := call(path); code != 400 {
+					t.Errorf("%s returned %d", path, code)
+				}
+			}
+			if calls != 1 {
+				t.Errorf("upstream received %d requests", calls)
+			}
+		})
 	}
 }

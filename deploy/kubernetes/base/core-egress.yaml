@@ -1,0 +1,113 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-dns, namespace: harbormaster}
+spec:
+  podSelector:
+    matchExpressions: [{key: workbench.workspace, operator: DoesNotExist}]
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {k8s-app: kube-dns}}
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-controlplane-clients, namespace: harbormaster}
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: workbench.workspace, operator: DoesNotExist}
+    - {key: app, operator: In, values: [mcp, hermes-mcp, dashboard, runtime-controller]}
+  policyTypes: [Egress]
+  egress:
+  - to: [{podSelector: {matchLabels: {app: controlplane}}}]
+    ports: [{port: 8080}, {port: 8081}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-runtime-clients, namespace: harbormaster}
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: workbench.workspace, operator: DoesNotExist}
+    - {key: app, operator: In, values: [controlplane, inference-gateway, credential-broker, egress-gateway, hermes-mcp]}
+  policyTypes: [Egress]
+  egress:
+  - to: [{podSelector: {matchLabels: {app: runtime-controller}}}]
+    ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-controlplane-dependencies, namespace: harbormaster}
+spec:
+  podSelector:
+    matchLabels: {app: controlplane}
+    matchExpressions: [{key: workbench.workspace, operator: DoesNotExist}]
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - podSelector: {matchExpressions: [{key: app, operator: In, values: [mcp, inference-gateway, credential-broker, egress-gateway]}]}
+    ports: [{port: 8080}]
+  - to: [{podSelector: {matchLabels: {app: postgres}}}]
+    ports: [{port: 5432}]
+  - to: [{podSelector: {matchLabels: {app: rustfs}}}]
+    ports: [{port: 9000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-subscription-resolver, namespace: harbormaster}
+spec:
+  podSelector:
+    matchLabels: {app: inference-gateway}
+    matchExpressions: [{key: workbench.workspace, operator: DoesNotExist}]
+  policyTypes: [Egress]
+  egress:
+  - to: [{podSelector: {matchLabels: {app: controlplane}}}]
+    ports: [{port: 8443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-runtime-dependencies, namespace: harbormaster}
+spec:
+  podSelector:
+    matchLabels: {app: runtime-controller}
+    matchExpressions: [{key: workbench.workspace, operator: DoesNotExist}]
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector: {matchLabels: {harbormaster.io/purpose: workspace, harbormaster.io/deployment: harbormaster, workbench.security: enforced}}
+      podSelector: {matchExpressions: [{key: workbench.workspace, operator: Exists}]}
+    ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-kubernetes-api, namespace: harbormaster}
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: workbench.workspace, operator: DoesNotExist}
+    - {key: app, operator: In, values: [runtime-controller, agent-sandbox-controller]}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {component: kube-apiserver}}
+    ports: [{port: 443}, {port: 6443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core-public-provider-https, namespace: harbormaster}
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: workbench.workspace, operator: DoesNotExist}
+    - {key: app, operator: In, values: [controlplane, dashboard, inference-gateway, credential-broker, egress-gateway]}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/4, 240.0.0.0/4]
+    - ipBlock: {cidr: '2000::/3', except: ['2001::/23', '2001:db8::/32', '2002::/16']}
+    ports: [{port: 443}]

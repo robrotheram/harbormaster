@@ -134,8 +134,8 @@ export function ProjectMembers({ project }: { project: string }) {
           closeOnEscape={!save.isPending}
         >
           <p className="text-sm leading-6 text-muted-foreground">
-            The invitation appears in Workbench when the person signs in with
-            this email address. Workbench does not send an email.
+            The invitation appears in Harbormaster when the person signs in with
+            this email address. Harbormaster does not send an email.
           </p>
           <Form
             onSubmit={() => {

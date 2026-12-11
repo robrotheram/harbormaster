@@ -8,26 +8,21 @@ import (
 )
 
 func TestDeleteWorkspaceAndEntireProject(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "delete-project")
 	ws := domainWorkspace(t, s, "control-token", project.ID, "delete-ws")
 	s.captureEvents(t.Context(), ws, nil)
 	res := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/delete", `{"confirm_id":"wrong"}`)
-	if res.Code != 400 {
-		t.Fatalf("confirmation %d", res.Code)
-	}
+	checkStatus(t, res, 400)
 	path := "/v1/projects/" + project.ID + "/delete"
 	req := httptest.NewRequest("POST", path, strings.NewReader(fmt.Sprintf(`{"confirm_id":%q}`, project.ID)))
 	req.Header.Set("Authorization", "Bearer invalid-project-key")
 	out := httptest.NewRecorder()
 	s.Handler().ServeHTTP(out, req)
-	if out.Code != 401 {
-		t.Fatalf("unauthorized %d", out.Code)
-	}
+	checkStatus(t, out, 401)
 	res = request(t, s, "POST", path, fmt.Sprintf(`{"confirm_id":%q}`, project.ID))
-	if res.Code != 200 {
-		t.Fatalf("delete %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, res, 200)
 	if res = request(t, s, "GET", "/v1/workspaces/"+ws.ID, ""); res.Code != 404 {
 		t.Fatalf("deleted workspace accessible %d", res.Code)
 	}
@@ -43,19 +38,16 @@ func TestDeleteWorkspaceAndEntireProject(t *testing.T) {
 }
 
 func TestDeleteDefaultProjectTerminatesBusyWorker(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "default-delete")
 	other := domainProject(t, s, "keep-project")
-	if res := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-before-delete"}`); res.Code != 200 {
-		t.Fatalf("start worker: %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-before-delete"}`), 200)
 	rt.jobs = 1
 	path := "/v1/projects/default/delete"
 	payload := `{"confirm_id":"default"}`
 	rt.failForceStop = true
-	if res := request(t, s, "POST", path, payload); res.Code != 503 {
-		t.Fatalf("failed termination: %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, request(t, s, "POST", path, payload), 503)
 	if _, err := s.Store.Project(t.Context(), "default"); err != nil {
 		t.Fatal("failed termination hid the project", err)
 	}
@@ -64,9 +56,7 @@ func TestDeleteDefaultProjectTerminatesBusyWorker(t *testing.T) {
 	}
 	rt.failForceStop = false
 	res := request(t, s, "POST", path, payload)
-	if res.Code != 200 {
-		t.Fatalf("delete default: %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, res, 200)
 	res = request(t, s, "GET", "/v1/projects", "")
 	if res.Code != 200 || strings.Contains(res.Body.String(), `"id":"default"`) || !strings.Contains(res.Body.String(), other.ID) {
 		t.Fatalf("project list after deletion: %d %s", res.Code, res.Body)
@@ -81,6 +71,7 @@ func TestDeleteDefaultProjectTerminatesBusyWorker(t *testing.T) {
 }
 
 func TestDeleteDefaultProjectPreservesSharedRuntimeOwner(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	if _, err := s.EnsureSharedWorkspace(t.Context()); err != nil {
@@ -93,6 +84,7 @@ func TestDeleteDefaultProjectPreservesSharedRuntimeOwner(t *testing.T) {
 }
 
 func TestDeleteWorkspaceRequiresConfirmedIdleStop(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "delete-running")
 	s.captureEvents(t.Context(), ws, nil)
@@ -110,9 +102,7 @@ func TestDeleteWorkspaceRequiresConfirmedIdleStop(t *testing.T) {
 		t.Fatal("failed deletion cleared the event cache")
 	}
 	rt.unknown = false
-	if res := request(t, s, "POST", path, payload); res.Code != 200 {
-		t.Fatalf("delete %d %s", res.Code, res.Body)
-	}
+	checkStatus(t, request(t, s, "POST", path, payload), 200)
 	if _, err := s.Store.Workspace(t.Context(), ws.ID); err == nil {
 		t.Fatal("workspace still accessible")
 	}
@@ -122,6 +112,7 @@ func TestDeleteWorkspaceRequiresConfirmedIdleStop(t *testing.T) {
 }
 
 func TestDeleteRefreshesStaleStoppedMetadata(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "delete-stale")
 	request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-stale"}`)
@@ -140,15 +131,14 @@ func TestDeleteRefreshesStaleStoppedMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt.jobs = 0
-	if res := request(t, s, "POST", path, payload); res.Code != 200 {
-		t.Fatalf("%d %s", res.Code, res.Body)
-	}
+	checkStatus(t, request(t, s, "POST", path, payload), 200)
 	if rt.managers[ws.ID] != nil {
 		t.Fatal("deleted workspace still running")
 	}
 }
 
 func TestHumanProjectAdminDeletion(t *testing.T) {
+	t.Parallel()
 	for _, sharedMode := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shared=%t", sharedMode), func(t *testing.T) {
 			s, _ := setup(t)
@@ -162,9 +152,7 @@ func TestHumanProjectAdminDeletion(t *testing.T) {
 			path := "/v1/projects/" + project.ID
 			for _, person := range []struct{ email, role string }{{"admin@example.com", "admin"}, {"member@example.com", "member"}} {
 				body := fmt.Sprintf(`{"email":%q,"role":%q,"revision":0,"action":"invite"}`, person.email, person.role)
-				if got := request(t, s, "POST", path+"/members", body); got.Code != 200 {
-					t.Fatal(got.Code, got.Body)
-				}
+				checkStatus(t, request(t, s, "POST", path+"/members", body), 200)
 				if got := humanRequest(t, s, person.email, "POST", path+"/accept-invitation", `{"revision":1}`); got.Code != 200 {
 					t.Fatal(got.Code, got.Body)
 				}

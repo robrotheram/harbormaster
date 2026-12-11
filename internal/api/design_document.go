@@ -20,7 +20,7 @@ func (s *Server) draftDesignDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Selection == nil && s.cfg.RequireAgentSelection {
-		workError(w, agentSelectionRequired)
+		workFailure.write(w, agentSelectionRequired)
 		return
 	}
 	if strings.TrimSpace(in.Question) == "" {

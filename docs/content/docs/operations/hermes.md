@@ -15,7 +15,7 @@ real VM import check must pass before Hermes appears as available in the UI.
 4. In **Project assistant**, open **Overview**. Select **Work with Hermes** and submit an instruction.
 
 Provider requests use
-the existing Workbench Codex subscription gateway and its host-held native login.
+the existing Harbormaster Codex subscription gateway and its host-held native login.
 The VM receives a generation-bound workspace grant, never the provider credential.
 API-key and alternate-provider fallback are not configured. Account allowance and
 provider terms remain properties of the connected account.
@@ -28,20 +28,20 @@ workspace when its saved Matrix settings have changed; busy workspaces are refus
 ## Connect Matrix
 
 Use a dedicated bot account and device for this project. It must belong only
-to configured encrypted rooms, or have invitations to them for Workbench to accept.
+to configured encrypted rooms, or have invitations to them for Harbormaster to accept.
 Creating the account and sending its first invitations remain server/client actions;
-Workbench does not need Matrix administrator credentials.
+Harbormaster does not need Matrix administrator credentials.
 
 1. In **Hermes setup**, open **Matrix**. Enter the HTTPS homeserver URL, bot user ID, exact room IDs
    (`!…`) and authorized sender IDs (`@…`), one ID per line.
-2. Save the configuration. Workbench discovers the Matrix homeserver from an
+2. Save the configuration. Harbormaster discovers the Matrix homeserver from an
    Element address and checks the resulting endpoint before any token is sent.
 3. Enter the bot's access token in **Bot access token**, then select
    **Save bot credential**. Validation reports the specific prerequisite that is
    missing: bot identity, invitation, membership or required room encryption.
    Invite the bot from your own Matrix account if needed. Select **Accept
    invitations to the configured rooms** and retry to accept those invitations
-   from Workbench. Only exact configured room IDs can be joined, and the server
+   from Harbormaster. Only exact configured room IDs can be joined, and the server
    must show a pending invitation for the bot. Foreign room invitations are ignored.
 4. Select **Connect Matrix**. Complete device verification in your Matrix client
    if required. The status changes to Connecting, Connected or Connection failed.
@@ -107,8 +107,7 @@ of 8 requests per second with a burst of 16.
 
 During Firecracker provisioning, copy `.local/secrets/project_signing_key` to
 `/etc/agent-workbench/firecracker/project_mcp_signing_key`.
-It is a root-owned 0600 file with root-owned non-writable ancestors. Its content must equal the MCP
-and control-plane `PROJECT_SIGNING_KEY_FILE` signing authority. This is deliberately a
+It is a root-owned 0600 file with root-owned non-writable ancestors. Its content must equal the control-plane `PROJECT_SIGNING_KEY_FILE` signing authority. This is deliberately a
 host-only file; neither that key nor a global MCP/operator credential enters the
 guest. Missing provisioning prevents Hermes admission and capability advertisement.
 A mismatch with upstream is rejected during discovery, before model execution.
@@ -132,7 +131,7 @@ retryable failure, rejects foreign project scope, and tests generation revocatio
 and expired application credentials. It does not claim Firecracker boot or a live
 provider/account test.
 
-### Digest fixture (one Workbench owner)
+### Schedule a digest
 
 Stage `digest-task.md` and `digest-source.json` from
 `workspace/hermes/examples/` into the owning Hermes guest's `files/jobs/`.
@@ -148,8 +147,4 @@ native adapter. Retrying an accepted task returns the same receipt; each newly
 scheduled task has a distinct occurrence. No Hermes cron is installed. The notes
 binding must already be enabled via POST /v1/projects/{id}/coordination.
 
-Remaining acceptance: actually register and execute this schedule on a booted,
-staged Firecracker host with a configured native Codex subscription; verify its
-run receipt, guest note and retry receipt. Recurring occurrences use the same task-ID propagation (the supplied fixture
-remains a single scheduled run). No external research collection, account access, Matrix live
-session, or Obsidian live vault/sync acceptance is claimed by these local tests.
+After the first scheduled run, check the run receipt and the note in the guest. Retry the same task and compare the receipt. A new scheduled occurrence has its own task ID.

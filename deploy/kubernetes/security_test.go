@@ -11,6 +11,9 @@ func TestCoreIngressDoesNotChangeWorkspacePolicy(t *testing.T) {
 				t.Fatal("core namespace must enforce restricted Pod Security")
 			}
 			deny := map[string]any(find(t, objects, "NetworkPolicy", "core-default-deny"))
+			if len(list(field(deny, "spec", "egress"))) != 0 || len(list(field(deny, "spec", "policyTypes"))) != 2 {
+				t.Fatal("core pods must default-deny egress")
+			}
 			if len(list(field(deny, "spec", "ingress"))) != 0 {
 				t.Fatal("core default-deny policy permits ingress")
 			}

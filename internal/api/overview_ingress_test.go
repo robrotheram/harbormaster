@@ -13,6 +13,7 @@ import (
 // Exercise the actual browser ingress and API together: mocking /ui-api would
 // miss an endpoint present in the API but absent from the dashboard allowlist.
 func TestOverviewThroughDashboardIngress(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	upstream := httptest.NewServer(s.Handler())
 	defer upstream.Close()

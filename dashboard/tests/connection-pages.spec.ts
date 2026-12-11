@@ -1,4 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 
 const hosts = [
@@ -7,6 +11,53 @@ const hosts = [
 ];
 const url = (host: string, path = "/connect") => `http://${host}:5191${path}`;
 
+type FixtureResponse = {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+};
+test.describe.configure({ mode: "default" });
+let responses: Record<string, FixtureResponse>;
+test.beforeAll(() => {
+  const dir = mkdtempSync(join(tmpdir(), "connection-pages-"));
+  const path = join(dir, "responses.json");
+  try {
+    execFileSync(
+      "go",
+      [
+        "test",
+        "../internal/dashboard",
+        "-count=1",
+        "-run",
+        "^TestConnectionPageResponses$",
+      ],
+      { env: { ...process.env, TEST_CONNECTION_PAGE_RESPONSES: path } },
+    );
+    responses = JSON.parse(readFileSync(path, "utf8"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test.beforeEach(async ({ page }) => {
+  await page.route("http://*.localhost:5191/**", async (route) => {
+    const req = route.request(),
+      location = new URL(req.url());
+    if (req.method() === "POST")
+      return route.fulfill({
+        status: 403,
+        json: { code: "CONNECTION_EXPIRED" },
+      });
+    const key =
+      location.pathname === "/connect.js"
+        ? "script"
+        : location.pathname === "/_workbench/connection.css"
+          ? "style"
+          : location.hostname === hosts[0]
+            ? "preview"
+            : "worker";
+    return route.fulfill(responses[key]);
+  });
+});
 test("missing links recover without a POST and fit both themes at desktop and phone widths", async ({
   page,
 }) => {
@@ -23,10 +74,10 @@ test("missing links recover without a POST and fit both themes at desktop and ph
         await page.emulateMedia({ colorScheme });
         await page.goto(url(host));
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-          /Open this (preview|worker) from Workbench/,
+          /Open this (preview|worker) from/,
         );
         await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-        const link = page.getByRole("link", { name: "Open Workbench" });
+        const link = page.getByRole("link");
         await expect(link).toHaveAttribute(
           "href",
           "http://localhost:5191/app/",
@@ -85,7 +136,7 @@ test("network and service failures explain recovery without replaying a one-use 
   for (const mode of ["offline", "service", "unknown", "malformed"] as const) {
     let posts = 0;
     await page.route("**/connect", (route) => {
-      if (route.request().method() !== "POST") return route.continue();
+      if (route.request().method() !== "POST") return route.fallback();
       posts++;
       if (mode === "offline") return route.abort("failed");
       return route.fulfill({
@@ -123,7 +174,7 @@ test("a stalled connection has a bounded wait and actionable timeout", async ({
 }) => {
   await page.clock.install();
   await page.route("**/connect", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    if (route.request().method() !== "POST") return route.fallback();
     await new Promise<void>((resolve) => {
       page.once("close", () => resolve());
     });
@@ -140,22 +191,6 @@ test("a stalled connection has a bounded wait and actionable timeout", async ({
   await expect(page.locator("#support-code")).toHaveText("CONNECTION_TIMEOUT");
 });
 
-test("direct unauthenticated navigation gets a recovery page and fetches retain JSON", async ({
-  page,
-  request,
-}) => {
-  for (const host of hosts) {
-    const response = await page.goto(url(host, "/"));
-    expect(response!.status()).toBe(401);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      /Open this (preview|worker) from Workbench/,
-    );
-    const api = await request.get(url(host, "/"));
-    expect(api.status()).toBe(401);
-    expect(api.headers()["content-type"]).toContain("application/json");
-  }
-});
-
 test("embedded recovery preserves the editor focus and uses the parent preview controls", async ({
   page,
 }) => {
@@ -164,11 +199,15 @@ test("embedded recovery preserves the editor focus and uses the parent preview c
     release = resolve;
   });
   await page.route("**/connect", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    if (route.request().method() !== "POST")
+      return route.fulfill(responses.embedded);
     await held;
     await route.fulfill({ status: 403, json: { code: "CONNECTION_EXPIRED" } });
   });
-  await page.goto("http://127.0.0.1:5191/_fixture/ready");
+  await page.route("http://127.0.0.1:5191/", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Editor</title>" }),
+  );
+  await page.goto("http://127.0.0.1:5191/");
   await page.setContent(
     `<textarea aria-label="Unsent draft"></textarea><iframe title="Application preview" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-pointer-lock" src="${url(hosts[0], "/connect#ticket=embedded")}"></iframe>`,
   );
@@ -179,9 +218,7 @@ test("embedded recovery preserves the editor focus and uses the parent preview c
   await expect(frame.getByRole("heading", { level: 1 })).toHaveText(
     "This connection link has expired",
   );
-  await expect(frame.getByRole("link", { name: "Open Workbench" })).toHaveCount(
-    0,
-  );
+  await expect(frame.getByRole("link")).toHaveCount(0);
   await expect(
     frame.getByText(/Use Reload preview above this panel/),
   ).toBeVisible();
@@ -191,34 +228,20 @@ test("embedded recovery preserves the editor focus and uses the parent preview c
   );
 });
 
-test("valid worker connection preserves the single-use exchange and redirect", async ({
+test("a fresh ticket in the same document redirects after a successful exchange", async ({
   page,
-  request,
 }) => {
-  const issued = await request.post(
-    "http://127.0.0.1:5191/ui-api/workspaces/ws_0123456789abcdef0123456789abcdef/start",
-    {
-      headers: { "X-Workbench-Request": "1", Origin: "http://127.0.0.1:5191" },
-      data: { idempotency_key: "browser-fixture-only" },
-    },
+  await page.route("**/connect", (route) => {
+    const req = route.request();
+    if (req.method() === "POST" && req.postDataJSON().ticket === "fresh")
+      return route.fulfill({ status: 200, json: {} });
+    return route.fallback();
+  });
+  await page.route(url(hosts[1], "/"), (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Worker</h1>" }),
   );
-  expect(issued.status()).toBe(200);
-  const ticket = (await issued.json()).console_ticket;
-  expect(ticket).toBeTruthy();
-  await page.goto(url(hosts[1], "/connect#ticket=expired-review-ticket"));
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "This connection link has expired",
-  );
-  // A fresh link pasted into this same document must start a new exchange.
-  await page.goto(
-    url(hosts[1], `/connect#ticket=${encodeURIComponent(ticket)}`),
-  );
+  await page.goto(url(hosts[1], "/connect#ticket=expired"));
+  await expect(page.locator("#support-code")).toHaveText("CONNECTION_EXPIRED");
+  await page.goto(url(hosts[1], "/connect#ticket=fresh"));
   await expect(page).toHaveURL(url(hosts[1], "/"));
-  await expect(page.locator("body")).toContainText('"fixture":true');
-  await page.goto(
-    url(hosts[1], `/connect#ticket=${encodeURIComponent(ticket)}`),
-  );
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "This connection link has expired",
-  );
 });

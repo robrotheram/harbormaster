@@ -14,11 +14,13 @@ import (
 )
 
 func TestHermesStatusThroughControllerClient(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p := domainProject(t, s, "hermes-controller-status")
 	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/capabilities" || r.Header.Get("Authorization") != "Bearer management-token" {
-			t.Error("wrong runtime probe")
+			http.NotFound(w, r)
+			return
 		}
 		w.Write([]byte(`{"schema_version":1,"resources":{"cpu_cores":1,"memory_bytes":1073741824},"network_modes":["blocked","allowlist"],"id":"development-v1","version":"firecracker-2","agent_kinds":["t3","codex","hermes"],"isolation_status":"jailed-vm","network_status":"no-nic-vsock","private_homes":true}`))
 	}))
@@ -27,9 +29,7 @@ func TestHermesStatusThroughControllerClient(t *testing.T) {
 	c := shared.HermesSetup{ProjectID: p.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model"}
 	body, _ := json.Marshal(c)
 	path := "/v1/projects/" + p.ID + "/hermes"
-	if w := request(t, s, "POST", path, string(body)); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, string(body)), 200)
 	w := request(t, s, "GET", path, "")
 	var out struct {
 		Config    shared.HermesSetup `json:"config"`
@@ -53,6 +53,7 @@ func (r *agentKindsRuntime) Capabilities(context.Context) (runtime.RuntimeCapabi
 }
 
 func TestHermesRuntimeCheckFailureIsNotMissingInstallation(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	p := domainProject(t, s, "hermes-status")
 	c := &agentKindsRuntime{embeddedRuntime: rt}
@@ -94,6 +95,7 @@ func (r *matrixCredentialRuntime) MatrixCredential(context.Context, string, shar
 	return nil
 }
 func TestMatrixCredentialCannotFollowAChangedHomeserver(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	p := domainProject(t, s, "matrix-credential-revision")
 	r := &matrixCredentialRuntime{hermesRuntime: &hermesRuntime{embeddedRuntime: rt}}
@@ -102,9 +104,7 @@ func TestMatrixCredentialCannotFollowAChangedHomeserver(t *testing.T) {
 	c := shared.HermesSetup{ProjectID: p.ID, Provider: "openai-codex", Model: "approved-model", Mode: "both", Matrix: &shared.HermesMatrix{Homeserver: "https://matrix.example.org", BotUserID: "@bot:example.org", RoomIDs: []string{"!room:example.org"}, SenderIDs: []string{"@alice:example.org"}}}
 	path := "/v1/projects/" + p.ID + "/hermes"
 	body, _ := json.Marshal(c)
-	if w := request(t, s, "POST", path, string(body)); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, string(body)), 200)
 	w := request(t, s, "POST", path+"/matrix-credential", `{"access_token":"synthetic-private-token","revision":1}`)
 	if w.Code != 200 || r.saves != 1 {
 		t.Fatal(w.Code, w.Body.String())
@@ -132,17 +132,14 @@ func (r *hermesRuntime) StartConfigured(ctx context.Context, id string, spec run
 }
 
 func TestHermesAdmissionRequiresInstalledEngineAndForwardsSavedSettings(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	p := domainProject(t, s, "hermes-runtime")
 	c := shared.HermesSetup{ProjectID: p.ID, Provider: "openai-codex", Mode: "both", Model: "approved-project-model", Matrix: &shared.HermesMatrix{Homeserver: "https://matrix.example.org", BotUserID: "@bot:example.org", RoomIDs: []string{"!room:example.org"}, SenderIDs: []string{"@alice:example.org"}}}
 	b, _ := json.Marshal(c)
-	if w := request(t, s, "POST", "/v1/projects/"+p.ID+"/hermes", string(b)); w.Code != 200 {
-		t.Fatal(w.Code)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/projects/"+p.ID+"/hermes", string(b)), 200)
 	body := `{"project_id":"` + p.ID + `","agent_kind":"hermes","idempotency_key":"hermes-runtime-create"}`
-	if w := request(t, s, "POST", "/v1/workspaces", body); w.Code != 409 {
-		t.Fatal("uninstalled engine admitted", w.Code)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces", body), 409)
 	installed := &hermesRuntime{embeddedRuntime: rt}
 	s.Runtime = installed
 	w := request(t, s, "POST", "/v1/workspaces", body)
@@ -151,15 +148,14 @@ func TestHermesAdmissionRequiresInstalledEngineAndForwardsSavedSettings(t *testi
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w = request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"hermes-start"}`)
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, w, 200)
 	if installed.spec.AgentKind != "hermes" || installed.spec.HermesModel != c.Model || installed.spec.ProjectID != p.ID || installed.spec.HermesMatrix == nil || installed.spec.HermesMatrix.BotUserID != c.Matrix.BotUserID {
 		t.Fatal("saved settings lost on boot", installed.spec)
 	}
 }
 
 func TestHermesSettingsSaveAndRevisionFence(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	p := domainProject(t, s, "hermes")
 	path := "/v1/projects/" + p.ID + "/hermes"
@@ -170,9 +166,7 @@ func TestHermesSettingsSaveAndRevisionFence(t *testing.T) {
 	c := shared.HermesSetup{ProjectID: p.ID, Provider: "openai-codex", Mode: "workspace", Model: "gpt-6.1-sol"}
 	b, _ := json.Marshal(c)
 	w := request(t, s, "POST", path, string(b))
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, w, 200)
 	stored, e := s.Store.HermesSetup(context.Background(), p.ID)
 	if e != nil || stored.Revision != 1 || stored.Model != c.Model || stored.UpdatedAt == nil {
 		t.Fatal("settings not persisted", stored, e)
@@ -198,52 +192,34 @@ func TestHermesSettingsSaveAndRevisionFence(t *testing.T) {
 	}
 }
 
-func TestHermesSettingsProjectIsolation(t *testing.T) {
+func TestHermesSettingsAccessAndValidation(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
-	a, b := domainProject(t, s, "hermes-a"), domainProject(t, s, "hermes-b")
-	s.cfg.ProjectTokens = map[string]string{"project-a": a.ID}
+	own, foreign := domainProject(t, s, "hermes-own"), domainProject(t, s, "hermes-foreign")
+	s.cfg.ProjectTokens = map[string]string{"project-token": own.ID}
+	path := "/v1/projects/" + own.ID + "/hermes"
+	denied := func(name, token, method, route, body string, want int) {
+		t.Helper()
+		if w := domainRequest(t, s, token, method, route, body); w.Code != want {
+			t.Fatalf("%s: %s %s returned %d, want %d: %s", name, method, route, w.Code, want, w.Body)
+		}
+	}
 	for _, method := range []string{"GET", "POST"} {
-		w := domainRequest(t, s, "project-a", method, "/v1/projects/"+b.ID+"/hermes", `{}`)
-		if w.Code != 404 {
-			t.Fatal("foreign configuration accessible", method, w.Code)
-		}
+		denied("foreign project", "project-token", method, "/v1/projects/"+foreign.ID+"/hermes", "{}", 404)
 	}
-	c := shared.HermesSetup{ProjectID: b.ID, Provider: "openai-codex", Mode: "workspace", Model: "gpt-6.1-sol"}
+	for _, suffix := range []string{"matrix-credential", "matrix/start", "matrix/stop", "discover"} {
+		denied("operator only", "project-token", "POST", path+"/"+suffix, "{}", 403)
+	}
+	c := shared.HermesSetup{ProjectID: foreign.ID, Provider: "openai-codex", Mode: "workspace", Model: "gpt-6.1-sol"}
 	body, _ := json.Marshal(c)
-	w := domainRequest(t, s, "project-a", "POST", "/v1/projects/"+a.ID+"/hermes", string(body))
-	if w.Code != 400 {
-		t.Fatal("forged owner accepted", w.Code)
+	denied("forged owner", "project-token", "POST", path, string(body), 400)
+	c.ProjectID, c.Mode = own.ID, "both"
+	body, _ = json.Marshal(c)
+	if w := request(t, s, "POST", path, string(body)); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
 	}
-}
-
-func TestHermesBothCanSaveWorkspaceBeforeMatrixDetails(t *testing.T) {
-	s, _ := setup(t)
-	p := domainProject(t, s, "hermes-both")
-	c := shared.HermesSetup{ProjectID: p.ID, Mode: "both", Provider: "openai-codex", Model: "gpt-6.1-sol"}
-	b, _ := json.Marshal(c)
-	w := request(t, s, "POST", "/v1/projects/"+p.ID+"/hermes", string(b))
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-}
-
-func TestMatrixCredentialsAndConnectionAreOperatorOnly(t *testing.T) {
-	s, _ := setup(t)
-	p := domainProject(t, s, "matrix-authority")
-	s.cfg.ProjectTokens = map[string]string{"project-token": p.ID}
-	for _, path := range []string{"matrix-credential", "matrix/start", "matrix/stop", "discover"} {
-		w := domainRequest(t, s, "project-token", "POST", "/v1/projects/"+p.ID+"/hermes/"+path, `{}`)
-		if w.Code != 403 {
-			t.Fatal("agent credential gained bot authority", path, w.Code)
-		}
-	}
-}
-
-func TestHermesValidationRejectsSecretsAndUnsafeSettings(t *testing.T) {
-	s, _ := setup(t)
-	p := domainProject(t, s, "validation")
-	path := "/v1/projects/" + p.ID + "/hermes"
-	c := shared.HermesSetup{ProjectID: p.ID, Provider: "openai-codex", Mode: "matrix", Model: "gpt-6.1-sol", Matrix: &shared.HermesMatrix{Homeserver: "https://matrix.example.org", BotUserID: "@bot:example.org", RoomIDs: []string{"!room:example.org"}, SenderIDs: []string{"@user:example.org"}}}
+	c.Mode = "matrix"
+	c.Matrix = &shared.HermesMatrix{Homeserver: "https://matrix.example.org", BotUserID: "@bot:example.org", RoomIDs: []string{"!room:example.org"}, SenderIDs: []string{"@user:example.org"}}
 	for _, mutate := range []func(*shared.HermesSetup){
 		func(c *shared.HermesSetup) { c.Provider = "api-key" },
 		func(c *shared.HermesSetup) { c.Model = "" },
@@ -259,21 +235,13 @@ func TestHermesValidationRejectsSecretsAndUnsafeSettings(t *testing.T) {
 		json.Unmarshal(b, &copy)
 		mutate(&copy)
 		b, _ = json.Marshal(copy)
-		w := request(t, s, "POST", path, string(b))
-		if w.Code != 400 {
-			t.Fatal("unsafe configuration accepted", w.Code, string(b))
-		}
+		denied("invalid settings", "control-token", "POST", path, string(b), 400)
 	}
 	b, _ := json.Marshal(c)
-	body := strings.TrimSuffix(string(b), "}") + `,"access_token":"never-store-this"}`
-	if w := request(t, s, "POST", path, body); w.Code != 400 {
-		t.Fatal("credential field accepted", w.Code)
-	}
+	denied("credential field", "control-token", "POST", path, strings.TrimSuffix(string(b), "}")+`,"access_token":"never-store-this"}`, 400)
 	c.ConnectionProfileID = "open"
 	b, _ = json.Marshal(c)
-	if w := request(t, s, "POST", path, string(b)); w.Code != 400 {
-		t.Fatal("open profile accepted", w.Code)
-	}
+	denied("open profile", "control-token", "POST", path, string(b), 400)
 }
 
 type testMatrixOnboarding struct{}
@@ -306,6 +274,7 @@ func (r *matrixRestartRuntime) Agent(ctx context.Context, id, method, path strin
 	return r.embeddedRuntime.Agent(ctx, id, method, path, b)
 }
 func TestMatrixConnectAppliesSavedSettingsWithoutInterruptingWork(t *testing.T) {
+	t.Parallel()
 	for _, busy := range []bool{false, true} {
 		t.Run(map[bool]string{false: "idle", true: "busy"}[busy], func(t *testing.T) {
 			s, rt := setup(t)
@@ -314,18 +283,14 @@ func TestMatrixConnectAppliesSavedSettingsWithoutInterruptingWork(t *testing.T) 
 			p := domainProject(t, s, "matrix-restart")
 			c := shared.HermesSetup{ProjectID: p.ID, Provider: "openai-codex", Model: "model", Mode: "both", Matrix: &shared.HermesMatrix{Homeserver: "https://matrix.example.org", BotUserID: "@bot:example.org", RoomIDs: []string{"!room:example.org"}, SenderIDs: []string{"@alice:example.org"}}}
 			b, _ := json.Marshal(c)
-			if w := request(t, s, "POST", "/v1/projects/"+p.ID+"/hermes", string(b)); w.Code != 200 {
-				t.Fatal(w.Code, w.Body.String())
-			}
+			checkStatus(t, request(t, s, "POST", "/v1/projects/"+p.ID+"/hermes", string(b)), 200)
 			w := request(t, s, "POST", "/v1/workspaces", `{"project_id":"`+p.ID+`","agent_kind":"hermes","idempotency_key":"matrix-restart"}`)
 			var ws shared.Workspace
 			if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &ws) != nil {
 				t.Fatal(w.Code, w.Body.String())
 			}
 			w = request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"initial-start"}`)
-			if w.Code != 200 {
-				t.Fatal(w.Code, w.Body.String())
-			}
+			checkStatus(t, w, 200)
 			if busy {
 				rt.jobs = 1
 			}

@@ -92,7 +92,10 @@ func handler() (http.Handler, error) {
 		return dashboard.NewLocalAuthHandler(h, password)
 	case os.Getenv("DASHBOARD_AUTH") == "local":
 		return nil, errors.New("local dashboard operator credential required")
-	default:
+	case os.Getenv("DASHBOARD_AUTH") == "none":
+		slog.Warn("dashboard authentication is disabled; anyone with network access can read the workspace snapshot")
 		return dashboard.NewHandler(readURL, readToken)
+	default:
+		return nil, errors.New("configure dashboard authentication or set DASHBOARD_AUTH=none to allow unauthenticated read access")
 	}
 }

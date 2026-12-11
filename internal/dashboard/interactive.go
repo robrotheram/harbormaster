@@ -23,24 +23,24 @@ import (
 // The local single-operator launcher is a separate surface from the read-only
 // operational snapshot using a control-plane credential.
 func NewInteractiveHandler(readURL, controlURL, token string) (http.Handler, error) {
-	return newInteractiveHandler(readURL, controlURL, shared.DashboardReadToken(token), token)
+	return newInteractiveHandler(readURL, controlURL, shared.DashboardReadToken(token), token, token)
 }
 
 func NewLocalInteractiveHandler(readURL, controlURL, readToken, operatorToken string) (http.Handler, error) {
 	if len(readToken) < 32 || len(operatorToken) < 32 || readToken == operatorToken {
 		return nil, errors.New("local dashboard requires distinct snapshot and operator credentials")
 	}
-	return newInteractiveHandler(readURL, controlURL, readToken, operatorToken)
+	return newInteractiveHandler(readURL, controlURL, readToken, operatorToken, operatorToken)
 }
 
 func NewHostedInteractiveHandler(readURL, controlURL, readToken, signingKey string) (http.Handler, error) {
 	if len(readToken) < 32 || len(signingKey) < 32 || readToken == signingKey {
 		return nil, errors.New("hosted dashboard requires distinct snapshot and signing credentials")
 	}
-	return newInteractiveHandler(readURL, controlURL, readToken, signingKey)
+	return newInteractiveHandler(readURL, controlURL, readToken, signingKey, "")
 }
 
-func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.Handler, error) {
+func newInteractiveHandler(readURL, controlURL, readToken, token, localOperator string) (http.Handler, error) {
 	read, err := NewHandler(readURL, readToken)
 	if err != nil {
 		return nil, err
@@ -62,6 +62,7 @@ func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.H
 	consoleSessions := map[string]ticket{}
 	client := &http.Client{Timeout: 35 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	previews := newPreviewIngress(client, controlURL, token)
+	previews.localOperator = localOperator
 	closeTicket := func(t ticket) {
 		if t.cancel != nil {
 			t.cancel()
@@ -103,6 +104,10 @@ func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.H
 			}
 		}
 		if desktop {
+			if localOperator == "" {
+				writeError(w, 403, "OPERATOR_ACCESS_REQUIRED")
+				return
+			}
 			id := strings.Replace(strings.TrimSuffix(strings.TrimPrefix(host, "desktop-"), ".localhost"), "ws-", "ws_", 1)
 			if !shared.ValidID(id) || !strings.HasPrefix(id, "ws_") {
 				writeError(w, 404, "NOT_FOUND")
@@ -193,11 +198,13 @@ func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.H
 					valid = e == nil && expires > time.Now().Unix() && hmac.Equal([]byte(cookie.Value), []byte(sign(id, parts[0])))
 				}
 			}
-			if !valid {
+			requestToken := humanToken(r, token, localOperator)
+			if !valid || requestToken == "" {
 				writeConnectionError(w, r, 401, "OPEN_FROM_WORKSPACE_LAUNCHER", "worker")
 				return
 			}
-			shared.Proxy(w, r, controlURL, "/v1/workspaces/"+id+"/console"+r.URL.Path, humanToken(r, token))
+			r.Header.Del("Cookie")
+			shared.Proxy(w, r, controlURL, "/v1/workspaces/"+id+"/console"+r.URL.Path, requestToken)
 			return
 		}
 		if host != "127.0.0.1" && host != "localhost" && r.Context().Value(authenticatedOriginKey{}) == nil {
@@ -212,7 +219,11 @@ func newInteractiveHandler(readURL, controlURL, readToken, token string) (http.H
 		}
 
 		if strings.HasPrefix(r.URL.Path, "/ui-api/") {
-			requestToken := humanToken(r, token)
+			requestToken := humanToken(r, token, localOperator)
+			if requestToken == "" {
+				writeError(w, 401, "UNAUTHORIZED")
+				return
+			}
 			r.Header.Del("X-Workbench-Subscription-User")
 			if identity, ok := r.Context().Value(subscriptionIdentityKey{}).(string); ok {
 				r.Header.Set("X-Workbench-Subscription-User", identity)

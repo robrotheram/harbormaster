@@ -6,24 +6,62 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 )
 
 // BrowseProject runs with only the project volume mounted and no worker credentials.
 func BrowseProject(dir string, input shared.ProjectBrowseRequest, w http.ResponseWriter) {
-	if !input.Valid() {
+	BrowseProjectMode(dir, "project-browse", input, w)
+}
+
+func BrowseProjectMode(dir, mode string, input shared.ProjectBrowseRequest, w http.ResponseWriter) {
+	readOnly := mode == "project-browse-read"
+	if !input.Valid() || readOnly && !input.ReadOnly() {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	root, err := openProject(ctx, dir, input.Repositories...)
+	var root *os.Root
+	var err error
+	if readOnly {
+		root, err = os.OpenRoot(dir)
+	} else {
+		root, err = openProject(ctx, dir, input.Repositories...)
+	}
 	if err != nil {
 		shared.Error(w, 503, "WORKTREE_UNAVAILABLE")
 		return
 	}
 	defer root.Close()
-	m := Manager{project: root, cfg: Config{Repositories: input.Repositories}}
+	m := Manager{project: root, readOnlyProject: readOnly, cfg: Config{Repositories: input.Repositories}}
+	if readOnly {
+		names := []string{".worktrees.lock", "worktrees", "main/.git"}
+		for _, repo := range input.Repositories {
+			names = append(names, filepath.Join("main", m.repositoryDirectory(repo.Name), ".git"))
+		}
+		for _, name := range names {
+			info, err := root.Lstat(name)
+			if os.IsNotExist(err) {
+				shared.Error(w, 409, "PROJECT_REQUIRES_INITIALIZATION")
+				return
+			}
+			if err != nil || (name == ".worktrees.lock" && !info.Mode().IsRegular()) || (name != ".worktrees.lock" && !info.IsDir()) {
+				shared.Error(w, 503, "WORKTREE_UNAVAILABLE")
+				return
+			}
+		}
+	}
+	if mode == "project-browse-prepare" {
+		if err := withProjectLock(ctx, root, func() error { return m.ensureRepositories(ctx) }); err != nil {
+			writeCheckoutError(w, err)
+			return
+		}
+		shared.JSON(w, 200, struct{}{})
+		return
+	}
 	body, _ := json.Marshal(input.Query)
 	if input.Action == "inspect" {
 		body, _ = json.Marshal(struct {

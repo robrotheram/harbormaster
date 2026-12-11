@@ -1,7 +1,7 @@
 {
   "id": "/app/",
-  "name": "Workbench",
-  "short_name": "Workbench",
+  "name": "Harbormaster",
+  "short_name": "Harbormaster",
   "description": "Project work, agents, and workers in Harbormaster.",
   "start_url": "./",
   "scope": "./",

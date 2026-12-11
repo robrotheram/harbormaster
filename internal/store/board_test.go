@@ -8,23 +8,17 @@ import (
 )
 
 func TestBoardPersistenceAndArchive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dsn := filepath.Join(t.TempDir(), "board.db")
-	s, err := Open(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, dsn)
 	item := BoardItem{ID: "work_a", ProjectID: "default", Stage: "archived", ArchivedFrom: "done", ExecutionState: "completed"}
-	if err = s.SaveBoardItem(ctx, item, 0); err != nil {
+	if err := s.SaveBoardItem(ctx, item, 0); err != nil {
 		t.Fatal(err)
 	}
 	s.DB.Close()
-	s, err = Open(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.DB.Close()
-	item, err = s.BoardItem(ctx, "default", "work_a")
+	s = openStore(t, dsn)
+	item, err := s.BoardItem(ctx, "default", "work_a")
 	if err != nil || item.Stage != "archived" || item.Revision != 1 {
 		t.Fatal(item, err)
 	}
@@ -40,6 +34,7 @@ func TestBoardPersistenceAndArchive(t *testing.T) {
 }
 
 func TestFinishedWorkOverridesPlanningPlacement(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"closed", "completed", "accepted"} {
 		for _, stage := range []string{"planned", "running", "review", "done", "archived"} {
 			t.Run(state+"/"+stage, func(t *testing.T) {

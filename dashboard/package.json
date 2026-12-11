@@ -1,7 +1,7 @@
 {
-  "name": "agent-workbench-ui",
+  "name": "harbormaster-dashboard",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -9,7 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc -p tests",
     "test:browser": "playwright test",
-    "test:connections": "playwright test --config playwright.connection.config.ts",
+    "test:connections": "playwright test tests/connection-pages.spec.ts",
     "test:browser:install": "playwright install chromium firefox",
     "format": "prettier --write src *.config.ts tests",
     "format:check": "prettier --check src *.config.ts tests"
@@ -19,7 +19,7 @@
     "@deck.gl/aggregation-layers": "^9.4.1",
     "@deck.gl/core": "^9.4.1",
     "@deck.gl/layers": "^9.4.1",
-    "@deck.gl/maplibre": "^9.4.1",
+    "@deck.gl/maplibre": "^9.4.2",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
@@ -34,7 +34,7 @@
     "echarts": "^6.1.0",
     "ghostty-web": "0.4.0",
     "html2canvas": "1.4.1",
-    "lucide-react": "^1.78.0",
+    "lucide-react": "^1.88.0",
     "maplibre-gl": "^6.19.0",
     "node-diff3": "4.0.0",
     "pdfmake": "^0.3.15",
@@ -61,14 +61,14 @@
     "@types/mdast": "4.0.4",
     "@types/node": "^26.6.6",
     "@types/pdfmake": "^0.3.3",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-react": "6.3.0",
     "prettier": "^3.10.1",
     "typescript": "7.0.2",
-    "vite": "8.3.8",
-    "vitest": "5.1.1"
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   },
   "license": "MIT",
   "overrides": {

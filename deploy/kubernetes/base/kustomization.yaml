@@ -6,6 +6,7 @@ resources:
 - runtime-bindings.yaml
 - workspace.yaml
 - core-network-policies.yaml
+- core-egress.yaml
 - workspace-priority.yaml
 - provisioning-admission.yaml
 - project-namespaces.yaml

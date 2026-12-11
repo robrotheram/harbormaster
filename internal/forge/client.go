@@ -2,6 +2,7 @@
 package forge
 
 import (
+	"agent-workbench/internal/gateway"
 	"agent-workbench/internal/shared"
 	"bytes"
 	"context"
@@ -25,8 +26,7 @@ type Host struct {
 }
 
 // Hosts are operator-provisioned: a browser cannot redirect a credential to a new host.
-func Hosts() ([]Host, error) {
-	path := os.Getenv("WORKBENCH_FORGE_CONFIG")
+func Hosts(path string) ([]Host, error) {
 	if path == "" {
 		return []Host{}, nil
 	}
@@ -111,6 +111,13 @@ func (c Client) callWithLimit(ctx context.Context, method, path string, input, o
 	client := &http.Client{Timeout: 20 * time.Second}
 	if c.HTTP != nil {
 		*client = *c.HTTP
+	} else {
+		policy := gateway.NetworkPolicy{AllowedCIDRs: []string{"0.0.0.0/0", "::/0"}}
+		transport, err := policy.Transport(nil)
+		if err != nil || req.URL.Scheme != "https" {
+			return shared.CodedError{Status: http.StatusBadGateway, Code: "FORGE_UNAVAILABLE"}
+		}
+		client.Transport = transport
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)

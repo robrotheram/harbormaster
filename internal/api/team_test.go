@@ -8,21 +8,18 @@ import (
 )
 
 func TestTeamCoordinationMetadataIsScopedAndRevisionChecked(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	path := "/v1/board/" + work.ID
 	payload := `{"project_id":"default","revision":0,"stage":"planned","owner":"Maya","priority":"high","dependencies":[]}`
 	response := request(t, s, "POST", path, payload)
-	if response.Code != 200 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, response, 200)
 	stored, err := s.Store.BoardItem(context.Background(), "default", work.ID)
 	if err != nil || stored.Owner != "Maya" || stored.Priority != "high" {
 		t.Fatal(stored, err)
 	}
-	if got := request(t, s, "POST", path, payload); got.Code != 409 {
-		t.Fatal("stale update accepted", got.Code)
-	}
+	checkStatus(t, request(t, s, "POST", path, payload), 409)
 	for _, dependency := range []string{work.ID, "work_missing"} {
 		body := fmt.Sprintf(`{"project_id":"default","revision":1,"stage":"planned","dependencies":[%q]}`, dependency)
 		got := request(t, s, "POST", path, body)

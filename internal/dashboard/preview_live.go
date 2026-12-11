@@ -59,6 +59,11 @@ func (p *previewIngress) live(w http.ResponseWriter, r *http.Request, binding pr
 	// ReverseProxy adds response headers. Replace the connect-page policy, rather
 	// than applying two CSPs and accidentally disabling the application's scripts.
 	w.Header().Del("Content-Security-Policy")
+	credential := humanToken(r, p.token, p.localOperator)
+	if credential == "" {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED")
+		return
+	}
 	target, _ := url.Parse(p.origin)
 	failureStatus := http.StatusServiceUnavailable
 	proxy := httputil.ReverseProxy{Transport: p.client.Transport, FlushInterval: -1, Rewrite: func(pr *httputil.ProxyRequest) {
@@ -66,7 +71,7 @@ func (p *previewIngress) live(w http.ResponseWriter, r *http.Request, binding pr
 		pr.Out.URL.Host = target.Host
 		pr.Out.URL.Path = "/v1/workspaces/" + binding.Workspace + "/application-proxy/" + binding.Service + r.URL.Path
 		pr.Out.URL.RawPath = ""
-		pr.Out.Header.Set("Authorization", "Bearer "+humanToken(r, p.token))
+		pr.Out.Header.Set("Authorization", "Bearer "+credential)
 		pr.Out.Header.Del("Accept-Encoding")
 		pr.Out.Header.Del("Cookie")
 		for _, cookie := range pr.In.Cookies() {

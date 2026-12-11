@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 type lostWorkAckRuntime struct {
@@ -50,14 +49,13 @@ func (rt *lostWorkAckRuntime) Inspect(ctx context.Context, id string) (shared.Ob
 	return observation, err
 }
 func TestWorkLostAcknowledgementResolvesRealBusyWorkspaceReceipt(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	rt := &lostWorkAckRuntime{embeddedRuntime: base}
 	s.Runtime = rt
 	project := domainProject(t, s, "work-composition")
 	ws := domainWorkspace(t, s, "control-token", project.ID, "composition")
-	if got := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start"}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start"}`), 200)
 	specification := []byte("Describe the workspace.")
 	if err := os.WriteFile(filepath.Join(base.base, ws.ID, "files", "work.md"), specification, 0600); err != nil {
 		t.Fatal(err)
@@ -65,15 +63,11 @@ func TestWorkLostAcknowledgementResolvesRealBusyWorkspaceReceipt(t *testing.T) {
 	digest := sha256.Sum256(specification)
 	body, _ := json.Marshal(map[string]any{"project_id": project.ID, "workspace_id": ws.ID, "specification_path": "work.md", "specification_digest": hex.EncodeToString(digest[:]), "kind": shared.WorkKindDesktop, "idempotency_key": "create"})
 	created := request(t, s, "POST", "/v1/work-items", string(body))
-	if created.Code != 201 {
-		t.Fatal(created.Code, created.Body.String())
-	}
+	checkStatus(t, created, 201)
 	var item shared.WorkItem
-	json.Unmarshal(created.Body.Bytes(), &item)
+	decodeResponse(t, created, &item)
 	run := request(t, s, "POST", "/v1/work-items/"+item.ID+"/run", `{"project_id":"`+project.ID+`","idempotency_key":"attempt"}`)
-	if run.Code != 202 {
-		t.Fatal(run.Code, run.Body.String())
-	}
+	checkStatus(t, run, 202)
 	s.tickOrchestration(context.Background())
 	s.tickOrchestration(context.Background())
 	if rt.deliveries != 2 {
@@ -82,44 +76,30 @@ func TestWorkLostAcknowledgementResolvesRealBusyWorkspaceReceipt(t *testing.T) {
 	if rt.kind != shared.WorkKindDesktop {
 		t.Fatalf("desktop profile lost during dispatch: %q", rt.kind)
 	}
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		s.tickOrchestration(context.Background())
-		response := request(t, s, "GET", "/v1/work-items/"+item.ID+"?project_id="+project.ID, "")
-		json.Unmarshal(response.Body.Bytes(), &item)
-		if item.State == "awaiting_review" {
-			stale := request(t, s, "POST", "/v1/work-items/"+item.ID+"/review", `{"project_id":"`+project.ID+`","accepted":true,"expected_attempt_id":"attempt_stale"}`)
-			if stale.Code != 409 {
-				t.Fatal("stale evidence accepted", stale.Code)
-			}
-			accepted := request(t, s, "POST", "/v1/work-items/"+item.ID+"/review", `{"project_id":"`+project.ID+`","accepted":true,"expected_attempt_id":"`+item.LatestAttemptID+`"}`)
-			if accepted.Code != 200 {
-				t.Fatal(accepted.Code, accepted.Body.String())
-			}
-			var reviewed shared.WorkItem
-			if err := json.Unmarshal(accepted.Body.Bytes(), &reviewed); err != nil || reviewed.State != "completed" {
-				t.Fatalf("accepted work must return the completed contract: %s", accepted.Body.String())
-			}
-			response = request(t, s, "GET", "/v1/work-items/"+item.ID+"?project_id="+project.ID, "")
-			if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &reviewed) != nil || reviewed.State != "completed" {
-				t.Fatalf("acceptance did not persist: %d %s", response.Code, response.Body.String())
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	item = waitWorkReview(t, s, project.ID, item.ID)
+	stale := request(t, s, "POST", "/v1/work-items/"+item.ID+"/review", `{"project_id":"`+project.ID+`","accepted":true,"expected_attempt_id":"attempt_stale"}`)
+	checkStatus(t, stale, 409)
+	accepted := request(t, s, "POST", "/v1/work-items/"+item.ID+"/review", `{"project_id":"`+project.ID+`","accepted":true,"expected_attempt_id":"`+item.LatestAttemptID+`"}`)
+	checkStatus(t, accepted, 200)
+	var reviewed shared.WorkItem
+	if err := json.Unmarshal(accepted.Body.Bytes(), &reviewed); err != nil || reviewed.State != "completed" {
+		t.Fatalf("accepted work must return the completed contract: %s", accepted.Body.String())
 	}
-	t.Fatalf("work did not reach review: %+v", item)
+	response := request(t, s, "GET", "/v1/work-items/"+item.ID+"?project_id="+project.ID, "")
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &reviewed) != nil || reviewed.State != "completed" {
+		t.Fatalf("acceptance did not persist: %d %s", response.Code, response.Body.String())
+	}
 }
 
 func TestInlineWorkPrivatePublicationRetry(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "inline-work")
 	body := `{"project_id":"` + project.ID + `","instruction":"private novel instruction","kind":"software","idempotency_key":"inline"}`
 	var item shared.WorkItem
 	for _, expected := range []int{201, 200} {
 		response := request(t, s, "POST", "/v1/work-items", body)
-		if response.Code != expected {
-			t.Fatal(response.Code, response.Body.String())
-		}
+		checkStatus(t, response, expected)
 		if err := json.Unmarshal(response.Body.Bytes(), &item); err != nil {
 			t.Fatal(err)
 		}
@@ -151,9 +131,7 @@ func TestInlineWorkPrivatePublicationRetry(t *testing.T) {
 		t.Fatal(attempts, err)
 	}
 	changed := strings.Replace(body, "private novel instruction", "changed instruction", 1)
-	if response := request(t, s, "POST", "/v1/work-items", changed); response.Code != 409 {
-		t.Fatal(response.Code, response.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/work-items", changed), 409)
 }
 
 type lostPublicationRuntime struct {
@@ -185,6 +163,7 @@ func (rt *lostPublicationRuntime) Agent(ctx context.Context, id, method, path st
 	return status, data, err
 }
 func TestInlineWorkReconcilesPartialPublication(t *testing.T) {
+	t.Parallel()
 	for _, lost := range []bool{false, true} {
 		t.Run(fmt.Sprint(lost), func(t *testing.T) {
 			s, base := setup(t)
@@ -192,22 +171,16 @@ func TestInlineWorkReconcilesPartialPublication(t *testing.T) {
 			s.Runtime = rt
 			project := domainProject(t, s, "partial-inline")
 			body := `{"project_id":"` + project.ID + `","instruction":"immutable input","kind":"research","idempotency_key":"partial"}`
-			if got := request(t, s, "POST", "/v1/work-items", body); got.Code != 503 {
-				t.Fatal(got.Code, got.Body.String())
-			}
+			checkStatus(t, request(t, s, "POST", "/v1/work-items", body), 503)
 			workers, err := s.Store.Workspaces(context.Background())
 			if err != nil || len(workers) != 1 {
 				t.Fatal(workers, err)
 			}
-			if got := request(t, s, "POST", "/v1/work-items", strings.Replace(body, "immutable input", "changed", 1)); got.Code != 409 {
-				t.Fatal(got.Code, got.Body.String())
-			}
+			checkStatus(t, request(t, s, "POST", "/v1/work-items", strings.Replace(body, "immutable input", "changed", 1)), 409)
 			got := request(t, s, "POST", "/v1/work-items", body)
-			if got.Code != 201 {
-				t.Fatal(got.Code, got.Body.String())
-			}
+			checkStatus(t, got, 201)
 			var item shared.WorkItem
-			json.Unmarshal(got.Body.Bytes(), &item)
+			decodeResponse(t, got, &item)
 			if item.WorkspaceID != workers[0].ID || rt.modelCalls != 0 {
 				t.Fatal(item, rt.modelCalls)
 			}
@@ -220,6 +193,7 @@ func TestInlineWorkReconcilesPartialPublication(t *testing.T) {
 }
 
 func TestInlineWorkRetriesAfterWorkerBusy(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	rt := &lostPublicationRuntime{embeddedRuntime: base, busyBefore: true}
 	s.Runtime = rt
@@ -237,6 +211,7 @@ func TestInlineWorkRetriesAfterWorkerBusy(t *testing.T) {
 }
 
 func TestEmptyThreadRunsOnlyAfterFirstMessage(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "empty-conversation")
 	body := `{"project_id":"` + project.ID + `","empty_thread":true,"kind":"data-science","provider":"codex","model":"worker-model","idempotency_key":"empty-thread"}`
@@ -247,9 +222,7 @@ func TestEmptyThreadRunsOnlyAfterFirstMessage(t *testing.T) {
 	}
 	path := "/v1/work-items/" + item.ID
 	run := request(t, s, "POST", path+"/run", `{"project_id":"`+project.ID+`","idempotency_key":"premature"}`)
-	if run.Code != 409 {
-		t.Fatalf("empty thread ran before a message: %d %s", run.Code, run.Body)
-	}
+	checkStatus(t, run, 409)
 	message := `{"project_id":"` + project.ID + `","instruction":"Analyze the measurements.","idempotency_key":"first-message"}`
 	var first shared.WorkAttempt
 	for _, status := range []int{202, 200} {
@@ -270,6 +243,7 @@ func TestEmptyThreadRunsOnlyAfterFirstMessage(t *testing.T) {
 }
 
 func TestInlineWorkRejectsForeignAndOversizedBeforeProvisioning(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "inline-a"), domainProject(t, s, "inline-b")
 	ws := domainWorkspace(t, s, "control-token", b.ID, "foreign")
@@ -290,6 +264,7 @@ func TestInlineWorkRejectsForeignAndOversizedBeforeProvisioning(t *testing.T) {
 }
 
 func TestInlineWorkQuotaIsObservableAndRetryable(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "inline-quota")
 	for i := 0; i < 100; i++ {
@@ -308,11 +283,7 @@ func TestInlineWorkQuotaIsObservableAndRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = request(t, s, "POST", "/v1/work-items", body)
-	if got.Code != 201 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, got, 201)
 	got = request(t, s, "POST", "/v1/work-items", body)
-	if got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, got, 200)
 }

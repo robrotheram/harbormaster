@@ -20,6 +20,7 @@ func humanRequest(t *testing.T, s *Server, email, method, path, body string) *ht
 	return domainRequest(t, s, token, method, path, body)
 }
 func TestExplicitMembershipInvitationAcceptanceAndRevocation(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "members")
 	path := "/v1/projects/" + project.ID
@@ -31,9 +32,7 @@ func TestExplicitMembershipInvitationAcceptanceAndRevocation(t *testing.T) {
 		t.Fatal(got.Code, got.Body)
 	}
 	invite := `{"email":"alice@example.com","role":"admin","revision":0,"action":"invite"}`
-	if got := request(t, s, "POST", path+"/members", invite); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", path+"/members", invite), 200)
 	if got := humanRequest(t, s, "bob@example.com", "POST", path+"/accept-invitation", `{"revision":1}`); got.Code != 409 {
 		t.Fatal("foreign invite", got.Code, got.Body)
 	}
@@ -69,36 +68,32 @@ func TestExplicitMembershipInvitationAcceptanceAndRevocation(t *testing.T) {
 	}
 }
 func TestHumanProjectCreationIsOwnedAndRetriesAreIdentityScoped(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	body := `{"name":"Private project","idempotency_key":"same-key"}`
 	ids := map[string]string{}
 	for _, email := range []string{"alice@example.com", "bob@example.com"} {
 		got := humanRequest(t, s, email, "POST", "/v1/projects", body)
-		if got.Code != 201 {
-			t.Fatal(got.Code, got.Body)
-		}
+		checkStatus(t, got, 201)
 		var p shared.Project
-		json.Unmarshal(got.Body.Bytes(), &p)
+		decodeResponse(t, got, &p)
 		ids[email] = p.ID
 		got = humanRequest(t, s, email, "GET", "/v1/projects/"+p.ID+"/members", "")
 		if got.Code != 200 || !strings.Contains(got.Body.String(), `"can_manage":true`) {
 			t.Fatal(got.Code, got.Body)
 		}
 		got = humanRequest(t, s, email, "POST", "/v1/projects", body)
-		if got.Code != 200 {
-			t.Fatal(got.Code, got.Body)
-		}
+		checkStatus(t, got, 200)
 	}
 	if ids["alice@example.com"] == ids["bob@example.com"] {
 		t.Fatal("cross-user retry collision")
 	}
 	got := humanRequest(t, s, "bob@example.com", "POST", "/v1/board", fmt.Sprintf(`{"project_id":%q,"title":"Unauthorized","kind":"software","idempotency_key":"create"}`, ids["alice@example.com"]))
-	if got.Code != 404 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, got, 404)
 }
 
 func TestMembersCannotExecuteInCrossProjectSharedWorkerMode(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	for _, path := range []string{"/v1/workspaces/ws_shared/start", "/v1/work-items/work_one/continue", "/v1/board/work_one/start", "/v1/projects/default/hermes/assistant"} {
@@ -110,18 +105,15 @@ func TestMembersCannotExecuteInCrossProjectSharedWorkerMode(t *testing.T) {
 }
 
 func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
 	root := "/v1/work-items/" + work.ID
 	for _, email := range []string{"alice@example.com", "bob@example.com"} {
 		got := request(t, s, "POST", "/v1/projects/default/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email))
-		if got.Code != 200 {
-			t.Fatal(got.Code, got.Body)
-		}
+		checkStatus(t, got, 200)
 		got = humanRequest(t, s, email, "POST", "/v1/projects/default/accept-invitation", `{"revision":1}`)
-		if got.Code != 200 {
-			t.Fatal(got.Code, got.Body)
-		}
+		checkStatus(t, got, 200)
 	}
 	claim := `{"project_id":"default","controller_id":"user_alice_example_com","reviewer_id":"user_alice_example_com","expected_controller_id":"","expected_reviewer_id":"","expected_attempt_id":""}`
 	if got := humanRequest(t, s, "alice@example.com", "POST", root+"/responsibility", claim); got.Code != 200 {
@@ -141,14 +133,12 @@ func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
 		t.Fatal(got.Code, got.Body)
 	}
 	got := humanRequest(t, s, "bob@example.com", "POST", root+"/run", `{"project_id":"default","idempotency_key":"new-controller"}`)
-	if got.Code != 202 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, got, 202)
 	var attempt shared.WorkAttempt
-	json.Unmarshal(got.Body.Bytes(), &attempt)
+	decodeResponse(t, got, &attempt)
 	// Simulate recorded worker completion without involving a live runtime.
 	itemResponse := request(t, s, "GET", root+"?project_id=default", "")
-	json.Unmarshal(itemResponse.Body.Bytes(), &work)
+	decodeResponse(t, itemResponse, &work)
 	work.State = "awaiting_review"
 	attempt.State = "awaiting_review"
 	raw, _ := json.Marshal(work)
@@ -178,13 +168,12 @@ func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
 }
 
 func TestSharedWorkerMembersManageOnlyTheirOwnSubscriptions(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	body := fmt.Sprintf(`{"name":"Personal Claude","provider":"claude","auth":{"claudeAiOauth":{"accessToken":"sk-ant-oat-test-secret","expiresAt":%d,"scopes":["user:inference"]}}}`, s.now().Add(time.Hour).UnixMilli())
 	created := humanRequest(t, s, "alice@example.com", "POST", "/v1/subscriptions", body)
-	if created.Code != 200 {
-		t.Fatal(created.Code, created.Body)
-	}
+	checkStatus(t, created, 200)
 	var saved struct {
 		ID string `json:"id"`
 	}
@@ -202,9 +191,7 @@ func TestSharedWorkerMembersManageOnlyTheirOwnSubscriptions(t *testing.T) {
 	}
 	for _, suffix := range []string{"", "/delete"} {
 		got := humanRequest(t, s, "bob@example.com", "POST", "/v1/subscriptions/"+saved.ID+suffix, `{"name":"Stolen"}`)
-		if got.Code != 404 {
-			t.Fatal("cross-user mutation", got.Code, got.Body)
-		}
+		checkStatus(t, got, 404)
 	}
 	for _, action := range []string{"load", "unload"} {
 		got := humanRequest(t, s, "alice@example.com", "POST", "/v1/workspaces/ws_shared/subscription/"+action, `{}`)
@@ -214,13 +201,12 @@ func TestSharedWorkerMembersManageOnlyTheirOwnSubscriptions(t *testing.T) {
 	}
 	for _, suffix := range []string{"", "/delete"} {
 		got := humanRequest(t, s, "alice@example.com", "POST", "/v1/subscriptions/"+saved.ID+suffix, `{"name":"Renamed"}`)
-		if got.Code != 200 {
-			t.Fatal(got.Code, got.Body)
-		}
+		checkStatus(t, got, 200)
 	}
 }
 
 func TestHostedPlatformAdmin(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	const admin = "operator@example.com"
 	s.cfg.PlatformAdminEmails = map[string]bool{admin: true}

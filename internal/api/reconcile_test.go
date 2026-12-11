@@ -19,15 +19,14 @@ func (r *reconcilingRuntime) Reconcile(context.Context, string) error {
 }
 
 func TestStartReadyWorkspaceReconcilesWithoutRestarting(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	reconciler := &reconcilingRuntime{embeddedRuntime: rt}
 	s.Runtime = reconciler
 	ws := create(t, s, "reconcile-existing")
 	for i := 0; i < 2; i++ {
 		w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"reconcile-start"}`)
-		if w.Code != 200 {
-			t.Fatalf("start failed: %d", w.Code)
-		}
+		checkStatus(t, w, 200)
 	}
 	if rt.starts != 1 || reconciler.reconciliations != 1 {
 		t.Fatal("ready workspace bypassed reconciliation or restarted")
@@ -67,15 +66,12 @@ func (r *disconnectedRuntime) Reconcile(context.Context, string) error {
 }
 
 func TestReconcileRecoversDetachedWorkerWithItsSavedPolicy(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "detached")
 	stopped := create(t, s, "stay-stopped")
-	if w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-once"}`); w.Code != 200 {
-		t.Fatal(w.Body)
-	}
-	if w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/settings", `{"idle_timeout_minutes":60,"connections":{"mode":"allowlist","destinations":["registry.npmjs.org:443"]}}`); w.Code != 200 {
-		t.Fatal(w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-once"}`), 200)
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/settings", `{"idle_timeout_minutes":60,"connections":{"mode":"allowlist","destinations":["registry.npmjs.org:443"]}}`), 200)
 	recovered := &disconnectedRuntime{embeddedRuntime: rt, detached: true}
 	s.Runtime = recovered
 	s.Reconcile(t.Context())

@@ -59,7 +59,7 @@ func (m *Manager) runNativeTask(ctx context.Context, provider, instruction, task
 		m.event(provider, kind, taskID, "", shared.SanitizedTaskError(code))
 	}()
 	tree := m.checkout(ctx)
-	cfg := nativeagent.Config{WorkDir: tree.root.Name(), WorkItemID: tree.id, HermesMCPTransport: m.cfg.HermesMCPTransport, TaskID: taskID, ReasoningEffort: effort, ToolPath: setup.Path(m.homePath()), ProjectID: m.cfg.ProjectID, WorkspaceID: m.cfg.ID, DataDir: m.cfg.DataDir, HomeDir: m.homePath(), AgentKind: m.cfg.AgentKind, Token: m.cfg.Token, InferenceURL: m.cfg.InferenceURL, CodexModel: m.cfg.CodexModel, ClaudeModel: m.cfg.ClaudeModel, HermesModel: m.cfg.HermesModel, EgressURL: m.cfg.EgressURL, ConnectionMode: m.cfg.ConnectionMode}
+	cfg := nativeagent.Config{WorkDir: tree.root.Name(), WorkItemID: tree.id, HermesMCPTransport: m.cfg.HermesMCPTransport, TaskID: taskID, ReasoningEffort: effort, ToolPath: setup.Path(m.homePath()), ProjectID: m.cfg.ProjectID, WorkspaceID: m.cfg.ID, DataDir: m.cfg.DataDir, HomeDir: m.homePath(), AgentKind: m.cfg.AgentKind, Token: m.cfg.Token, InferenceGrant: m.cfg.Grants.Inference, HermesGrant: m.cfg.Grants.HermesMCP, InferenceURL: m.cfg.InferenceURL, CodexModel: m.cfg.CodexModel, ClaudeModel: m.cfg.ClaudeModel, HermesModel: m.cfg.HermesModel, EgressURL: m.cfg.EgressURL, ConnectionMode: m.cfg.ConnectionMode}
 	if model != "" {
 		if provider == "codex" {
 			cfg.CodexModel = model

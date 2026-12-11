@@ -1,6 +1,7 @@
 package api
 
 import (
+	"agent-workbench/internal/designroom"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 )
 
 func TestDiagramFormatRequests(t *testing.T) {
+	t.Parallel()
 	for question, want := range map[string]string{
 		"Use an ERD with a sequence number for each record":           "erDiagram",
 		"Show the state of the service":                               "",
@@ -46,25 +48,26 @@ func TestDiagramFormatRequests(t *testing.T) {
 		"Don't use C4 for this":                                       "",
 		"How does C4 work?":                                           "",
 	} {
-		if got := requestedFormat(question); got != want {
+		if got := designroom.RequestedFormat(question); got != want {
 			t.Errorf("%q: got %q, want %q", question, got, want)
 		}
 	}
 	context := "---\ntitle: System\n---\n%% source note\nC4Context\nSystem(app, \"App\")"
 	for _, target := range []string{"C4", "C4Context"} {
-		if !matchesMermaidView(context, target) {
+		if !designroom.MatchesMermaidView(context, target) {
 			t.Fatal(target)
 		}
 	}
-	if matchesMermaidView(context, "C4Component") || matchesMermaidView("C4Component\nflowchart LR\nA --> B", "C4") {
+	if designroom.MatchesMermaidView(context, "C4Component") || designroom.MatchesMermaidView("C4Component\nflowchart LR\nA --> B", "C4") {
 		t.Fatal("an unrelated level or an empty C4 heading passed validation")
 	}
 }
 
 func TestSharedDiagramTemplatesMatchWorkerFormats(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	const path = "/v1/projects/default/design-room"
-	var room struct{ Templates []diagramTemplate }
+	var room struct{ Templates []designroom.Template }
 	if err := json.Unmarshal(request(t, s, "GET", path, "").Body.Bytes(), &room); err != nil {
 		t.Fatal(err)
 	}
@@ -76,14 +79,14 @@ func TestSharedDiagramTemplatesMatchWorkerFormats(t *testing.T) {
 				continue
 			}
 			found = true
-			if !matchesMermaidView(tmpl.Source, target) || formatGuidance(target, "") == "" {
+			if !designroom.MatchesMermaidView(tmpl.Source, target) || designroom.FormatGuidance(target, "") == "" {
 				t.Errorf("template or assistant guidance missing for %s", target)
 			}
 			other := "flowchart LR\nA --> B"
 			if target == "flowchart" {
 				other = "sequenceDiagram\nA->>B: Review"
 			}
-			if mermaidCorrection(shared.DesignReply{Source: &other}, target, true) == "" {
+			if designroom.MermaidCorrection(shared.DesignReply{Source: &other}, target, true) == "" {
 				t.Errorf("accepted incorrect notation for %s", target)
 			}
 		}
@@ -94,20 +97,21 @@ func TestSharedDiagramTemplatesMatchWorkerFormats(t *testing.T) {
 	if strings.Contains(request(t, s, "GET", path+"?after=0", "").Body.String(), `"templates"`) {
 		t.Error("incremental read resent templates")
 	}
-	if !matchesMermaidView("---\ntitle: Example\n---\n%% comment\ngraph LR; A --> B", "flowchart") {
+	if !designroom.MatchesMermaidView("---\ntitle: Example\n---\n%% comment\ngraph LR; A --> B", "flowchart") {
 		t.Error("flowchart alias with metadata was rejected")
 	}
 	bad := "requirementDiagram\nelement check {\n  type: test\n}"
-	if mermaidCorrection(shared.DesignReply{Source: &bad}, "requirementDiagram", true) == "" {
+	if designroom.MermaidCorrection(shared.DesignReply{Source: &bad}, "requirementDiagram", true) == "" {
 		t.Error("unquoted reserved element type accepted")
 	}
 	quoted := strings.Replace(bad, "type: test", `type: "test"`, 1)
-	if mermaidCorrection(shared.DesignReply{Source: &quoted}, "requirementDiagram", true) != "" {
+	if designroom.MermaidCorrection(shared.DesignReply{Source: &quoted}, "requirementDiagram", true) != "" {
 		t.Error("valid quoted type rejected")
 	}
 }
 
 func TestC4ConversionRepairsWorkerReplyBeforePublishing(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	var calls int
 	answer := shared.DesignReply{Proposal: "Here is a C4-style view.", Brief: "Review service"}
@@ -149,9 +153,7 @@ func TestC4ConversionRepairsWorkerReplyBeforePublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	const path = "/v1/projects/default/design-room"
-	if w := request(t, s, "POST", path, `{"revision":0,"elements":[{"id":"app","type":"rectangle","text":"Review","version":1,"x":0,"y":0,"width":80,"height":40}]}`); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, `{"revision":0,"elements":[{"id":"app","type":"rectangle","text":"Review","version":1,"x":0,"y":0,"width":80,"height":40}]}`), 200)
 	ask := func(rev int) int {
 		body := fmt.Sprintf(`{"workspace_id":%q,"board_format":"mermaid","edit_board":true,"revision":%d,"question":"Show me a C4 component diagram"}`, ws.ID, rev)
 		return request(t, s, "POST", path+"/ask", body).Code
@@ -169,6 +171,7 @@ func TestC4ConversionRepairsWorkerReplyBeforePublishing(t *testing.T) {
 }
 
 func TestAssistantChoosesFirstDiagramFromDesignQuestion(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	const question = "How do customers, orders and line items relate?"
 	const source = "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE_ITEM : contains"
@@ -193,9 +196,7 @@ func TestAssistantChoosesFirstDiagramFromDesignQuestion(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"workspace_id":%q,"board_format":"mermaid","edit_board":true,"revision":0,"question":%q}`, ws.ID, question)
 	w := request(t, s, "POST", "/v1/projects/default/design-room/ask", body)
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, w, 200)
 	room, err := s.Store.DesignRoom(t.Context(), "default", -1)
 	if err != nil || store.MermaidSource(room.Elements) != source {
 		t.Fatal("assistant's diagram was not published", room, err)

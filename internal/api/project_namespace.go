@@ -23,35 +23,37 @@ func (s *Server) provisionProjectNamespace(w http.ResponseWriter, r *http.Reques
 	}
 	project.DeploymentNamespace, project.NamespaceReady = namespace, true
 	if err := s.Store.SaveProjectNamespace(r.Context(), *project); err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return false
 	}
 	return true
 }
 
-func (s *Server) registerProjectNamespaces(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/projects/{id}/namespace", func(w http.ResponseWriter, r *http.Request) {
-		if !s.admin(w, r) {
-			return
-		}
-		s.createMu.Lock()
-		defer s.createMu.Unlock()
-		id := r.PathValue("id")
-		if !s.AuthorizeProject(w, r, id) {
-			return
-		}
-		project, err := s.Store.Project(r.Context(), id)
-		if err != nil {
-			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
-		}
-		if !s.cfg.ProvisionProjectNamespaces || shared.ProjectNamespace(id) == "" {
-			shared.Error(w, 409, "PROJECT_NAMESPACE_UNAVAILABLE")
-			return
-		}
-		if !s.provisionProjectNamespace(w, r, &project) {
-			return
-		}
-		shared.JSON(w, 200, project)
-	})
+func (s *Server) registerProjectNamespaces(mux *shared.ManagementMux) {
+	shared.PostProjectNamespace.Register(mux, s.postProjectNamespace)
+}
+
+func (s *Server) postProjectNamespace(w http.ResponseWriter, r *http.Request) {
+	if !s.admin(w, r) {
+		return
+	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	id := r.PathValue("id")
+	if !s.AuthorizeProject(w, r, id) {
+		return
+	}
+	project, err := s.Store.Project(r.Context(), id)
+	if err != nil {
+		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		return
+	}
+	if !s.cfg.ProvisionProjectNamespaces || shared.ProjectNamespace(id) == "" {
+		shared.Error(w, 409, "PROJECT_NAMESPACE_UNAVAILABLE")
+		return
+	}
+	if !s.provisionProjectNamespace(w, r, &project) {
+		return
+	}
+	shared.JSON(w, 200, project)
 }

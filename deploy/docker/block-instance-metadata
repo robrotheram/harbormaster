@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run on a dedicated Docker host after the daemon creates DOCKER-USER.
+set -eu
+set -- DOCKER-USER -i br-+ -d 169.254.169.254/32 -j DROP
+iptables -w -C "$@" 2>/dev/null || iptables -w -I "$@"
