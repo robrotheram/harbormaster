@@ -62,7 +62,7 @@ func (s *Server) coordinationCall(ctx context.Context, project, workspace, metho
 	if err != nil || !s.workspaceInProject(ws, project) {
 		return nil, coordination.ErrDenied
 	}
-	if err = s.lifecycle().ObserveTask(ctx, &ws); err != nil {
+	if err = s.Service.ObserveTask(ctx, &ws); err != nil {
 		return nil, err
 	}
 	var body []byte

@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Server) resolveConnectionProfile(ctx context.Context, w *shared.Workspace) error {
-	return s.lifecycle().ResolveConnectionProfile(ctx, w)
+	return s.Service.ResolveConnectionProfile(ctx, w)
 }
 func (s *Server) selectConnectionProfile(ctx context.Context, actor principal, w *shared.Workspace) error {
 	if err := s.resolveConnectionProfile(ctx, w); err != nil {

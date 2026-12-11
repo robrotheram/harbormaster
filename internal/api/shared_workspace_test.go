@@ -116,7 +116,7 @@ func TestSharedModeCannotStartDedicatedWorker(t *testing.T) {
 	s, rt := setup(t)
 	dedicated := create(t, s, "dedicated")
 	s.cfg.SharedWorkspaceID = "ws_shared"
-	err := s.lifecycle().Start(context.Background(), &dedicated)
+	err := s.Service.Start(context.Background(), &dedicated)
 	detail, ok := shared.ErrorDetails(err)
 	if !ok || detail.Code != "SHARED_WORKSPACE_ONLY" || detail.Status != 409 || rt.starts != 0 {
 		t.Fatal("dedicated execution admitted", err)

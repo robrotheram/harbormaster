@@ -100,7 +100,7 @@ func TestStartReadinessBlockers(t *testing.T) {
 			s.Runtime = probe
 			tc.configure(s, probe, &ws)
 			before, _ := s.Store.Workspace(context.Background(), ws.ID)
-			out := s.lifecycle().StartReadiness(context.Background(), ws)
+			out := s.Service.StartReadiness(context.Background(), ws)
 			payload, _ := json.Marshal(out)
 			if out.CanStart {
 				t.Fatalf("unsafe readiness: %s", payload)

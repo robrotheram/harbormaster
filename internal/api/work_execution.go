@@ -85,7 +85,7 @@ func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Re
 		}
 		unlock := s.operations.Lock(ws.ID)
 		defer unlock()
-		if err := s.lifecycle().ObserveTask(ctx, &ws); err != nil {
+		if err := s.Service.ObserveTask(ctx, &ws); err != nil {
 			shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 			return
 		}
@@ -186,7 +186,7 @@ func (s *Server) registerWorkExecution(mux *http.ServeMux, repo orchestration.Re
 				}
 				unlock := s.operations.Lock(ws.ID)
 				defer unlock()
-				if err := s.lifecycle().ObserveTask(r.Context(), &ws); err != nil {
+				if err := s.Service.ObserveTask(r.Context(), &ws); err != nil {
 					shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 					return
 				}

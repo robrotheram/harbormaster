@@ -136,7 +136,7 @@ func (s *Server) registerHermes(mux *http.ServeMux) {
 		}
 		projectUnlock := s.operations.Lock("project:" + id)
 		defer projectUnlock()
-		ws, created, err := s.lifecycle().EnsureAssistant(r.Context(), s.Store, id, input.Key, s.cfg.WorkspaceMemory, func() func() { s.createMu.Lock(); return s.createMu.Unlock })
+		ws, created, err := s.Service.EnsureAssistant(r.Context(), s.Store, id, input.Key, s.cfg.WorkspaceMemory, func() func() { s.createMu.Lock(); return s.createMu.Unlock })
 		if err != nil {
 			apiError(w, err)
 			return

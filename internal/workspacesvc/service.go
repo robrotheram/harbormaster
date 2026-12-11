@@ -33,7 +33,7 @@ type Config struct {
 type Service struct {
 	Store           Repository
 	Runtime         protocol.Runtime
-	Config          Config
+	Config          *Config
 	Now             func() time.Time
 	HermesAvailable func(context.Context) bool
 	Coordinator     *Coordinator
