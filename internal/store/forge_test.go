@@ -7,6 +7,7 @@ import (
 )
 
 func TestForgeConnectionsPersistAtPlatformScope(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dsn := filepath.Join(t.TempDir(), "store.db")
 	s, err := Open(ctx, dsn)

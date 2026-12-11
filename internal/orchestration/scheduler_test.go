@@ -34,6 +34,7 @@ func (a finishedAgent) Agent(context.Context, string, string, string, []byte) (i
 }
 
 func TestTransientWorkspaceReadDoesNotAbandonAcceptedRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "recovery.db"))
 	if err != nil {
@@ -119,6 +120,7 @@ func (r deleteAfterBatch) PendingRunsAfter(ctx context.Context, after string, li
 }
 
 func TestDeletingScheduleAfterBatchReadDoesNotDispatchStaleQueuedRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "delete-race.db"))
 	if err != nil {

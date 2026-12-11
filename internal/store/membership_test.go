@@ -8,6 +8,7 @@ import (
 )
 
 func TestConcurrentRevocationsCannotRemoveBothAdministrators(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "members.db"))
 	if err != nil {

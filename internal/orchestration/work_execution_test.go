@@ -79,6 +79,7 @@ func (a *workAgent) Agent(_ context.Context, ws, method, path string, b []byte) 
 	return 200, b, nil
 }
 func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "work.db")
 	db, err := sql.Open("sqlite", path)
@@ -213,6 +214,7 @@ func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 }
 
 func TestAttemptStorageFailureIsNotReportedAsStateConflict(t *testing.T) {
+	t.Parallel()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "storage-failure.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -261,6 +263,7 @@ func (a *retryRejectedWorkAgent) Agent(ctx context.Context, workspace, method, p
 	return a.workAgent.Agent(ctx, workspace, method, path, body)
 }
 func TestUncertainDispatchCancellationSurvivesRetryableRejection(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{409, 429} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			ctx := context.Background()
@@ -321,6 +324,7 @@ func TestUncertainDispatchCancellationSurvivesRetryableRejection(t *testing.T) {
 }
 
 func TestDefaultModelDispatchRemainsCompatibleWithInstalledWorkers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "default-model.db"))
 	if err != nil {

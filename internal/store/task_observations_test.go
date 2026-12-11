@@ -10,6 +10,7 @@ import (
 )
 
 func TestObservedTasksSkipUnchangedRows(t *testing.T) {
+	t.Parallel()
 	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "metadata.db"))
 	if err != nil {
 		t.Fatal(err)

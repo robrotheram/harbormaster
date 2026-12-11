@@ -121,6 +121,7 @@ func TestHomeOwnershipAndSingleWriterFence(t *testing.T) {
 }
 
 func TestFileReceiptRecoveryPrecedesBusyAdmission(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {

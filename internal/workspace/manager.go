@@ -45,6 +45,7 @@ type Config struct {
 	Branch                                             string
 	Name                                               string
 	MonitorProcesses                                   bool
+	listListeningPorts                                 func() ([]detectedPort, error)
 	HTTP                                               *http.Client
 }
 type Manager struct {
@@ -110,6 +111,9 @@ type ToolCall struct {
 }
 
 func New(cfg Config) (*Manager, error) {
+	if cfg.listListeningPorts == nil {
+		cfg.listListeningPorts = listeningPorts
+	}
 	if cfg.terminalSweepInterval == 0 {
 		cfg.terminalSweepInterval = 5 * time.Second
 	}

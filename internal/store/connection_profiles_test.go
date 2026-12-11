@@ -10,6 +10,7 @@ import (
 )
 
 func TestEditedDefaultsSurviveDatabaseReopen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "profiles.db")
 	s, err := Open(ctx, path)
@@ -39,6 +40,7 @@ func TestEditedDefaultsSurviveDatabaseReopen(t *testing.T) {
 }
 
 func TestDeletedDefaultStaysDeletedAfterReopen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "profiles.db")
 	s, err := Open(ctx, path)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestTaskMetadataCannotChangeWorkspace(t *testing.T) {
+	t.Parallel()
 	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "metadata.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +32,7 @@ func TestTaskMetadataCannotChangeWorkspace(t *testing.T) {
 }
 
 func TestDefaultProjectProvisioningPreservesNormalProjectMetadata(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "metadata.db")
 	s, err := Open(ctx, path)

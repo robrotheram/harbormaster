@@ -94,7 +94,7 @@ func probeHTTP(ctx context.Context, port detectedPort) bool {
 	return true
 }
 func (m *Manager) listPorts(w http.ResponseWriter, r *http.Request) {
-	ports, err := listeningPorts()
+	ports, err := m.cfg.listListeningPorts()
 	if err != nil {
 		shared.Error(w, 503, "PORT_DISCOVERY_UNAVAILABLE")
 		return

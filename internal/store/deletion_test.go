@@ -10,6 +10,7 @@ import (
 )
 
 func TestDeletedProjectRejectsLateWorkspaceCreation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "metadata.db")
 	s, err := Open(ctx, path)

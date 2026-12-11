@@ -3,6 +3,7 @@ package workspace
 import "testing"
 
 func TestKernelInfrastructureUsesFlagsNotNames(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		stat string
 		want bool
@@ -20,6 +21,7 @@ func TestKernelInfrastructureUsesFlagsNotNames(t *testing.T) {
 }
 
 func TestKernelHelpersRequireRealKernelParent(t *testing.T) {
+	t.Parallel()
 	const stat = "197 (bpfilter_umh) S 2 0 0 0 0 4194304"
 	if !kernelChild(stat, true) {
 		t.Fatal("kernel-created helper counted as agent job")

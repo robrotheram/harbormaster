@@ -13,6 +13,7 @@ import (
 )
 
 func TestApplicationProxyStreamsUpgradeAndStripsAuthority(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/socket" || r.URL.RawQuery != "v=1" {
 			t.Error("request path lost")

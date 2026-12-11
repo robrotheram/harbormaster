@@ -12,6 +12,7 @@ import (
 )
 
 func TestDueDeliveryRollsBackBothOccurrenceAndTrigger(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "scheduler.db"))
 	if err != nil {
@@ -61,6 +62,7 @@ func TestDueDeliveryRollsBackBothOccurrenceAndTrigger(t *testing.T) {
 	}
 }
 func TestAdvanceDueCoalescesMissedIntervalsAndKeepsOccurrenceIdentity(t *testing.T) {
+	t.Parallel()
 	due := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	original := shared.Schedule{ID: "schedule_intervals", ProjectID: "project_intervals", Enabled: true, NextRunAt: due, IntervalSeconds: 60}
 	next, run := AdvanceDue(original, due.Add(3*time.Minute+30*time.Second))

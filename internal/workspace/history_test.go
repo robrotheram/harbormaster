@@ -88,6 +88,7 @@ func TestHistoryPrivatePersistenceRedactionPaginationAndBudget(t *testing.T) {
 	}
 }
 func TestNativeHistoryOmitsReasoningAndUnauthorisedMatrix(t *testing.T) {
+	t.Parallel()
 	m, e := New(Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
 	if e != nil {
 		t.Fatal(e)
@@ -120,6 +121,7 @@ func TestNativeHistoryOmitsReasoningAndUnauthorisedMatrix(t *testing.T) {
 }
 
 func TestT3HistoryNativeIDBoundary(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"thread:project:123:456", "item:assistant-message:123", "run:123.456"} {
 		if !validT3HistoryID.MatchString(id) {
 			t.Fatal("valid namespaced native ID rejected", id)
@@ -133,6 +135,7 @@ func TestT3HistoryNativeIDBoundary(t *testing.T) {
 }
 
 func TestCodexProgressRecordsCompletedMessagesWithRedaction(t *testing.T) {
+	t.Parallel()
 	m, err := New(Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-secret"})
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +163,7 @@ func TestT3HistoryCollectsNamespacedIDsWithinWorkspace(t *testing.T) {
 	defer m.Close()
 	m.historyCollectMu.Lock()
 	old := consoleHTTP
+	t.Cleanup(func() { consoleHTTP = old })
 	m.console = &console{done: make(chan struct{}), token: "private-test-token", tokenAt: time.Now()}
 	calls := 0
 	consoleHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -182,7 +186,6 @@ func TestT3HistoryCollectsNamespacedIDsWithinWorkspace(t *testing.T) {
 	m.collectT3History(context.Background())
 	m.collectT3History(context.Background())
 	m.console = nil
-	consoleHTTP = old
 	m.historyCollectMu.Unlock()
 	page := readHistoryTest(t, m, "")
 	if calls != 1 || len(page.Records) != 1 || page.Records[0].Content != "local transcript" || page.Records[0].SessionID != "thread:project:current:123" {
@@ -191,6 +194,7 @@ func TestT3HistoryCollectsNamespacedIDsWithinWorkspace(t *testing.T) {
 }
 
 func TestCodexHistoryRecordsMCPServer(t *testing.T) {
+	t.Parallel()
 	m, err := New(Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
 	if err != nil {
 		t.Fatal(err)
