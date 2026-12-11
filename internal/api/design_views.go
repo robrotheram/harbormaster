@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 )
 
 func (s *Server) saveNamedDiagram(w http.ResponseWriter, r *http.Request, revision int, id, title, source string) {
