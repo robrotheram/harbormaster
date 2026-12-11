@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mesh-dashboard-ingress
+  namespace: harbormaster
+spec:
+  podSelector:
+    matchLabels:
+      app: dashboard
+    matchExpressions:
+    - key: workbench.workspace
+      operator: DoesNotExist
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: istio-ingress
+      podSelector:
+        matchLabels:
+          app: harbormaster-ingress
+    ports:
+    - protocol: TCP
+      port: 15008

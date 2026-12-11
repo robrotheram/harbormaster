@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/url"
 	"sort"
 	"strings"
@@ -100,6 +101,9 @@ func (k *Kubernetes) checkWorkspaceRoute(ctx context.Context, namespace, project
 
 func (k *Kubernetes) checkWorkspaceNamespace(ctx context.Context, item workspaceNamespaceMetadata, project string) error {
 	name, labels := item.Metadata.Name, item.Metadata.Labels
+	if k.cfg.AmbientMTLS && labels["istio.io/dataplane-mode"] != "ambient" {
+		return errors.New("workspace namespace requires ambient mTLS")
+	}
 	if workspaceNamespace(project) == "" || k.workspaceNamespace(project) != name || labels["workbench.project"] != project || labels["harbormaster.io/project"] != project || labels["workbench.security"] != "enforced" {
 		return errors.New("workspace namespace ownership conflict")
 	}
@@ -127,6 +131,11 @@ func (k *Kubernetes) ensureWorkspaceNamespace(ctx context.Context, project strin
 	}
 	ns := object("v1", "Namespace", namespace)
 	delete(ns["metadata"].(map[string]any), "namespace")
+	if k.cfg.AmbientMTLS {
+		nsLabels := maps.Clone(labels)
+		nsLabels["istio.io/dataplane-mode"] = "ambient"
+		ns["metadata"].(map[string]any)["labels"] = nsLabels
+	}
 	ns["metadata"].(map[string]any)["annotations"] = map[string]any{"argocd.argoproj.io/sync-options": "Prune=false,Delete=false"}
 	if err := k.ensureProjectObject(ctx, "/api/v1/namespaces", ns); err != nil {
 		return err

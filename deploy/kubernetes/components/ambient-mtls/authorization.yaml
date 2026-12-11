@@ -1,0 +1,233 @@
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: harbormaster-strict
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      harbormaster.io/transport: mtls
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: controlplane
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      app: controlplane
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/dashboard
+        - cluster.local/ns/harbormaster/sa/mcp
+        - cluster.local/ns/harbormaster/sa/hermes-mcp
+        - cluster.local/ns/harbormaster/sa/runtime-controller
+    to:
+    - operation:
+        ports:
+        - '8080'
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/dashboard
+        - cluster.local/ns/harbormaster/sa/mcp
+        - cluster.local/ns/harbormaster/sa/runtime-controller
+    to:
+    - operation:
+        ports:
+        - '8081'
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/inference-gateway
+    to:
+    - operation:
+        ports:
+        - '8443'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: runtime-controller
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      app: runtime-controller
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/controlplane
+        - cluster.local/ns/harbormaster/sa/inference-gateway
+        - cluster.local/ns/harbormaster/sa/credential-broker
+        - cluster.local/ns/harbormaster/sa/egress-gateway
+        - cluster.local/ns/harbormaster/sa/hermes-mcp
+    to:
+    - operation:
+        ports:
+        - '8080'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: dashboard
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      app: dashboard
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/istio-ingress/sa/harbormaster-ingress
+    to:
+    - operation:
+        ports:
+        - '8080'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: mcp
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      app: mcp
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/controlplane
+    to:
+    - operation:
+        ports:
+        - '8080'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: inference-gateway
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      app: inference-gateway
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        namespaces:
+        - hm-wrk-*
+        principals:
+        - '*/sa/workspace'
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/controlplane
+    to:
+    - operation:
+        ports:
+        - '8080'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: credential-broker
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      app: credential-broker
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        namespaces:
+        - hm-wrk-*
+        principals:
+        - '*/sa/workspace'
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/controlplane
+    to:
+    - operation:
+        ports:
+        - '8080'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: egress-gateway
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      app: egress-gateway
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        namespaces:
+        - hm-wrk-*
+        principals:
+        - '*/sa/workspace'
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/controlplane
+    to:
+    - operation:
+        ports:
+        - '8080'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: hermes-mcp
+  namespace: harbormaster
+spec:
+  selector:
+    matchLabels:
+      app: hermes-mcp
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        namespaces:
+        - hm-wrk-*
+        principals:
+        - '*/sa/workspace'
+    to:
+    - operation:
+        ports:
+        - '8080'
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: harbormaster-worker
+  namespace: istio-system
+spec:
+  selector:
+    matchLabels:
+      workbench.deployment: harbormaster
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/harbormaster/sa/runtime-controller
+    to:
+    - operation:
+        ports:
+        - '8080'

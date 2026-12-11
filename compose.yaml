@@ -30,9 +30,11 @@ services:
       - -ec
       - |
         install -m 0600 -o postgres -g postgres /run/secrets/postgres_tls /run/postgresql/server.pem
-        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/run/postgresql/server.pem -c ssl_key_file=/run/postgresql/server.pem
+        exec docker-entrypoint.sh postgres -c hba_file=/etc/harbormaster/pg_hba.conf -c ssl=on -c ssl_cert_file=/run/postgresql/server.pem -c ssl_key_file=/run/postgresql/server.pem
     secrets: [postgres_password, postgres_tls]
-    volumes: [metadata:/var/lib/postgresql/data]
+    volumes:
+      - metadata:/var/lib/postgresql/data
+      - ./deploy/config/postgres-hba.conf:/etc/harbormaster/pg_hba.conf:ro
     networks: [metadata]
     healthcheck:
       test: [CMD-SHELL, "pg_isready -U workbench -d workbench"]

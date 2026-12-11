@@ -76,7 +76,7 @@ func (f *fakeKubernetes) serve(w http.ResponseWriter, r *http.Request) {
 			project = "proj_two"
 		}
 		items := []any{}
-		for name, spec := range projectPolicies(project, project, "harbormaster") {
+		for name, spec := range projectPolicies(project, project, "harbormaster", false) {
 			items = append(items, map[string]any{"metadata": map[string]string{"name": name}, "spec": spec})
 		}
 		if f.extraNetworkPolicy != nil {
