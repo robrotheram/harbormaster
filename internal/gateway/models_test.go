@@ -30,7 +30,7 @@ func TestModelCatalogUsesWorkspaceAuthorization(t *testing.T) {
 		return subscriptionCredential{AccessToken: "secret-never-exposed", AccountID: "test-account", ExpiresAt: expiry}, nil
 	}}
 	c.subscriptionHTTP = &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.Method != "GET" || r.URL.String() != "https://chatgpt.com/backend-api/codex/models?client_version=0.164.0" || r.Header.Get("ChatGPT-Account-Id") != "test-account" {
+		if r.Method != "GET" || r.URL.Scheme != "https" || r.URL.Host != "chatgpt.com" || r.URL.Path != "/backend-api/codex/models" || len(r.URL.Query()) != 1 || len(r.URL.Query()["client_version"]) != 1 || r.URL.Query().Get("client_version") == "" || r.Header.Get("ChatGPT-Account-Id") != "test-account" {
 			t.Fatal("unexpected discovery request", r.Method, r.URL)
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"models":[{"slug":"discovered-model","visibility":"list","supported_reasoning_levels":[{"effort":"high"}]},{"slug":"hidden-model","visibility":"hide"}]}`))}, nil

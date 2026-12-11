@@ -7,12 +7,15 @@ import (
 	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
+	"agent-workbench/internal/workspacesvc"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"github.com/jackc/pgx/v5"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -20,6 +23,27 @@ import (
 	"syscall"
 	"time"
 )
+
+func validProductionDatabase(dsn string) bool {
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" {
+		return false
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(q["sslmode"]) != 1 || q.Get("sslmode") != "verify-full" {
+		return false
+	}
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil || strings.HasPrefix(config.Host, "/") || config.TLSConfig == nil || config.TLSConfig.InsecureSkipVerify {
+		return false
+	}
+	for _, fallback := range config.Fallbacks {
+		if strings.HasPrefix(fallback.Host, "/") || fallback.TLSConfig == nil || fallback.TLSConfig.InsecureSkipVerify {
+			return false
+		}
+	}
+	return true
+}
 
 func main() {
 	token, e := shared.Secret("CONTROL_TOKEN")
@@ -37,9 +61,19 @@ func main() {
 		slog.Error("database connection required")
 		os.Exit(1)
 	}
+	if os.Getenv("HARBORMASTER_PRODUCTION") == "true" && !validProductionDatabase(dsn) {
+		slog.Error("production requires a PostgreSQL URL with sslmode=verify-full")
+		os.Exit(1)
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-	db, e := store.Open(ctx, dsn)
+	limits := store.DefaultWorkerMetadataLimits()
+	limits.History.Rows = shared.IntEnv("WORKER_HISTORY_MAX_ROWS", limits.History.Rows)
+	limits.History.Bytes = shared.IntEnv("WORKER_HISTORY_MAX_BYTES", limits.History.Bytes)
+	limits.Tasks.Rows = shared.IntEnv("WORKER_OBSERVATION_MAX_ROWS", limits.Tasks.Rows)
+	limits.Tasks.Bytes = shared.IntEnv("WORKER_OBSERVATION_MAX_BYTES", limits.Tasks.Bytes)
+	limits.ReportOnly = os.Getenv("WORKER_METADATA_REPORT_ONLY") == "true"
+	db, e := store.OpenWithMetadataLimits(ctx, dsn, limits)
 	if e != nil {
 		if errors.Is(e, store.ErrPreReleaseSchema) {
 			slog.Error(store.ErrPreReleaseSchema.Error())
@@ -187,7 +221,7 @@ func main() {
 			}
 		}
 	}
-	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{ForgeConfigPath: os.Getenv("WORKBENCH_FORGE_CONFIG"), MCPExchangeToken: keys["MCP_EXCHANGE_TOKEN"], MCPToken: keys["MCP_TOKEN"], VerifyHermesGrant: verifyHermesGrant, ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], PlatformAdminEmails: shared.PlatformAdminEmails(), ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), MaxRunningPerUser: int(shared.IntEnv("MAX_RUNNING_WORKSPACES_PER_USER", 2)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", SharedWorkspaceID: os.Getenv("SHARED_WORKSPACE_ID"), WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), MemoryQuota: shared.IntEnv("MEMORY_QUOTA_BYTES", 4<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
+	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{Config: workspacesvc.Config{MaxRunningPerUser: int(shared.IntEnv("MAX_RUNNING_WORKSPACES_PER_USER", 2)), SharedWorkspaceID: os.Getenv("SHARED_WORKSPACE_ID"), MemoryQuota: shared.IntEnv("MEMORY_QUOTA_BYTES", 4<<30)}, MCPExchangeToken: keys["MCP_EXCHANGE_TOKEN"], MCPToken: keys["MCP_TOKEN"], VerifyHermesGrant: verifyHermesGrant, ForgeConfigPath: os.Getenv("WORKBENCH_FORGE_CONFIG"), ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], PlatformAdminEmails: shared.PlatformAdminEmails(), ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
 	if os.Getenv("SHARED_WORKSPACE_ID") != "" {
 		if _, err := server.EnsureSharedWorkspace(ctx); err != nil {
 			slog.Error("shared workspace provisioning failed")

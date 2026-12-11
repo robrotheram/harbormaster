@@ -21,7 +21,7 @@ func (s *Server) workerSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.RawQuery != "" {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	var body []byte
@@ -29,7 +29,7 @@ func (s *Server) workerSetup(w http.ResponseWriter, r *http.Request) {
 		var err error
 		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, shared.APIBodyLimit(r.Pattern)))
 		if err != nil {
-			shared.Error(w, 400, "INVALID_REQUEST")
+			requestFailure.write(w, invalidRequest)
 			return
 		}
 	}

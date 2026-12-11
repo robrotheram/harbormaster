@@ -9,6 +9,7 @@ import (
 )
 
 func TestStartupMigrationsAreVersionedAndRepeatable(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "migration.db")
 	for i := 0; i < 2; i++ {
 		s, err := Open(context.Background(), path)
@@ -34,6 +35,7 @@ func TestStartupMigrationsAreVersionedAndRepeatable(t *testing.T) {
 }
 
 func TestPreReleaseMetadataRequiresFreshDatabase(t *testing.T) {
+	t.Parallel()
 	for name, statements := range map[string][]string{
 		"old version one": {
 			`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)`,

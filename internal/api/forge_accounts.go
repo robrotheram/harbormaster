@@ -53,64 +53,65 @@ func (s *Server) forgeHosts(ctx context.Context) ([]forge.Host, error) {
 	}
 	return hosts, nil
 }
-func (s *Server) registerForgeAccounts(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/forge-hosts", func(w http.ResponseWriter, r *http.Request) {
-		if !s.admin(w, r) {
-			return
-		}
-		var input struct {
-			forge.Host
-			Revision int `json:"revision"`
-		}
-		if !decodeRouteBody(w, r, &input) {
-			return
-		}
-		host, err := forge.NormalizeHost(input.Host)
-		if err != nil || input.Revision < 0 {
-			shared.Error(w, 400, "FORGE_ACCOUNT_INVALID")
-			return
-		}
-		unlock := s.operations.Lock("forge-account:" + host.Name)
-		defer unlock()
-		summaries, err := s.forgeAccountSummaries(r.Context())
-		if err != nil {
-			writeForgeError(w, http.StatusServiceUnavailable, err)
-			return
-		}
-		exists := false
-		for _, a := range summaries {
-			if a.Name == host.Name {
-				exists = true
-				// Reauthentication never changes the destination of an existing account.
-				if !a.Managed || a.Revision != input.Revision || a.Provider != host.Provider || a.APIURL != host.APIURL {
-					shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
-					return
-				}
-			}
-		}
-		if !exists && input.Revision != 0 {
-			shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
-			return
-		}
-		if err = (forge.Client{Host: host, HTTP: s.cfg.ForgeHTTP}).Verify(r.Context()); err != nil {
-			writeForgeError(w, http.StatusBadGateway, err)
-			return
-		}
-		sealed, err := s.sealForgeCredential(host)
-		if err != nil {
-			shared.Error(w, 503, "FORGE_CREDENTIAL_UNAVAILABLE")
-			return
-		}
-		account := store.ForgeAccount{Host: host, Revision: input.Revision + 1, Managed: true}
-		account.Token = ""
-		if err = s.Store.SaveForgeAccount(r.Context(), account, sealed, input.Revision); err != nil {
-			if errors.Is(err, store.ErrForgeAccountConflict) {
+func (s *Server) registerForgeAccounts(mux *shared.ManagementMux) {
+	shared.PostForgeHosts.Register(mux, handleRequest(s.postForgeHosts))
+}
+
+func (s *Server) postForgeHosts(w http.ResponseWriter, r *http.Request) error {
+	if !s.admin(w, r) {
+		return nil
+	}
+	var input struct {
+		forge.Host
+		Revision int `json:"revision"`
+	}
+	if !decodeRouteBody(w, r, &input) {
+		return nil
+	}
+	host, err := forge.NormalizeHost(input.Host)
+	if err != nil || input.Revision < 0 {
+		shared.Error(w, 400, "FORGE_ACCOUNT_INVALID")
+		return nil
+	}
+	unlock := s.operations.Lock("forge-account:" + host.Name)
+	defer unlock()
+	summaries, err := s.forgeAccountSummaries(r.Context())
+	if err != nil {
+		return forgeFailure.wrap(err)
+	}
+	exists := false
+	for _, a := range summaries {
+		if a.Name == host.Name {
+			exists = true
+			// Reauthentication never changes the destination of an existing account.
+			if !a.Managed || a.Revision != input.Revision || a.Provider != host.Provider || a.APIURL != host.APIURL {
 				shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
-			} else {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+				return nil
 			}
-			return
 		}
-		shared.JSON(w, 200, account)
-	})
+	}
+	if !exists && input.Revision != 0 {
+		shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
+		return nil
+	}
+	if err = (forge.Client{Host: host, HTTP: s.cfg.ForgeHTTP}).Verify(r.Context()); err != nil {
+		return forgeGatewayFailure.wrap(err)
+	}
+	sealed, err := s.sealForgeCredential(host)
+	if err != nil {
+		shared.Error(w, 503, "FORGE_CREDENTIAL_UNAVAILABLE")
+		return nil
+	}
+	account := store.ForgeAccount{Host: host, Revision: input.Revision + 1, Managed: true}
+	account.Token = ""
+	if err = s.Store.SaveForgeAccount(r.Context(), account, sealed, input.Revision); err != nil {
+		if errors.Is(err, store.ErrForgeAccountConflict) {
+			shared.Error(w, 409, "FORGE_ACCOUNT_CONFLICT")
+		} else {
+			storageFailure.write(w, err)
+		}
+		return nil
+	}
+	shared.JSON(w, 200, account)
+	return nil
 }

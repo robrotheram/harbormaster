@@ -21,7 +21,7 @@ async def main():
     os.environ['MATRIX_ALLOWED_ROOMS'] = ','.join(rooms)
     os.environ['MATRIX_ALLOWED_USERS'] = ','.join(senders)
     os.environ['MATRIX_REQUIRE_MENTION'] = 'false'
-    adapter = MatrixAdapter(PlatformConfig(enabled=True, token=grant, typing_indicator=False,
+    adapter = MatrixAdapter(PlatformConfig(enabled=True, token=os.environ["WORKBENCH_MATRIX_GRANT"], typing_indicator=False,
         gateway_restart_notification=False, extra={'homeserver': 'http://127.0.0.1:18084',
         'user_id': config['bot_user_id'], 'e2ee_mode': 'required', 'auto_thread': False}))
     lock = asyncio.Lock()

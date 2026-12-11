@@ -14,11 +14,7 @@ func TestWorkImageScopeAndLatestVersion(t *testing.T) {
 	s, rt := setup(t)
 	project := domainProject(t, s, "images")
 	foreign := domainProject(t, s, "foreign-images")
-	var item shared.WorkItem
-	created := request(t, s, "POST", "/v1/work-items", `{"project_id":"`+project.ID+`","instruction":"Draw disk usage","kind":"research","idempotency_key":"image-work"}`)
-	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &item) != nil {
-		t.Fatal(created.Code, created.Body.String())
-	}
+	item := createWork(t, s, `{"project_id":"`+project.ID+`","instruction":"Draw disk usage","kind":"research","idempotency_key":"image-work"}`, 201)
 	root := "/v1/work-items/" + item.ID
 	request(t, s, "POST", root+"/run", `{"project_id":"`+project.ID+`","idempotency_key":"image-run"}`)
 	item = waitWorkReview(t, s, project.ID, item.ID)

@@ -5,8 +5,22 @@ metadata:
   labels:
     app.kubernetes.io/part-of: harbormaster
     pod-security.kubernetes.io/enforce: restricted
+    workbench.security: enforced
+  annotations:
+    argocd.argoproj.io/sync-wave: '-20'
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hm-wrk-default
+  labels:
+    app.kubernetes.io/managed-by: harbormaster
+    harbormaster.io/deployment: harbormaster
+    harbormaster.io/purpose: workspace
     workbench.project: default
     workbench.security: enforced
+    pod-security.kubernetes.io/enforce: restricted
   annotations:
     argocd.argoproj.io/sync-wave: '-20'
     argocd.argoproj.io/sync-options: Prune=false,Delete=false

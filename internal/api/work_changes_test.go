@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"agent-workbench/internal/shared"
 )
@@ -28,6 +27,10 @@ func TestWorkAttemptShowsRetainedGitChanges(t *testing.T) {
 		return os.WriteFile(filepath.Join(files, name), []byte(content), 0600)
 	}
 	inference := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
 		for name, content := range map[string]string{
 			"existing.txt":         "revised\n",
 			":new file.txt":        "created\n",
@@ -56,9 +59,7 @@ func TestWorkAttemptShowsRetainedGitChanges(t *testing.T) {
 	}))
 	defer inference.Close()
 	rt.upstream = inference.URL
-	if got := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start"}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start"}`), 200)
 	for name, content := range map[string]string{
 		"existing.txt": "original\n",
 		"delete.txt":   "removed\n",
@@ -102,20 +103,7 @@ func TestWorkAttemptShowsRetainedGitChanges(t *testing.T) {
 	if run.Code != 202 || json.Unmarshal(run.Body.Bytes(), &attempt) != nil {
 		t.Fatal(run.Code, run.Body.String())
 	}
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		s.tickOrchestration(context.Background())
-		got := request(t, s, "GET", path+scope, "")
-		if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &item) != nil {
-			t.Fatal(got.Code, got.Body.String())
-		}
-		if item.State == "awaiting_review" {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if item.State != "awaiting_review" {
-		t.Fatalf("task did not finish: %s", item.State)
-	}
+	item = waitWorkReview(t, s, project.ID, item.ID)
 	if indexed := git("show", ":existing.txt"); indexed != "original\n" {
 		t.Fatalf("the task comparison modified the project index: %q", indexed)
 	}
@@ -163,9 +151,7 @@ func TestWorkAttemptShowsRetainedGitChanges(t *testing.T) {
 			t.Errorf("diff is missing %q: %s", line, changes.Diff)
 		}
 	}
-	if got := request(t, s, "GET", changesPath+"?project_id="+other.ID, ""); got.Code != 404 {
-		t.Fatalf("another project could open the changes: %d %s", got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "GET", changesPath+"?project_id="+other.ID, ""), 404)
 	workspaceFiles := path + "/files"
 	list := request(t, s, "GET", workspaceFiles+scope, "")
 	var listed shared.WorkspaceFiles
@@ -183,14 +169,8 @@ func TestWorkAttemptShowsRetainedGitChanges(t *testing.T) {
 		`{"path":".env"}`:                 400,
 		`{"path":"work-requests/run.md"}`: 400,
 	} {
-		if got := request(t, s, "POST", workspaceFiles+scope, body); got.Code != status {
-			t.Fatalf("unexpected response for %s: %d %s", body, got.Code, got.Body.String())
-		}
+		checkStatus(t, request(t, s, "POST", workspaceFiles+scope, body), status)
 	}
-	if got := request(t, s, "GET", workspaceFiles+"?project_id="+other.ID, ""); got.Code != 404 {
-		t.Fatalf("another project could list the workspace: %d %s", got.Code, got.Body.String())
-	}
-	if got := request(t, s, "POST", workspaceFiles+"?project_id="+other.ID, `{"path":"existing.txt"}`); got.Code != 404 {
-		t.Fatalf("another project could read the workspace: %d %s", got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "GET", workspaceFiles+"?project_id="+other.ID, ""), 404)
+	checkStatus(t, request(t, s, "POST", workspaceFiles+"?project_id="+other.ID, `{"path":"existing.txt"}`), 404)
 }

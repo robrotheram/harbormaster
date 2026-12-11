@@ -133,5 +133,5 @@ func (s *Store) initMetadata(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (s *Store) migrationSteps() []func(context.Context, *sql.Tx) error {
-	return []func(context.Context, *sql.Tx) error{s.initMetadata, initSubscriptionDefaults, s.migrateHistoryCache, migrateSavedVisualizations, migrateVisualizationTitles, migrateVisualizationDescriptions, migrateProjectFiles, migrateProjectRepositories, migrateDesignRooms, migrateDesignReports, migrateDesignDiscussion, migrateDesignNotes, migrateDesignNoteLabels, migrateDesignNoteColors, migrateDesignTickets, migrateDesignViews, migrateOverviewTitle, migrateDesignTicketReview, migrateDesignThreads, migrateDesignThreadTitles, migrateDesignThreadState}
+	return []func(context.Context, *sql.Tx) error{s.initMetadata, initSubscriptionDefaults, s.migrateHistoryCache, migrateSavedVisualizations, migrateVisualizationTitles, migrateVisualizationDescriptions, migrateProjectFiles, migrateProjectRepositories, migrateDesignRooms, migrateDesignReports, migrateDesignDiscussion, migrateDesignNotes, migrateDesignNoteLabels, migrateDesignNoteColors, migrateDesignTickets, migrateDesignViews, migrateOverviewTitle, migrateDesignTicketReview, migrateDesignThreads, migrateDesignThreadTitles, migrateDesignThreadState, migrateWorkspaceAdmission, s.migrateWorkerMetadata}
 }

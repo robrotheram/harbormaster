@@ -137,7 +137,7 @@ func (c *Controller) labels(id string) map[string]string {
 	return map[string]string{"workbench.deployment": c.cfg.Deployment, "workbench.workspace": id}
 }
 func (c *Controller) token(id, generation string) string {
-	return protocol.Grant(c.cfg.GrantSecret, id, generation)
+	return protocol.Grant(c.cfg.GrantSecret, id, generation, "workspace")
 }
 func (c *Controller) inspect(ctx context.Context, id string) (containerInfo, error) {
 	var out containerInfo
@@ -271,7 +271,7 @@ func (c *Controller) ensure(ctx context.Context, id string, spec protocol.Worksp
 	labels["workbench.parent"] = spec.ParentID
 	body := map[string]any{
 		"Image": c.cfg.Image, "User": "10001:10001", "Labels": labels,
-		"Env":              []string{"PROJECT_ID=" + spec.ProjectID, "AGENT_HOME_ID=" + spec.HomeID, "AGENT_KIND=" + spec.AgentKind, "WORKSPACE_ID=" + id, "WORKSPACE_TOKEN=" + c.token(id, generation), "INFERENCE_URL=http://inference-gateway:8080", "BROKER_URL=http://credential-broker:8080", "INFERENCE_MODEL=" + c.cfg.Model, "WORKSPACE_AGENT=" + c.cfg.DefaultProvider, "CODEX_MODEL=" + c.cfg.CodexModel, "CLAUDE_MODEL=" + c.cfg.ClaudeModel, "MONITOR_PROCESSES=true", "WORKSPACE_T3=" + fmt.Sprint(spec.ConsoleEnabled || c.cfg.Console && spec.AgentKind == "t3"), "WORKSPACE_BRANCH=" + spec.Branch, "WORKSPACE_NAME=" + spec.Name},
+		"Env":              []string{"PROJECT_ID=" + spec.ProjectID, "AGENT_HOME_ID=" + spec.HomeID, "AGENT_KIND=" + spec.AgentKind, "WORKSPACE_ID=" + id, "WORKSPACE_TOKEN=" + protocol.WorkerCredentials(c.cfg.GrantSecret, id, generation), "INFERENCE_URL=http://inference-gateway:8080", "BROKER_URL=http://credential-broker:8080", "INFERENCE_MODEL=" + c.cfg.Model, "WORKSPACE_AGENT=" + c.cfg.DefaultProvider, "CODEX_MODEL=" + c.cfg.CodexModel, "CLAUDE_MODEL=" + c.cfg.ClaudeModel, "MONITOR_PROCESSES=true", "WORKSPACE_T3=" + fmt.Sprint(spec.ConsoleEnabled || c.cfg.Console && spec.AgentKind == "t3"), "WORKSPACE_BRANCH=" + spec.Branch, "WORKSPACE_NAME=" + spec.Name},
 		"HostConfig":       map[string]any{"Init": true, "Runtime": "runc", "NetworkMode": c.name(id), "Dns": []string{"127.0.0.1"}, "ReadonlyRootfs": true, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": c.cfg.MemoryLimit, "MemorySwap": c.cfg.MemoryLimit, "NanoCpus": int64(1e9), "PidsLimit": 128, "Tmpfs": map[string]string{"/tmp": "rw,nosuid,nodev,noexec,size=64m"}, "Mounts": []any{map[string]any{"Type": "volume", "Source": volume, "Target": "/data"}}, "LogConfig": map[string]any{"Type": "none"}},
 		"NetworkingConfig": map[string]any{"EndpointsConfig": map[string]any{c.name(id): map[string]any{"Aliases": []string{"workspace"}}}},
 	}
@@ -653,7 +653,7 @@ func (c *Controller) verify(w http.ResponseWriter, r *http.Request) {
 	for _, info := range containers {
 		id := info.Labels["workbench.workspace"]
 		generation := info.Labels["workbench.generation"]
-		if info.Labels["workbench.deployment"] == c.cfg.Deployment && protocol.HasOwnershipLabels(info.Labels) && shared.ValidID(id) && generation != "" && subtle.ConstantTimeCompare([]byte(c.token(id, generation)), []byte(req.Token)) == 1 {
+		if info.Labels["workbench.deployment"] == c.cfg.Deployment && protocol.HasOwnershipLabels(info.Labels) && shared.ValidID(id) && generation != "" && subtle.ConstantTimeCompare([]byte(protocol.Grant(c.cfg.GrantSecret, id, generation, req.Audience)), []byte(req.Token)) == 1 {
 			if _, revoked := c.revoked.Load(generation); revoked {
 				break
 			}

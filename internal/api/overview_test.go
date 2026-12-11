@@ -30,9 +30,7 @@ func TestOverviewReferencesAssignmentsAndSharedModeCapabilities(t *testing.T) {
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	p, cards := sampleForOverview(t, s)
 	gotCreate := humanRequest(t, s, "alice@example.com", "POST", "/v1/board", fmt.Sprintf(`{"project_id":%q,"title":"New planned task","description":"A plan, not a run","kind":"software","idempotency_key":"plan-without-worker"}`, p.ID))
-	if gotCreate.Code != 201 {
-		t.Fatal("planning blocked in shared mode", gotCreate.Code, gotCreate.Body)
-	}
+	checkStatus(t, gotCreate, 201)
 	workers, err := s.Store.Workspaces(t.Context())
 	if err != nil || len(workers) != 0 {
 		t.Fatal("planning allocated workers", workers, err)
@@ -81,15 +79,13 @@ func TestOverviewReferencesAssignmentsAndSharedModeCapabilities(t *testing.T) {
 func TestSubscriptionTaskStartsOnSelectedWorkerAndModel(t *testing.T) {
 	t.Parallel()
 	s, runtime := setup(t)
-	s.Runtime = &modelCatalogRuntime{embeddedRuntime: runtime}
+	useModelCatalog(runtime, false)
 	s.cfg.RequireAgentSelection = true
 	project, cards := sampleForOverview(t, s)
 	card := cards[0]
 	path := "/v1/board/" + card.ID + "/start"
 	body := fmt.Sprintf(`{"project_id":%q,"revision":%d}`, project.ID, card.Revision)
-	if got := request(t, s, "POST", path, body); got.Code != 409 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", path, body), 409)
 	workers, err := s.Store.Workspaces(t.Context())
 	if err != nil || len(workers) != 0 {
 		t.Fatal("start without a selection allocated a worker", workers, err)
@@ -111,13 +107,9 @@ func TestStartPlannedTaskRetainsIdentityAndRetriesOneAttempt(t *testing.T) {
 	path := "/v1/board/" + c.ID + "/start"
 	body := fmt.Sprintf(`{"project_id":%q,"revision":%d}`, p.ID, c.Revision)
 	got := humanRequest(t, s, "foreign@example.com", "POST", path, body)
-	if got.Code != 404 {
-		t.Fatal("foreign start", got.Code, got.Body)
-	}
+	checkStatus(t, got, 404)
 	got = humanRequest(t, s, "alice@example.com", "POST", path, fmt.Sprintf(`{"project_id":%q,"revision":0}`, p.ID))
-	if got.Code != 409 {
-		t.Fatal("stale start", got.Code, got.Body)
-	}
+	checkStatus(t, got, 409)
 	if got := humanRequest(t, s, "alice@example.com", "POST", path, body); got.Code != 409 || !strings.Contains(got.Body.String(), "WORKER_SELECTION_REQUIRED") {
 		t.Fatal("unassigned start did not require a worker", got.Code, got.Body)
 	}
@@ -154,9 +146,7 @@ func TestStartPlannedTaskRetainsIdentityAndRetriesOneAttempt(t *testing.T) {
 		t.Fatal("lost task metadata", saved, err)
 	}
 	got = humanRequest(t, s, "alice@example.com", "GET", "/v1/work-items/"+c.ID+"/instruction?project_id="+p.ID, "")
-	if got.Code != 200 {
-		t.Fatal("instruction not prepared", got.Code, got.Body)
-	}
+	checkStatus(t, got, 200)
 }
 
 func TestRequiredDependenciesGateDispatch(t *testing.T) {
@@ -187,7 +177,5 @@ func TestRequiredDependenciesGateDispatch(t *testing.T) {
 	save(prerequisite.ID, fmt.Sprintf(`{"project_id":%q,"revision":%d,"stage":"done"}`, p.ID, prerequisite.Revision))
 	worker := domainWorkspace(t, s, "control-token", p.ID, "dependency-worker")
 	body = fmt.Sprintf(`{"project_id":%q,"revision":%d,"workspace_id":%q}`, p.ID, dependent.Revision, worker.ID)
-	if got := request(t, s, "POST", path, body); got.Code != 202 {
-		t.Fatal(got.Code, got.Body)
-	}
+	checkStatus(t, request(t, s, "POST", path, body), 202)
 }

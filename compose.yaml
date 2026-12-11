@@ -25,7 +25,13 @@ services:
       POSTGRES_DB: workbench
       POSTGRES_USER: workbench
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        install -m 0600 -o postgres -g postgres /run/secrets/postgres_tls /run/postgresql/server.pem
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/run/postgresql/server.pem -c ssl_key_file=/run/postgresql/server.pem
+    secrets: [postgres_password, postgres_tls]
     volumes: [metadata:/var/lib/postgresql/data]
     networks: [metadata]
     healthcheck:
@@ -79,7 +85,7 @@ services:
       SUBSCRIPTION_GATEWAY_TOKEN_FILE: /run/secrets/subscription_gateway_token
       SUBSCRIPTION_RESOLVER_CERT_FILE: /run/secrets/subscription_resolver_tls
       SUBSCRIPTION_RESOLVER_KEY_FILE: /run/secrets/subscription_resolver_tls
-    secrets: [gateway_service_token, subscription_gateway_token, subscription_resolver_tls, mcp_token, mcp_exchange_token, control_token, controller_token, database_url, credential_encryption_key, project_signing_key, dashboard_read_token, dashboard_local_operator_token, rustfs_access_key, rustfs_secret_key]
+    secrets: [gateway_service_token, subscription_gateway_token, subscription_resolver_tls, mcp_token, mcp_exchange_token, control_token, controller_token, database_url, postgres_ca, credential_encryption_key, project_signing_key, dashboard_read_token, dashboard_local_operator_token, rustfs_access_key, rustfs_secret_key]
     networks: [metadata, management, dashboard, ingress, subscriptions, host-access, project-files]
     ports: ["127.0.0.1:${CONTROL_PORT:-8090}:8080"]
     depends_on:
@@ -94,7 +100,7 @@ services:
     # This trusted service owns the root-equivalent Docker socket. No agent,
     # dashboard, MCP process, gateway or broker receives it.
     user: "10001:10001"
-    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    group_add: ["${DOCKER_SOCKET_GID:?set DOCKER_SOCKET_GID to the numeric Docker socket group}"]
     volumes: [/var/run/docker.sock:/var/run/docker.sock]
     environment:
       DOCKER_MANAGEMENT_NETWORK: ${COMPOSE_PROJECT_NAME:-agent-workbench}_management
@@ -235,6 +241,8 @@ secrets:
   rustfs_access_key: {file: ./.local/secrets/rustfs_access_key}
   rustfs_secret_key: {file: ./.local/secrets/rustfs_secret_key}
   postgres_password: {file: ./.local/secrets/postgres_password}
+  postgres_ca: {file: ./.local/secrets/postgres_ca}
+  postgres_tls: {file: ./.local/secrets/postgres_tls}
   database_url: {file: ./.local/secrets/database_url}
   dashboard_local_password: {file: ./.local/secrets/dashboard_local_password}
   dashboard_local_operator_token: {file: ./.local/secrets/dashboard_local_operator_token}

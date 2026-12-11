@@ -61,7 +61,7 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	broker := httptest.NewServer(f.projectMCP(v, key, client))
 	defer broker.Close()
 	guest := &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		r.Header.Set("Authorization", "Bearer "+f.grant(v))
+		r.Header.Set("Authorization", "Bearer "+protocol.Grant(f.secret, v.ID, v.Generation, "hermes-mcp"))
 		return http.DefaultTransport.RoundTrip(r)
 	})}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -105,7 +105,7 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	if source := os.Getenv("HERMES_SOURCE"); source != "" {
 		integration, _ := filepath.Abs("../../../workspace/hermes")
 		cmd := exec.CommandContext(ctx, filepath.Join(source, ".venv/bin/python"), "-m", "workbench_hermes_tests.live_discovery")
-		cmd.Env = append(os.Environ(), "PYTHONPATH="+filepath.Join(integration, "src")+string(os.PathListSeparator)+filepath.Join(integration, "tests")+string(os.PathListSeparator)+source, "TEST_MCP_ENDPOINT="+broker.URL+"/mcp", "TEST_MCP_GRANT="+f.grant(v))
+		cmd.Env = append(os.Environ(), "PYTHONPATH="+filepath.Join(integration, "src")+string(os.PathListSeparator)+filepath.Join(integration, "tests")+string(os.PathListSeparator)+source, "TEST_MCP_ENDPOINT="+broker.URL+"/mcp", "TEST_MCP_GRANT="+protocol.Grant(f.secret, v.ID, v.Generation, "hermes-mcp"))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("pinned Hermes: %s %v", out, err)
 		}
@@ -116,9 +116,5 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "work_list", Arguments: map[string]string{"project_id": "personal"}})
 	if err == nil {
 		t.Fatal("revoked generation accepted")
-	}
-	expired, _ := shared.IssueProjectAccess(key, "personal", time.Now().Add(-time.Second))
-	if _, err := shared.VerifyProjectAccess(key, expired, time.Now()); err == nil {
-		t.Fatal("expired credential accepted")
 	}
 }

@@ -6,11 +6,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestPortDiscoveryForwardAndListenerLifecycle(t *testing.T) {
+	t.Parallel()
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/redirect" {
 			w.Header().Set("Location", "http://"+r.Host+"/result?x=1")
@@ -21,7 +23,12 @@ func TestPortDiscoveryForwardAndListenerLifecycle(t *testing.T) {
 	}))
 	defer app.Close()
 	_, p, _ := net.SplitHostPort(strings.TrimPrefix(app.URL, "http://"))
-	m, err := New(Config{ID: "ws_ports", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
+	// Discover the real fixture listener without probing other tests' HTTP servers.
+	fixturePorts := func() ([]detectedPort, error) {
+		ports, err := listeningPorts()
+		return slices.DeleteFunc(ports, func(port detectedPort) bool { return fmt.Sprint(port.Port) != p }), err
+	}
+	m, err := New(Config{listListeningPorts: fixturePorts, ID: "ws_ports", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +82,7 @@ func TestPortDiscoveryForwardAndListenerLifecycle(t *testing.T) {
 	}
 }
 func TestDiscoveryExcludesManagementAndNonlocalAddresses(t *testing.T) {
+	t.Parallel()
 	row := func(addr string, port int) string {
 		return fmt.Sprintf("0: %s:%04X 00000000:0000 0A 0 0 0 10001 0 12345\n", addr, port)
 	}

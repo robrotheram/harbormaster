@@ -28,7 +28,7 @@ type discardPlan struct {
 func (m *Manager) discardThread(w http.ResponseWriter, ctx context.Context, id string, req shared.WorktreeReviewRequest) {
 	var result shared.WorktreeReview
 	err := withProjectLock(ctx, m.project, func() error {
-		tmp, err := os.MkdirTemp(m.project.Name(), ".discard-")
+		tmp, err := os.MkdirTemp(reviewTemp(ctx, m.project.Name()), ".discard-")
 		if err != nil {
 			return err
 		}

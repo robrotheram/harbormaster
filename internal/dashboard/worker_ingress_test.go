@@ -27,10 +27,7 @@ func TestHostedSharedWorkerRequiresTicketAndSecureCookie(t *testing.T) {
 		w.Write([]byte(`{"id":"ws_shared","state":"READY"}`))
 	}))
 	defer up.Close()
-	interactive, err := NewInteractiveHandler(up.URL, up.URL, "control")
-	if err != nil {
-		t.Fatal(err)
-	}
+	interactive := interactiveFixture(t, up.URL, "control")
 	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Auth-Request-User", "alice")
 		w.Header().Set("X-Auth-Request-Email", "alice@example.com")
@@ -42,19 +39,12 @@ func TestHostedSharedWorkerRequiresTicketAndSecureCookie(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := func(method, url, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, url, strings.NewReader(body))
+		r := browserRequest(method, url, "", body, cookie)
 		if method == "GET" {
 			r.Header.Set("Accept", "text/html")
 			r.Header.Set("Sec-Fetch-Dest", "document")
 		}
-		r.Header.Set("X-Workbench-Request", "1")
-		r.Header.Set("Content-Type", "application/json")
-		if cookie != nil {
-			r.AddCookie(cookie)
-		}
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w
+		return serveRequest(h, r)
 	}
 	start := call("POST", "https://reference.example/ui-api/workspaces/ws_shared/start", `{"idempotency_key":"start"}`, nil)
 	var result struct {

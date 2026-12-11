@@ -15,10 +15,11 @@ spec:
       labels:
         app: controlplane
     spec:
+      enableServiceLinks: false
       automountServiceAccountToken: false
       containers:
       - name: controlplane
-        image: ghcr.io/robrotheram/harbormaster/controlplane
+        image: ghcr.io/robrotheram/harbormaster/controlplane@sha256:e68915d0e28df416737402bb6cf794a8ab75ec27fbabe4adb828d958fc2b2dd8
         ports:
         - containerPort: 8080
         - containerPort: 8443
@@ -77,6 +78,8 @@ spec:
           value: /run/subscription-resolver/tls.key
         - name: CONTROLLER_TOKEN_FILE
           value: /run/secrets/controller_token
+        - name: HARBORMASTER_PRODUCTION
+          value: "true"
         - name: DATABASE_URL_FILE
           value: /run/secrets/database_url
         securityContext:

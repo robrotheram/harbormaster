@@ -10,12 +10,9 @@ import (
 )
 
 func TestEventsFilters(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "metadata.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.DB.Close()
+	s := openStore(t, filepath.Join(t.TempDir(), "metadata.db"))
 
 	workspace := shared.Workspace{ID: "ws_events", ProjectID: "default", HomeID: "home_events", AgentKind: "codex"}
 	if err := s.Create(ctx, workspace, "create-events-workspace"); err != nil {

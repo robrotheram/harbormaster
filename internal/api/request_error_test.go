@@ -23,25 +23,28 @@ func TestCodedErrorResponses(t *testing.T) {
 		bodyOnly  bool
 	}{
 		{
-			name: "wrapped runtime error", write: apiError,
+			name: "forge transport failure", write: forgeGatewayFailure.write,
+			err: errors.New("private upstream diagnostics"), status: http.StatusBadGateway, code: "FORGE_UNAVAILABLE", retryable: false,
+		}, {
+			name: "wrapped runtime error", write: runtimeFailure.write,
 			err:    fmt.Errorf("starting workspace: %w", shared.CodedError{Status: http.StatusTooManyRequests, Code: "QUOTA_EXCEEDED"}),
 			status: http.StatusTooManyRequests,
 			code:   "QUOTA_EXCEEDED", retryable: false,
 		},
 		{
-			name: "uncoded runtime error", write: apiError,
+			name: "uncoded runtime error", write: runtimeFailure.write,
 			err:    errors.New("QUOTA_EXCEEDED"),
 			status: http.StatusServiceUnavailable,
 			code:   "RUNTIME_UNAVAILABLE", retryable: true,
 		},
 		{
-			name: "internal runtime code", write: apiError,
+			name: "internal runtime code", write: runtimeFailure.write,
 			err:    shared.CodedError{Code: "STOP_UNCONFIRMED"},
 			status: http.StatusServiceUnavailable,
 			code:   "RUNTIME_UNAVAILABLE", retryable: true,
 		},
 		{
-			name: "create body only", write: func(w http.ResponseWriter, err error) { writeWorkCreateError(w, workWorkspaceCreateError{err}) },
+			name: "create body only", write: func(w http.ResponseWriter, err error) { requestFailure.write(w, workWorkspaceCreateError{err}) },
 			err:    &shared.CodedError{Status: http.StatusConflict, Code: "WORKSPACE_BUSY"},
 			status: http.StatusConflict,
 			code:   "WORKSPACE_BUSY", retryable: false,

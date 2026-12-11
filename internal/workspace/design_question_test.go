@@ -11,11 +11,12 @@ import (
 )
 
 func TestDesignQuestionCallsInferenceWithoutTools(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"", "codex", "claude"} {
 		t.Run(provider, func(t *testing.T) {
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var params map[string]any
-				if json.NewDecoder(r.Body).Decode(&params) != nil || params["tools"] != nil || params["model"] != "test-model" || r.Header.Get("Authorization") != "Bearer test-workspace-token" {
+				if json.NewDecoder(r.Body).Decode(&params) != nil || params["tools"] != nil || params["model"] != "test-model" || r.Header.Get("Authorization") != "Bearer inference-only-token" {
 					t.Error("unexpected planning request")
 				}
 				payload, _ := json.Marshal(params)
@@ -36,7 +37,7 @@ func TestDesignQuestionCallsInferenceWithoutTools(t *testing.T) {
 				}
 			}))
 			defer gateway.Close()
-			m, err := New(Config{ID: "ws_design", HomeID: "home_test", Token: "test-workspace-token", DataDir: t.TempDir(), InferenceURL: gateway.URL, DefaultProvider: provider, Model: "test-model", CodexModel: "test-model", ClaudeModel: "test-model"})
+			m, err := New(Config{ID: "ws_design", HomeID: "home_test", Token: "test-workspace-token", Grants: shared.WorkerGrants{Inference: "inference-only-token"}, DataDir: t.TempDir(), InferenceURL: gateway.URL, DefaultProvider: provider, Model: "test-model", CodexModel: "test-model", ClaudeModel: "test-model"})
 			if err != nil {
 				t.Fatal(err)
 			}

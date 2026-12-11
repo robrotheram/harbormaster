@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: workspace
-  namespace: harbormaster
+  namespace: hm-wrk-default
   annotations:
     argocd.argoproj.io/sync-wave: '-5'
 automountServiceAccountToken: false
@@ -13,7 +13,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: workspace-default-deny
-  namespace: harbormaster
+  namespace: hm-wrk-default
   annotations:
     argocd.argoproj.io/sync-wave: '-5'
 spec:
@@ -29,7 +29,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: workspace-controller-ingress
-  namespace: harbormaster
+  namespace: hm-wrk-default
   annotations:
     argocd.argoproj.io/sync-wave: '-5'
 spec:
@@ -57,7 +57,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: workspace-project-egress
-  namespace: harbormaster
+  namespace: hm-wrk-default
   annotations:
     argocd.argoproj.io/sync-wave: '-5'
 spec:
@@ -86,7 +86,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: workbench-runtime
-  namespace: harbormaster
+  namespace: hm-wrk-default
   annotations:
     argocd.argoproj.io/sync-wave: '-5'
 rules:
@@ -134,7 +134,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: workbench-runtime
-  namespace: harbormaster
+  namespace: hm-wrk-default
   annotations:
     argocd.argoproj.io/sync-wave: '-5'
 subjects:
@@ -150,7 +150,7 @@ apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: project-quota
-  namespace: harbormaster
+  namespace: hm-wrk-default
   annotations:
     argocd.argoproj.io/sync-wave: '-5'
 spec:

@@ -236,7 +236,7 @@ func (k *Kubernetes) name(id string) string {
 	return strings.ReplaceAll(k.cfg.Deployment+"-"+strings.ToLower(id), "_", "-")
 }
 func (k *Kubernetes) token(id, generation string) string {
-	return protocol.Grant(k.cfg.GrantSecret, id, generation)
+	return protocol.Grant(k.cfg.GrantSecret, id, generation, "workspace")
 }
 func (k *Kubernetes) namespaces() []string {
 	ns := []string{}
@@ -446,7 +446,7 @@ func (k *Kubernetes) StartConfigured(ctx context.Context, id string, spec protoc
 			if !errors.As(secretErr, &missing) || missing.Status != 404 {
 				return shared.Observation{}, secretErr
 			}
-			body := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": secretName, "namespace": namespace, "labels": labels}, "type": "Opaque", "data": map[string][]byte{"token": []byte(k.token(id, labels["workbench.generation"]))}}
+			body := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": secretName, "namespace": namespace, "labels": labels}, "type": "Opaque", "data": map[string][]byte{"token": []byte(protocol.WorkerCredentials(k.cfg.GrantSecret, id, labels["workbench.generation"]))}}
 			if err = k.call(ctx, "POST", "/api/v1/namespaces/"+namespace+"/secrets", body, nil); err != nil {
 				return shared.Observation{}, err
 			}
@@ -497,7 +497,7 @@ func (k *Kubernetes) sandbox(id string, spec protocol.WorkspaceSpec, namespace s
 	}
 	env = append(env, map[string]any{"name": "WORKSPACE_TOKEN", "valueFrom": map[string]any{"secretKeyRef": map[string]string{"name": secretName, "key": "token"}}})
 	container := map[string]any{"name": "workspace", "image": k.cfg.Image, "imagePullPolicy": "IfNotPresent", "env": env, "ports": []any{map[string]any{"containerPort": 8080, "name": "workspace"}}, "securityContext": map[string]any{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": map[string]any{"drop": []string{"ALL"}}}, "resources": map[string]any{"requests": map[string]string{"cpu": fmt.Sprintf("%dm", k.cfg.CPURequestMillis), "memory": fmt.Sprint(k.cfg.MemoryLimit)}, "limits": map[string]string{"cpu": "1", "memory": fmt.Sprint(k.cfg.MemoryLimit)}}, "volumeMounts": []any{map[string]string{"name": "data", "mountPath": "/data"}, map[string]string{"name": "tmp", "mountPath": "/tmp"}}, "readinessProbe": map[string]any{"httpGet": map[string]any{"path": "/healthz", "port": 8080}, "periodSeconds": 2}}
-	pod := map[string]any{"runtimeClassName": k.cfg.RuntimeClass, "priorityClassName": "harbormaster-workspace", "serviceAccountName": k.cfg.ServiceAccount, "automountServiceAccountToken": false, "restartPolicy": "Never", "securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001, "seccompProfile": map[string]string{"type": "RuntimeDefault"}}, "containers": []any{container}, "volumes": []any{map[string]any{"name": "tmp", "emptyDir": map[string]string{"medium": "Memory", "sizeLimit": "64Mi"}}}}
+	pod := map[string]any{"enableServiceLinks": false, "runtimeClassName": k.cfg.RuntimeClass, "priorityClassName": "harbormaster-workspace", "serviceAccountName": k.cfg.ServiceAccount, "automountServiceAccountToken": false, "restartPolicy": "Never", "securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001, "seccompProfile": map[string]string{"type": "RuntimeDefault"}}, "containers": []any{container}, "volumes": []any{map[string]any{"name": "tmp", "emptyDir": map[string]string{"medium": "Memory", "sizeLimit": "64Mi"}}}}
 	if labels["workbench.project-claim"] != "" {
 		pod["volumes"] = append(pod["volumes"].([]any), projectVolume())
 		container["volumeMounts"] = append(container["volumeMounts"].([]any), projectMount())

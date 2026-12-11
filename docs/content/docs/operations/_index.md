@@ -60,6 +60,8 @@ Back up PostgreSQL together with the RustFS bucket. Retain every object referenc
 
 ## Upgrade and recovery
 
+Use the [checkpoint verification drill](backup-drill.md) to test a disposable restore.
+
 For a Kubernetes worker that reports `NETWORK_POLICY_UNAVAILABLE` after resume, see [Repair a stale network policy label after resume](troubleshooting.md#network-policy-unavailable-after-a-kubernetes-worker-resumes).
 
 Before changing versions, stop accepting new work and stop workspaces through
@@ -123,7 +125,7 @@ If startup reports an incompatible pre-release schema, create fresh metadata and
 
 ## Security release upgrade
 
-Run `make bootstrap` before restarting Compose. Bootstrap creates the local dashboard read and operator credentials if they are missing. Set `DOCKER_SOCKET_GID` for direct Compose invocations if the Docker socket uses a different group.
+Run `make bootstrap` before restarting Compose. Bootstrap creates the local dashboard read and operator credentials if they are missing. Set `DOCKER_SOCKET_GID` to the numeric socket group before running Compose directly.
 
 If the database contains credentials encrypted with the former control token, rotate `CONTROL_TOKEN`. Supply the previous value to the control plane as `CREDENTIAL_LEGACY_DECRYPTION_KEY_FILE`. Keep the active encryption key configured. Re-save the affected integration credentials before removing the legacy key.
 
@@ -157,3 +159,9 @@ code, plus relevant sanitized logs. Do not attach `.env`, secret files, database
 URLs, authorization headers, private transcripts, raw backups or browser traces
 from a real operator session to public issues. Rotate any accidentally disclosed
 credential; deleting an issue does not revoke it.
+
+### Worker metadata capacity
+
+The control plane measures the UTF-8 JSON bytes it persists for each workspace. History defaults to 20,000 rows and 64 MiB. Observed tasks default to 10,000 rows and 16 MiB. Set positive limits with `WORKER_HISTORY_MAX_ROWS`, `WORKER_HISTORY_MAX_BYTES`, `WORKER_OBSERVATION_MAX_ROWS`, and `WORKER_OBSERVATION_MAX_BYTES`. These defaults are starting values for workload measurement.
+
+Set `WORKER_METADATA_REPORT_ONLY=true` to measure quota crossings during rollout. The 2 MiB response bound and 96 KiB per-record bound apply in both modes. The `worker_metadata_usage` table records local row and byte counts, attempted and admitted bytes, rejected records and the size of the first blocked history record. The history cursor advances through the accepted prefix. Raising capacity or pruning stored rows allows capture to resume. Control-plane task submissions retain their ownership records and can still be accepted at the observation cap. Existing data stays in place on upgrade.

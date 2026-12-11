@@ -31,10 +31,10 @@ test "$WORKBENCH_WORKSPACE_GRANT" = workspace-only-grant || exit 15
 case "$*" in *selected-model*) ;; *) exit 16;; esac
 printf 'native file\n' > native.txt
 if [ -n "$WORKBENCH_INFERENCE_GRANT" ]; then
-  test "$WORKBENCH_INFERENCE_GRANT" = workspace-only-grant || exit 13
+  test "$WORKBENCH_INFERENCE_GRANT" = inference-only-grant || exit 13
   while [ "$#" -gt 0 ]; do if [ "$1" = '-o' ]; then shift; printf 'codex result' > "$1"; break; fi; shift; done
 else
-  test "$CLAUDE_CODE_OAUTH_TOKEN" = workspace-only-grant || exit 14
+  test "$CLAUDE_CODE_OAUTH_TOKEN" = inference-only-grant || exit 14
   printf '{"result":"claude result","is_error":false}'
 fi
 `
@@ -45,11 +45,7 @@ fi
 	t.Setenv("PATH", directory+":/usr/bin:/bin")
 	t.Setenv("OPENAI_API_KEY", "must-not-inherit")
 	t.Setenv("VAULT_TOKEN", "must-not-inherit")
-	m, err := New(Config{ID: "ws_native", HomeID: "home_test", Token: "workspace-only-grant", DataDir: t.TempDir(), InferenceURL: "http://inference-gateway:8080", CodexModel: "approved-codex", ClaudeModel: "approved-claude"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_native", HomeID: "home_test", Token: "workspace-only-grant", Grants: shared.WorkerGrants{Inference: "inference-only-grant"}, DataDir: t.TempDir(), InferenceURL: "http://inference-gateway:8080", CodexModel: "approved-codex", ClaudeModel: "approved-claude"})
 	for _, provider := range []string{"codex", "claude"} {
 		result, code := m.runNativeTask(context.Background(), provider, "implement sample", "", "selected-model", "high", "")
 		if code != "" || result != provider+" result" {
@@ -97,11 +93,7 @@ func TestNativeCancellationKillsProcess(t *testing.T) {
 	directory := t.TempDir()
 	os.WriteFile(filepath.Join(directory, "claude"), []byte("#!/bin/sh\ncat >/dev/null\nsleep 30\n"), 0700)
 	t.Setenv("PATH", directory+":/usr/bin:/bin")
-	m, err := New(Config{ID: "ws_cancel_native", HomeID: "home_test", Token: "grant", DataDir: t.TempDir(), ClaudeModel: "model"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.Close()
+	m := newTestManager(t, Config{ID: "ws_cancel_native", HomeID: "home_test", Token: "grant", DataDir: t.TempDir(), ClaudeModel: "model"})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if _, code := m.runNativeTask(ctx, "claude", "wait", "", "", "", ""); code != "EXECUTION_INTERRUPTED" {
@@ -110,6 +102,7 @@ func TestNativeCancellationKillsProcess(t *testing.T) {
 }
 
 func TestProcessStateHandlesNamesAndZombies(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ stat, want string }{{"45 (git) Z 1 0 0", "Z"}, {"7 (a name (with parentheses)) S 1 0", "S"}, {"garbled", ""}, {"7 (a)   ", ""}} {
 		if got := processState(tt.stat); got != tt.want {
 			t.Fatalf("%q: %q", tt.stat, got)
@@ -118,6 +111,7 @@ func TestProcessStateHandlesNamesAndZombies(t *testing.T) {
 }
 
 func TestDataScienceInstructionUsesArtifactDelivery(t *testing.T) {
+	t.Parallel()
 	got := dataScienceInstruction("Find anomalies.")
 	for _, want := range []string{"Find anomalies.", "workbench-analysis register-artifact", "Do not build a website"} {
 		if !strings.Contains(got, want) {

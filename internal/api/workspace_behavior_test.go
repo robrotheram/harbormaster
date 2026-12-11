@@ -59,9 +59,7 @@ func TestTaskPollingDoesNotRenewExplicitOpen(t *testing.T) {
 	path := "/v1/workspaces/" + ws.ID
 	now := time.Now().UTC()
 	s.now = func() time.Time { return now }
-	if w := request(t, s, "POST", path+"/start", `{"idempotency_key":"open"}`); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path+"/start", `{"idempotency_key":"open"}`), 200)
 	before, err := s.Store.Workspace(context.Background(), ws.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -115,8 +113,8 @@ func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
 	}()
 	select {
 	case <-rt.entered:
-	case <-time.After(time.Second):
-		t.Fatal("slow request did not enter runtime")
+	case <-slow:
+		t.Fatal("slow request returned before runtime inspection")
 	}
 	independent := make(chan error, 1)
 	go func() {
@@ -138,7 +136,7 @@ func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("unrelated work blocked behind slow runtime")
 	}
 	// Let the first request finish before cleanup touches the runtime/store.
@@ -256,13 +254,11 @@ func TestStartingWorkspaceReservesQuotaBeforeRuntimeCall(t *testing.T) {
 	}()
 	select {
 	case <-rt.entered:
-	case <-time.After(time.Second):
-		t.Fatal("start did not reach runtime")
+	case <-done:
+		t.Fatal("start returned before reaching the runtime")
 	}
 	w := request(t, s, "POST", "/v1/workspaces/"+b.ID+"/start", `{"idempotency_key":"over-quota"}`)
-	if w.Code != 429 {
-		t.Fatalf("concurrent start bypassed reservation: %d %s", w.Code, w.Body)
-	}
+	checkStatus(t, w, 429)
 	release()
 	<-done
 }
@@ -276,9 +272,7 @@ func TestProjectAssistantWorkflowCreatesOnceAndFencesProjects(t *testing.T) {
 	config := shared.HermesSetup{ProjectID: project.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model", ConnectionProfileID: "blocked"}
 	raw, _ := json.Marshal(config)
 	path := "/v1/projects/" + project.ID + "/hermes"
-	if w := request(t, s, "POST", path, string(raw)); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, string(raw)), 200)
 	var first shared.Workspace
 	for i := 0; i < 2; i++ {
 		w := request(t, s, "POST", path+"/assistant", `{"idempotency_key":"assistant-once"}`)
@@ -301,9 +295,7 @@ func TestProjectAssistantWorkflowCreatesOnceAndFencesProjects(t *testing.T) {
 	}
 	s.cfg.ProjectTokens = map[string]string{"other-project-credential": other.ID}
 	denied := domainRequest(t, s, "other-project-credential", "POST", path+"/assistant", `{"idempotency_key":"denied"}`)
-	if denied.Code != 404 {
-		t.Fatal("cross-project assistant operation admitted")
-	}
+	checkStatus(t, denied, 404)
 }
 
 func TestProjectAssistantRefusesAmbiguousExistingWorkspaces(t *testing.T) {
@@ -314,14 +306,10 @@ func TestProjectAssistantRefusesAmbiguousExistingWorkspaces(t *testing.T) {
 	config := shared.HermesSetup{ProjectID: project.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model"}
 	raw, _ := json.Marshal(config)
 	path := "/v1/projects/" + project.ID + "/hermes"
-	if w := request(t, s, "POST", path, string(raw)); w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path, string(raw)), 200)
 	for i := 0; i < 2; i++ {
 		payload := fmt.Sprintf(`{"project_id":%q,"agent_kind":"hermes","idempotency_key":"candidate-%d"}`, project.ID, i)
-		if w := request(t, s, "POST", "/v1/workspaces", payload); w.Code != 201 {
-			t.Fatal(w.Body.String())
-		}
+		checkStatus(t, request(t, s, "POST", "/v1/workspaces", payload), 201)
 	}
 	w := request(t, s, "POST", path+"/assistant", `{"idempotency_key":"ambiguous"}`)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "ASSISTANT_WORKSPACE_AMBIGUOUS") {

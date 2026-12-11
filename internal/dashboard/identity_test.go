@@ -14,10 +14,7 @@ func TestSubscriptionIdentityCannotBeSpoofed(t *testing.T) {
 		w.Write([]byte(`{"saved":false}`))
 	}))
 	defer up.Close()
-	h, err := NewInteractiveHandler(up.URL, up.URL, "control")
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := interactiveFixture(t, up.URL, "control")
 	for _, verified := range []bool{false, true} {
 		r := httptest.NewRequest("GET", "http://localhost/ui-api/subscriptions", nil)
 		r.Header.Set("X-Workbench-Subscription-User", "user_victim")

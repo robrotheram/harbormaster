@@ -59,7 +59,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		t.Fatal(response.Code, response.Body)
 	}
 	var account store.ForgeAccount
-	json.Unmarshal(response.Body.Bytes(), &account)
+	decodeResponse(t, response, &account)
 	if account.Revision != 1 || !account.Managed || account.APIURL != remote.URL+"/api/v4" {
 		t.Fatal(account)
 	}
@@ -90,9 +90,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		t.Fatal(response.Code, response.Body)
 	}
 	response = save("rejected", 1, remote.URL)
-	if response.Code != 502 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, response, 502)
 	hosts, err = s.forgeHosts(context.Background())
 	if err != nil || hosts[0].Token != "synthetic-private-token" {
 		t.Fatal("failed update changed saved token", err)
@@ -107,9 +105,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		t.Fatal("account destination changed")
 	}
 	response = save("new-token", 1, remote.URL)
-	if response.Code != 200 {
-		t.Fatal(response.Code, response.Body)
-	}
+	checkStatus(t, response, 200)
 	hosts, err = s.forgeHosts(context.Background())
 	if err != nil || hosts[0].Token != "new-token" {
 		t.Fatal("rotation failed", err)

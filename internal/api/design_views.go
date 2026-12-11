@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
@@ -27,7 +26,7 @@ func (s *Server) deleteDesignDiagram(w http.ResponseWriter, r *http.Request) {
 	}
 	// The reserved overview ID makes its deletion explicit even when the request is incomplete.
 	if in.Revision == nil || *in.Revision < 0 || !shared.ValidID(in.ID) {
-		shared.Error(w, 400, "INVALID_REQUEST")
+		requestFailure.write(w, invalidRequest)
 		return
 	}
 	id := in.ID
@@ -39,12 +38,12 @@ func (s *Server) deleteDesignDiagram(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) designViewResult(w http.ResponseWriter, r *http.Request, revision int, id string, err error) {
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
 		return
 	}
 	if err != nil {
-		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
+		storageFailure.write(w, err)
 		return
 	}
 	s.designEvents.signal(r.PathValue("id"))

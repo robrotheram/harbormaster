@@ -18,190 +18,225 @@ const (
 	sharedHumanAttempts
 )
 
-type managementRoute struct {
+// ManagementRoute declares a control-plane endpoint and its ingress policies.
+type ManagementRoute struct {
 	method, pattern          string
 	dashboardLimit, apiLimit int64
 	sharedHuman              sharedHumanRule
 }
 
-// The two limits apply at different layers. Zero means the dashboard does
-// not proxy the route or the API does not enforce a body limit at decode time.
-// Patterns with API limits use the ServeMux parameter names.
-var managementRoutes = []managementRoute{
-	{http.MethodGet, "/v1/projects/{id}/design-room", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodGet, "/v1/projects/{id}/design-room/tickets", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodGet, "/v1/projects/{id}/design-room/live", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/rename-thread", 2048, 2048, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/thread-state", 2048, 2048, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/threads", 2048, 2048, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/notes", 8192, 8192, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/discussion", 32768, 32768, sharedHumanTrimmedID},
-	{http.MethodGet, "/v1/projects/{id}/design-room/discussion", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room", 1 << 20, 1 << 20, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/delete-diagram", 1024, 1024, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/report", 160 << 10, 160 << 10, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/draft-document", 16384, 16384, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/design-room/suggest-tickets", 8192, 8192, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/design-room/save-proposal", 64 << 10, 64 << 10, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/ticket-comment", 32 << 10, 32 << 10, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/create-ticket", 1024, 1024, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/design-room/ask", 16384, 16384, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/design-room/approve", 8192, 8192, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/checkouts/{checkout}/repository", 4096, 4096, noSharedHuman},
-	{http.MethodGet, "/v1/projects/{id}/checkouts/{checkout}/files", 1024, 0, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/checkouts/{checkout}/files", 2048, 2048, noSharedHuman},
-	{http.MethodGet, "/v1/projects/{id}/repositories", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/repositories", 4096, 4096, noSharedHuman},
-	{http.MethodGet, "/v1/projects/{id}/repositories/{repository}/tree", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodGet, "/v1/projects/{id}/repositories/{repository}/file", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodGet, "/v1/projects/{id}/files", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/files", 2 << 20, 2 << 20, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/projects/{id}/files/delete", 4096, 4096, sharedHumanTrimmedID},
-	{http.MethodGet, "/v1/projects/{id}/file-versions/{version}/content", 1024, 0, sharedHumanTrimmedID},
-	{http.MethodGet, "/v1/workspaces/{id}/analysis/datasets", AnalysisRequestLimit, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/analysis/datasets/upload", AnalysisUploadLimit, AnalysisUploadLimit, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/analysis/datasets/{dataset}/schema", AnalysisRequestLimit, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/analysis/datasets/{dataset}/preview", AnalysisRequestLimit, AnalysisRequestLimit, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/analysis/artifacts/{artifact}", AnalysisRequestLimit, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/analysis/artifacts", AnalysisRequestLimit, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/analysis/artifacts/{artifact}/data", AnalysisRequestLimit, AnalysisRequestLimit, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/analysis/artifacts/{artifact}/delete", AnalysisRequestLimit, AnalysisRequestLimit, noSharedHuman},
-	{http.MethodGet, "/v1/projects/{id}/analysis/saved-visualizations", 1024, 0, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/analysis/saved-visualizations", 16384, 16384, noSharedHuman},
-	{http.MethodGet, "/v1/projects/{id}/analysis/visualization-details", 1024, 0, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/analysis/visualization-details", 16384, 16384, noSharedHuman},
-	// Subscriptions are owner-scoped. Loading them on a worker still requires isolation.
-	{http.MethodGet, "/v1/subscriptions", 70 << 10, 0, sharedHumanExact},
-	{http.MethodPost, "/v1/subscriptions", 70 << 10, 70 << 10, sharedHumanExact},
-	{http.MethodPost, "/v1/subscriptions/{subscription}", 70 << 10, 70 << 10, sharedHumanTrimmedID},
-	{http.MethodPost, "/v1/subscriptions/{subscription}/delete", 70 << 10, 0, sharedHumanTrimmedID},
-	{http.MethodGet, "/v1/board", 100000, 0, sharedHumanExact},
-	{http.MethodPost, "/v1/board", 100000, 100000, sharedHumanExact},
-	{http.MethodPost, "/v1/board/{id}", 100000, 100000, sharedHumanTrimmed},
-	{http.MethodPost, "/v1/board/{id}/sync", 4096, 100000, noSharedHuman},
-	{http.MethodPost, "/v1/board/{id}/start", 4096, 2048, noSharedHuman},
-	{http.MethodGet, "/v1/forge-hosts", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/forge-hosts", 4096, 16384, noSharedHuman},
-	{http.MethodGet, "/v1/forge-connections", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/forge-connections", 4096, 4096, noSharedHuman},
-	{http.MethodGet, "/v1/forge-connections/{id}/issues", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/forge-connections/{id}/issues", 4096, 70000, noSharedHuman},
-	{http.MethodPost, "/v1/forge-connections/{id}/issues/{number}", 4096, 70000, noSharedHuman},
-	{http.MethodPost, "/v1/forge-connections/{id}/issues/{number}/import", 4096, 70000, noSharedHuman},
-	{http.MethodPost, "/v1/forge-connections/{id}/delete", 4096, 70000, noSharedHuman},
-	{http.MethodGet, "/v1/work-items", 400000, 0, sharedHumanExact},
-	{http.MethodPost, "/v1/work-items", 400000, 400000, noSharedHuman},
-	{http.MethodGet, "/v1/work-items/{id}", 4096, 0, sharedHumanWorkItem},
-	{http.MethodGet, "/v1/work-items/{id}/attempts", 4096, 0, sharedHumanAttempts},
-	{http.MethodGet, "/v1/work-items/{id}/attempts/{attempt}/history", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/work-items/{id}/attempts/{attempt}/history/events", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/work-items/{id}/attempts/{attempt}/changes", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/work-items/{id}/files", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/files", 4096, 2048, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/reports", 4 << 20, 4 << 20, noSharedHuman},
-	{http.MethodGet, "/v1/work-items/{id}/instruction", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/work-items/{id}/artifacts/{artifact}/content", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/responsibility", 4096, 4096, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/run", 4096, 2048, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/archive", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/cancel", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/review", 8192, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/continue", 6 << 20, 6 << 20, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/image", 4096, 2048, noSharedHuman},
-	{http.MethodPost, "/v1/work-items/{id}/data", 4096, 2048, noSharedHuman},
-	{http.MethodGet, "/v1/connection-profiles", 32768, 0, noSharedHuman},
-	{http.MethodPost, "/v1/connection-profiles", 32768, 32768, noSharedHuman},
-	{http.MethodPost, "/v1/connection-profiles/{id}", 32768, 32768, noSharedHuman},
-	{http.MethodPost, "/v1/connection-profiles/{id}/delete", 32768, 4096, noSharedHuman},
-	{http.MethodGet, "/v1/projects", 4096, 0, sharedHumanAnyExact},
-	{http.MethodPost, "/v1/projects", 32768, 32768, noSharedHuman},
-	{http.MethodGet, "/v1/projects/{id}/audit-history", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/projects/{id}/capabilities", 4096, 0, sharedHumanAnyTrimmed},
-	{http.MethodGet, "/v1/projects/{id}/members", 4096, 0, sharedHumanAnyTrimmed},
-	{http.MethodPost, "/v1/projects/{id}/members", 4096, 2048, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/accept-invitation", 4096, 1024, sharedHumanAnyTrimmed},
-	{http.MethodPost, "/v1/projects/{id}/delete", 4096, 1024, sharedHumanAnyTrimmed},
-	{http.MethodPost, "/v1/projects/{id}/namespace", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/rename", 4096, 1024, sharedHumanAnyTrimmed},
-	{http.MethodPost, "/v1/projects/{id}/coordination", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/agent-access", 0, 1024, noSharedHuman},
-	{http.MethodGet, "/v1/projects/{id}/hermes", 32768, 0, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/hermes", 32768, 16384, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/hermes/matrix-credential", 32768, 12288, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/hermes/discover", 32768, 2048, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/hermes/assistant", 32768, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/hermes/matrix/start", 32768, 0, noSharedHuman},
-	{http.MethodPost, "/v1/projects/{id}/hermes/matrix/stop", 32768, 0, noSharedHuman},
-	{http.MethodGet, "/v1/project-invitations", 4096, 0, sharedHumanAnyExact},
-	{http.MethodGet, "/v1/schedules", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/schedules", 4096, 4096, noSharedHuman},
-	{http.MethodPost, "/v1/schedules/{id}/enable", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/schedules/{id}/disable", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/schedules/{id}/run-now", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/schedules/{id}/update", 4096, 4096, noSharedHuman},
-	{http.MethodPost, "/v1/schedules/{id}/delete", 4096, 1024, noSharedHuman},
-	{http.MethodGet, "/v1/runs", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces", 4096, 1024, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/start-readiness", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/ports", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/models", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/setup", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/setup", 4096, 4096, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/applications", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/artifacts", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/artifacts/{artifact}/content", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/services/{service}", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/logs", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/history", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/history/export", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/tasks/{task}", 70 << 10, 0, noSharedHuman},
-	{http.MethodGet, "/v1/workspaces/{id}/tasks/{task}/result", 70 << 10, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/subscription/load", 4096, 4096, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/subscription/unload", 4096, 4096, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/terminals", 70 << 10, 32 << 10, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/terminals/{terminal}/exchange", 70 << 10, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/terminals/{terminal}/close", 70 << 10, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/applications", 4096, 8192, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/retained-previews", 4096, 2 << 20, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/services/{service}/revoke", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/services/{service}/release", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/history/feedback", 4096, 2048, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/history/purpose", 4096, 2048, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/delete", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/update", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/update-preference", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/start", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/stop", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/force-stop", 0, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/desktop-pair", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/enable-t3", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/settings", 32768, 32768, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/tasks", 70 << 10, 70 << 10, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/tasks/{task}/cancel", 70 << 10, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/terminals/{terminal}/{action}", 0, 32 << 10, noSharedHuman},
-	{http.MethodPost, "/v1/workspaces/{id}/services/{service}/fetch", 0, 2 << 20, noSharedHuman},
-	{http.MethodGet, "/v1/workspace-logs", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/project-exchanges", 4096, 4096, noSharedHuman},
-	{http.MethodPost, "/v1/project-exchanges/{id}/approve", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/project-exchanges/{id}/revoke", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/project-exchanges/{id}/exports", 100000, 70000, noSharedHuman},
-	{http.MethodGet, "/v1/exchange-inbox", 4096, 0, noSharedHuman},
-	{http.MethodGet, "/v1/exchange-exports/{id}", 4096, 0, noSharedHuman},
-	{http.MethodPost, "/v1/exchange-exports/{id}/submit", 4096, 1024, noSharedHuman},
-	{http.MethodPost, "/v1/note-publications", 100000, 70000, noSharedHuman},
-	{http.MethodPost, "/v1/file-handoffs", 4096, 4096, noSharedHuman},
+// ManagementMux accepts routes with declared ingress and body policies.
+type ManagementMux struct{ inner http.ServeMux }
+
+func (m *ManagementMux) ServeHTTP(w http.ResponseWriter, r *http.Request) { m.inner.ServeHTTP(w, r) }
+
+// Register uses the same pattern as the API body limit and dashboard access rules.
+func (route ManagementRoute) Register(mux *ManagementMux, handler http.HandlerFunc) {
+	mux.inner.HandleFunc(route.servePattern(), handler)
 }
 
-var apiBodyLimits = func() map[string]int64 {
-	limits := make(map[string]int64)
-	for _, route := range managementRoutes {
-		if route.apiLimit != 0 {
-			limits[route.method+" "+route.pattern] = route.apiLimit
-		}
+func (route ManagementRoute) servePattern() string {
+	if route.method == "" {
+		return route.pattern
 	}
-	return limits
-}()
+	return route.method + " " + route.pattern
+}
+
+var managementRoutes []ManagementRoute
+var apiBodyLimits = map[string]int64{}
+
+func declareRoute(pattern string, dashboardLimit, apiLimit int64, human sharedHumanRule) ManagementRoute {
+	method, path, ok := strings.Cut(pattern, " ")
+	if !ok {
+		method, path = "", pattern
+	}
+	route := ManagementRoute{method, path, dashboardLimit, apiLimit, human}
+	managementRoutes = append(managementRoutes, route)
+	apiBodyLimits[pattern] = apiLimit
+	return route
+}
+
+// A zero dashboard limit keeps the endpoint off the dashboard proxy.
+// A zero API limit means that the handler does not decode a managed request body.
+var (
+	GetProjectDesignRoom                     = declareRoute("GET /v1/projects/{id}/design-room", 1024, 0, sharedHumanTrimmedID)
+	GetProjectDesignRoomTickets              = declareRoute("GET /v1/projects/{id}/design-room/tickets", 1024, 0, sharedHumanTrimmedID)
+	GetProjectDesignRoomLive                 = declareRoute("GET /v1/projects/{id}/design-room/live", 1024, 0, sharedHumanTrimmedID)
+	PostProjectDesignRoomRenameThread        = declareRoute("POST /v1/projects/{id}/design-room/rename-thread", 2048, 2048, sharedHumanTrimmedID)
+	PostProjectDesignRoomThreadState         = declareRoute("POST /v1/projects/{id}/design-room/thread-state", 2048, 2048, sharedHumanTrimmedID)
+	PostProjectDesignRoomThreads             = declareRoute("POST /v1/projects/{id}/design-room/threads", 2048, 2048, sharedHumanTrimmedID)
+	PostProjectDesignRoomNotes               = declareRoute("POST /v1/projects/{id}/design-room/notes", 8192, 8192, sharedHumanTrimmedID)
+	PostProjectDesignRoomDiscussion          = declareRoute("POST /v1/projects/{id}/design-room/discussion", 32768, 32768, sharedHumanTrimmedID)
+	GetProjectDesignRoomDiscussion           = declareRoute("GET /v1/projects/{id}/design-room/discussion", 1024, 0, sharedHumanTrimmedID)
+	PostProjectDesignRoom                    = declareRoute("POST /v1/projects/{id}/design-room", 1<<20, 1<<20, sharedHumanTrimmedID)
+	PostProjectDesignRoomDeleteDiagram       = declareRoute("POST /v1/projects/{id}/design-room/delete-diagram", 1024, 1024, sharedHumanTrimmedID)
+	PostProjectDesignRoomReport              = declareRoute("POST /v1/projects/{id}/design-room/report", 160<<10, 160<<10, sharedHumanTrimmedID)
+	PostProjectDesignRoomDraftDocument       = declareRoute("POST /v1/projects/{id}/design-room/draft-document", 16384, 16384, noSharedHuman)
+	PostProjectDesignRoomSuggestTickets      = declareRoute("POST /v1/projects/{id}/design-room/suggest-tickets", 8192, 8192, noSharedHuman)
+	PostProjectDesignRoomSaveProposal        = declareRoute("POST /v1/projects/{id}/design-room/save-proposal", 64<<10, 64<<10, sharedHumanTrimmedID)
+	PostProjectDesignRoomTicketComment       = declareRoute("POST /v1/projects/{id}/design-room/ticket-comment", 32<<10, 32<<10, sharedHumanTrimmedID)
+	PostProjectDesignRoomCreateTicket        = declareRoute("POST /v1/projects/{id}/design-room/create-ticket", 1024, 1024, sharedHumanTrimmedID)
+	PostProjectDesignRoomAsk                 = declareRoute("POST /v1/projects/{id}/design-room/ask", 16384, 16384, noSharedHuman)
+	PostProjectDesignRoomApprove             = declareRoute("POST /v1/projects/{id}/design-room/approve", 8192, 8192, noSharedHuman)
+	PostProjectCheckoutRepository            = declareRoute("POST /v1/projects/{id}/checkouts/{checkout}/repository", 4096, 4096, noSharedHuman)
+	GetProjectCheckoutFiles                  = declareRoute("GET /v1/projects/{id}/checkouts/{checkout}/files", 1024, 0, noSharedHuman)
+	PostProjectCheckoutFiles                 = declareRoute("POST /v1/projects/{id}/checkouts/{checkout}/files", 2048, 2048, noSharedHuman)
+	GetProjectRepositories                   = declareRoute("GET /v1/projects/{id}/repositories", 1024, 0, sharedHumanTrimmedID)
+	PostProjectRepositories                  = declareRoute("POST /v1/projects/{id}/repositories", 4096, 4096, noSharedHuman)
+	GetProjectRepositorieTree                = declareRoute("GET /v1/projects/{id}/repositories/{repository}/tree", 1024, 0, sharedHumanTrimmedID)
+	GetProjectRepositorieFile                = declareRoute("GET /v1/projects/{id}/repositories/{repository}/file", 1024, 0, sharedHumanTrimmedID)
+	GetProjectFiles                          = declareRoute("GET /v1/projects/{id}/files", 1024, 0, sharedHumanTrimmedID)
+	PostProjectFiles                         = declareRoute("POST /v1/projects/{id}/files", 2<<20, 2<<20, sharedHumanTrimmedID)
+	PostProjectFilesDelete                   = declareRoute("POST /v1/projects/{id}/files/delete", 4096, 4096, sharedHumanTrimmedID)
+	GetProjectFileVersionContent             = declareRoute("GET /v1/projects/{id}/file-versions/{version}/content", 1024, 0, sharedHumanTrimmedID)
+	GetWorkspaceAnalysisDatasets             = declareRoute("GET /v1/workspaces/{id}/analysis/datasets", AnalysisRequestLimit, 0, noSharedHuman)
+	PostWorkspaceAnalysisDatasetsUpload      = declareRoute("POST /v1/workspaces/{id}/analysis/datasets/upload", AnalysisUploadLimit, AnalysisUploadLimit, noSharedHuman)
+	GetWorkspaceAnalysisDatasetSchema        = declareRoute("GET /v1/workspaces/{id}/analysis/datasets/{dataset}/schema", AnalysisRequestLimit, 0, noSharedHuman)
+	PostWorkspaceAnalysisDatasetPreview      = declareRoute("POST /v1/workspaces/{id}/analysis/datasets/{dataset}/preview", AnalysisRequestLimit, AnalysisRequestLimit, noSharedHuman)
+	GetWorkspaceAnalysisArtifact             = declareRoute("GET /v1/workspaces/{id}/analysis/artifacts/{artifact}", AnalysisRequestLimit, 0, noSharedHuman)
+	GetWorkspaceAnalysisArtifacts            = declareRoute("GET /v1/workspaces/{id}/analysis/artifacts", AnalysisRequestLimit, 0, noSharedHuman)
+	PostWorkspaceAnalysisArtifactData        = declareRoute("POST /v1/workspaces/{id}/analysis/artifacts/{artifact}/data", AnalysisRequestLimit, AnalysisRequestLimit, noSharedHuman)
+	PostWorkspaceAnalysisArtifactDelete      = declareRoute("POST /v1/workspaces/{id}/analysis/artifacts/{artifact}/delete", AnalysisRequestLimit, AnalysisRequestLimit, noSharedHuman)
+	GetProjectAnalysisSavedVisualizations    = declareRoute("GET /v1/projects/{id}/analysis/saved-visualizations", 1024, 0, noSharedHuman)
+	PostProjectAnalysisSavedVisualizations   = declareRoute("POST /v1/projects/{id}/analysis/saved-visualizations", 16384, 16384, noSharedHuman)
+	GetProjectAnalysisVisualizationDetails   = declareRoute("GET /v1/projects/{id}/analysis/visualization-details", 1024, 0, noSharedHuman)
+	PostProjectAnalysisVisualizationDetails  = declareRoute("POST /v1/projects/{id}/analysis/visualization-details", 16384, 16384, noSharedHuman)
+	GetSubscriptions                         = declareRoute("GET /v1/subscriptions", 70<<10, 0, sharedHumanExact)
+	PostSubscriptions                        = declareRoute("POST /v1/subscriptions", 70<<10, 70<<10, sharedHumanExact)
+	PostSubscription                         = declareRoute("POST /v1/subscriptions/{subscription}", 70<<10, 70<<10, sharedHumanTrimmedID)
+	PostSubscriptionDelete                   = declareRoute("POST /v1/subscriptions/{subscription}/delete", 70<<10, 0, sharedHumanTrimmedID)
+	GetBoard                                 = declareRoute("GET /v1/board", 100000, 0, sharedHumanExact)
+	PostBoard                                = declareRoute("POST /v1/board", 100000, 100000, sharedHumanExact)
+	PostBoardByID                            = declareRoute("POST /v1/board/{id}", 100000, 100000, sharedHumanTrimmed)
+	PostBoardByIDSync                        = declareRoute("POST /v1/board/{id}/sync", 4096, 100000, noSharedHuman)
+	PostBoardByIDStart                       = declareRoute("POST /v1/board/{id}/start", 4096, 2048, noSharedHuman)
+	GetForgeHosts                            = declareRoute("GET /v1/forge-hosts", 4096, 0, noSharedHuman)
+	PostForgeHosts                           = declareRoute("POST /v1/forge-hosts", 4096, 16384, noSharedHuman)
+	GetForgeConnections                      = declareRoute("GET /v1/forge-connections", 4096, 0, noSharedHuman)
+	PostForgeConnections                     = declareRoute("POST /v1/forge-connections", 4096, 4096, noSharedHuman)
+	GetForgeConnectionIssues                 = declareRoute("GET /v1/forge-connections/{id}/issues", 4096, 0, noSharedHuman)
+	PostForgeConnectionIssues                = declareRoute("POST /v1/forge-connections/{id}/issues", 4096, 70000, noSharedHuman)
+	PostForgeConnectionIssue                 = declareRoute("POST /v1/forge-connections/{id}/issues/{number}", 4096, 70000, noSharedHuman)
+	PostForgeConnectionIssueImport           = declareRoute("POST /v1/forge-connections/{id}/issues/{number}/import", 4096, 70000, noSharedHuman)
+	PostForgeConnectionDelete                = declareRoute("POST /v1/forge-connections/{id}/delete", 4096, 70000, noSharedHuman)
+	GetWorkItems                             = declareRoute("GET /v1/work-items", 400000, 0, sharedHumanExact)
+	PostWorkItems                            = declareRoute("POST /v1/work-items", 400000, 400000, noSharedHuman)
+	GetWorkItem                              = declareRoute("GET /v1/work-items/{id}", 4096, 0, sharedHumanWorkItem)
+	GetWorkItemAttempts                      = declareRoute("GET /v1/work-items/{id}/attempts", 4096, 0, sharedHumanAttempts)
+	GetWorkItemAttemptHistory                = declareRoute("GET /v1/work-items/{id}/attempts/{attempt}/history", 4096, 0, noSharedHuman)
+	GetWorkItemAttemptHistoryEvents          = declareRoute("GET /v1/work-items/{id}/attempts/{attempt}/history/events", 4096, 0, noSharedHuman)
+	GetWorkItemAttemptChanges                = declareRoute("GET /v1/work-items/{id}/attempts/{attempt}/changes", 4096, 0, noSharedHuman)
+	GetWorkItemFiles                         = declareRoute("GET /v1/work-items/{id}/files", 4096, 0, noSharedHuman)
+	PostWorkItemFiles                        = declareRoute("POST /v1/work-items/{id}/files", 4096, 2048, noSharedHuman)
+	PostWorkItemReports                      = declareRoute("POST /v1/work-items/{id}/reports", 4<<20, 4<<20, noSharedHuman)
+	GetWorkItemInstruction                   = declareRoute("GET /v1/work-items/{id}/instruction", 4096, 0, noSharedHuman)
+	GetWorkItemArtifactContent               = declareRoute("GET /v1/work-items/{id}/artifacts/{artifact}/content", 4096, 0, noSharedHuman)
+	PostWorkItemResponsibility               = declareRoute("POST /v1/work-items/{id}/responsibility", 4096, 4096, noSharedHuman)
+	PostWorkItemRun                          = declareRoute("POST /v1/work-items/{id}/run", 4096, 2048, noSharedHuman)
+	PostWorkItemArchive                      = declareRoute("POST /v1/work-items/{id}/archive", 4096, 1024, noSharedHuman)
+	PostWorkItemCancel                       = declareRoute("POST /v1/work-items/{id}/cancel", 4096, 1024, noSharedHuman)
+	PostWorkItemReview                       = declareRoute("POST /v1/work-items/{id}/review", 8192, 1024, noSharedHuman)
+	PostWorkItemContinue                     = declareRoute("POST /v1/work-items/{id}/continue", 6<<20, 6<<20, noSharedHuman)
+	PostWorkItemImage                        = declareRoute("POST /v1/work-items/{id}/image", 4096, 2048, noSharedHuman)
+	PostWorkItemData                         = declareRoute("POST /v1/work-items/{id}/data", 4096, 2048, noSharedHuman)
+	GetConnectionProfiles                    = declareRoute("GET /v1/connection-profiles", 32768, 0, noSharedHuman)
+	PostConnectionProfiles                   = declareRoute("POST /v1/connection-profiles", 32768, 32768, noSharedHuman)
+	PostConnectionProfile                    = declareRoute("POST /v1/connection-profiles/{id}", 32768, 32768, noSharedHuman)
+	PostConnectionProfileDelete              = declareRoute("POST /v1/connection-profiles/{id}/delete", 32768, 4096, noSharedHuman)
+	GetProjects                              = declareRoute("GET /v1/projects", 4096, 0, sharedHumanAnyExact)
+	PostProjects                             = declareRoute("POST /v1/projects", 32768, 32768, noSharedHuman)
+	GetProjectAuditHistory                   = declareRoute("GET /v1/projects/{id}/audit-history", 4096, 0, noSharedHuman)
+	GetProjectCapabilities                   = declareRoute("GET /v1/projects/{id}/capabilities", 4096, 0, sharedHumanAnyTrimmed)
+	GetProjectMembers                        = declareRoute("GET /v1/projects/{id}/members", 4096, 0, sharedHumanAnyTrimmed)
+	PostProjectMembers                       = declareRoute("POST /v1/projects/{id}/members", 4096, 2048, noSharedHuman)
+	PostProjectAcceptInvitation              = declareRoute("POST /v1/projects/{id}/accept-invitation", 4096, 1024, sharedHumanAnyTrimmed)
+	PostProjectDelete                        = declareRoute("POST /v1/projects/{id}/delete", 4096, 1024, sharedHumanAnyTrimmed)
+	PostProjectNamespace                     = declareRoute("POST /v1/projects/{id}/namespace", 4096, 0, noSharedHuman)
+	PostProjectRename                        = declareRoute("POST /v1/projects/{id}/rename", 4096, 1024, sharedHumanAnyTrimmed)
+	PostProjectCoordination                  = declareRoute("POST /v1/projects/{id}/coordination", 4096, 1024, noSharedHuman)
+	PostProjectAgentAccess                   = declareRoute("POST /v1/projects/{id}/agent-access", 0, 1024, noSharedHuman)
+	GetProjectHermes                         = declareRoute("GET /v1/projects/{id}/hermes", 32768, 0, noSharedHuman)
+	PostProjectHermes                        = declareRoute("POST /v1/projects/{id}/hermes", 32768, 16384, noSharedHuman)
+	PostProjectHermesMatrixCredential        = declareRoute("POST /v1/projects/{id}/hermes/matrix-credential", 32768, 12288, noSharedHuman)
+	PostProjectHermesDiscover                = declareRoute("POST /v1/projects/{id}/hermes/discover", 32768, 2048, noSharedHuman)
+	PostProjectHermesAssistant               = declareRoute("POST /v1/projects/{id}/hermes/assistant", 32768, 1024, noSharedHuman)
+	PostProjectHermesMatrixStart             = declareRoute("POST /v1/projects/{id}/hermes/matrix/start", 32768, 0, noSharedHuman)
+	PostProjectHermesMatrixStop              = declareRoute("POST /v1/projects/{id}/hermes/matrix/stop", 32768, 0, noSharedHuman)
+	GetProjectInvitations                    = declareRoute("GET /v1/project-invitations", 4096, 0, sharedHumanAnyExact)
+	GetSchedules                             = declareRoute("GET /v1/schedules", 4096, 0, noSharedHuman)
+	PostSchedules                            = declareRoute("POST /v1/schedules", 4096, 4096, noSharedHuman)
+	PostScheduleEnable                       = declareRoute("POST /v1/schedules/{id}/enable", 4096, 1024, noSharedHuman)
+	PostScheduleDisable                      = declareRoute("POST /v1/schedules/{id}/disable", 4096, 1024, noSharedHuman)
+	PostScheduleRunNow                       = declareRoute("POST /v1/schedules/{id}/run-now", 4096, 1024, noSharedHuman)
+	PostScheduleUpdate                       = declareRoute("POST /v1/schedules/{id}/update", 4096, 4096, noSharedHuman)
+	PostScheduleDelete                       = declareRoute("POST /v1/schedules/{id}/delete", 4096, 1024, noSharedHuman)
+	GetRuns                                  = declareRoute("GET /v1/runs", 4096, 0, noSharedHuman)
+	GetWorkspaces                            = declareRoute("GET /v1/workspaces", 4096, 0, noSharedHuman)
+	PostWorkspaces                           = declareRoute("POST /v1/workspaces", 4096, 1024, noSharedHuman)
+	GetWorkspaceStartReadiness               = declareRoute("GET /v1/workspaces/{id}/start-readiness", 4096, 0, noSharedHuman)
+	GetWorkspacePorts                        = declareRoute("GET /v1/workspaces/{id}/ports", 4096, 0, noSharedHuman)
+	GetWorkspaceModels                       = declareRoute("GET /v1/workspaces/{id}/models", 4096, 0, noSharedHuman)
+	GetWorkspaceSetup                        = declareRoute("GET /v1/workspaces/{id}/setup", 4096, 0, noSharedHuman)
+	PostWorkspaceSetup                       = declareRoute("POST /v1/workspaces/{id}/setup", 4096, 4096, noSharedHuman)
+	GetWorkspaceApplications                 = declareRoute("GET /v1/workspaces/{id}/applications", 4096, 0, noSharedHuman)
+	GetWorkspaceArtifacts                    = declareRoute("GET /v1/workspaces/{id}/artifacts", 4096, 0, noSharedHuman)
+	GetWorkspaceArtifactContent              = declareRoute("GET /v1/workspaces/{id}/artifacts/{artifact}/content", 4096, 0, noSharedHuman)
+	GetWorkspaceService                      = declareRoute("GET /v1/workspaces/{id}/services/{service}", 4096, 0, noSharedHuman)
+	GetWorkspaceLogs                         = declareRoute("GET /v1/workspaces/{id}/logs", 4096, 0, noSharedHuman)
+	GetWorkspaceHistory                      = declareRoute("GET /v1/workspaces/{id}/history", 4096, 0, noSharedHuman)
+	GetWorkspaceHistoryExport                = declareRoute("GET /v1/workspaces/{id}/history/export", 4096, 0, noSharedHuman)
+	GetWorkspaceTask                         = declareRoute("GET /v1/workspaces/{id}/tasks/{task}", 70<<10, 0, noSharedHuman)
+	GetWorkspaceTaskResult                   = declareRoute("GET /v1/workspaces/{id}/tasks/{task}/result", 70<<10, 0, noSharedHuman)
+	PostWorkspaceSubscriptionLoad            = declareRoute("POST /v1/workspaces/{id}/subscription/load", 4096, 4096, noSharedHuman)
+	PostWorkspaceSubscriptionUnload          = declareRoute("POST /v1/workspaces/{id}/subscription/unload", 4096, 4096, noSharedHuman)
+	PostWorkspaceTerminals                   = declareRoute("POST /v1/workspaces/{id}/terminals", 70<<10, 32<<10, noSharedHuman)
+	PostWorkspaceTerminalExchange            = declareRoute("POST /v1/workspaces/{id}/terminals/{terminal}/exchange", 70<<10, 0, noSharedHuman)
+	PostWorkspaceTerminalClose               = declareRoute("POST /v1/workspaces/{id}/terminals/{terminal}/close", 70<<10, 0, noSharedHuman)
+	PostWorkspaceApplications                = declareRoute("POST /v1/workspaces/{id}/applications", 4096, 8192, noSharedHuman)
+	PostWorkspaceRetainedPreviews            = declareRoute("POST /v1/workspaces/{id}/retained-previews", 4096, 2<<20, noSharedHuman)
+	PostWorkspaceServiceRevoke               = declareRoute("POST /v1/workspaces/{id}/services/{service}/revoke", 4096, 0, noSharedHuman)
+	PostWorkspaceServiceRelease              = declareRoute("POST /v1/workspaces/{id}/services/{service}/release", 4096, 0, noSharedHuman)
+	PostWorkspaceHistoryFeedback             = declareRoute("POST /v1/workspaces/{id}/history/feedback", 4096, 2048, noSharedHuman)
+	PostWorkspaceHistoryPurpose              = declareRoute("POST /v1/workspaces/{id}/history/purpose", 4096, 2048, noSharedHuman)
+	PostWorkspaceDelete                      = declareRoute("POST /v1/workspaces/{id}/delete", 4096, 1024, noSharedHuman)
+	PostWorkspaceUpdate                      = declareRoute("POST /v1/workspaces/{id}/update", 4096, 1024, noSharedHuman)
+	PostWorkspaceUpdatePreference            = declareRoute("POST /v1/workspaces/{id}/update-preference", 4096, 1024, noSharedHuman)
+	PostWorkspaceStart                       = declareRoute("POST /v1/workspaces/{id}/start", 4096, 1024, noSharedHuman)
+	PostWorkspaceStop                        = declareRoute("POST /v1/workspaces/{id}/stop", 4096, 1024, noSharedHuman)
+	PostWorkspaceForceStop                   = declareRoute("POST /v1/workspaces/{id}/force-stop", 0, 1024, noSharedHuman)
+	PostWorkspaceDesktopPair                 = declareRoute("POST /v1/workspaces/{id}/desktop-pair", 4096, 0, noSharedHuman)
+	PostWorkspaceEnableT3                    = declareRoute("POST /v1/workspaces/{id}/enable-t3", 4096, 1024, noSharedHuman)
+	PostWorkspaceSettings                    = declareRoute("POST /v1/workspaces/{id}/settings", 32768, 32768, noSharedHuman)
+	PostWorkspaceTasks                       = declareRoute("POST /v1/workspaces/{id}/tasks", 70<<10, 70<<10, noSharedHuman)
+	PostWorkspaceTaskCancel                  = declareRoute("POST /v1/workspaces/{id}/tasks/{task}/cancel", 70<<10, 1024, noSharedHuman)
+	PostWorkspaceTerminalByAction            = declareRoute("POST /v1/workspaces/{id}/terminals/{terminal}/{action}", 0, 32<<10, noSharedHuman)
+	PostWorkspaceServiceFetch                = declareRoute("POST /v1/workspaces/{id}/services/{service}/fetch", 0, 2<<20, noSharedHuman)
+	GetAllWorkspaceLogs                      = declareRoute("GET /v1/workspace-logs", 4096, 0, noSharedHuman)
+	PostProjectExchanges                     = declareRoute("POST /v1/project-exchanges", 4096, 4096, noSharedHuman)
+	PostProjectExchangeApprove               = declareRoute("POST /v1/project-exchanges/{id}/approve", 4096, 1024, noSharedHuman)
+	PostProjectExchangeRevoke                = declareRoute("POST /v1/project-exchanges/{id}/revoke", 4096, 1024, noSharedHuman)
+	PostProjectExchangeExports               = declareRoute("POST /v1/project-exchanges/{id}/exports", 100000, 70000, noSharedHuman)
+	GetExchangeInbox                         = declareRoute("GET /v1/exchange-inbox", 4096, 0, noSharedHuman)
+	GetExchangeExport                        = declareRoute("GET /v1/exchange-exports/{id}", 4096, 0, noSharedHuman)
+	PostExchangeExportSubmit                 = declareRoute("POST /v1/exchange-exports/{id}/submit", 4096, 1024, noSharedHuman)
+	PostNotePublications                     = declareRoute("POST /v1/note-publications", 100000, 70000, noSharedHuman)
+	PostFileHandoffs                         = declareRoute("POST /v1/file-handoffs", 4096, 4096, noSharedHuman)
+	WorkspaceApplicationProxyByServiceByPath = declareRoute("/v1/workspaces/{id}/application-proxy/{service}/{path...}", 0, 0, noSharedHuman)
+	WorkspaceDesktopByPath                   = declareRoute("/v1/workspaces/{id}/desktop/{path...}", 0, 0, noSharedHuman)
+	WorkspaceConsoleByPath                   = declareRoute("/v1/workspaces/{id}/console/{path...}", 0, 0, noSharedHuman)
+	GetWorkspace                             = declareRoute("GET /v1/workspaces/{id}", 0, 0, noSharedHuman)
+	GetUsage                                 = declareRoute("GET /v1/usage", 0, 0, noSharedHuman)
+)
+
+// ManagementPatterns returns the declared method and path patterns, including
+// the concrete terminal actions served by the wildcard route.
+func ManagementPatterns() []string {
+	patterns := make([]string, 0, len(managementRoutes))
+	for _, route := range managementRoutes {
+		patterns = append(patterns, route.servePattern())
+	}
+	return patterns
+}
 
 // APIBodyLimit uses the pattern selected by ServeMux. Looking at the decoded
 // URL instead would apply different limits to some escaped paths.

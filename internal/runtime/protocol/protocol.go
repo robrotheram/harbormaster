@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -24,12 +25,18 @@ type APIError struct{ Status int }
 
 func (e APIError) Error() string { return fmt.Sprintf("runtime API status %d", e.Status) }
 
-// Grant binds authority to a workspace generation. Keep this derivation stable
-// across provider upgrades; changing it revokes existing generation grants.
-func Grant(secret, workspace, generation string) string {
+// Grant scopes a bearer credential to one workspace generation and audience.
+func Grant(secret, workspace, generation, audience string) string {
 	h := hmac.New(sha256.New, []byte(secret))
-	h.Write([]byte(workspace + ":" + generation))
+	h.Write([]byte("grant/v2\x00" + workspace + "\x00" + generation + "\x00" + audience))
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// WorkerCredentials serializes the fixed audience set for the supervisor.
+func WorkerCredentials(secret, workspace, generation string) string {
+	grant := func(audience string) string { return Grant(secret, workspace, generation, audience) }
+	b, _ := json.Marshal(shared.WorkerGrants{Workspace: grant("workspace"), Inference: grant("inference"), Broker: grant("broker"), Egress: grant("egress"), HermesMCP: grant("hermes-mcp"), Matrix: grant("matrix")})
+	return string(b)
 }
 
 func AllowedAgentPath(method, path string) bool {

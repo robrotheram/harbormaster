@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
+
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,15 +18,15 @@ import (
 	"agent-workbench/internal/store"
 )
 
-func (s *Server) registerProjectFiles(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/projects/{id}/files", s.listProjectFiles)
-	mux.HandleFunc("POST /v1/projects/{id}/files", s.saveProjectFile)
-	mux.HandleFunc("POST /v1/projects/{id}/files/delete", s.deleteProjectFile)
-	mux.HandleFunc("GET /v1/projects/{id}/file-versions/{version}/content", s.projectFileContent)
+func (s *Server) registerProjectFiles(mux *shared.ManagementMux) {
+	shared.GetProjectFiles.Register(mux, s.listProjectFiles)
+	shared.PostProjectFiles.Register(mux, s.saveProjectFile)
+	shared.PostProjectFilesDelete.Register(mux, s.deleteProjectFile)
+	shared.GetProjectFileVersionContent.Register(mux, s.projectFileContent)
 }
 
 func (s *Server) projectHumanActor(w http.ResponseWriter, r *http.Request) (string, bool) {
-	p, _ := r.Context().Value(principalKey{}).(principal)
+	p := principalFrom(r)
 	if p.human.ID == "" && !p.admin {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return "", false
@@ -74,7 +74,7 @@ func (s *Server) listProjectFiles(w http.ResponseWriter, r *http.Request) {
 		files, err = s.Store.ProjectFiles(r.Context(), r.PathValue("id"), folder, after, limit+1)
 	}
 	if err != nil {
-		projectFileError(w, err)
+		fileFailure.write(w, err)
 		return
 	}
 	next := ""
@@ -104,7 +104,7 @@ func (s *Server) deleteProjectFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.DeleteProjectFile(r.Context(), r.PathValue("id"), in.Path, in.Base); err != nil {
-		projectFileError(w, err)
+		fileFailure.write(w, err)
 		return
 	}
 	shared.JSON(w, 200, map[string]bool{"deleted": true})
@@ -144,8 +144,8 @@ func (s *Server) saveProjectFile(w http.ResponseWriter, r *http.Request) {
 		shared.JSON(w, 200, f)
 		return
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		projectFileError(w, err)
+	if !errors.Is(err, store.ErrNotFound) {
+		fileFailure.write(w, err)
 		return
 	}
 	var content []byte
@@ -161,17 +161,17 @@ func (s *Server) saveProjectFile(w http.ResponseWriter, r *http.Request) {
 	f = store.ProjectFile{Path: in.Path, Name: path.Base(in.Path), Kind: "file", Version: shared.NewID("pf_"), Size: len(content), Digest: hex.EncodeToString(sum[:])}
 	objectKey := project + "/" + f.Version
 	if err = s.cfg.ProjectFiles.Put(ctx, objectKey, content); err != nil {
-		projectFileError(w, err)
+		fileFailure.write(w, err)
 		return
 	}
 	if err = s.Store.SaveProjectFile(ctx, project, actor, in.Key, requestFingerprint, in.Base, in.Worker, in.Source, f); err != nil {
 		// A commit error may be ambiguous. Only delete objects for known rejections.
-		if errors.Is(err, store.ErrProjectFileConflict) || errors.Is(err, store.ErrProjectFileQuota) || errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrProjectFileConflict) || errors.Is(err, store.ErrProjectFileQuota) || errors.Is(err, store.ErrNotFound) {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 			_ = s.cfg.ProjectFiles.Delete(cleanup, objectKey)
 			cancel()
 		}
-		projectFileError(w, err)
+		fileFailure.write(w, err)
 		return
 	}
 	shared.JSON(w, 201, f)
@@ -212,7 +212,7 @@ func (s *Server) projectFileContent(w http.ResponseWriter, r *http.Request) {
 	}
 	f, err := s.Store.ProjectFileVersion(r.Context(), project, version)
 	if err != nil {
-		projectFileError(w, err)
+		fileFailure.write(w, err)
 		return
 	}
 	body, err := s.cfg.ProjectFiles.Get(r.Context(), project+"/"+version)
@@ -225,17 +225,4 @@ func (s *Server) projectFileContent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Write(body)
-}
-
-func projectFileError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-	case errors.Is(err, store.ErrProjectFileConflict):
-		shared.Error(w, 409, "PROJECT_FILE_CONFLICT")
-	case errors.Is(err, store.ErrProjectFileQuota):
-		shared.Error(w, 429, "PROJECT_FILE_QUOTA")
-	default:
-		shared.Error(w, 503, "PROJECT_FILE_STORAGE_UNAVAILABLE")
-	}
 }

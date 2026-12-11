@@ -141,6 +141,16 @@ type ProjectBrowseRequest struct {
 	Query        RepositoryQuery     `json:"query,omitempty"`
 }
 
+func (b ProjectBrowseRequest) ReadOnly() bool {
+	if b.Action != "repository" {
+		return true
+	}
+	if b.Query.Remote != nil {
+		return false
+	}
+	return b.Query.Review == nil || b.Query.Review.Action == "status" || b.Query.Review.Action == "approval-preview" || b.Query.Review.Action == "discard-preview"
+}
+
 func (b ProjectBrowseRequest) Valid() bool {
 	if !ValidProjectRepositories(b.Repositories) || !ValidID(b.Checkout) || b.Checkout != "main" && !strings.HasPrefix(b.Checkout, "work_") {
 		return false

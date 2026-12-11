@@ -2,8 +2,8 @@ package api
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 	"context"
-	"database/sql"
 	"errors"
 )
 
@@ -43,7 +43,7 @@ func (s *Server) EnsureSharedWorkspace(ctx context.Context) (shared.Workspace, e
 		ws.Shared = true
 		return ws, nil
 	}
-	if err != sql.ErrNoRows {
+	if err != store.ErrNotFound {
 		return ws, err
 	}
 	if _, err = s.Store.Project(ctx, "default"); err != nil {

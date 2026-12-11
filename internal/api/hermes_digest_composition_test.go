@@ -73,12 +73,8 @@ func TestPinnedHermesConsumerCreatesOneProjectWorkAttempt(t *testing.T) {
 	personal, research := domainProject(t, s, "consumer-personal"), domainProject(t, s, "consumer-research")
 	personalWS := domainWorkspace(t, s, "control-token", personal.ID, "personal-home")
 	researchWS := domainWorkspace(t, s, "control-token", research.ID, "research-home")
-	if got := request(t, s, "POST", "/v1/projects/"+personal.ID+"/coordination", `{"workspace_id":"`+personalWS.ID+`","notes_enabled":true}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
-	if got := request(t, s, "POST", "/v1/workspaces/"+researchWS.ID+"/start", `{"idempotency_key":"start"}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/projects/"+personal.ID+"/coordination", `{"workspace_id":"`+personalWS.ID+`","notes_enabled":true}`), 200)
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+researchWS.ID+"/start", `{"idempotency_key":"start"}`), 200)
 	instruction := []byte("Describe the workspace.")
 	if err := os.WriteFile(filepath.Join(rt.base, researchWS.ID, "files", "research.md"), instruction, 0600); err != nil {
 		t.Fatal(err)

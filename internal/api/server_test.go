@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,28 +21,28 @@ import (
 )
 
 func TestHealthProbesReuseConnections(t *testing.T) {
-	t.Parallel()
-	var connections atomic.Int32
-	endpoint := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Closing another httptest server closes idle connections in the default transport.
+	// Run serially so the two health requests can reuse their connection.
+	peers := make(chan string, 2)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/healthz" {
+			http.NotFound(w, r)
+			return
+		}
+		peers <- r.RemoteAddr
 		shared.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}))
-	endpoint.Config.ConnState = func(_ net.Conn, state http.ConnState) {
-		if state == http.StateNew {
-			connections.Add(1)
-		}
-	}
-	endpoint.Start()
 	defer endpoint.Close()
 
 	s := &Server{
-		cfg:    Config{HealthEndpoints: map[string]string{"fixture": endpoint.URL}},
+		cfg:    Config{HealthEndpoints: map[string]string{"fixture": endpoint.URL + "/healthz"}},
 		now:    time.Now,
 		health: make(map[string]map[string]any),
 	}
 	s.probeServices(t.Context())
 	s.probeServices(t.Context())
-	if got := connections.Load(); got != 1 {
-		t.Fatalf("two probes used %d connections; want 1", got)
+	if len(peers) != 2 || <-peers != <-peers {
+		t.Fatal("expected both health probes on the same connection")
 	}
 	if s.health["fixture"]["status"] != "healthy" {
 		t.Fatalf("unexpected service health: %v", s.health["fixture"])
@@ -54,6 +52,9 @@ func TestHealthProbesReuseConnections(t *testing.T) {
 // embeddedRuntime provides the full controller contract for API tests.
 // Tests embed it and override the operations relevant to their scenario.
 type embeddedRuntime struct {
+	onAgent        func(context.Context, string, string, string, []byte) (int, []byte, error)
+	onInspect      func(context.Context, string) (shared.Observation, error)
+	onStart        func(context.Context, string, protocol.WorkspaceSpec) (shared.Observation, error)
 	mu             sync.Mutex
 	base, upstream string
 	managers       map[string]*workspace.Manager
@@ -64,11 +65,17 @@ type embeddedRuntime struct {
 	jobs           int
 }
 
-func (rt *embeddedRuntime) StartConfigured(_ context.Context, id string, _ protocol.WorkspaceSpec) (shared.Observation, error) {
+func (rt *embeddedRuntime) StartConfigured(ctx context.Context, id string, spec protocol.WorkspaceSpec) (shared.Observation, error) {
+	if rt.onStart != nil {
+		return rt.onStart(ctx, id, spec)
+	}
+	return rt.startConfigured(ctx, id, spec)
+}
+func (rt *embeddedRuntime) startConfigured(ctx context.Context, id string, spec protocol.WorkspaceSpec) (shared.Observation, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.managers[id] == nil {
-		m, e := workspace.New(workspace.Config{ID: id, HomeID: "home_" + id, DataDir: filepath.Join(rt.base, id), Token: "workspace-token", InferenceURL: rt.upstream, Model: "fixture"})
+		m, e := workspace.New(workspace.Config{ID: id, HomeID: "home_" + id, DataDir: filepath.Join(rt.base, id), Token: "workspace-token", Grants: shared.WorkerGrants{Inference: "test-inference-grant"}, InferenceURL: rt.upstream, Model: "fixture"})
 		if e != nil {
 			return shared.Observation{}, e
 		}
@@ -90,6 +97,12 @@ func (rt *embeddedRuntime) inspect(id string) shared.Observation {
 	return o
 }
 func (rt *embeddedRuntime) Inspect(ctx context.Context, id string) (shared.Observation, error) {
+	if rt.onInspect != nil {
+		return rt.onInspect(ctx, id)
+	}
+	return rt.inspectWorkspace(ctx, id)
+}
+func (rt *embeddedRuntime) inspectWorkspace(ctx context.Context, id string) (shared.Observation, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.inspect(id), nil
@@ -130,6 +143,12 @@ func (rt *embeddedRuntime) terminate(id string) {
 	delete(rt.managers, id)
 }
 func (rt *embeddedRuntime) Agent(ctx context.Context, id, method, path string, b []byte) (int, []byte, error) {
+	if rt.onAgent != nil {
+		return rt.onAgent(ctx, id, method, path, b)
+	}
+	return rt.agent(ctx, id, method, path, b)
+}
+func (rt *embeddedRuntime) agent(ctx context.Context, id, method, path string, b []byte) (int, []byte, error) {
 	rt.mu.Lock()
 	server := rt.servers[id]
 	rt.mu.Unlock()
@@ -208,6 +227,42 @@ func request(t *testing.T, s *Server, method, path, body string) *httptest.Respo
 	s.Handler().ServeHTTP(w, r)
 	return w
 }
+func checkStatus(t *testing.T, response *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if response.Code != want {
+		t.Fatalf("response status = %d, want %d: %s", response.Code, want, response.Body)
+	}
+}
+func decodeResponse(t *testing.T, response *httptest.ResponseRecorder, out any) {
+	t.Helper()
+	if err := json.Unmarshal(response.Body.Bytes(), out); err != nil {
+		t.Fatalf("decode response %d: %v: %s", response.Code, err, response.Body)
+	}
+}
+func doJSON[T any](t *testing.T, s *Server, method, path, body string, want int) T {
+	t.Helper()
+	response := request(t, s, method, path, body)
+	checkStatus(t, response, want)
+	var out T
+	decodeResponse(t, response, &out)
+	return out
+}
+func waitTask(t *testing.T, task *shared.Task, refresh func()) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); shared.Active(task.State) && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		refresh()
+	}
+	if task.State != "succeeded" {
+		t.Fatalf("task %s ended in state %s", task.ID, task.State)
+	}
+}
+
+func createWork(t *testing.T, s *Server, body string, want int) shared.WorkItem {
+	t.Helper()
+	return doJSON[shared.WorkItem](t, s, "POST", "/v1/work-items", body, want)
+}
+
 func create(t *testing.T, s *Server, key string) shared.Workspace {
 	t.Helper()
 	w := request(t, s, "POST", "/v1/workspaces", `{"project_id":"default","idempotency_key":"`+key+`"}`)
@@ -215,7 +270,7 @@ func create(t *testing.T, s *Server, key string) shared.Workspace {
 		t.Fatalf("create: %d %s", w.Code, w.Body)
 	}
 	var ws shared.Workspace
-	_ = json.Unmarshal(w.Body.Bytes(), &ws)
+	decodeResponse(t, w, &ws)
 	return ws
 }
 func TestUnauthorizedAndConcurrentStart(t *testing.T) {
@@ -224,9 +279,7 @@ func TestUnauthorizedAndConcurrentStart(t *testing.T) {
 	r := httptest.NewRequest("POST", "/v1/workspaces", strings.NewReader(`{"idempotency_key":"no"}`))
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
-	if w.Code != 401 {
-		t.Fatal("unauthorized mutation accepted")
-	}
+	checkStatus(t, w, 401)
 	items, _ := s.Store.Workspaces(context.Background())
 	if len(items) != 0 || rt.starts != 0 {
 		t.Fatal("unauthorized allocation")
@@ -258,30 +311,19 @@ func TestTaskPersistenceAndMetadataBoundary(t *testing.T) {
 	ws := create(t, s, "content")
 	body := `{"instruction":"sensitive-instruction-marker","idempotency_key":"task1"}`
 	first := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/tasks", body)
-	if first.Code != 202 {
-		t.Fatalf("task: %d %s", first.Code, first.Body)
-	}
+	checkStatus(t, first, 202)
 	var task shared.Task
-	_ = json.Unmarshal(first.Body.Bytes(), &task)
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		r := request(t, s, "GET", "/v1/workspaces/"+ws.ID+"/tasks/"+task.ID, "")
-		_ = json.Unmarshal(r.Body.Bytes(), &task)
-		if task.State == "succeeded" {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if task.State != "succeeded" {
-		t.Fatal("task did not complete")
-	}
+	decodeResponse(t, first, &task)
+	waitTask(t, &task, func() {
+		task = doJSON[shared.Task](t, s, "GET", "/v1/workspaces/"+ws.ID+"/tasks/"+task.ID, "", 200)
+	})
 	result := request(t, s, "GET", "/v1/workspaces/"+ws.ID+"/tasks/"+task.ID+"/result", "")
 	if !strings.Contains(result.Body.String(), "sensitive-result-marker") {
 		t.Fatal("result missing")
 	}
 	replay := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/tasks", body)
 	var same shared.Task
-	_ = json.Unmarshal(replay.Body.Bytes(), &same)
+	decodeResponse(t, replay, &same)
 	if same.ID != task.ID {
 		t.Fatal("duplicate task")
 	}
@@ -309,9 +351,7 @@ func TestTaskPersistenceAndMetadataBoundary(t *testing.T) {
 		t.Fatal("content leaked to dashboard")
 	}
 	stop := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/stop", `{"idempotency_key":"stop"}`)
-	if stop.Code != 200 {
-		t.Fatalf("stop: %s", stop.Body)
-	}
+	checkStatus(t, stop, 200)
 	persisted := request(t, s, "GET", "/v1/workspaces/"+ws.ID+"/tasks/"+task.ID+"/result", "")
 	if persisted.Code != 200 || !strings.Contains(persisted.Body.String(), "sensitive-result-marker") {
 		t.Fatal("result lost after workspace restart")
@@ -324,12 +364,8 @@ func TestIdleStopUnknownActivityAndQuota(t *testing.T) {
 	s.cfg.MaxRunning = 1
 	ws := create(t, s, "idle")
 	other := create(t, s, "other")
-	if w := request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start"}`); w.Code != 200 {
-		t.Fatal(w.Body)
-	}
-	if w := request(t, s, "POST", "/v1/workspaces/"+other.ID+"/start", `{"idempotency_key":"start"}`); w.Code != 429 {
-		t.Fatal("quota not enforced")
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start"}`), 200)
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+other.ID+"/start", `{"idempotency_key":"start"}`), 429)
 	s.now = func() time.Time { return time.Now().UTC().Add(16 * time.Minute) }
 	rt.unknown = true
 	s.Reconcile(context.Background())
@@ -352,7 +388,5 @@ func TestIdleStopUnknownActivityAndQuota(t *testing.T) {
 	if rt.managers[ws.ID] != nil {
 		t.Fatal("idle workspace did not stop")
 	}
-	if w := request(t, s, "POST", "/v1/workspaces/"+other.ID+"/start", `{"idempotency_key":"start-again"}`); w.Code != 200 {
-		t.Fatalf("quota not released: %s", w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+other.ID+"/start", `{"idempotency_key":"start-again"}`), 200)
 }

@@ -8,6 +8,7 @@ import (
 )
 
 func TestRepairOnlyEmptyConsoleModel(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	config := filepath.Join(dir, "config.toml")
 	settings := filepath.Join(dir, "settings.json")
