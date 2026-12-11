@@ -60,6 +60,8 @@ Back up PostgreSQL together with the RustFS bucket. Retain every object referenc
 
 ## Upgrade and recovery
 
+Use the [checkpoint verification drill](backup-drill.md) to test a disposable restore.
+
 For a Kubernetes worker that reports `NETWORK_POLICY_UNAVAILABLE` after resume, see [Repair a stale network policy label after resume](troubleshooting.md#network-policy-unavailable-after-a-kubernetes-worker-resumes).
 
 Before changing versions, stop accepting new work and stop workspaces through
