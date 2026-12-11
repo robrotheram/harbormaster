@@ -49,6 +49,9 @@ func TestOAuthProxyValidatesSessionRatherThanForwardedIdentity(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer do-not-forward")
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
+			if w.Header().Get("Strict-Transport-Security") != "max-age=31536000" {
+				t.Fatal("missing HTTPS transport policy")
+			}
 			want := 503
 			if status == 200 || status == 202 {
 				want = 204

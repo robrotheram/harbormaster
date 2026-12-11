@@ -358,3 +358,14 @@ func TestLoginClientAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthKitTransportSecurity(t *testing.T) {
+	for _, secure := range []bool{false, true} {
+		h := &authHandler{secure: secure, host: "reference.example"}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
+		if got := w.Header().Get("Strict-Transport-Security"); (got == "max-age=31536000") != secure {
+			t.Errorf("secure %t: header %q", secure, got)
+		}
+	}
+}

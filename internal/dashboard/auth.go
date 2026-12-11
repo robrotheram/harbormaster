@@ -140,7 +140,13 @@ func (a *authHandler) cookie(w http.ResponseWriter, name, value string, age int)
 	}
 	http.SetCookie(w, c)
 }
+
+const strictTransportSecurity = "max-age=31536000"
+
 func (a *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if a.secure {
+		w.Header().Set("Strict-Transport-Security", strictTransportSecurity)
+	}
 	if a.secure && servePublicWorker(a.next, w, r, a.host) {
 		return
 	}
