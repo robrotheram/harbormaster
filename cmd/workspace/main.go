@@ -14,7 +14,48 @@ import (
 	"syscall"
 )
 
+// XFS can return EDQUOT or ENOSPC for a project limit. A separate volume
+// must still accept more data than the small volume could hold.
+func probeVolumeQuota() error {
+	file, err := os.CreateTemp("/data", "quota-probe-")
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	block := make([]byte, 64<<10)
+	for i := 0; i < 32; i++ {
+		_, err = file.Write(block)
+		if err == nil {
+			err = file.Sync()
+		}
+		if err != nil {
+			if i > 0 && (errors.Is(err, syscall.EDQUOT) || errors.Is(err, syscall.ENOSPC)) {
+				control, openErr := os.CreateTemp("/project", "quota-control-")
+				if openErr != nil {
+					return openErr
+				}
+				defer control.Close()
+				for i := 0; i < 32; i++ {
+					if _, writeErr := control.Write(block); writeErr != nil {
+						return writeErr
+					}
+				}
+				return control.Sync()
+			}
+			return err
+		}
+	}
+	return errors.New("quota was not enforced")
+}
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "volume-quota-probe" {
+		if err := probeVolumeQuota(); err != nil {
+			slog.Error("storage probe failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && (os.Args[1] == "project-browse" || os.Args[1] == "project-browse-read" || os.Args[1] == "project-browse-prepare") {
 		var input shared.ProjectBrowseRequest
 		if json.Unmarshal([]byte(os.Args[2]), &input) != nil || !input.Valid() {

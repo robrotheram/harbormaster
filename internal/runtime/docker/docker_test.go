@@ -54,7 +54,12 @@ func (f *fakeEngine) handler(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && strings.HasPrefix(path, "/volumes/"):
 		http.Error(w, "missing", 404)
 	case r.Method == "POST" && path == "/volumes/create":
-		io.WriteString(w, `{}`)
+		var in struct {
+			Name, Driver       string
+			Labels, DriverOpts map[string]string
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		json.NewEncoder(w).Encode(volumeInfo{Name: in.Name, Driver: in.Driver, Labels: in.Labels, Options: in.DriverOpts})
 	case r.Method == "DELETE" && strings.HasPrefix(path, "/containers/"):
 		if f.running || r.URL.RawQuery != "" {
 			http.Error(w, "unsafe removal", 409)
