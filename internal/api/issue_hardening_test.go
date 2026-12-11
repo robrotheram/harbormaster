@@ -10,6 +10,7 @@ import (
 )
 
 func TestLocalDashboardBearerCannotIssueProjectCredentials(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.DashboardLocalOperatorToken = strings.Repeat("d", 32)
 	if r := domainRequest(t, s, s.cfg.DashboardLocalOperatorToken, "GET", "/v1/projects", ""); r.Code != http.StatusOK {
@@ -21,8 +22,9 @@ func TestLocalDashboardBearerCannotIssueProjectCredentials(t *testing.T) {
 }
 
 func TestWorkerQuotaIsPerAuthenticatedUserAndPrivate(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
-	s.cfg.MaxRunningPerUser = 1
+	s.cfg.Limits.RunningPerUser = 1
 	project := func(email, key string) shared.Project {
 		r := humanRequest(t, s, email, "POST", "/v1/projects", `{"name":"Quota project","idempotency_key":"`+key+`"}`)
 		var p shared.Project

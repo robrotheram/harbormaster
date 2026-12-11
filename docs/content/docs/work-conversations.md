@@ -48,6 +48,6 @@ The thread displays progress as Harbormaster records it. Expand a tool action to
 | The worker cannot start | Open it in **Workers**, select **Check & start**, and read the failed check. |
 | The run failed | Read the error in the thread. Select **Retry task** for a temporary failure or send corrected instructions. |
 | The report is missing | Check the output path and ask the agent to write `outputs/report.md`. |
-| A stopped thread prompts you to load its history | Select **Load conversation** if you need messages that are not already available. |
+| A stopped thread prompts you to load its history | Select **Start worker to load history** if you need messages that are not already available. |
 
 For a web or desktop project, [open an application preview](application-previews.md) to review the running app. For a planned task, see [how to track work on the project board](issue-board.md).

@@ -107,6 +107,7 @@ func createSchedule(t *testing.T, s *Server, token, project, workspace, key stri
 	return schedule
 }
 func TestSchedulerProjectCredentialsFenceCreateListsAndActions(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	a, b := domainProject(t, s, "scheduler-A"), domainProject(t, s, "scheduler-B")
 	s.cfg.ProjectTokens = map[string]string{"project-A-access": a.ID, "project-B-access": b.ID}
@@ -123,18 +124,14 @@ func TestSchedulerProjectCredentialsFenceCreateListsAndActions(t *testing.T) {
 	}
 	for _, token := range []string{"project-A-access", "control-token"} {
 		w := domainRequest(t, s, token, "POST", "/v1/schedules", scheduleRequestBody(a.ID, wb.ID, "forbidden-binding", future))
-		if w.Code != 404 {
-			t.Fatal("schedule workspace crossed project")
-		}
+		checkStatus(t, w, 404)
 	}
 	if w := domainRequest(t, s, "project-A-access", "POST", "/v1/schedules", scheduleRequestBody(b.ID, wb.ID, "forged-project", future)); w.Code != 404 {
 		t.Fatal("schedule project argument widened authority")
 	}
 	for _, action := range []string{"enable", "disable", "run-now"} {
 		w := domainRequest(t, s, "project-A-access", "POST", "/v1/schedules/"+sb.ID+"/"+action, `{"idempotency_key":"denied"}`)
-		if w.Code != 404 {
-			t.Fatalf("foreign schedule %s accepted: %d", action, w.Code)
-		}
+		checkStatus(t, w, 404)
 	}
 	for _, route := range []string{"/v1/schedules", "/v1/runs"} {
 		if w := domainRequest(t, s, "project-A-access", "GET", route+"?project_id="+b.ID, ""); w.Code != 404 {
@@ -156,9 +153,7 @@ func TestSchedulerProjectCredentialsFenceCreateListsAndActions(t *testing.T) {
 		t.Fatal("manual retry created another occurrence")
 	}
 	w = domainRequest(t, s, "project-B-access", "POST", "/v1/schedules/"+sb.ID+"/run-now", `{"idempotency_key":"one-manual-occurrence"}`)
-	if w.Code != 202 {
-		t.Fatal("own manual occurrence denied")
-	}
+	checkStatus(t, w, 202)
 	for _, route := range []string{"/v1/runs", "/v1/schedules"} {
 		w = domainRequest(t, s, "project-A-access", "GET", route, "")
 		if w.Code != 200 || strings.Contains(w.Body.String(), b.ID) || strings.Contains(w.Body.String(), wb.ID) {
@@ -198,6 +193,7 @@ func assertNoInstructionInMetadata(t *testing.T, s *Server, marker string) {
 	}
 }
 func TestDueScheduleWakesStoppedWorkspaceAndKeepsPromptWorkspaceLocal(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	project := domainProject(t, s, "scheduled")
 	ws := domainWorkspace(t, s, "control-token", project.ID, "scheduled-home")
@@ -234,6 +230,7 @@ func TestDueScheduleWakesStoppedWorkspaceAndKeepsPromptWorkspaceLocal(t *testing
 	assertNoInstructionInMetadata(t, s, marker)
 }
 func TestLostScheduleAcknowledgementRetriesSameAcceptanceAfterControlRestart(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	project := domainProject(t, s, "lost-ack")
 	ws := domainWorkspace(t, s, "control-token", project.ID, "lost-ack-home")
@@ -266,20 +263,17 @@ func TestLostScheduleAcknowledgementRetriesSameAcceptanceAfterControlRestart(t *
 }
 
 func TestHermesScheduleProviderRequiresHermesWorkspace(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	project := domainProject(t, s, "hermes-schedules")
 	s.Runtime = &hermesRuntime{embeddedRuntime: base}
 	config := shared.HermesSetup{ProjectID: project.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model"}
 	configBody, _ := json.Marshal(config)
-	if got := request(t, s, "POST", "/v1/projects/"+project.ID+"/hermes", string(configBody)); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/projects/"+project.ID+"/hermes", string(configBody)), 200)
 	created := request(t, s, "POST", "/v1/workspaces", `{"project_id":"`+project.ID+`","agent_kind":"hermes","idempotency_key":"hermes-schedule-home"}`)
-	if created.Code != 201 {
-		t.Fatal(created.Code, created.Body.String())
-	}
+	checkStatus(t, created, 201)
 	var hermes shared.Workspace
-	json.Unmarshal(created.Body.Bytes(), &hermes)
+	decodeResponse(t, created, &hermes)
 	other := domainWorkspace(t, s, "control-token", project.ID, "other-home")
 	for _, check := range []struct {
 		workspace string

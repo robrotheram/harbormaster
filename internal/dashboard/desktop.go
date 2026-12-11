@@ -12,7 +12,7 @@ import (
 )
 
 func issueDesktopPair(w http.ResponseWriter, r *http.Request, client *http.Client, origin, token, id string) {
-	req, err := http.NewRequestWithContext(r.Context(), "POST", origin+"/v1/workspaces/"+id+"/console/api/auth/pairing-token", strings.NewReader(`{"label":"Workbench desktop"}`))
+	req, err := http.NewRequestWithContext(r.Context(), "POST", origin+"/v1/workspaces/"+id+"/console/api/auth/pairing-token", strings.NewReader(`{"label":"Harbormaster desktop"}`))
 	if err != nil {
 		writeError(w, 503, "CONSOLE_UNAVAILABLE")
 		return

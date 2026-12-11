@@ -173,7 +173,7 @@ func APICommand(ctx context.Context, group string, args []string, out, errOut io
 				return errors.New("invalid project ID")
 			}
 			path += "/" + values[0] + "/agent-access"
-			method, payload = "POST", map[string]any{"ttl_seconds": 86400}
+			method, payload = "POST", map[string]any{}
 		}
 	}
 	client, err := newClient(*endpoint)

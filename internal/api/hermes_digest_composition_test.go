@@ -1,3 +1,5 @@
+//go:build integration
+
 package api
 
 import (
@@ -18,6 +20,7 @@ import (
 )
 
 func TestPinnedHermesDigestPublishesThroughRealMCPAndWorkspace(t *testing.T) {
+	t.Parallel()
 	source := os.Getenv("HERMES_SOURCE")
 	if source == "" {
 		t.Skip("requires pinned Hermes environment; set HERMES_SOURCE")
@@ -29,9 +32,10 @@ func TestPinnedHermesDigestPublishesThroughRealMCPAndWorkspace(t *testing.T) {
 	if binding.Code != 200 {
 		t.Fatal(binding.Code, binding.Body.String())
 	}
+	s.cfg.MCPExchangeToken = "test-exchange-key-at-least-32-bytes"
 	cp := httptest.NewServer(s.Handler())
 	defer cp.Close()
-	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: s.cfg.Token, MCPToken: "separate-mcp-credential", AllowedHosts: []string{"127.0.0.1"}})
+	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes", AllowedHosts: []string{"127.0.0.1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +64,7 @@ func TestPinnedHermesDigestPublishesThroughRealMCPAndWorkspace(t *testing.T) {
 }
 
 func TestPinnedHermesConsumerCreatesOneProjectWorkAttempt(t *testing.T) {
+	t.Parallel()
 	source := os.Getenv("HERMES_SOURCE")
 	if source == "" {
 		t.Skip("requires pinned Hermes environment; set HERMES_SOURCE")
@@ -68,12 +73,8 @@ func TestPinnedHermesConsumerCreatesOneProjectWorkAttempt(t *testing.T) {
 	personal, research := domainProject(t, s, "consumer-personal"), domainProject(t, s, "consumer-research")
 	personalWS := domainWorkspace(t, s, "control-token", personal.ID, "personal-home")
 	researchWS := domainWorkspace(t, s, "control-token", research.ID, "research-home")
-	if got := request(t, s, "POST", "/v1/projects/"+personal.ID+"/coordination", `{"workspace_id":"`+personalWS.ID+`","notes_enabled":true}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
-	if got := request(t, s, "POST", "/v1/workspaces/"+researchWS.ID+"/start", `{"idempotency_key":"start"}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", "/v1/projects/"+personal.ID+"/coordination", `{"workspace_id":"`+personalWS.ID+`","notes_enabled":true}`), 200)
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+researchWS.ID+"/start", `{"idempotency_key":"start"}`), 200)
 	instruction := []byte("Describe the workspace.")
 	if err := os.WriteFile(filepath.Join(rt.base, researchWS.ID, "files", "research.md"), instruction, 0600); err != nil {
 		t.Fatal(err)
@@ -91,9 +92,10 @@ func TestPinnedHermesConsumerCreatesOneProjectWorkAttempt(t *testing.T) {
 	if _, err := s.coordination.Publish(ctx, personal.ID, grant.ID, "digest-task-one", payload); err != nil {
 		t.Fatal(err)
 	}
+	s.cfg.MCPExchangeToken = "test-exchange-key-at-least-32-bytes"
 	cp := httptest.NewServer(s.Handler())
 	defer cp.Close()
-	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: s.cfg.Token, MCPToken: "separate-mcp-credential", AllowedHosts: []string{"127.0.0.1"}})
+	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes", AllowedHosts: []string{"127.0.0.1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

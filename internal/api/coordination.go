@@ -14,24 +14,22 @@ import (
 // RegisterCoordination is wired by the composition root after installing Schema.
 // Project authorization applies to every call, including both grant endpoints.
 // Notes must resolve only explicitly configured project/workspace integrations.
-func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.Service, notes func(string, string) (coordination.NotePublisher, error)) {
-	reply := func(w http.ResponseWriter, v any, e error) {
-		if e != nil {
-			var response error
-			switch {
-			case errors.Is(e, coordination.ErrInvalid):
-				response = shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
-			case errors.Is(e, coordination.ErrConflict):
-				response = shared.CodedError{Status: http.StatusConflict, Code: "PUBLICATION_CONFLICT"}
-			case errors.Is(e, coordination.ErrDenied):
-				response = shared.CodedError{Status: http.StatusForbidden, Code: "EXCHANGE_DENIED"}
-			}
-			shared.WriteHTTPError(w, response, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "COORDINATION_UNAVAILABLE"})
-			return
-		}
-		shared.JSON(w, 200, v)
+func (s *Server) RegisterCoordination(mux *shared.ManagementMux, service *coordination.Service, notes func(string, string) (coordination.NotePublisher, error)) {
+
+	shared.PostProjectExchanges.Register(mux, s.postProjectExchanges(service))
+	for action, route := range map[string]shared.ManagementRoute{"approve": shared.PostProjectExchangeApprove, "revoke": shared.PostProjectExchangeRevoke} {
+		route.Register(mux, s.registerCoordinationAction(action, service))
 	}
-	mux.HandleFunc("POST /v1/project-exchanges", func(w http.ResponseWriter, r *http.Request) {
+	shared.PostProjectExchangeExports.Register(mux, s.postProjectExchangeExports(service))
+	shared.GetExchangeInbox.Register(mux, s.getExchangeInbox(service))
+	shared.GetExchangeExport.Register(mux, s.getExchangeExport(service))
+	shared.PostExchangeExportSubmit.Register(mux, s.postExchangeExportSubmit(service))
+
+	shared.PostNotePublications.Register(mux, s.postNotePublications(notes))
+}
+
+func (s *Server) postProjectExchanges(service *coordination.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.admin(w, r) {
 			return
 		}
@@ -39,29 +37,35 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.Source) || !s.AuthorizeProject(w, r, in.Destination) {
 			return
 		}
-		reply(w, in, service.Create(r.Context(), in.Source, in))
-	})
-	for _, action := range []string{"approve", "revoke"} {
-		mux.HandleFunc("POST /v1/project-exchanges/{id}/"+action, func(w http.ResponseWriter, r *http.Request) {
-			if !s.admin(w, r) {
-				return
-			}
-			var in struct {
-				ProjectID string `json:"project_id"`
-			}
-			if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
-				return
-			}
-			var e error
-			if action == "approve" {
-				e = service.Approve(r.Context(), in.ProjectID, r.PathValue("id"))
-			} else {
-				e = service.Revoke(r.Context(), in.ProjectID, r.PathValue("id"))
-			}
-			reply(w, map[string]bool{"ok": e == nil}, e)
-		})
+		writeCoordinationResult(w, in, service.Create(r.Context(), in.Source, in))
+
 	}
-	mux.HandleFunc("POST /v1/project-exchanges/{id}/exports", func(w http.ResponseWriter, r *http.Request) {
+}
+
+func (s *Server) registerCoordinationAction(action string, service *coordination.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.admin(w, r) {
+			return
+		}
+		var in struct {
+			ProjectID string `json:"project_id"`
+		}
+		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
+			return
+		}
+		var e error
+		if action == "approve" {
+			e = service.Approve(r.Context(), in.ProjectID, r.PathValue("id"))
+		} else {
+			e = service.Revoke(r.Context(), in.ProjectID, r.PathValue("id"))
+		}
+		writeCoordinationResult(w, map[string]bool{"ok": e == nil}, e)
+
+	}
+}
+
+func (s *Server) postProjectExchangeExports(service *coordination.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID  string `json:"project_id"`
 			Occurrence string `json:"occurrence"`
@@ -71,9 +75,13 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 			return
 		}
 		x, e := service.Publish(r.Context(), in.ProjectID, r.PathValue("id"), in.Occurrence, []byte(in.Body))
-		reply(w, x, e)
-	})
-	mux.HandleFunc("GET /v1/exchange-inbox", func(w http.ResponseWriter, r *http.Request) {
+		writeCoordinationResult(w, x, e)
+
+	}
+}
+
+func (s *Server) getExchangeInbox(service *coordination.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
@@ -83,29 +91,37 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 			var err error
 			limit, err = strconv.Atoi(v)
 			if err != nil {
-				reply(w, nil, coordination.ErrInvalid)
+				writeCoordinationResult(w, nil, coordination.ErrInvalid)
 				return
 			}
 		}
 		page, err := service.Inbox(r.Context(), project, r.URL.Query().Get("after"), limit)
-		reply(w, page, err)
-	})
-	mux.HandleFunc("GET /v1/exchange-exports/{id}", func(w http.ResponseWriter, r *http.Request) {
+		writeCoordinationResult(w, page, err)
+
+	}
+}
+
+func (s *Server) getExchangeExport(service *coordination.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 		if !ok {
 			return
 		}
 		x, b, e := service.Read(r.Context(), project, r.PathValue("id"))
-		reply(w, map[string]any{"export": x, "body": string(b)}, e)
-	})
-	mux.HandleFunc("POST /v1/exchange-exports/{id}/submit", func(w http.ResponseWriter, r *http.Request) {
+		writeCoordinationResult(w, map[string]any{"export": x, "body": string(b)}, e)
+
+	}
+}
+
+func (s *Server) postExchangeExportSubmit(service *coordination.Service) http.HandlerFunc {
+	return handleRequest(func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
 			ProjectID string `json:"project_id"`
 		}
 		if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
-			return
+			return nil
 		}
-		actor, _ := r.Context().Value(principalKey{}).(principal)
+		actor := principalFrom(r)
 		var item shared.WorkItem
 		var created bool
 		var createErr error
@@ -128,17 +144,20 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 			return item.ID, createErr
 		})
 		if createErr != nil {
-			writeWorkCreateError(w, createErr)
-			return
+			return requestFailure.wrap(createErr)
 		}
 		if e == nil {
 			shared.JSON(w, createStatus(created), item)
-			return
+			return nil
 		}
-		reply(w, nil, e)
-	})
+		writeCoordinationResult(w, nil, e)
+		return nil
 
-	mux.HandleFunc("POST /v1/note-publications", func(w http.ResponseWriter, r *http.Request) {
+	})
+}
+
+func (s *Server) postNotePublications(notes func(string, string) (coordination.NotePublisher, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProjectID   string                 `json:"project_id"`
 			WorkspaceID string                 `json:"workspace_id"`
@@ -149,15 +168,33 @@ func (s *Server) RegisterCoordination(mux *http.ServeMux, service *coordination.
 		}
 		ws, e := s.Store.Workspace(r.Context(), in.WorkspaceID)
 		if e != nil || !s.workspaceInProject(ws, in.ProjectID) {
-			reply(w, nil, coordination.ErrDenied)
+			writeCoordinationResult(w, nil, coordination.ErrDenied)
 			return
 		}
 		n, e := notes(in.ProjectID, in.WorkspaceID)
 		if e != nil {
-			reply(w, nil, e)
+			writeCoordinationResult(w, nil, e)
 			return
 		}
 		receipt, e := n.Publish(in.Write)
-		reply(w, receipt, e)
-	})
+		writeCoordinationResult(w, receipt, e)
+
+	}
+}
+
+func writeCoordinationResult(w http.ResponseWriter, v any, e error) {
+	if e != nil {
+		var response error
+		switch {
+		case errors.Is(e, coordination.ErrInvalid):
+			response = shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+		case errors.Is(e, coordination.ErrConflict):
+			response = shared.CodedError{Status: http.StatusConflict, Code: "PUBLICATION_CONFLICT"}
+		case errors.Is(e, coordination.ErrDenied):
+			response = shared.CodedError{Status: http.StatusForbidden, Code: "EXCHANGE_DENIED"}
+		}
+		shared.WriteHTTPError(w, response, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "COORDINATION_UNAVAILABLE"})
+		return
+	}
+	shared.JSON(w, 200, v)
 }

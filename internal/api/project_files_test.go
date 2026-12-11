@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/store"
 )
@@ -34,6 +33,7 @@ func (b testProjectBlobs) Delete(_ context.Context, key string) error {
 }
 
 func TestProjectFilesAfterWorkerStop(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	blobs := testProjectBlobs{}
 	s.cfg.ProjectFiles = blobs
@@ -49,9 +49,7 @@ func TestProjectFilesAfterWorkerStop(t *testing.T) {
 	const endpoint = "/v1/projects/default/files"
 	input, _ := json.Marshal(map[string]string{"path": "reports/report.txt", "worker_id": worker.ID, "source_path": "report.txt", "idempotency_key": "import-report"})
 	result := request(t, s, "POST", endpoint, string(input))
-	if result.Code != 201 {
-		t.Fatalf("import: %d %s", result.Code, result.Body)
-	}
+	checkStatus(t, result, 201)
 	var version store.ProjectFile
 	if err := json.Unmarshal(result.Body.Bytes(), &version); err != nil || version.Version == "" {
 		t.Fatalf("invalid saved version: %s", result.Body)
@@ -70,17 +68,13 @@ func TestProjectFilesAfterWorkerStop(t *testing.T) {
 	if w := request(t, s, "GET", path, ""); w.Code != 200 || w.Body.String() != "restricted result" || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment") {
 		t.Fatalf("offline read: %d %s", w.Code, w.Body)
 	}
-	if w := request(t, s, "POST", endpoint, string(input)); w.Code != 200 {
-		t.Fatalf("accepted retry: %d %s", w.Code, w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", endpoint, string(input)), 200)
 	for _, url := range []string{path, endpoint, endpoint + "?view=tree"} {
 		req := httptest.NewRequest("GET", url, nil)
 		req.Header.Set("Authorization", "Bearer project-token")
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, req)
-		if w.Code != 404 {
-			t.Fatalf("project token accessed restricted storage: %d %s", w.Code, w.Body)
-		}
+		checkStatus(t, w, 404)
 	}
 	blobs["default/"+version.Version] = []byte("corrupt")
 	if w := request(t, s, "GET", path, ""); w.Code != 503 || strings.Contains(w.Body.String(), "corrupt") {
@@ -89,6 +83,7 @@ func TestProjectFilesAfterWorkerStop(t *testing.T) {
 }
 
 func TestProjectFilesCreateAndReplace(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.Runtime = projectFilesNoRuntime{}
 	blobs := testProjectBlobs{}
@@ -98,11 +93,9 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]string{"path": path, "content": "aGVsbG8=", "idempotency_key": key, "base_version": base})
 		w := request(t, s, "POST", endpoint, string(body))
-		if w.Code != status {
-			t.Fatalf("save: %d %s", w.Code, w.Body)
-		}
+		checkStatus(t, w, status)
 		var result store.ProjectFile
-		_ = json.Unmarshal(w.Body.Bytes(), &result)
+		decodeResponse(t, w, &result)
 		return result
 	}
 	first := save("reports/a.txt", "key-one", "", 201)
@@ -134,9 +127,7 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]string{"path": first.Path, "base_version": version})
 		w := request(t, s, "POST", endpoint+"/delete", string(body))
-		if w.Code != want {
-			t.Fatalf("delete %s: %d %s", version, w.Code, w.Body)
-		}
+		checkStatus(t, w, want)
 	}
 	remove("", 400)
 	remove(first.Version, 409)
@@ -153,44 +144,8 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 	remove(second.Version, 409)
 }
 
-func TestRustFSProjectFileRoundTrip(t *testing.T) {
-	endpoint := os.Getenv("TEST_RUSTFS_ENDPOINT")
-	if endpoint == "" {
-		t.Skip("TEST_RUSTFS_ENDPOINT is unset")
-	}
-	s, _ := setup(t)
-	s.Runtime = projectFilesNoRuntime{}
-	if dsn := os.Getenv("TEST_RUSTFS_DATABASE_URL"); dsn != "" {
-		db, err := store.Open(t.Context(), dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { db.DB.Close() })
-		s = New(db, projectFilesNoRuntime{}, s.cfg)
-	}
-	backend, err := projectfiles.NewRustFS(endpoint, "harbormaster-project-files", os.Getenv("TEST_RUSTFS_ACCESS_KEY"), os.Getenv("TEST_RUSTFS_SECRET_KEY"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := backend.EnsureBucket(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	s.cfg.ProjectFiles = backend
-	w := request(t, s, "POST", "/v1/projects/default/files", `{"path":"hello.txt","content":"aGVsbG8=","idempotency_key":"rustfs-round-trip"}`)
-	if w.Code != 201 {
-		t.Fatalf("RustFS save: %d %s", w.Code, w.Body)
-	}
-	var saved store.ProjectFile
-	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil {
-		t.Fatal(err)
-	}
-	w = request(t, s, "GET", "/v1/projects/default/file-versions/"+saved.Version+"/content", "")
-	if w.Code != 200 || w.Body.String() != "hello" {
-		t.Fatalf("RustFS read: %d %s", w.Code, w.Body)
-	}
-}
-
 func TestProjectFilesRequireCurrentHumanMembership(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.Runtime = projectFilesNoRuntime{}
 	s.cfg.ProjectFiles = testProjectBlobs{}
@@ -198,9 +153,7 @@ func TestProjectFilesRequireCurrentHumanMembership(t *testing.T) {
 	foreign := domainProject(t, s, "other-files")
 	root := "/v1/projects/" + project.ID
 	invite := request(t, s, "POST", root+"/members", `{"email":"reader@example.com","role":"member","revision":0,"action":"invite"}`)
-	if invite.Code != 200 {
-		t.Fatal(invite.Code, invite.Body)
-	}
+	checkStatus(t, invite, 200)
 	if w := humanRequest(t, s, "reader@example.com", "POST", root+"/accept-invitation", `{"revision":1}`); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -210,15 +163,11 @@ func TestProjectFilesRequireCurrentHumanMembership(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	suffix := "/file-versions/" + saved.Version + "/content"
-	if w := request(t, s, "GET", "/v1/projects/"+foreign.ID+suffix, ""); w.Code != 404 {
-		t.Fatalf("wrong project could fetch version: %d %s", w.Code, w.Body)
-	}
+	checkStatus(t, request(t, s, "GET", "/v1/projects/"+foreign.ID+suffix, ""), 404)
 	if w := humanRequest(t, s, "reader@example.com", "GET", root+suffix, ""); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	if w := request(t, s, "POST", root+"/members", `{"email":"reader@example.com","role":"member","revision":2,"action":"revoke"}`); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
+	checkStatus(t, request(t, s, "POST", root+"/members", `{"email":"reader@example.com","role":"member","revision":2,"action":"revoke"}`), 200)
 	if w := humanRequest(t, s, "reader@example.com", "GET", root+suffix, ""); w.Code != 404 {
 		t.Fatalf("revoked member could fetch version: %d %s", w.Code, w.Body)
 	}

@@ -78,7 +78,7 @@ Return exactly one JSON object, without Markdown fences, with these fields:
 		shared.Error(w, 503, "INFERENCE_UNAVAILABLE")
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+m.cfg.Token)
+	req.Header.Set("Authorization", "Bearer "+m.cfg.Grants.Inference)
 	req.Header.Set("Content-Type", "application/json")
 	if provider == "claude" {
 		req.Header.Set("Anthropic-Version", "2023-06-01")

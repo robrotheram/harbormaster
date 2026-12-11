@@ -9,12 +9,15 @@ Use this map to find the package that owns a change. See the [component views](.
 | Package | Responsibility |
 | --- | --- |
 | `internal/api` | HTTP decoding, project authorization, and application operation composition |
+| `internal/designroom` | Diagram formats, view selection, and Mermaid validation |
 | `internal/dashboard` | Browser sign-in, explicit ingress routes, worker attachment, and frontend assets |
 | `internal/mcpserver` | Authenticated MCP transport backed by a bounded control-plane client |
 | `internal/lifecycle` | Workspace state projection, idle-stop rules, and network transition rules |
 | `internal/workspacesvc` | Startup, readiness, quota reservation, and applied workspace configuration |
 | `internal/orchestration` | Work attempts, scheduled occurrences, dispatch, and recovery. Its repository owns scheduling SQL. |
 | `internal/store` | Platform metadata, ownership checks, profile revisions, and startup migrations |
+| `internal/store/storetest` | Independent copies of a migrated SQLite database for application tests |
+| `internal/testutil` | HTTP transport, TLS certificate, and preview archive fixtures for Go tests |
 | `internal/runtime/protocol` | Runtime requests, capabilities, generation grants, and workspace route policy |
 | `internal/runtime/controllerclient` | Client for authenticated runtime-controller operations |
 | `internal/runtime/{docker,kubernetes,firecracker}` | Runtime lifecycle and provider-specific isolation controls |

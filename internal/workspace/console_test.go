@@ -11,6 +11,7 @@ import (
 )
 
 func TestInitialTitleUsesLiveHTTPAndPreservesLaterRename(t *testing.T) {
+	t.Parallel()
 	var calls int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++

@@ -24,7 +24,7 @@ function offlinePage() {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Offline · Workbench</title>
+  <title>Offline · Harbormaster</title>
   <style>
     body { margin: 0; min-height: 100svh; display: grid; place-items: center; font: 1rem/1.5 system-ui, sans-serif; }
     main { max-width: 28rem; padding: 1.5rem; }
@@ -34,7 +34,7 @@ function offlinePage() {
 </head>
 <body>
   <main>
-    <h1>Workbench is offline</h1>
+    <h1>Harbormaster is offline</h1>
     <p>Check your connection, then try again to open this page.</p>
     <a href="">Try again</a>
   </main>

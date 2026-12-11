@@ -1,0 +1,105 @@
+package designroom
+
+import (
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
+)
+
+func ValidViewTitle(title string) bool {
+	return strings.TrimSpace(title) != "" && len(title) <= 160 && strings.IndexFunc(title, unicode.IsControl) < 0
+}
+
+func ViewContext(room store.DesignRoom, active string) (store.DesignView, []store.DesignView, bool) {
+	overview := store.DesignView{Title: room.OverviewTitle, Source: store.MermaidSource(room.Elements)}
+	if active == "" {
+		return overview, room.Diagrams, true
+	}
+	views := append([]store.DesignView{}, room.Diagrams...)
+	if room.OverviewTitle != "" {
+		views = append([]store.DesignView{overview}, views...)
+	}
+	for i, v := range views {
+		if v.ID == active {
+			return v, append(views[:i], views[i+1:]...), true
+		}
+	}
+	return store.DesignView{}, nil, false
+}
+
+// Always reserve space for the active diagram. Other diagrams provide bounded reference material.
+func RelatedViewContext(views []store.DesignView, budget int) string {
+	var b strings.Builder
+	for i, v := range views {
+		header := "\n\nReference diagram: " + v.Title + "\n"
+		share := (budget - b.Len()) / (len(views) - i)
+		if len(header) > share {
+			continue
+		}
+		b.WriteString(header)
+		n := min(len(v.Source), share-len(header))
+		for n < len(v.Source) && !utf8.RuneStart(v.Source[n]) {
+			n--
+		}
+		b.WriteString(v.Source[:n])
+	}
+	return b.String()
+}
+
+// A single worker response can carry several native documents. Keep this envelope
+// in source so workers that predate multiple diagrams can use it too.
+func SplitViews(source string) ([]store.DesignView, bool) {
+	const marker = "\n%% New diagram:"
+	sections := strings.Split("\n"+strings.ReplaceAll(source, "\r\n", "\n"), marker)
+	if len(sections) == 1 {
+		return []store.DesignView{{Source: source}}, true
+	}
+	var views []store.DesignView
+	if first := strings.TrimSpace(sections[0]); first != "" {
+		views = append(views, store.DesignView{Source: first})
+	}
+	for _, section := range sections[1:] {
+		title, document, ok := strings.Cut(section, "\n")
+		title, document = strings.TrimSpace(title), strings.TrimSpace(document)
+		if !ok || !ValidViewTitle(title) || mermaidDirective(document) == "" {
+			return nil, false
+		}
+		views = append(views, store.DesignView{Title: title, Source: document})
+	}
+	return views, true
+}
+
+// An explicit request for a companion view must never overwrite a populated diagram,
+// even if the worker omits the new-document marker.
+const viewKind = `(?:(?:architecture|component|container|context|sequence|state|class|deployment|entity[ -]relationship|data[ -]flow|c4)\s+)*(?:diagrams?|views?|flowcharts?|erds?|timelines?)\b`
+
+var separateViewRequest = regexp.MustCompile(`(?i)\b(?:add\s+(?:(?:a|an|another|a separate|an additional|a second|a companion|separate)\s+)?|(?:create|draw|sketch|show|make|include|generate)\s+(?:another|a new|the new|an additional|a separate|a second|a companion|separate)\s+)` + viewKind)
+
+func requestsSeparateView(question string) bool {
+	for _, match := range separateViewRequest.FindAllStringIndex(question, -1) {
+		if !negatedRequest.MatchString(strings.ToLower(strings.ReplaceAll(question[:match[0]], "’", "'"))) {
+			return true
+		}
+	}
+	return false
+}
+
+func ViewCorrection(reply shared.DesignReply, target string, edit bool, activeSource, question string) string {
+	if hint := MermaidCorrection(reply, target, edit); hint != "" {
+		return hint
+	}
+	if edit && activeSource != "" && requestsSeparateView(question) {
+		if reply.Source != nil {
+			views, ok := SplitViews(*reply.Source)
+			if ok && len(views) > 0 && views[0].Title != "" {
+				return ""
+			}
+		}
+		return "The team requested a separate view. Preserve the active diagram and begin each new document with %% New diagram: followed by a descriptive title."
+	}
+	return ""
+}

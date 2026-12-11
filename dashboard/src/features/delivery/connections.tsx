@@ -312,7 +312,7 @@ export function RepositoryConnections({
         >
           <p className="break-words text-sm">
             Disconnect <strong>{disconnecting.repository}</strong> (
-            {disconnecting.host}) from Workbench?
+            {disconnecting.host}) from Harbormaster?
           </p>
           <p className="text-sm text-muted-foreground">
             Imported work remains in its project, but its repository sync will

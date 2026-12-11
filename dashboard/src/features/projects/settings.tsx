@@ -243,7 +243,7 @@ function GeneralSettings({ project }: { project: Project }) {
             </h2>
             <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">
               {project.deployment_namespace
-                ? "Remove this project from Workbench. The shared agent, deployment namespace and deployed applications are retained."
+                ? "Remove this project from Harbormaster. The shared agent, deployment namespace and deployed applications are retained."
                 : "Remove this project and stop all its workers, including any active runs. Private disks and saved evidence remain on the host."}
             </p>
           </div>
@@ -271,7 +271,7 @@ function GeneralSettings({ project }: { project: Project }) {
           closeDisabled={deletion.isPending}
         >
           <p className="break-words text-sm">
-            Remove <strong>{project.name}</strong> from Workbench.
+            Remove <strong>{project.name}</strong> from Harbormaster.
             {project.deployment_namespace
               ? " The shared agent, deployment namespace and deployed applications are retained."
               : " All its workers will stop, including any active runs."}

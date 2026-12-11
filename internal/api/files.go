@@ -8,12 +8,7 @@ import (
 )
 
 func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		SourceID        string `json:"source_id"`
-		SourcePath      string `json:"source_path"`
-		DestinationID   string `json:"destination_id"`
-		DestinationPath string `json:"destination_path"`
-	}
+	var input fileShareInput
 	if !decodeRouteBody(w, r, &input) {
 		return
 	}
@@ -58,6 +53,28 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.copySharedFile(input, r, w)
+}
+
+// Resolve the latest profile as well as checking its applied snapshot. A stopped
+// worker can pick up a profile revision at startup.
+func (s *Server) allowHandoffDestination(w http.ResponseWriter, r *http.Request, ws shared.Workspace) bool {
+	if ws.ConnectionMode == "open" || ws.EffectiveConnections().Mode == "open" ||
+		s.resolveConnectionProfile(r.Context(), &ws) != nil || ws.EffectiveConnections().Mode == "open" {
+		shared.Error(w, 403, "OPEN_WORKER_TRANSFER_DENIED")
+		return false
+	}
+	return true
+}
+
+type fileShareInput struct {
+	SourceID        string `json:"source_id"`
+	SourcePath      string `json:"source_path"`
+	DestinationID   string `json:"destination_id"`
+	DestinationPath string `json:"destination_path"`
+}
+
+func (s *Server) copySharedFile(input fileShareInput, r *http.Request, w http.ResponseWriter) {
 	body, _ := json.Marshal(shared.FileHandoff{Path: input.SourcePath})
 	status, data, err := s.Runtime.Agent(r.Context(), input.SourceID, "POST", "/v1/files/read", body)
 	var file shared.FileHandoff
@@ -87,15 +104,4 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 	}
 	// Content and paths are forwarded in memory, never persisted as platform metadata.
 	shared.JSON(w, 201, map[string]any{"copied": true, "bytes": len(file.Content)})
-}
-
-// Resolve the latest profile as well as checking its applied snapshot. A stopped
-// worker can pick up a profile revision at startup.
-func (s *Server) allowHandoffDestination(w http.ResponseWriter, r *http.Request, ws shared.Workspace) bool {
-	if ws.ConnectionMode == "open" || ws.EffectiveConnections().Mode == "open" ||
-		s.resolveConnectionProfile(r.Context(), &ws) != nil || ws.EffectiveConnections().Mode == "open" {
-		shared.Error(w, 403, "OPEN_WORKER_TRANSFER_DENIED")
-		return false
-	}
-	return true
 }

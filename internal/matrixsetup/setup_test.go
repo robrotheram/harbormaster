@@ -2,6 +2,7 @@ package matrixsetup
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
 	"io"
@@ -11,16 +12,13 @@ import (
 	"testing"
 )
 
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func response(r *http.Request, status int, body any) *http.Response {
 	b, _ := json.Marshal(body)
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(string(b))), Header: http.Header{}, Request: r}
 }
 func TestDiscoveryNeverSendsCredentialsAndVerifiesDiscoveredServer(t *testing.T) {
 	calls := []string{}
-	c := &Client{HTTP: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+	c := &Client{HTTP: &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Header.Get("Authorization") != "" {
 			t.Fatal("credential sent during discovery")
 		}
@@ -72,7 +70,7 @@ func TestOnboardingOnlyAcceptsExplicitInvitationsForConfiguredRooms(t *testing.T
 				config.RoomIDs = append(config.RoomIDs, "!second:example.org")
 			}
 			joins := 0
-			c := &Client{HTTP: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			c := &Client{HTTP: &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				if r.URL.Path == "/_matrix/client/versions" {
 					if r.Header.Get("Authorization") != "" {
 						t.Fatal("token sent before origin check")

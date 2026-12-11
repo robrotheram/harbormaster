@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"agent-workbench/internal/testutil"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -17,7 +18,7 @@ func TestProjectClaimRequiresOwnedRWXInWorkerNamespace(t *testing.T) {
 	labels := map[string]string{"workbench.deployment": k.cfg.Deployment, "workbench.project": project}
 	spec := map[string]any{"storageClassName": "shared-class", "accessModes": []string{"ReadWriteMany"}, "volumeMode": "Filesystem"}
 	claim := map[string]any{"metadata": map[string]any{"uid": "project-claim-uid", "labels": labels}, "spec": spec}
-	k.apiHTTP.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	k.apiHTTP.Transport = testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/api/v1/namespaces/"+namespace+"/persistentvolumeclaims/"+projectClaimName || r.Method != "GET" {
 			t.Fatalf("unexpected claim lookup %s", r.URL.Path)
 		}

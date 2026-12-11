@@ -86,9 +86,9 @@ const messages: Record<string, string> = {
   RETENTION_METADATA_UNAVAILABLE:
     "The preview may have started, but its details could not be saved. Check Workers before creating another preview.",
   INVALID_SERVICE_RESPONSE:
-    "Workbench could not verify the preview's status. Refresh and check the preview worker before trying again.",
+    "Harbormaster could not verify the preview's status. Refresh and check the preview worker before trying again.",
   PREVIEW_RELEASE_NOT_CONFIRMED:
-    "Workbench could not confirm that preview access has ended. Refresh its status, revoke access if it is still active, then release the environment again.",
+    "Harbormaster could not confirm that preview access has ended. Refresh its status, revoke access if it is still active, then release the environment again.",
   WORK_DEPENDENCIES_PENDING:
     "Finish the required dependencies before running this task.",
   REVIEW_FEEDBACK_REQUIRED:
@@ -108,19 +108,19 @@ const messages: Record<string, string> = {
   PRIVATE_PUBLICATION_FAILED:
     "The instructions could not be saved to the worker. Check its status before trying again.",
   PRIVATE_PUBLICATION_UNCONFIRMED:
-    "Workbench could not confirm that the instructions were saved. Check the conversation's current state before submitting again.",
+    "Harbormaster could not confirm that the instructions were saved. Check the conversation's current state before submitting again.",
   CONVERSATION_CONTEXT_UNAVAILABLE:
-    "Workbench could not save the previous run’s context, so it did not start a follow-up. Check that the worker is running, then retry your message.",
+    "Harbormaster could not save the previous run’s context, so it did not start a follow-up. Check that the worker is running, then retry your message.",
   SPECIFICATION_ACCEPTANCE_FAILED:
     "The worker could not accept these instructions. Check that its runtime version matches the server, then retry this task.",
   SPECIFICATION_DIGEST_MISMATCH:
     "The instruction file changed after this work was created. Review the current file and submit a new work request with the intended instructions.",
   NETWORK_UNAVAILABLE:
-    "Workbench could not reach the server. Check your connection and try again. If you submitted a change, check its current state before resubmitting.",
+    "Harbormaster could not reach the server. Check your connection and try again. If you submitted a change, check its current state before resubmitting.",
   REQUEST_TIMEOUT:
     "The server took too long to respond. Check the current state before trying again; your request may still have completed.",
   SESSION_REQUIRED:
-    "Your session is unavailable or has expired. Reopen Workbench through your signed-in operator session, then try again.",
+    "Your session is unavailable or has expired. Reopen Harbormaster through your signed-in operator session, then try again.",
   SERVICE_UNAVAILABLE:
     "The service is temporarily unavailable. Try again shortly. If this continues, ask your administrator to check Platform → Platform services.",
   RATE_LIMITED: "Too many requests were sent. Wait a moment, then try again.",
@@ -202,12 +202,6 @@ const messages: Record<string, string> = {
     "An application already uses this port. Use its detected preview or choose a different port.",
   APPLICATION_LIMIT:
     "Four preview sessions are already active. Disconnect or stop one before opening another.",
-  SCHEDULE_REVISION_CONFLICT:
-    "This schedule changed in another session. Close this dialog, refresh the list and reopen it before saving.",
-  SCHEDULE_HAS_UNFINISHED_RUNS:
-    "This schedule has unfinished runs. Disable future triggers and let those runs finish before editing. Deleting the schedule cancels queued runs and preserves accepted work.",
-  SCHEDULE_WORKSPACE_UNAVAILABLE:
-    "This schedule’s worker is no longer available. Edit the schedule and select an existing worker before enabling or running it.",
   RESOURCE_LIMIT_UNAVAILABLE:
     "This worker requires resources unavailable in the current runtime template. Check the deployment configuration.",
   ASSISTANT_WORKSPACE_AMBIGUOUS:
@@ -272,7 +266,7 @@ const messages: Record<string, string> = {
   SETUP_NETWORK_BLOCKED:
     "The worker’s connection policy blocked the download. Check the allowed destinations in Connection settings.",
   SETUP_DOWNLOAD_FAILED:
-    "Couldn’t prepare the download. Check the worker’s connection settings and confirm the version or repository is available.",
+    "Could not prepare the download. Check the worker’s connection settings and confirm the version or repository is available.",
   SETUP_STORAGE_FAILED:
     "The worker couldn’t save the setup change. Check available disk space and try again.",
   SETUP_INTERRUPTED: "Setup preparation was interrupted. Try the change again.",
@@ -293,7 +287,7 @@ const messages: Record<string, string> = {
   DEFAULT_PROJECT_DELETE_UNSUPPORTED:
     "The default project owns the shared worker in this deployment.",
   SHARED_WORKSPACE_ONLY:
-    "This environment uses one shared workspace. Open the existing worker; creating, branching or deleting workers is disabled.",
+    "This environment uses one shared worker. Open the existing worker; creating, branching or deleting workers is disabled.",
   PROJECT_MISMATCH:
     "This action does not match the selected project. Reopen the intended project and check the worker selection before trying again.",
   CROSS_PROJECT_DENIED: "Content cannot be transferred between projects.",

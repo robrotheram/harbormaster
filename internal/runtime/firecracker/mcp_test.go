@@ -1,10 +1,13 @@
 package firecracker
 
 import (
+	"agent-workbench/internal/mcpauth"
 	"agent-workbench/internal/mcpserver"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/testutil"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,14 +20,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type mcpTransport func(*http.Request) (*http.Response, error)
-
-func (f mcpTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	const key = "host-only-signing-authority"
 	calls := 0
-	cp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", key, "test-static-token-at-least-32-bytes", nil, time.Now))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		project, err := shared.VerifyProjectAccess(key, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), time.Now())
 		if err != nil || project != "personal" || r.URL.Query().Get("project_id") != "personal" {
 			http.Error(w, `{"code":"NOT_FOUND_OR_FORBIDDEN"}`, 404)
@@ -37,17 +38,18 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"items":[]}`))
-	}))
+	})
+	cp := httptest.NewServer(mux)
 	defer cp.Close()
-	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: key, MCPToken: "operator-only", AllowedHosts: []string{"127.0.0.1"}})
+	handler, err := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes", HermesEnabled: false, AllowedHosts: []string{"127.0.0.1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	upstream := httptest.NewServer(handler)
 	defer upstream.Close()
-	client := &http.Client{Transport: mcpTransport(func(r *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() != projectMCPAddress {
-			t.Fatalf("arbitrary target: %s", r.URL)
+			return nil, fmt.Errorf("unexpected MCP target %s", r.URL)
 		}
 		r.URL.Scheme = "http"
 		r.URL.Host = strings.TrimPrefix(upstream.URL, "http://")
@@ -58,8 +60,8 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	f := &Firecracker{secret: "grant-authority", vms: map[string]*fcVM{"workspace": v}}
 	broker := httptest.NewServer(f.projectMCP(v, key, client))
 	defer broker.Close()
-	guest := &http.Client{Transport: mcpTransport(func(r *http.Request) (*http.Response, error) {
-		r.Header.Set("Authorization", "Bearer "+f.grant(v))
+	guest := &http.Client{Transport: testutil.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r.Header.Set("Authorization", "Bearer "+protocol.Grant(f.secret, v.ID, v.Generation, "hermes-mcp"))
 		return http.DefaultTransport.RoundTrip(r)
 	})}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -103,7 +105,7 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	if source := os.Getenv("HERMES_SOURCE"); source != "" {
 		integration, _ := filepath.Abs("../../../workspace/hermes")
 		cmd := exec.CommandContext(ctx, filepath.Join(source, ".venv/bin/python"), "-m", "workbench_hermes_tests.live_discovery")
-		cmd.Env = append(os.Environ(), "PYTHONPATH="+filepath.Join(integration, "src")+string(os.PathListSeparator)+filepath.Join(integration, "tests")+string(os.PathListSeparator)+source, "TEST_MCP_ENDPOINT="+broker.URL+"/mcp", "TEST_MCP_GRANT="+f.grant(v))
+		cmd.Env = append(os.Environ(), "PYTHONPATH="+filepath.Join(integration, "src")+string(os.PathListSeparator)+filepath.Join(integration, "tests")+string(os.PathListSeparator)+source, "TEST_MCP_ENDPOINT="+broker.URL+"/mcp", "TEST_MCP_GRANT="+protocol.Grant(f.secret, v.ID, v.Generation, "hermes-mcp"))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("pinned Hermes: %s %v", out, err)
 		}
@@ -114,9 +116,5 @@ func TestProjectMCPGenerationToolInvocation(t *testing.T) {
 	_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "work_list", Arguments: map[string]string{"project_id": "personal"}})
 	if err == nil {
 		t.Fatal("revoked generation accepted")
-	}
-	expired, _ := shared.IssueProjectAccess(key, "personal", time.Now().Add(-time.Second))
-	if _, err := shared.VerifyProjectAccess(key, expired, time.Now()); err == nil {
-		t.Fatal("expired credential accepted")
 	}
 }

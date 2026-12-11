@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { BoardNote } from "../src/features/design-room/room-sync";
-import catalog from "../../internal/api/design_formats.json" with { type: "json" };
+import catalog from "../../internal/designroom/design_formats.json" with { type: "json" };
 
 async function editExample(page: Page, label: string) {
   const example = catalog.find((format) => format.label === label);

@@ -10,6 +10,7 @@ import (
 )
 
 func TestLogsPersistAndStayProjectScoped(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "logs-a"), domainProject(t, s, "logs-b")
 	makeWS := func(project, key string) shared.Workspace {
@@ -32,9 +33,7 @@ func TestLogsPersistAndStayProjectScoped(t *testing.T) {
 	s.cfg.ProjectTokens = map[string]string{"project-a": a.ID}
 	for _, path := range []string{"/v1/workspace-logs?project_id=" + b.ID, "/v1/workspaces/" + wb.ID + "/logs"} {
 		w := domainRequest(t, s, "project-a", "GET", path, "")
-		if w.Code != 404 {
-			t.Fatal("foreign logs exposed", w.Code)
-		}
+		checkStatus(t, w, 404)
 	}
 	w := domainRequest(t, s, "project-a", "GET", "/v1/workspace-logs?project_id="+a.ID, "")
 	if w.Code != 200 || strings.Contains(w.Body.String(), "PRIVATE_CREDENTIAL_SENTINEL") || strings.Contains(w.Body.String(), wb.ID) {
@@ -45,7 +44,7 @@ func TestLogsPersistAndStayProjectScoped(t *testing.T) {
 			Kind string `json:"kind"`
 		} `json:"items"`
 	}
-	json.Unmarshal(w.Body.Bytes(), &out)
+	decodeResponse(t, w, &out)
 	count := 0
 	for _, v := range out.Items {
 		if v.Kind == "tool.started" {

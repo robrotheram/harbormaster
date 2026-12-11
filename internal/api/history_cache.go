@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"database/sql"
+
 	"errors"
 	"net/http"
 	"net/url"
@@ -39,8 +39,11 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	state, err := s.Store.HistoryCacheState(ctx, ws.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.reportWrite("history_cache_state", ws.ID, err)
+		return
+	}
+	if state.QuotaBlocked {
 		return
 	}
 	after, until := state.Cursor, int64(0)
@@ -53,7 +56,7 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 		if until > 0 {
 			q.Set("until", strconv.FormatInt(until, 10))
 		}
-		page, err := s.workerHistory(ctx, ws.ID, q)
+		page, blocked, err := s.workerHistoryPrefix(ctx, ws.ID, q)
 		if err != nil || page.HighWatermark < after || page.BytesUsed < 0 || (until > 0 && page.HighWatermark < until) {
 			return
 		}
@@ -68,11 +71,11 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 			}
 			last = record.Seq
 		}
-		if (page.NextAfter != 0 && (page.NextAfter != last || last == after)) ||
-			(page.NextAfter == 0 && last != until) {
+		if blocked == 0 && ((page.NextAfter != 0 && (page.NextAfter != last || last == after)) ||
+			(page.NextAfter == 0 && last != until)) {
 			return
 		}
-		ok, err := s.Store.AppendHistoryCache(ctx, ws, after, page, s.now())
+		ok, err := s.Store.AppendHistoryPrefix(ctx, ws, after, page, s.now(), blocked)
 		s.reportWrite("history_cache_append", ws.ID, err)
 		if err != nil || !ok || last == until {
 			return
@@ -81,25 +84,26 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 	}
 }
 
-func (s *Server) registerProjectAudit(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/projects/{id}/audit-history", func(w http.ResponseWriter, r *http.Request) {
-		project := r.PathValue("id")
-		if !s.AuthorizeProject(w, r, project) || (s.cfg.SharedWorkspaceID != "" && !s.admin(w, r)) {
-			return
-		}
-		q := r.URL.Query()
-		filter, ok := historyFilter(q)
-		worker, kind := q.Get("workspace_id"), q.Get("kind")
-		if !ok || (worker != "" && !shared.ValidID(worker)) || len(kind) > 32 {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
-		}
-		items, next, err := s.Store.ProjectAudit(r.Context(), project, s.cfg.SharedWorkspaceID, worker, kind, filter.Before)
-		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
-		}
-		w.Header().Set("Cache-Control", "private, no-store")
-		shared.JSON(w, 200, map[string]any{"project_id": project, "items": items, "next_before": next})
-	})
+func (s *Server) registerProjectAudit(mux *shared.ManagementMux) {
+	shared.GetProjectAuditHistory.Register(mux, handleRequest(s.getProjectAuditHistory))
+}
+
+func (s *Server) getProjectAuditHistory(w http.ResponseWriter, r *http.Request) error {
+	project := r.PathValue("id")
+	if !s.AuthorizeProject(w, r, project) || (s.cfg.SharedWorkspaceID != "" && !s.admin(w, r)) {
+		return nil
+	}
+	q := r.URL.Query()
+	filter, ok := historyFilter(q)
+	worker, kind := q.Get("workspace_id"), q.Get("kind")
+	if !ok || (worker != "" && !shared.ValidID(worker)) || len(kind) > 32 {
+		return invalidRequest
+	}
+	items, next, err := s.Store.ProjectAudit(r.Context(), project, s.cfg.SharedWorkspaceID, worker, kind, filter.Before)
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	shared.JSON(w, 200, map[string]any{"project_id": project, "items": items, "next_before": next})
+	return nil
 }

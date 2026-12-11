@@ -15,10 +15,11 @@ spec:
       labels:
         app: runtime-controller
     spec:
+      enableServiceLinks: false
       automountServiceAccountToken: true
       containers:
       - name: runtime-controller
-        image: ghcr.io/robrotheram/harbormaster/runtime-controller
+        image: ghcr.io/robrotheram/harbormaster/runtime-controller@sha256:17ae8225959e4918d50b46a868f1a5df639b173bcdb47bf4314398442dfaf778
         ports:
         - containerPort: 8080
         env:
@@ -33,7 +34,7 @@ spec:
         - name: REQUIRE_VERIFIED_ISOLATION
           value: 'true'
         - name: WORKSPACE_IMAGE
-          value: ghcr.io/robrotheram/harbormaster/workspace
+          value: ghcr.io/robrotheram/harbormaster/workspace@sha256:5505f29d7114e5040575ef9080599783bd4a200f22540a42545840b807ba1fed
         - name: KUBERNETES_PROJECTS_FILE
           value: /etc/runtime/projects.json
         - name: KUBERNETES_ALLOWLISTS_FILE

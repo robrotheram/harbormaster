@@ -29,9 +29,11 @@ import (
 )
 
 type Config struct {
-	Repositories       []shared.ProjectRepository
-	ProjectDir         string
-	HermesMCPTransport nativeagent.MCPTransport
+	Grants                shared.WorkerGrants
+	terminalSweepInterval time.Duration
+	Repositories          []shared.ProjectRepository
+	ProjectDir            string
+	HermesMCPTransport    nativeagent.MCPTransport
 
 	HermesMatrix                                       *shared.HermesMatrix
 	HermesModel                                        string
@@ -44,9 +46,11 @@ type Config struct {
 	Branch                                             string
 	Name                                               string
 	MonitorProcesses                                   bool
+	listListeningPorts                                 func() ([]detectedPort, error)
 	HTTP                                               *http.Client
 }
 type Manager struct {
+	readOnlyProject  bool
 	setupJob         *setupJob
 	setupCancel      context.CancelFunc
 	terminals        map[string]*terminalSession
@@ -109,6 +113,12 @@ type ToolCall struct {
 }
 
 func New(cfg Config) (*Manager, error) {
+	if cfg.listListeningPorts == nil {
+		cfg.listListeningPorts = listeningPorts
+	}
+	if cfg.terminalSweepInterval == 0 {
+		cfg.terminalSweepInterval = 5 * time.Second
+	}
 	if cfg.ID == "" || cfg.Token == "" || cfg.DataDir == "" {
 		return nil, fmt.Errorf("workspace configuration missing")
 	}
@@ -173,7 +183,7 @@ func New(cfg Config) (*Manager, error) {
 			db.Close()
 			return nil, err
 		}
-		m.egressProxy = &http.Server{Handler: egress.Handler(nil, cfg.EgressURL, cfg.Token), ReadHeaderTimeout: 5 * time.Second}
+		m.egressProxy = &http.Server{Handler: egress.Handler(nil, cfg.EgressURL, cfg.Grants.Egress), ReadHeaderTimeout: 5 * time.Second}
 		go m.egressProxy.Serve(listener)
 	}
 	if cfg.ProjectDir != "" {
@@ -404,7 +414,7 @@ func (m *Manager) run(ctx context.Context, id, instruction string) (string, stri
 		if e != nil {
 			return "", "INFERENCE_UNAVAILABLE"
 		}
-		r.Header.Set("Authorization", "Bearer "+m.cfg.Token)
+		r.Header.Set("Authorization", "Bearer "+m.cfg.Grants.Inference)
 		r.Header.Set("Content-Type", "application/json")
 		resp, e := m.cfg.HTTP.Do(r)
 		if e != nil {

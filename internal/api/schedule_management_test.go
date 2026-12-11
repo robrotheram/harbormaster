@@ -11,6 +11,7 @@ import (
 )
 
 func TestScheduleEditingPreservesStateAndRejectsForeignStaleAndActiveChanges(t *testing.T) {
+	t.Parallel()
 	s, _ := schedulerSetup(t)
 	a, b := domainProject(t, s, "schedule-edit-a"), domainProject(t, s, "schedule-edit-b")
 	s.cfg.ProjectTokens = map[string]string{"a-access": a.ID, "b-access": b.ID}
@@ -30,11 +31,9 @@ func TestScheduleEditingPreservesStateAndRejectsForeignStaleAndActiveChanges(t *
 		t.Helper()
 		body, _ := json.Marshal(input)
 		w := domainRequest(t, s, token, "POST", "/v1/schedules/"+schedule.ID+"/update", string(body))
-		if w.Code != want {
-			t.Fatalf("update: %d %s want %d", w.Code, w.Body, want)
-		}
+		checkStatus(t, w, want)
 		var out shared.Schedule
-		json.Unmarshal(w.Body.Bytes(), &out)
+		decodeResponse(t, w, &out)
 		return out
 	}
 	post("b-access", input, 404)
@@ -67,6 +66,7 @@ func TestScheduleEditingPreservesStateAndRejectsForeignStaleAndActiveChanges(t *
 }
 
 func TestScheduleDeletionCancelsQueuedAndRetainsAcceptedRunsAndHistory(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	a, b := domainProject(t, s, "schedule-delete-a"), domainProject(t, s, "schedule-delete-b")
 	s.cfg.ProjectTokens = map[string]string{"a-access": a.ID, "b-access": b.ID}
@@ -128,9 +128,7 @@ func TestScheduleDeletionCancelsQueuedAndRetainsAcceptedRunsAndHistory(t *testin
 	}
 	for _, action := range []string{"enable", "disable", "run-now"} {
 		w := domainRequest(t, s, "a-access", "POST", "/v1/schedules/"+schedule.ID+"/"+action, `{"idempotency_key":"after-delete"}`)
-		if w.Code != 404 {
-			t.Fatal("deleted schedule accepted action", action, w.Code)
-		}
+		checkStatus(t, w, 404)
 	}
 	if rt.starts != 0 {
 		t.Fatal("schedule management unexpectedly started runtime")
@@ -138,6 +136,7 @@ func TestScheduleDeletionCancelsQueuedAndRetainsAcceptedRunsAndHistory(t *testin
 }
 
 func TestMissingScheduleWorkerCanBeDisabledAndReplaced(t *testing.T) {
+	t.Parallel()
 	s, _ := schedulerSetup(t)
 	p := domainProject(t, s, "missing-worker")
 	ws := domainWorkspace(t, s, "control-token", p.ID, "old")
@@ -151,16 +150,12 @@ func TestMissingScheduleWorkerCanBeDisabledAndReplaced(t *testing.T) {
 	for _, action := range []string{"enable", "run-now", "disable"} {
 		w := domainRequest(t, s, "control-token", "POST", "/v1/schedules/"+schedule.ID+"/"+action, `{"idempotency_key":"missing-worker"}`)
 		if action == "disable" {
-			if w.Code != 200 {
-				t.Fatal(w.Code, w.Body)
-			}
+			checkStatus(t, w, 200)
 		} else if w.Code != 409 || !strings.Contains(w.Body.String(), "SCHEDULE_WORKSPACE_UNAVAILABLE") {
 			t.Fatal(w.Code, w.Body)
 		}
 	}
 	body, _ := json.Marshal(scheduleInput{ProjectID: p.ID, WorkspaceID: ws.ID, Name: schedule.Name, InstructionPath: schedule.InstructionPath, Provider: schedule.Provider, RunAt: schedule.RunAt, Revision: 1, Key: "repair"})
 	w := domainRequest(t, s, "control-token", "POST", "/v1/schedules/"+schedule.ID+"/update", string(body))
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
+	checkStatus(t, w, 200)
 }

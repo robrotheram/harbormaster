@@ -2,8 +2,8 @@ package api
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 	"context"
-	"database/sql"
 	"errors"
 )
 
@@ -43,7 +43,7 @@ func (s *Server) EnsureSharedWorkspace(ctx context.Context) (shared.Workspace, e
 		ws.Shared = true
 		return ws, nil
 	}
-	if err != sql.ErrNoRows {
+	if err != store.ErrNotFound {
 		return ws, err
 	}
 	if _, err = s.Store.Project(ctx, "default"); err != nil {
@@ -51,7 +51,7 @@ func (s *Server) EnsureSharedWorkspace(ctx context.Context) (shared.Workspace, e
 	}
 	now := s.now()
 	ws = shared.Workspace{ID: id, ProjectID: "default", Shared: true, HomeID: shared.NewID("home_"), Name: "Shared workspace", AgentKind: "t3", TemplateID: "development-v1", State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "kubernetes", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: s.cfg.WorkspaceMemory}
-	if err = s.Store.CreateLimited(ctx, ws, "shared-workspace:"+id, s.workspaceLimits()); err != nil {
+	if err = s.Store.CreateLimited(ctx, ws, "shared-workspace:"+id, s.cfg.Limits); err != nil {
 		existing, readErr := s.Store.Workspace(ctx, id)
 		if readErr == nil && existing.ProjectID == "default" && shared.ValidID(existing.HomeID) && existing.AgentKind == "t3" && existing.ParentID == "" {
 			existing.Shared = true

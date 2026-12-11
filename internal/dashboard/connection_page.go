@@ -35,19 +35,19 @@ func connectionMessages(kind string) map[string]connectionMessage {
 		name, action = "worker", "select Open T3 on the Workers page"
 	}
 	return map[string]connectionMessage{
-		"OPEN_FROM_WORKBENCH":          {"Open this " + name + " from Workbench", "Return to Workbench and " + action + " to create a new connection link."},
-		"OPEN_FROM_WORKSPACE_LAUNCHER": {"Open this worker from Workbench", "Return to Workbench, go to Workers and select Open T3 to create a new connection link."},
-		"CONNECTION_EXPIRED":           {"This connection link has expired", "Connection links expire quickly and can be used once. Return to Workbench and " + action + "."},
-		"SESSION_EXPIRED":              {"Your " + name + " session has ended", "Return to Workbench and " + action + " to reconnect."},
-		"NETWORK_ERROR":                {"Connection interrupted", "Check your network connection. Then return to Workbench and " + action + " using a fresh link."},
-		"CONNECTION_TIMEOUT":           {"The connection is taking too long", "Return to Workbench and " + action + " using a fresh link. If this keeps happening, share the support details with your administrator."},
-		"ORIGIN_REJECTED":              {"The connection could not be verified", "Open a fresh connection directly from Workbench. If this keeps happening, share the support details with your administrator."},
-		"PREVIEW_UNAVAILABLE":          {"Preview unavailable", "Workbench could not reach the app. Check that it is running, then reconnect the preview."},
-		"INVALID_PREVIEW_RESPONSE":     {"The preview could not be loaded", "Return to Workbench and reopen the preview. If this keeps happening, share the support details with your administrator."},
-		"UNSUPPORTED_PREVIEW_CONTENT":  {"This content cannot be previewed", "Return to Workbench to inspect or download the saved output instead."},
-		"INVALID_PATH":                 {"This preview address is unavailable", "Return to Workbench and open the preview again from your project."},
-		"TOO_MANY_CONNECTIONS":         {"Too many open connections", "Close unused preview or worker tabs, then open a fresh connection from Workbench."},
-		"CONNECTION_UNAVAILABLE":       {"Connection unavailable", "Return to Workbench and " + action + " using a fresh link. If this keeps happening, share the support details with your administrator."},
+		"OPEN_FROM_WORKBENCH":          {"Open this " + name + " from Harbormaster", "Return to Harbormaster and " + action + " to create a new connection link."},
+		"OPEN_FROM_WORKSPACE_LAUNCHER": {"Open this worker from Harbormaster", "Return to Harbormaster, go to Workers and select Open T3 to create a new connection link."},
+		"CONNECTION_EXPIRED":           {"This connection link has expired", "Connection links expire quickly and can be used once. Return to Harbormaster and " + action + "."},
+		"SESSION_EXPIRED":              {"Your " + name + " session has ended", "Return to Harbormaster and " + action + " to reconnect."},
+		"NETWORK_ERROR":                {"Connection interrupted", "Check your network connection. Then return to Harbormaster and " + action + " using a fresh link."},
+		"CONNECTION_TIMEOUT":           {"The connection is taking too long", "Return to Harbormaster and " + action + " using a fresh link. If this keeps happening, share the support details with your administrator."},
+		"ORIGIN_REJECTED":              {"The connection could not be verified", "Open a fresh connection directly from Harbormaster. If this keeps happening, share the support details with your administrator."},
+		"PREVIEW_UNAVAILABLE":          {"Preview unavailable", "Harbormaster could not reach the app. Check that it is running, then reconnect the preview."},
+		"INVALID_PREVIEW_RESPONSE":     {"The preview could not be loaded", "Return to Harbormaster and reopen the preview. If this keeps happening, share the support details with your administrator."},
+		"UNSUPPORTED_PREVIEW_CONTENT":  {"This content cannot be previewed", "Return to Harbormaster to inspect or download the saved output instead."},
+		"INVALID_PATH":                 {"This preview address is unavailable", "Return to Harbormaster and open the preview again from your project."},
+		"TOO_MANY_CONNECTIONS":         {"Too many open connections", "Close unused preview or worker tabs, then open a fresh connection from Harbormaster."},
+		"CONNECTION_UNAVAILABLE":       {"Connection unavailable", "Return to Harbormaster and " + action + " using a fresh link. If this keeps happening, share the support details with your administrator."},
 	}
 }
 

@@ -25,19 +25,20 @@ type mcpAuth struct{}
 
 func (mcpAuth) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer external-agent-token")
+	r.Header.Set("Authorization", "Bearer test-static-token-at-least-32-bytes")
 	return http.DefaultTransport.RoundTrip(r)
 }
 
 // This runs real Go handlers and durable workspace storage. The runtime is an
 // in-process test adapter; this deliberately makes no Docker/Kata/network claim.
 func TestMCPToWorkspaceThroughInferenceGateway(t *testing.T) {
+	t.Parallel()
 	rt := &embeddedRuntime{base: t.TempDir(), managers: map[string]*workspace.Manager{}, servers: map[string]*httptest.Server{}}
 	defer rt.Close()
 	verify := func(ctx context.Context, token, audience string) (gateway.Identity, error) {
 		rt.mu.Lock()
 		defer rt.mu.Unlock()
-		if token != "workspace-token" || audience != "inference" {
+		if token != "test-inference-grant" || audience != "inference" {
 			return gateway.Identity{}, fmt.Errorf("denied")
 		}
 		for id := range rt.managers {
@@ -57,10 +58,10 @@ func TestMCPToWorkspaceThroughInferenceGateway(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer metadata.DB.Close()
-	core := New(metadata, rt, Config{Token: "internal-control-token"})
+	core := New(metadata, rt, Config{Token: "internal-control-token", MCPToken: "test-static-token-at-least-32-bytes", MCPExchangeToken: "test-exchange-key-at-least-32-bytes"})
 	cp := httptest.NewServer(core.Handler())
 	defer cp.Close()
-	mh, e := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ControlToken: "internal-control-token", MCPToken: "external-agent-token"})
+	mh, e := mcpserver.New(mcpserver.Config{ControlplaneURL: cp.URL, ExchangeToken: "test-exchange-key-at-least-32-bytes"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -92,14 +93,9 @@ func TestMCPToWorkspaceThroughInferenceGateway(t *testing.T) {
 	}
 	var task shared.Task
 	call("task_submit", map[string]any{"workspace_id": ws.ID, "idempotency_key": "integration-task", "instruction": "private-input-marker"}, &task)
-	deadline := time.Now().Add(2 * time.Second)
-	for shared.Active(task.State) && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	waitTask(t, &task, func() {
 		call("task_status", map[string]any{"workspace_id": ws.ID, "task_id": task.ID}, &task)
-	}
-	if task.State != "succeeded" {
-		t.Fatalf("task: %+v", task)
-	}
+	})
 	var result struct {
 		Content string `json:"content"`
 	}

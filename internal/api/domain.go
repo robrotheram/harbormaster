@@ -1,9 +1,9 @@
 package api
 
 import (
+	"agent-workbench/internal/store"
 	"context"
 	"crypto/subtle"
-	"database/sql"
 	"net/http"
 	"slices"
 	"strings"
@@ -91,7 +91,7 @@ func (s *Server) ProjectForRequest(w http.ResponseWriter, r *http.Request, reque
 	}
 	project, err := s.projectForPrincipal(r.Context(), p, requested)
 	if err != nil {
-		writeRequestError(w, err)
+		requestFailure.write(w, err)
 		return "", false
 	}
 	return project, true
@@ -133,9 +133,9 @@ func (s *Server) authorizeProject(ctx context.Context, p principal, id string) e
 }
 
 func (s *Server) AuthorizeProject(w http.ResponseWriter, r *http.Request, id string) bool {
-	p, _ := r.Context().Value(principalKey{}).(principal)
+	p := principalFrom(r)
 	if err := s.authorizeProject(r.Context(), p, id); err != nil {
-		writeRequestError(w, err)
+		requestFailure.write(w, err)
 		return false
 	}
 	return true
@@ -149,179 +149,180 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) bool {
 	}
 	return true
 }
-func (s *Server) registerDomains(mux *http.ServeMux) {
+func (s *Server) registerDomains(mux *shared.ManagementMux) {
 	s.registerMembership(mux)
-	mux.HandleFunc("GET /v1/projects/{id}/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		if !s.AuthorizeProject(w, r, r.PathValue("id")) {
-			return
+	shared.GetProjectCapabilities.Register(mux, s.getProjectCapabilities)
+	shared.PostProjectAgentAccess.Register(mux, handleRequest(s.postProjectAgentAccess))
+	shared.GetProjects.Register(mux, handleRequest(s.getProjects))
+	shared.PostProjects.Register(mux, handleRequest(s.postProjects))
+	shared.PostProjectRename.Register(mux, handleRequest(s.postProjectRename))
+}
+
+func (s *Server) getProjectCapabilities(w http.ResponseWriter, r *http.Request) {
+	if !s.AuthorizeProject(w, r, r.PathValue("id")) {
+		return
+	}
+	p := principalFrom(r)
+	shared.JSON(w, 200, map[string]any{"can_import": p.admin, "requires_agent_selection": s.cfg.RequireAgentSelection, "can_start": p.admin || s.cfg.SharedWorkspaceID == "", "import_reason": "Repository imports use platform-managed connections. Ask a platform operator to import issues into this project.", "start_reason": "Starting agents requires a project-isolated worker. Ask a platform operator to configure project isolation."})
+}
+
+func (s *Server) postProjectAgentAccess(w http.ResponseWriter, r *http.Request) error {
+	if !s.admin(w, r) || !s.AuthorizeProject(w, r, r.PathValue("id")) {
+		return nil
+	}
+	var input struct {
+		TTL int64 `json:"ttl_seconds"`
+	}
+	if !decodeRouteBody(w, r, &input) {
+		return nil
+	}
+	if input.TTL == 0 {
+		input.TTL = 3600
+	}
+	if input.TTL < 60 || input.TTL > 3600 {
+		return invalidRequest
+	}
+	expires := s.now().Add(time.Duration(input.TTL) * time.Second)
+	token, err := shared.IssueProjectAccess(s.cfg.ProjectSigningKey, r.PathValue("id"), expires)
+	if err != nil {
+		shared.Error(w, 503, "CREDENTIAL_UNAVAILABLE")
+		return nil
+	}
+	shared.JSON(w, 201, map[string]any{"project_id": r.PathValue("id"), "access_token": token, "expires_at": expires})
+	return nil
+}
+
+func (s *Server) getProjects(w http.ResponseWriter, r *http.Request) error {
+	p := principalFrom(r)
+	project, ok := "", true
+	if p.human.ID == "" {
+		project, ok = s.ProjectForRequest(w, r, "")
+	}
+	if !ok {
+		return nil
+	}
+	items, err := s.Store.Projects(r.Context())
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
+	if project != "" || (p.human.ID != "" && !p.admin) {
+		filtered := []shared.Project{}
+		for _, item := range items {
+			role, _ := s.Store.MemberRole(r.Context(), item.ID, p.human.ID)
+			if item.ID == project || (p.human.ID != "" && role != "") {
+				filtered = append(filtered, item)
+			}
 		}
-		p, _ := r.Context().Value(principalKey{}).(principal)
-		shared.JSON(w, 200, map[string]any{"can_import": p.admin, "requires_agent_selection": s.cfg.RequireAgentSelection, "can_start": p.admin || s.cfg.SharedWorkspaceID == "", "import_reason": "Repository imports use platform-managed connections. Ask a platform operator to import issues into this project.", "start_reason": "Starting agents requires a project-isolated worker. Ask a platform operator to configure project isolation."})
-	})
-	mux.HandleFunc("POST /v1/projects/{id}/agent-access", func(w http.ResponseWriter, r *http.Request) {
-		if !s.admin(w, r) || !s.AuthorizeProject(w, r, r.PathValue("id")) {
-			return
+		items = filtered
+	}
+	shared.JSON(w, 200, map[string]any{"items": items})
+	return nil
+}
+
+func (s *Server) postProjects(w http.ResponseWriter, r *http.Request) error {
+	p := principalFrom(r)
+	if p.human.ID == "" && !s.admin(w, r) {
+		return nil
+	}
+	var input struct {
+		Repositories []shared.ProjectRepository `json:"repositories,omitempty"`
+		Name         string                     `json:"name"`
+		Key          string                     `json:"idempotency_key"`
+		Sample       bool                       `json:"sample,omitempty"`
+	}
+	if !decodeRouteBody(w, r, &input) {
+		return nil
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if !shared.ValidProjectRepositories(input.Repositories) || input.Name == "" || len(input.Name) > 80 || strings.ContainsAny(input.Name, "\r\n\x00") || !shared.ValidKey(input.Key) {
+		return invalidRequest
+	}
+	if p.human.ID != "" {
+		if !p.admin && s.cfg.ProjectCreatorEmails != nil && !s.cfg.ProjectCreatorEmails[p.human.Email] {
+			shared.Error(w, 403, "PROJECT_CREATION_NOT_APPROVED")
+			return nil
 		}
-		var input struct {
-			TTL int64 `json:"ttl_seconds"`
+		input.Key = p.human.ID + ":" + input.Key
+	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	old, err := s.Store.ProjectByKey(r.Context(), input.Key)
+	if err == nil {
+		if old.Name != input.Name || old.Sample != input.Sample || !slices.Equal(old.Repositories, input.Repositories) {
+			shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
+			return nil
 		}
-		if !decodeRouteBody(w, r, &input) {
-			return
+		if !s.provisionProjectNamespace(w, r, &old) {
+			return nil
 		}
-		if input.TTL == 0 {
-			input.TTL = 86400
+		if !s.ensureCreator(w, r, old.ID) {
+			return nil
 		}
-		if input.TTL < 60 || input.TTL > 604800 {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
-		}
-		expires := s.now().Add(time.Duration(input.TTL) * time.Second)
-		token, err := shared.IssueProjectAccess(s.cfg.ProjectSigningKey, r.PathValue("id"), expires)
+		shared.JSON(w, 200, old)
+		return nil
+	}
+	if err != store.ErrNotFound {
+		return storageFailure.wrap(err)
+	}
+	if p.human.ID != "" && s.cfg.MaxProjectsPerUser > 0 {
+		count, err := s.Store.CreatedProjectCount(r.Context(), p.human.ID)
 		if err != nil {
-			shared.Error(w, 503, "CREDENTIAL_UNAVAILABLE")
-			return
+			return storageFailure.wrap(err)
 		}
-		shared.JSON(w, 201, map[string]any{"project_id": r.PathValue("id"), "access_token": token, "expires_at": expires})
-	})
-	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
-		p, _ := r.Context().Value(principalKey{}).(principal)
-		project, ok := "", true
-		if p.human.ID == "" {
-			project, ok = s.ProjectForRequest(w, r, "")
-		}
-		if !ok {
-			return
-		}
-		items, err := s.Store.Projects(r.Context())
-		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
-		}
-		if project != "" || (p.human.ID != "" && !p.admin) {
-			filtered := []shared.Project{}
-			for _, item := range items {
-				role, _ := s.Store.MemberRole(r.Context(), item.ID, p.human.ID)
-				if item.ID == project || (p.human.ID != "" && role != "") {
-					filtered = append(filtered, item)
-				}
-			}
-			items = filtered
-		}
-		shared.JSON(w, 200, map[string]any{"items": items})
-	})
-	mux.HandleFunc("POST /v1/projects", func(w http.ResponseWriter, r *http.Request) {
-		p, _ := r.Context().Value(principalKey{}).(principal)
-		if p.human.ID == "" && !s.admin(w, r) {
-			return
-		}
-		var input struct {
-			Repositories []shared.ProjectRepository `json:"repositories,omitempty"`
-			Name         string                     `json:"name"`
-			Key          string                     `json:"idempotency_key"`
-			Sample       bool                       `json:"sample,omitempty"`
-		}
-		if !decodeRouteBody(w, r, &input) {
-			return
-		}
-		input.Name = strings.TrimSpace(input.Name)
-		if !shared.ValidProjectRepositories(input.Repositories) || input.Name == "" || len(input.Name) > 80 || strings.ContainsAny(input.Name, "\r\n\x00") || !shared.ValidKey(input.Key) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
-		}
-		if p.human.ID != "" {
-			if !p.admin && s.cfg.ProjectCreatorEmails != nil && !s.cfg.ProjectCreatorEmails[p.human.Email] {
-				shared.Error(w, 403, "PROJECT_CREATION_NOT_APPROVED")
-				return
-			}
-			input.Key = p.human.ID + ":" + input.Key
-		}
-		s.createMu.Lock()
-		defer s.createMu.Unlock()
-		old, err := s.Store.ProjectByKey(r.Context(), input.Key)
-		if err == nil {
-			if old.Name != input.Name || old.Sample != input.Sample || !slices.Equal(old.Repositories, input.Repositories) {
-				shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
-				return
-			}
-			if !s.provisionProjectNamespace(w, r, &old) {
-				return
-			}
-			if !s.ensureCreator(w, r, old.ID) {
-				return
-			}
-			shared.JSON(w, 200, old)
-			return
-		}
-		if err != sql.ErrNoRows {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
-		}
-		if p.human.ID != "" && s.cfg.MaxProjectsPerUser > 0 {
-			count, err := s.Store.CreatedProjectCount(r.Context(), p.human.ID)
-			if err != nil {
-				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-				return
-			}
-			if count >= s.cfg.MaxProjectsPerUser {
-				shared.Error(w, 429, "QUOTA_EXCEEDED")
-				return
-			}
-		}
-		projects, err := s.Store.Projects(r.Context())
-		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
-		}
-		if len(projects) >= 100 {
+		if count >= s.cfg.MaxProjectsPerUser {
 			shared.Error(w, 429, "QUOTA_EXCEEDED")
-			return
+			return nil
 		}
-		project := shared.Project{ID: shared.NewID("prj_"), Name: input.Name, Sample: input.Sample, Repositories: input.Repositories, CreatedAt: s.now()}
-		if s.cfg.ProvisionProjectNamespaces {
-			project.DeploymentNamespace = shared.ProjectNamespace(project.ID)
-		}
-		if s.Store.CreateProject(r.Context(), project, input.Key) != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
-		}
-		if !s.provisionProjectNamespace(w, r, &project) {
-			return
-		}
-		if !s.ensureCreator(w, r, project.ID) {
-			return
-		}
-		shared.JSON(w, 201, project)
-	})
-	mux.HandleFunc("POST /v1/projects/{id}/rename", func(w http.ResponseWriter, r *http.Request) {
-		if !s.projectAdmin(w, r, r.PathValue("id")) {
-			return
-		}
-		var input struct {
-			Name string `json:"name"`
-		}
-		if !decodeRouteBody(w, r, &input) {
-			return
-		}
-		input.Name = strings.TrimSpace(input.Name)
-		if input.Name == "" || len(input.Name) > 80 || strings.ContainsAny(input.Name, "\r\n\x00") {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
-		}
-		s.createMu.Lock()
-		defer s.createMu.Unlock()
-		project, err := s.Store.RenameProject(r.Context(), r.PathValue("id"), input.Name)
-		if err == sql.ErrNoRows {
-			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
-		}
-		if err != nil {
-			shared.Error(w, 503, "STORAGE_UNAVAILABLE")
-			return
-		}
-		shared.JSON(w, 200, project)
-	})
-	mux.HandleFunc("GET /v1/templates", func(w http.ResponseWriter, r *http.Request) {
-		items := []map[string]any{{"id": "development-v1", "name": "Development workspace", "description": "Pinned native T3 and Codex tools in private persistent workspace storage.", "agent_kinds": []string{"t3", "codex"}, "mcps": []string{"workspace-files", "project-git"}, "isolation_status": "unverified"}}
-		shared.JSON(w, 200, map[string]any{"items": items})
-	})
+	}
+	projects, err := s.Store.Projects(r.Context())
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
+	if len(projects) >= 100 {
+		shared.Error(w, 429, "QUOTA_EXCEEDED")
+		return nil
+	}
+	project := shared.Project{ID: shared.NewID("prj_"), Name: input.Name, Sample: input.Sample, Repositories: input.Repositories, CreatedAt: s.now()}
+	if s.cfg.ProvisionProjectNamespaces {
+		project.DeploymentNamespace = shared.ProjectNamespace(project.ID)
+	}
+	if err := s.Store.CreateProject(r.Context(), project, input.Key); err != nil {
+		return storageFailure.wrap(err)
+	}
+	if !s.provisionProjectNamespace(w, r, &project) {
+		return nil
+	}
+	if !s.ensureCreator(w, r, project.ID) {
+		return nil
+	}
+	shared.JSON(w, 201, project)
+	return nil
+}
+
+func (s *Server) postProjectRename(w http.ResponseWriter, r *http.Request) error {
+	if !s.projectAdmin(w, r, r.PathValue("id")) {
+		return nil
+	}
+	var input struct {
+		Name string `json:"name"`
+	}
+	if !decodeRouteBody(w, r, &input) {
+		return nil
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" || len(input.Name) > 80 || strings.ContainsAny(input.Name, "\r\n\x00") {
+		return invalidRequest
+	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	project, err := s.Store.RenameProject(r.Context(), r.PathValue("id"), input.Name)
+	if err == store.ErrNotFound {
+		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		return nil
+	}
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
+	shared.JSON(w, 200, project)
+	return nil
 }

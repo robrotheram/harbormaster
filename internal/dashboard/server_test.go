@@ -1,13 +1,43 @@
 package dashboard
 
 import (
+	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 )
+
+func interactiveFixture(t *testing.T, upstream, token string) http.Handler {
+	t.Helper()
+	h, err := NewInteractiveHandler(upstream, upstream, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func browserRequest(method, address, origin, body string, cookie *http.Cookie) *http.Request {
+	r := httptest.NewRequest(method, address, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Workbench-Request", "1")
+	if origin != "" {
+		r.Header.Set("Origin", origin)
+	}
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	return r
+}
+
+func serveRequest(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
 
 func handler(t *testing.T, upstream string) http.Handler {
 	t.Helper()
@@ -71,15 +101,17 @@ func TestSnapshotProxyAndAllowlist(t *testing.T) {
 }
 
 func TestHeaderHealthReturnsOnlyStatusAndVersion(t *testing.T) {
+	const version = "v1.2.3-test"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != healthPath {
 			t.Errorf("unexpected upstream path %s", r.URL.Path)
 		}
-		_, _ = io.WriteString(w, `{"status":"degraded","version":"v0.6.3","services":["private"],"usage":{"cpu":42}}`)
+		_, _ = io.WriteString(w, `{"status":"degraded","version":"`+version+`","services":["private"],"usage":{"cpu":42}}`)
 	}))
 	defer upstream.Close()
 	w := request(handler(t, upstream.URL), "GET", healthPath)
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"status":"degraded","version":"v0.6.3"}` {
+	var health map[string]string
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &health) != nil || !maps.Equal(health, map[string]string{"status": "degraded", "version": version}) {
 		t.Fatalf("health: %d %s", w.Code, w.Body)
 	}
 }

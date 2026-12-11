@@ -8,6 +8,7 @@ import (
 )
 
 func TestCredentialKeyringReadsOldAndLegacyRecords(t *testing.T) {
+	t.Parallel()
 	s := &Server{cfg: Config{Token: strings.Repeat("x", 32)}}
 	credential := subscriptions.Credential{AccessToken: "test-token"}
 	legacy, err := s.sealSubscription("owner", "default", credential)

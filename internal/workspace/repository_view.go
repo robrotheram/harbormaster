@@ -22,6 +22,17 @@ func (m *Manager) repositoryView(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
+	if q.Review != nil || q.Commit != "" {
+		err := withReviewSession(r.Context(), m.readOnlyProject, func(ctx context.Context) { m.serveRepositoryView(w, r.WithContext(ctx), q) })
+		if err != nil {
+			writeReviewFailure(w, err)
+		}
+		return
+	}
+	m.serveRepositoryView(w, r, q)
+}
+
+func (m *Manager) serveRepositoryView(w http.ResponseWriter, r *http.Request, q shared.RepositoryQuery) {
 	id := r.PathValue("work")
 	ctx, cancel := context.WithTimeout(r.Context(), gitSnapshotTimeout)
 	defer cancel()
@@ -148,6 +159,13 @@ func setOrigin(ctx context.Context, dir, remote string) error {
 func readRepository(ctx context.Context, dir string, q shared.RepositoryQuery) (shared.RepositoryView, error) {
 	var v shared.RepositoryView
 	run := func(limit int, args ...string) (*shared.CappedOutput, error) {
+		if session, ok := ctx.Value(reviewSessionKey{}).(*reviewSession); ok {
+			repo, err := session.repository(ctx, dir)
+			if err != nil {
+				return nil, err
+			}
+			return workspaceIndexGit(ctx, dir, repo.index, nil, limit, append([]string{"--git-dir=" + repo.gitDir, "--work-tree=.", "--no-replace-objects", "--literal-pathspecs"}, args...)...)
+		}
 		return workspaceGit(ctx, dir, nil, limit, append([]string{"--no-replace-objects", "--literal-pathspecs"}, args...)...)
 	}
 	if q.Commit != "" {

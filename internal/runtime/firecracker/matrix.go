@@ -2,6 +2,7 @@ package firecracker
 
 import (
 	"agent-workbench/internal/gateway"
+	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"bytes"
 	"context"
@@ -307,7 +308,7 @@ func (f *Firecracker) matrixProxy(v *fcVM) http.Handler {
 		running := v.running
 		owned := v.Generation != "" && f.matrixOwners[v.Spec.ProjectID] == v.Generation
 		f.mu.Unlock()
-		if !owned || !running || v.Spec.HermesMatrix == nil || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+f.grant(v))) != 1 || f.verifyVM(v) != nil {
+		if !owned || !running || v.Spec.HermesMatrix == nil || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+protocol.Grant(f.secret, v.ID, v.Generation, "matrix"))) != 1 || f.verifyVM(v) != nil {
 			shared.Error(w, 403, "NOT_FOUND_OR_FORBIDDEN")
 			return
 		}

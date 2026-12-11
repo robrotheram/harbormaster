@@ -15,13 +15,9 @@ import (
 
 func waitWorkReview(t *testing.T, s *Server, project, id string) shared.WorkItem {
 	t.Helper()
-	repo := orchestration.Repository{DB: s.Store.DB}
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
 		s.tickOrchestration(context.Background())
-		item, err := repo.Work(context.Background(), project, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		item := doJSON[shared.WorkItem](t, s, "GET", "/v1/work-items/"+id+"?project_id="+project, "", 200)
 		if item.State == "awaiting_review" {
 			return item
 		}
@@ -32,30 +28,21 @@ func waitWorkReview(t *testing.T, s *Server, project, id string) shared.WorkItem
 }
 
 func TestWorkConversationFollowupPreservesHistoryAndDeduplicates(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	s.cfg.SubscriptionGatewayToken = "configured-resolver"
 	project := domainProject(t, s, "conversation")
 	foreign := domainProject(t, s, "foreign-conversation")
-	var item shared.WorkItem
-	created := request(t, s, "POST", "/v1/work-items", `{"project_id":"`+project.ID+`","instruction":"Original private research request","kind":"research","idempotency_key":"conversation"}`)
-	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &item) != nil {
-		t.Fatal(created.Code, created.Body.String())
-	}
+	item := createWork(t, s, `{"project_id":"`+project.ID+`","instruction":"Original private research request","kind":"research","idempotency_key":"conversation"}`, 201)
 	root := "/v1/work-items/" + item.ID
 	if got := request(t, s, "GET", root+"/instruction?project_id="+project.ID, ""); got.Code != 200 || !strings.Contains(got.Body.String(), "Original private research request") {
 		t.Fatal(got.Code, got.Body.String())
 	}
-	if got := request(t, s, "GET", root+"/instruction?project_id="+foreign.ID, ""); got.Code != 404 {
-		t.Fatal("foreign instruction exposed", got.Code)
-	}
-	if got := request(t, s, "POST", root+"/run", `{"project_id":"`+project.ID+`","idempotency_key":"first-run"}`); got.Code != 202 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "GET", root+"/instruction?project_id="+foreign.ID, ""), 404)
+	checkStatus(t, request(t, s, "POST", root+"/run", `{"project_id":"`+project.ID+`","idempotency_key":"first-run"}`), 202)
 	item = waitWorkReview(t, s, project.ID, item.ID)
 	original := item
-	if got := request(t, s, "POST", root+"/review", `{"project_id":"`+project.ID+`","accepted":true,"expected_attempt_id":"`+item.LatestAttemptID+`"}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", root+"/review", `{"project_id":"`+project.ID+`","accepted":true,"expected_attempt_id":"`+item.LatestAttemptID+`"}`), 200)
 	body := `{"project_id":"` + project.ID + `","instruction":"Add a private comparison experiment","expected_attempt_id":"` + item.LatestAttemptID + `","idempotency_key":"followup-one"}`
 	s.cfg.RequireAgentSelection = true
 	if got := request(t, s, "POST", root+"/continue", body); got.Code != 409 || !strings.Contains(got.Body.String(), "AGENT_SELECTION_REQUIRED") {
@@ -89,15 +76,9 @@ func TestWorkConversationFollowupPreservesHistoryAndDeduplicates(t *testing.T) {
 	if err != nil || !strings.Contains(string(contextBody), "Original private research request") || !strings.Contains(string(contextBody), "# Agent reply\n\nsensitive-result-marker") || !strings.Contains(string(content), filepath.Base(contextFiles[0])) {
 		t.Fatal("followup omitted prior conversation", err)
 	}
-	if got := request(t, s, "POST", root+"/continue", strings.Replace(body, "private comparison", "different comparison", 1)); got.Code != 409 {
-		t.Fatal("changed retry accepted", got.Code)
-	}
-	if got := request(t, s, "POST", root+"/continue", strings.Replace(body, "followup-one", "stale-followup", 1)); got.Code != 409 {
-		t.Fatal("stale followup accepted", got.Code)
-	}
-	if got := request(t, s, "POST", root+"/continue", strings.Replace(body, project.ID, foreign.ID, 1)); got.Code != 404 {
-		t.Fatal("foreign followup accepted", got.Code)
-	}
+	checkStatus(t, request(t, s, "POST", root+"/continue", strings.Replace(body, "private comparison", "different comparison", 1)), 409)
+	checkStatus(t, request(t, s, "POST", root+"/continue", strings.Replace(body, "followup-one", "stale-followup", 1)), 409)
+	checkStatus(t, request(t, s, "POST", root+"/continue", strings.Replace(body, project.ID, foreign.ID, 1)), 404)
 	// Instructions and feedback must not leak into central work metadata.
 	for _, table := range []string{"work_items", "work_attempts"} {
 		rows, err := s.Store.DB.Query(`SELECT metadata FROM ` + table)
@@ -131,9 +112,7 @@ func TestWorkConversationFollowupPreservesHistoryAndDeduplicates(t *testing.T) {
 	}
 	// The episode filter must exclude the original request on this same worker.
 	got := request(t, s, "GET", "/v1/workspaces/"+item.WorkspaceID+"/history?episode="+next.TaskID, "")
-	if got.Code != 200 {
-		t.Fatal(got.Code, got.Body.String())
-	}
+	checkStatus(t, got, 200)
 	var snapshot struct {
 		Page shared.HistoryPage `json:"page"`
 	}
@@ -167,6 +146,7 @@ func (rt *followupLostAck) Agent(ctx context.Context, id, method, path string, b
 	return status, reply, err
 }
 func TestWorkConversationRecoversPrivatePublicationAndRefusesActiveRevision(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	project := domainProject(t, s, "followup-recovery")
 	var item shared.WorkItem
@@ -177,7 +157,7 @@ func TestWorkConversationRecoversPrivatePublicationAndRefusesActiveRevision(t *t
 	root := "/v1/work-items/" + item.ID
 	got = request(t, s, "POST", root+"/run", `{"project_id":"`+project.ID+`","idempotency_key":"run"}`)
 	var first shared.WorkAttempt
-	json.Unmarshal(got.Body.Bytes(), &first)
+	decodeResponse(t, got, &first)
 	body := `{"project_id":"` + project.ID + `","instruction":"Private follow-up","expected_attempt_id":"` + first.ID + `","idempotency_key":"revision"}`
 	if got = request(t, s, "POST", root+"/continue", body); got.Code != 409 {
 		t.Fatal("active revision accepted", got.Code)
@@ -206,6 +186,7 @@ func TestWorkConversationRecoversPrivatePublicationAndRefusesActiveRevision(t *t
 }
 
 func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "portable-conversation")
 	foreign := domainProject(t, s, "foreign-conversation-worker")
@@ -232,9 +213,7 @@ func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
 	}
 	path := "/v1/work-items/" + item.ID
 	run := request(t, s, "POST", path+"/run", fmt.Sprintf(`{"project_id":%q,"idempotency_key":"run"}`, project.ID))
-	if run.Code != 202 {
-		t.Fatal(run.Code, run.Body.String())
-	}
+	checkStatus(t, run, 202)
 	item = waitWorkReview(t, s, project.ID, item.ID)
 	repo := orchestration.Repository{DB: s.Store.DB}
 	prior, err := repo.Attempt(context.Background(), project.ID, item.ID, item.LatestAttemptID)
@@ -242,9 +221,7 @@ func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
 		t.Fatal(prior, err)
 	}
 	source := "/v1/workspaces/" + item.WorkspaceID
-	if res := request(t, s, "POST", source+"/stop", `{"idempotency_key":"stop"}`); res.Code != 200 {
-		t.Fatal(res.Code, res.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", source+"/stop", `{"idempotency_key":"stop"}`), 200)
 	// Recreate the API service so the assertions use the durable cache.
 	s = New(s.Store, rt, s.cfg)
 	initialStarts := rt.starts
@@ -262,9 +239,7 @@ func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
 	moveBody := func(worker, key string) string {
 		return fmt.Sprintf(`{"project_id":%q,"workspace_id":%q,"instruction":"Continue elsewhere","expected_attempt_id":%q,"idempotency_key":%q}`, project.ID, worker, prior.ID, key)
 	}
-	if res := request(t, s, "POST", path+"/continue", moveBody(foreignWorker.ID, "foreign")); res.Code != 404 {
-		t.Fatal("cross-project move accepted", res.Code, res.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", path+"/continue", moveBody(foreignWorker.ID, "foreign")), 404)
 	if res := request(t, s, "POST", path+"/continue", moveBody(openWorker.ID, "move-open")); res.Code != 403 ||
 		!strings.Contains(res.Body.String(), "OPEN_WORKER_TRANSFER_DENIED") || rt.starts != initialStarts {
 		t.Fatal("internet-open move accepted or started the target", res.Code, res.Body.String(), rt.starts)
@@ -297,9 +272,7 @@ func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
 		t.Fatal("work did not run on new worker", current)
 	}
 	s.Reconcile(context.Background())
-	if res := request(t, s, "POST", source+"/delete", fmt.Sprintf(`{"confirm_id":%q}`, item.WorkspaceID)); res.Code != 200 {
-		t.Fatal(res.Code, res.Body.String())
-	}
+	checkStatus(t, request(t, s, "POST", source+"/delete", fmt.Sprintf(`{"confirm_id":%q}`, item.WorkspaceID)), 200)
 	if res := request(t, s, "GET", historyPath, ""); res.Code != 200 || !strings.Contains(res.Body.String(), "Original message for handoff") {
 		t.Fatal("deleted worker's attempt lost history", res.Code, res.Body.String())
 	}

@@ -58,7 +58,7 @@ Create the platform Secrets in the `harbormaster` namespace through your secret 
 | `inference-gateway-config` and `credential-broker-config` | Supply `inference-gateway.json` and `credential-broker.json` respectively. Include CA files if the policy needs them. |
 | `egress-gateway-config` | Create the Secret if the Deployment retains the base volume reference. The current egress service gets its destination policy from the runtime grant. |
 | `dashboard-secrets` | Supply the scoped credentials below and the WorkOS keys if you use the example's AuthKit patch. |
-| `mcp-secrets` | Supply `mcp_token` for the default project and `project_signing_key` matching the control plane. |
+| `mcp-secrets` | Supply `mcp_exchange_token` matching the control plane. |
 
 ## Configure the subscription resolver
 
@@ -100,7 +100,7 @@ Platform administrators can manage projects, workers, connection profiles and fo
    ```
 
    The base already mounts the dashboard read token. The base control-plane Deployment reads both scoped values from its own Secret.
-3. Provision the separate `project_signing_key` with the same value on control plane and MCP. Supply the same key to the optional Hermes MCP service when included. Provision `credential_encryption_key` for the control plane if you store integration credentials.
+3. Provision `project_signing_key` and `mcp_token` on the control plane. The static MCP token grants access to project `default`. Generate a distinct `mcp_exchange_token` of at least 32 characters and provision it on the control plane, MCP, and optional Hermes MCP service. The control plane validates incoming credentials and signs short-lived project access tokens. Rotate the old project signing key when upgrading. Provision `credential_encryption_key` for the control plane if you store integration credentials.
 4. Configure [WorkOS](../authkit.md) or replace the WorkOS settings with the OAuth2 Proxy settings in that guide. Set `PROJECT_CREATOR_EMAILS` on the control plane if approved users need to create projects. Grant users access through project membership.
 5. Check the rendered dashboard Deployment for the scoped credentials. Confirm its Secret excludes `control_token`. Test access with an invited user and with an approved user who has no membership in the project.
 
@@ -117,3 +117,24 @@ The server dry run requires the cluster's operators, server APIs and admission
 rules. Review the diff before applying the overlay. The example provisions project application namespaces named `hm-prj-*` and uses separate `hm-wrk-*` namespaces for isolated workers with private ReadWriteOncePod storage. Workspace policies and admission enforce
 restricted pods, scoped gateway access and project ownership. See the
 [Kubernetes operations guide](../k3s.md) for acceptance and recovery.
+
+
+## Configure core egress and database TLS
+
+Supply a PostgreSQL URL with `sslmode=verify-full` for the control plane.
+Mount the CA certificate and set `sslrootcert` to its path when the server
+certificate uses a private CA. The production control plane validates the
+database URL before opening storage.
+
+The base isolates core egress. Its policies allow cluster DNS, named platform
+dependencies, and public HTTPS for services that contact external providers.
+Before rollout, configure the exact addresses and ports used by your database,
+object store, OAuth proxy, Vault, and provider endpoints. Allow the Kubernetes
+API address seen by the CNI for the runtime and agent-sandbox controllers.
+Clusters using host-network API servers or NodeLocal DNS need explicit address
+rules for those endpoints. Keep worker pods outside the core rules.
+
+The static default worker lives in `hm-wrk-default`. Install the registry pull
+secret in that namespace. When upgrading an existing installation, stop the
+old worker and migrate its persistent data before switching the binding.
+Kubernetes volumes and Secrets do not move between namespaces automatically.

@@ -50,13 +50,7 @@ The control plane runs as a single replica. Per-worker locks coordinate lifecycl
 
 ## Backend support
 
-| Backend | Intended use | Isolation decision |
-| --- | --- | --- |
-| Docker | Local development and synthetic workloads | Restricted egress modes exist. Verified isolation startup is refused. |
-| Kubernetes Agent Sandbox with Kata | Reference deployment | Requires working Kata, CNI policy, project namespace controls, and retained storage. Verified-isolation startup remains gated on live acceptance. |
-| Firecracker | Experimental, dedicated KVM host | Jailed microVM with fixed host channels and no guest NIC. Requires pinned artifacts and host acceptance. |
-
-See [deployment topology and tradeoffs](deployment-model.md) before choosing a runtime.
+See [support status](../operations/_index.md#support-status) for supported deployments and [deployment topology](deployment-model.md) for the service layout.
 
 ## Dependency direction
 

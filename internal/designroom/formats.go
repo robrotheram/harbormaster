@@ -1,4 +1,4 @@
-package api
+package designroom
 
 import (
 	_ "embed"
@@ -22,14 +22,14 @@ type diagramFormat struct {
 	Guidance string   `json:"guidance,omitempty"`
 }
 
-type diagramTemplate struct {
+type Template struct {
 	ID     string `json:"id"`
 	Label  string `json:"label"`
 	Source string `json:"source"`
 }
 
 type formatCatalog struct {
-	templates []diagramTemplate
+	templates []Template
 	byHeader  map[string]*diagramFormat
 	byName    map[string]string
 	request   *regexp.Regexp
@@ -45,7 +45,7 @@ func loadBoardFormats() formatCatalog {
 	c := formatCatalog{byHeader: map[string]*diagramFormat{}, byName: map[string]string{}}
 	for i := range formats {
 		f := &formats[i]
-		c.templates = append(c.templates, diagramTemplate{f.ID, f.Label, strings.Join(f.Lines, "\n")})
+		c.templates = append(c.templates, Template{f.ID, f.Label, strings.Join(f.Lines, "\n")})
 		c.byHeader[f.ID] = f
 		for _, name := range append(slices.Clone(f.Aliases), f.ID, f.Label) {
 			c.byName[strings.ToLower(strings.ReplaceAll(name, "-", " "))] = f.ID
@@ -92,7 +92,7 @@ func loadBoardFormats() formatCatalog {
 
 var negatedRequest = regexp.MustCompile(`\b(?:not|never|don't|avoid|instead of|rather than)\s*$`)
 
-func requestedFormat(question string) string {
+func RequestedFormat(question string) string {
 	q := strings.ToLower(strings.NewReplacer("`", "", "\"", "", "’", "'", "-", " ").Replace(question))
 	q = strings.Join(strings.Fields(q), " ")
 	if strings.HasPrefix(q, "replace ") || strings.Contains(q, " replace ") {
@@ -115,7 +115,7 @@ func requestedFormat(question string) string {
 	return ""
 }
 
-func formatGuidance(target, current string) string {
+func FormatGuidance(target, current string) string {
 	f := boardFormats.byHeader[target]
 	if target == "" {
 		target = mermaidDirective(current)
@@ -126,7 +126,7 @@ func formatGuidance(target, current string) string {
 	}
 	example := strings.Join(f.Lines, "\n")
 	if f.ID == "C4" {
-		return c4BoardGuidance + "\nComponent syntax example:\n" + example
+		return C4BoardGuidance + "\nComponent syntax example:\n" + example
 	}
 	if strings.HasPrefix(target, "railroad-") && target != f.ID {
 		rule := `command = "approve" / "revise";`
@@ -140,3 +140,5 @@ func formatGuidance(target, current string) string {
 	}
 	return strings.TrimSpace("Pele syntax for "+f.Label+". Adapt this example to the team's actual design. "+f.Guidance) + "\n" + example
 }
+
+func Templates() []Template { return slices.Clone(boardFormats.templates) }

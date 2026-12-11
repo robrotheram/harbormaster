@@ -8,6 +8,7 @@ import (
 )
 
 func TestSampleProjectPlansTasksWithoutExecution(t *testing.T) {
+	t.Parallel()
 	for _, sharedMode := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shared=%t", sharedMode), func(t *testing.T) {
 			s, rt := setup(t)
@@ -67,9 +68,7 @@ func TestSampleProjectPlansTasksWithoutExecution(t *testing.T) {
 			}
 			if !sharedMode {
 				res = request(t, s, "POST", "/v1/work-items/"+card.ID+"/run", fmt.Sprintf(`{"project_id":%q,"idempotency_key":"run-plan"}`, project.ID))
-				if res.Code != 409 {
-					t.Fatal("unprepared plan dispatched", res.Code, res.Body)
-				}
+				checkStatus(t, res, 409)
 			}
 			if err := s.Store.DB.QueryRow(`SELECT COUNT(*) FROM work_attempts`).Scan(&count); err != nil || count != 0 {
 				t.Fatal("sample queued work", count, err)
@@ -79,18 +78,15 @@ func TestSampleProjectPlansTasksWithoutExecution(t *testing.T) {
 				t.Fatal("sample started compute", workers, rt.starts, err)
 			}
 			res = humanRequest(t, s, "outsider@example.com", "GET", "/v1/board?project_id="+project.ID, "")
-			if res.Code != 404 {
-				t.Fatal("sample exposed to non-member", res.Code, res.Body)
-			}
+			checkStatus(t, res, 404)
 			res = humanRequest(t, s, "alice@example.com", "POST", "/v1/projects", `{"name":"Sample project","idempotency_key":"sample-test"}`)
-			if res.Code != 409 {
-				t.Fatal("sample flag not checked on retry", res.Code, res.Body)
-			}
+			checkStatus(t, res, 409)
 		})
 	}
 }
 
 func TestSampleProjectCreationRollsBackIfTasksFail(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	// Fail after one task has been inserted, proving the entire sample is atomic.
 	_, err := s.Store.DB.Exec(`CREATE TRIGGER fail_sample BEFORE INSERT ON board_items WHEN NEW.metadata LIKE '%Add task search and filters%' BEGIN SELECT RAISE(ABORT, 'test failure'); END`)
@@ -98,9 +94,7 @@ func TestSampleProjectCreationRollsBackIfTasksFail(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := request(t, s, "POST", "/v1/projects", `{"name":"Sample project","idempotency_key":"rollback-sample","sample":true}`)
-	if res.Code != 503 {
-		t.Fatal(res.Code, res.Body)
-	}
+	checkStatus(t, res, 503)
 	if _, err := s.Store.ProjectByKey(t.Context(), "rollback-sample"); err == nil {
 		t.Fatal("partial project retained")
 	}

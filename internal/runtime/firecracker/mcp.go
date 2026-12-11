@@ -2,6 +2,7 @@ package firecracker
 
 // This broker is bound to one VM generation, not to a guest-selected host.
 import (
+	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"bytes"
 	"crypto/subtle"
@@ -28,7 +29,7 @@ func (f *Firecracker) projectMCP(v *fcVM, secret string, client *http.Client) ht
 		f.mu.Lock()
 		current := f.vms[v.ID] == v && v.running && !v.stopping && v.Generation != ""
 		f.mu.Unlock()
-		if !current || v.Spec.AgentKind != "hermes" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+f.grant(v))) != 1 {
+		if !current || v.Spec.AgentKind != "hermes" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+protocol.Grant(f.secret, v.ID, v.Generation, "hermes-mcp"))) != 1 {
 			http.Error(w, "unauthorized", 401)
 			return
 		}

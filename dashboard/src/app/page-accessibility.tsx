@@ -27,7 +27,7 @@ export function PageAccessibility() {
       )
         focusPending = true;
       currentHeading = heading;
-      const title = `${heading.textContent?.trim() || "Software factory"} · Workbench`;
+      const title = `${heading.textContent?.trim() || "Software factory"} · Harbormaster`;
       if (document.title !== title) document.title = title;
       if (!focusPending) return;
       cancelAnimationFrame(frame);

@@ -13,6 +13,7 @@ import (
 )
 
 func TestDesignAssistantFollowsSelectedThread(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	const path = "/v1/projects/default/design-room"
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,9 +53,7 @@ func TestDesignAssistantFollowsSelectedThread(t *testing.T) {
 	post := func(action, body string) {
 		t.Helper()
 		w := request(t, s, "POST", path+action, body)
-		if w.Code != 200 {
-			t.Fatal(action, w.Code, w.Body.String())
-		}
+		checkStatus(t, w, 200)
 	}
 	ask := func(rev int, thread, msg string) {
 		t.Helper()
@@ -66,9 +65,7 @@ func TestDesignAssistantFollowsSelectedThread(t *testing.T) {
 	post("/threads", `{"id":"fresh","title":"Fresh idea"}`)
 	ask(4, "branch", "Alternative")
 	ask(5, "fresh", "New idea")
-	if w := request(t, s, "GET", path+"?thread=missing", ""); w.Code != 404 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	checkStatus(t, request(t, s, "GET", path+"?thread=missing", ""), 404)
 	if w := humanRequest(t, s, "outsider@example.com", "POST", path+"/threads", `{"id":"other","title":"Other"}`); w.Code != 404 {
 		t.Fatal("nonmember created a thread", w.Code)
 	}
@@ -77,21 +74,15 @@ func TestDesignAssistantFollowsSelectedThread(t *testing.T) {
 		`{"state":"deleted","revision":6}`, `{"id":"branch","state":"deleted"}`,
 		`{"id":"branch","state":"unknown","revision":6}`,
 	} {
-		if w := request(t, s, "POST", statePath, body); w.Code != 400 {
-			t.Fatal(body, w.Code, w.Body.String())
-		}
+		checkStatus(t, request(t, s, "POST", statePath, body), 400)
 	}
 	if w := humanRequest(t, s, "outsider@example.com", "POST", statePath, `{"id":"branch","state":"deleted","revision":6}`); w.Code != 404 {
 		t.Fatal("nonmember changed thread state", w.Code)
 	}
 	post("/thread-state", `{"id":"branch","state":"archived","revision":6}`)
-	if w := request(t, s, "POST", statePath, `{"id":"branch","state":"deleted","revision":6}`); w.Code != 409 {
-		t.Fatal("stale deletion", w.Code)
-	}
+	checkStatus(t, request(t, s, "POST", statePath, `{"id":"branch","state":"deleted","revision":6}`), 409)
 	post("/thread-state", `{"id":"branch","state":"active","revision":7}`)
 	post("/thread-state", `{"id":"branch","state":"deleted","revision":8}`)
-	if w := request(t, s, "GET", path+"?thread=branch", ""); w.Code != 404 {
-		t.Fatal("deleted thread opened", w.Code)
-	}
+	checkStatus(t, request(t, s, "GET", path+"?thread=branch", ""), 404)
 
 }

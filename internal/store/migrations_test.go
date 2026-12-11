@@ -9,6 +9,7 @@ import (
 )
 
 func TestStartupMigrationsAreVersionedAndRepeatable(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "migration.db")
 	for i := 0; i < 2; i++ {
 		s, err := Open(context.Background(), path)
@@ -19,7 +20,7 @@ func TestStartupMigrationsAreVersionedAndRepeatable(t *testing.T) {
 		if err = s.DB.QueryRow(`SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil {
 			t.Fatal(err)
 		}
-		if count != 22 || version != 22 {
+		if count != len(s.migrationSteps()) || version != count {
 			t.Fatalf("migration versions: count %d, latest %d", count, version)
 		}
 		for _, table := range []string{"saved_visualizations", "visualization_titles", "history_cache", "history_cache_state", "project_members", "agent_subscriptions", "worker_agent_subscriptions", "work_review_history", "forge_accounts", "work_items", "work_attempts", "schedules", "orchestration_runs", "workspaces"} {
@@ -34,6 +35,7 @@ func TestStartupMigrationsAreVersionedAndRepeatable(t *testing.T) {
 }
 
 func TestPreReleaseMetadataRequiresFreshDatabase(t *testing.T) {
+	t.Parallel()
 	for name, statements := range map[string][]string{
 		"old version one": {
 			`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)`,
