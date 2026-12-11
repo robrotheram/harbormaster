@@ -10,6 +10,7 @@ import (
 )
 
 func TestCoordinationCompositionKeepsBodiesInOwningWorkspace(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	source, dest := domainProject(t, s, "personal-coordination"), domainProject(t, s, "research-coordination")
 	s.cfg.ProjectTokens = map[string]string{"personal": source.ID, "research": dest.ID}

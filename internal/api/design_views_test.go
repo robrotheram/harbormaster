@@ -14,6 +14,7 @@ import (
 )
 
 func TestDesignRoomKeepsCompanionDiagrams(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	const overview = "flowchart LR\n Browser --> API"
 	const sequence = "sequenceDiagram\n Browser->>API: Checkout"
@@ -139,6 +140,7 @@ func TestDesignRoomKeepsCompanionDiagrams(t *testing.T) {
 }
 
 func TestDeleteDesignDiagram(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	const path = "/v1/projects/default/design-room"
 	post := func(action, body string, want int) {

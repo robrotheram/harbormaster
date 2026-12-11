@@ -29,6 +29,7 @@ func (rt *resourceRuntime) StartConfigured(ctx context.Context, id string, spec 
 	return rt.embeddedRuntime.StartConfigured(ctx, id, spec)
 }
 func TestResourceMismatchFailsBeforeQuotaReservationOrCompute(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	ws := create(t, s, "resource-template")
 	rt := &resourceRuntime{embeddedRuntime: base, memory: 2 << 30}
@@ -50,6 +51,7 @@ func TestResourceMismatchFailsBeforeQuotaReservationOrCompute(t *testing.T) {
 }
 
 func TestTaskPollingDoesNotRenewExplicitOpen(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ws := create(t, s, "poll-policy")
 	path := "/v1/workspaces/" + ws.ID
@@ -96,6 +98,7 @@ func (rt *blockedInspectRuntime) Inspect(ctx context.Context, id string) (shared
 	return rt.embeddedRuntime.Inspect(ctx, id)
 }
 func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	a, b := create(t, s, "slow-A"), create(t, s, "fast-B")
 	rt := &blockedInspectRuntime{embeddedRuntime: base, blocked: a.ID, entered: make(chan struct{}, 1), release: make(chan struct{})}
@@ -142,6 +145,7 @@ func TestSlowWorkspaceDoesNotBlockIndependentReadsAndStart(t *testing.T) {
 }
 
 func TestSchedulerRotatesPastUnavailablePendingWindow(t *testing.T) {
+	t.Parallel()
 	s, rt := schedulerSetup(t)
 	project := domainProject(t, s, "fairness")
 	a, b := domainWorkspace(t, s, "control-token", project.ID, "old"), domainWorkspace(t, s, "control-token", project.ID, "new")
@@ -180,6 +184,7 @@ func TestSchedulerRotatesPastUnavailablePendingWindow(t *testing.T) {
 }
 
 func TestSnapshotUsesExplicitPublicWorkspaceFields(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ws := create(t, s, "snapshot-fields")
 	ws.Connections = &shared.ConnectionPolicy{Mode: "allowlist", Destinations: []string{"private.example:443"}}
@@ -229,6 +234,7 @@ func (rt *blockedStartRuntime) StartConfigured(ctx context.Context, id string, s
 	return rt.embeddedRuntime.StartConfigured(ctx, id, spec)
 }
 func TestStartingWorkspaceReservesQuotaBeforeRuntimeCall(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	a, b := create(t, s, "reserved-A"), create(t, s, "reserved-B")
 	s.cfg.MaxRunning = 1
@@ -256,6 +262,7 @@ func TestStartingWorkspaceReservesQuotaBeforeRuntimeCall(t *testing.T) {
 }
 
 func TestProjectAssistantWorkflowCreatesOnceAndFencesProjects(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	project := domainProject(t, s, "assistant-project")
 	other := domainProject(t, s, "other-project")
@@ -294,6 +301,7 @@ func TestProjectAssistantWorkflowCreatesOnceAndFencesProjects(t *testing.T) {
 }
 
 func TestProjectAssistantRefusesAmbiguousExistingWorkspaces(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	project := domainProject(t, s, "ambiguous-assistant")
 	s.Runtime = &hermesRuntime{embeddedRuntime: base}
@@ -325,6 +333,7 @@ func snapshotRequest(s *Server) *http.Request {
 }
 
 func TestDashboardHealthSummary(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.Version = "v0.6.3"
 	h := s.DashboardHandler()
@@ -352,6 +361,7 @@ func TestDashboardHealthSummary(t *testing.T) {
 }
 
 func TestDashboardListenerRequiresScopedReadToken(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	for _, path := range []string{"/dashboard-api/v1/snapshot", "/dashboard-api/v1/health"} {
 		for _, token := range []string{"", s.cfg.Token} {

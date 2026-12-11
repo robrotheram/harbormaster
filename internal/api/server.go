@@ -24,6 +24,8 @@ import (
 )
 
 type Config struct {
+	ForgeConfigPath             string
+	ForgeHTTP                   *http.Client
 	ProjectFiles                projectfiles.Blobs
 	RequireScopedCredentials    bool
 	Version                     string
@@ -52,7 +54,6 @@ type Config struct {
 	HealthEndpoints             map[string]string
 }
 type Server struct {
-	forgeHTTP       *http.Client
 	designEvents    designSubscribers
 	refreshCodex    func(context.Context, subscriptions.Credential, time.Time) (subscriptions.Credential, error)
 	coordination    *coordination.Service

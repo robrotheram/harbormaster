@@ -7,6 +7,7 @@ import (
 )
 
 func TestTerminalOperatorAccessAndNoImplicitStart(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "terminal")
 	s.cfg.ProjectTokens = map[string]string{"project-agent": "default"}
@@ -39,6 +40,7 @@ func TestTerminalOperatorAccessAndNoImplicitStart(t *testing.T) {
 }
 
 func TestProjectAdminCanManageWorkerTerminal(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	ws := create(t, s, "project-terminal")
 	for _, member := range []store.ProjectMember{

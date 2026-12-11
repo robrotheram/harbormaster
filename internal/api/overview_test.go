@@ -25,6 +25,7 @@ func sampleForOverview(t *testing.T, s *Server) (shared.Project, []boardCard) {
 	return p, list.Items
 }
 func TestOverviewReferencesAssignmentsAndSharedModeCapabilities(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	p, cards := sampleForOverview(t, s)
@@ -78,6 +79,7 @@ func TestOverviewReferencesAssignmentsAndSharedModeCapabilities(t *testing.T) {
 }
 
 func TestSubscriptionTaskStartsOnSelectedWorkerAndModel(t *testing.T) {
+	t.Parallel()
 	s, runtime := setup(t)
 	s.Runtime = &modelCatalogRuntime{embeddedRuntime: runtime}
 	s.cfg.RequireAgentSelection = true
@@ -102,6 +104,7 @@ func TestSubscriptionTaskStartsOnSelectedWorkerAndModel(t *testing.T) {
 }
 
 func TestStartPlannedTaskRetainsIdentityAndRetriesOneAttempt(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p, cards := sampleForOverview(t, s)
 	c := cards[0]
@@ -157,6 +160,7 @@ func TestStartPlannedTaskRetainsIdentityAndRetriesOneAttempt(t *testing.T) {
 }
 
 func TestRequiredDependenciesGateDispatch(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p, cards := sampleForOverview(t, s)
 	prerequisite, dependent := cards[0], cards[1]

@@ -11,8 +11,9 @@ import (
 )
 
 func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
-	t.Setenv("WORKBENCH_FORGE_CONFIG", "")
+	s.cfg.ForgeConfigPath = ""
 	calls := 0
 	repositoryAllowed := false
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +41,7 @@ func TestAccountCreateRotateAndEncryptedPersistence(t *testing.T) {
 		w.Write([]byte(`{"id":123}`))
 	}))
 	defer remote.Close()
-	s.forgeHTTP = remote.Client()
+	s.cfg.ForgeHTTP = remote.Client()
 	save := func(token string, revision int, address string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]any{"name": "Office GitLab", "provider": "gitlab", "api_url": address, "token": token, "revision": revision})
 		return request(t, s, "POST", "/v1/forge-hosts", string(body))

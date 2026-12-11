@@ -11,6 +11,7 @@ import (
 )
 
 func TestSharedHumanRouteParity(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	token, err := shared.IssueHumanAccess(s.cfg.Token, shared.HumanIdentity{ID: "user_alice", Email: "alice@example.com"}, s.now().Add(time.Minute))
@@ -74,6 +75,7 @@ func TestSharedHumanRouteParity(t *testing.T) {
 }
 
 func TestAPIRouteBodyBoundaries(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	for _, tc := range []struct {
 		path, body, acceptedCode string

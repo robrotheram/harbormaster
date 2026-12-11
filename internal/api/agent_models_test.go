@@ -26,6 +26,7 @@ func (rt *modelCatalogRuntime) Agent(ctx context.Context, id, method, path strin
 	return rt.embeddedRuntime.Agent(ctx, id, method, path, body)
 }
 func TestConversationModelSwitchSnapshotsSelectionAndRejectsUnavailableModel(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	rt := &modelCatalogRuntime{embeddedRuntime: base}
 	s.Runtime = rt

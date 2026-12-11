@@ -34,6 +34,7 @@ func (a analysisRuntime) UploadDataset(ctx context.Context, id, path string, bod
 // controller's test backend signals after receiving data while the upload is
 // still open, which catches accidental buffering anywhere in that chain.
 func TestAnalysisGatewayStreamsAndAuthorizes(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "data-owner")
 	ctx := t.Context()

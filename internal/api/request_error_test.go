@@ -11,6 +11,7 @@ import (
 )
 
 func TestCodedErrorResponses(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		write    func(http.ResponseWriter, error)

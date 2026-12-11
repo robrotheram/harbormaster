@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkDraftOwnershipIdempotencyAndCancellation(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "work-a"), domainProject(t, s, "work-b")
 	s.cfg.ProjectTokens = map[string]string{"a": a.ID, "b": b.ID}
@@ -53,6 +54,7 @@ func TestWorkDraftOwnershipIdempotencyAndCancellation(t *testing.T) {
 }
 
 func TestWorkExecutionRoutesProjectFencing(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "execution-a"), domainProject(t, s, "execution-b")
 	s.cfg.ProjectTokens = map[string]string{"a": a.ID, "b": b.ID}
@@ -99,6 +101,7 @@ func TestWorkExecutionRoutesProjectFencing(t *testing.T) {
 }
 
 func TestArchiveThread(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	a, b := domainProject(t, s, "archive-a"), domainProject(t, s, "archive-b")
 	s.cfg.ProjectTokens = map[string]string{"a": a.ID, "b": b.ID}

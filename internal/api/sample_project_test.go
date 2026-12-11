@@ -8,6 +8,7 @@ import (
 )
 
 func TestSampleProjectPlansTasksWithoutExecution(t *testing.T) {
+	t.Parallel()
 	for _, sharedMode := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shared=%t", sharedMode), func(t *testing.T) {
 			s, rt := setup(t)
@@ -91,6 +92,7 @@ func TestSampleProjectPlansTasksWithoutExecution(t *testing.T) {
 }
 
 func TestSampleProjectCreationRollsBackIfTasksFail(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	// Fail after one task has been inserted, proving the entire sample is atomic.
 	_, err := s.Store.DB.Exec(`CREATE TRIGGER fail_sample BEFORE INSERT ON board_items WHEN NEW.metadata LIKE '%Add task search and filters%' BEGIN SELECT RAISE(ABORT, 'test failure'); END`)

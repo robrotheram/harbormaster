@@ -14,6 +14,7 @@ import (
 )
 
 func TestDraftDesignDocumentUsesRoomWithoutPublishing(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	const document = "# Checkout design\n\n## Recovery\nReplay the last checkpoint."
 	response := document

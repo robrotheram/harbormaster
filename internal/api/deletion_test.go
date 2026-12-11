@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeleteWorkspaceAndEntireProject(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "delete-project")
 	ws := domainWorkspace(t, s, "control-token", project.ID, "delete-ws")
@@ -43,6 +44,7 @@ func TestDeleteWorkspaceAndEntireProject(t *testing.T) {
 }
 
 func TestDeleteDefaultProjectTerminatesBusyWorker(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "default-delete")
 	other := domainProject(t, s, "keep-project")
@@ -81,6 +83,7 @@ func TestDeleteDefaultProjectTerminatesBusyWorker(t *testing.T) {
 }
 
 func TestDeleteDefaultProjectPreservesSharedRuntimeOwner(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
 	if _, err := s.EnsureSharedWorkspace(t.Context()); err != nil {
@@ -93,6 +96,7 @@ func TestDeleteDefaultProjectPreservesSharedRuntimeOwner(t *testing.T) {
 }
 
 func TestDeleteWorkspaceRequiresConfirmedIdleStop(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "delete-running")
 	s.captureEvents(t.Context(), ws, nil)
@@ -122,6 +126,7 @@ func TestDeleteWorkspaceRequiresConfirmedIdleStop(t *testing.T) {
 }
 
 func TestDeleteRefreshesStaleStoppedMetadata(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "delete-stale")
 	request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"start-stale"}`)
@@ -149,6 +154,7 @@ func TestDeleteRefreshesStaleStoppedMetadata(t *testing.T) {
 }
 
 func TestHumanProjectAdminDeletion(t *testing.T) {
+	t.Parallel()
 	for _, sharedMode := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shared=%t", sharedMode), func(t *testing.T) {
 			s, _ := setup(t)

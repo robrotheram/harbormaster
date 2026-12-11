@@ -15,6 +15,7 @@ import (
 )
 
 func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.Runtime = projectFilesNoRuntime{}
 	s.cfg.ProjectTokens = map[string]string{"project-agent-token": "default"}
@@ -40,13 +41,13 @@ func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
 		}
 	}))
 	defer remote.Close()
-	s.forgeHTTP = remote.Client()
+	s.cfg.ForgeHTTP = remote.Client()
 	config := filepath.Join(t.TempDir(), "forge.json")
 	hosts, _ := json.Marshal([]map[string]string{{"name": "office", "provider": "github", "api_url": remote.URL, "token": "forge-private-token"}})
 	if err := os.WriteFile(config, hosts, 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WORKBENCH_FORGE_CONFIG", config)
+	s.cfg.ForgeConfigPath = config
 	if err := s.Store.SaveForge(t.Context(), store.ForgeConnection{ID: id, Host: "office", Repository: "team/repo"}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +93,7 @@ func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
 }
 
 func TestProjectCreationRecordsAllRepositorySeeds(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	body := `{"name":"Services","idempotency_key":"repo-seed","repositories":[{"name":"api"},{"name":"web","remote":"https://example.org/team/web.git"}]}`
 	first := request(t, s, "POST", "/v1/projects", body)

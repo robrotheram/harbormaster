@@ -90,7 +90,7 @@ func (s *Server) browseProjectRepository(w http.ResponseWriter, r *http.Request)
 		if host.Name != connection.Host {
 			continue
 		}
-		client := forge.Client{HTTP: s.forgeHTTP, Host: host}
+		client := forge.Client{Host: host, HTTP: s.cfg.ForgeHTTP}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
 		if !file {

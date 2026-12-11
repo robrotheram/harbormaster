@@ -64,7 +64,7 @@ func (s *Server) registerForges(mux *http.ServeMux) {
 					shared.Error(w, 400, "INVALID_REPOSITORY")
 					return
 				}
-				if _, err = (forge.Client{HTTP: s.forgeHTTP, Host: host}).List(r.Context(), input.Repository, 1); err != nil {
+				if _, err = (forge.Client{Host: host, HTTP: s.cfg.ForgeHTTP}).List(r.Context(), input.Repository, 1); err != nil {
 					writeForgeError(w, http.StatusBadGateway, err)
 					return
 				}
@@ -143,7 +143,7 @@ func (s *Server) registerForges(mux *http.ServeMux) {
 			shared.Error(w, 409, "FORGE_HOST_REQUIRED")
 			return
 		}
-		client := forge.Client{HTTP: s.forgeHTTP, Host: host}
+		client := forge.Client{Host: host, HTTP: s.cfg.ForgeHTTP}
 		number := 0
 		if raw := r.PathValue("number"); raw != "" {
 			number, err = strconv.Atoi(raw)

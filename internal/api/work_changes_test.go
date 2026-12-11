@@ -18,6 +18,7 @@ import (
 )
 
 func TestWorkAttemptShowsRetainedGitChanges(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "work-changes")
 	other := domainProject(t, s, "other-project")

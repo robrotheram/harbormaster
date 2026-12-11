@@ -9,6 +9,7 @@ import (
 )
 
 func TestSaveWorkReportUsesOnlyTheTaskWorker(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "work-reports")
 	worker := domainWorkspace(t, s, "control-token", project.ID, "reports")

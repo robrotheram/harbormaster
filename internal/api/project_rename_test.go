@@ -9,6 +9,7 @@ import (
 )
 
 func TestProjectRenamePreservesIdentityAndRequiresOperator(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	p := domainProject(t, s, "Original")
 	p.DeploymentNamespace = "project-namespace"

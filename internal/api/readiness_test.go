@@ -33,6 +33,7 @@ func (rt *readinessRuntime) Inspect(ctx context.Context, id string) (shared.Obse
 }
 
 func TestStartReadinessIsReadOnlyAndProjectScoped(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "readiness")
 	probe := &readinessRuntime{embeddedRuntime: rt, caps: protocol.RuntimeCapability{SchemaVersion: 1, NetworkModes: []string{"blocked"}, Resources: protocol.ResourceLimits{CPUCores: ws.CPULimit, MemoryBytes: ws.MemoryLimitBytes}}}
@@ -71,6 +72,7 @@ func TestStartReadinessIsReadOnlyAndProjectScoped(t *testing.T) {
 }
 
 func TestStartReadinessBlockers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, code string
 		configure  func(*Server, *readinessRuntime, *shared.Workspace)
@@ -127,6 +129,7 @@ func TestStartReadinessBlockers(t *testing.T) {
 }
 
 func TestIncompatibleRuntimeHasActionableErrorCode(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "readiness")
 	s.Runtime = &readinessRuntime{embeddedRuntime: rt, err: protocol.ErrCapabilitiesIncompatible}
@@ -141,6 +144,7 @@ func TestIncompatibleRuntimeHasActionableErrorCode(t *testing.T) {
 }
 
 func TestStartRejectsUnsupportedCapabilitySchemasBeforeAllocating(t *testing.T) {
+	t.Parallel()
 	for _, version := range []int{0, 2} {
 		s, rt := setup(t)
 		ws := create(t, s, "unsupported-schema")

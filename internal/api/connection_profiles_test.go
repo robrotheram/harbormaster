@@ -32,6 +32,7 @@ func (r *globalProfileRuntime) ConfigureConnections(_ context.Context, _ string,
 	return nil
 }
 func TestGlobalProfileVersioningAndWorkspaceAdoption(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	r := &globalProfileRuntime{embeddedRuntime: rt}
 	s.Runtime = r
@@ -131,6 +132,7 @@ func TestGlobalProfileVersioningAndWorkspaceAdoption(t *testing.T) {
 	}
 }
 func TestProjectAgentsCannotEditGlobalProfiles(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "profile-project")
 	s.cfg.ProjectTokens = map[string]string{"project-profile-token": project.ID}
@@ -142,6 +144,7 @@ func TestProjectAgentsCannotEditGlobalProfiles(t *testing.T) {
 	}
 }
 func TestGlobalProfileCreationAndValidation(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	result := request(t, s, "POST", "/v1/workspaces", `{"project_id":"default","name":"Global on create","agent_kind":"codex","idempotency_key":"global-create","connection_profile_id":"github"}`)
 	if result.Code != 201 {
@@ -161,6 +164,7 @@ func TestGlobalProfileCreationAndValidation(t *testing.T) {
 }
 
 func TestDeleteConnectionProfile(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	project := domainProject(t, s, "delete-profile")
 	s.cfg.ProjectTokens = map[string]string{"project-profile-token": project.ID}

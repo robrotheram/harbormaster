@@ -10,6 +10,7 @@ import (
 )
 
 func TestWorkImageScopeAndLatestVersion(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "images")
 	foreign := domainProject(t, s, "foreign-images")
@@ -49,6 +50,7 @@ func TestWorkImageScopeAndLatestVersion(t *testing.T) {
 }
 
 func TestWorkspaceChartDataAndPresentationContract(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "chart-data")
 	foreign := domainProject(t, s, "foreign-chart-data")

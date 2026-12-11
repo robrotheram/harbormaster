@@ -34,6 +34,7 @@ func (b testProjectBlobs) Delete(_ context.Context, key string) error {
 }
 
 func TestProjectFilesAfterWorkerStop(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	blobs := testProjectBlobs{}
 	s.cfg.ProjectFiles = blobs
@@ -89,6 +90,7 @@ func TestProjectFilesAfterWorkerStop(t *testing.T) {
 }
 
 func TestProjectFilesCreateAndReplace(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.Runtime = projectFilesNoRuntime{}
 	blobs := testProjectBlobs{}
@@ -154,6 +156,7 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 }
 
 func TestRustFSProjectFileRoundTrip(t *testing.T) {
+	t.Parallel()
 	endpoint := os.Getenv("TEST_RUSTFS_ENDPOINT")
 	if endpoint == "" {
 		t.Skip("TEST_RUSTFS_ENDPOINT is unset")
@@ -191,6 +194,7 @@ func TestRustFSProjectFileRoundTrip(t *testing.T) {
 }
 
 func TestProjectFilesRequireCurrentHumanMembership(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.Runtime = projectFilesNoRuntime{}
 	s.cfg.ProjectFiles = testProjectBlobs{}

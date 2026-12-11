@@ -15,16 +15,18 @@ import (
 )
 
 func TestForgeHostCredentialsAreRedacted(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	path := filepath.Join(t.TempDir(), "hosts.json")
 	os.WriteFile(path, []byte(`[{"name":"office","provider":"gitlab","api_url":"https://gitlab.example/api/v4","token":"never-return-this"}]`), 0600)
-	t.Setenv("WORKBENCH_FORGE_CONFIG", path)
+	s.cfg.ForgeConfigPath = path
 	result := request(t, s, "GET", "/v1/forge-hosts", "")
 	if result.Code != 200 || strings.Contains(result.Body.String(), "never-return-this") || strings.Contains(result.Body.String(), `"token"`) {
 		t.Fatal(result.Code, result.Body)
 	}
 }
 func TestForgeConnectionsArePlatformResources(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	if err := s.Store.SaveForge(context.Background(), store.ForgeConnection{ID: "forge_one", Host: "office", Repository: "team/repo"}); err != nil {
 		t.Fatal(err)
@@ -44,6 +46,7 @@ func TestForgeConnectionsArePlatformResources(t *testing.T) {
 }
 
 func TestForgeImportPlansAtCapacityAndDeduplicates(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.MaxRunning = 1
 	occupant := create(t, s, "occupied")
@@ -59,11 +62,11 @@ func TestForgeImportPlansAtCapacityAndDeduplicates(t *testing.T) {
 		w.Write([]byte(`{"iid":12,"title":"Fix issue","description":"Private requirement","web_url":"https://example.test/issue/12","state":"opened"}`))
 	}))
 	defer remote.Close()
-	s.forgeHTTP = remote.Client()
+	s.cfg.ForgeHTTP = remote.Client()
 	path := filepath.Join(t.TempDir(), "hosts.json")
 	hosts, _ := json.Marshal([]map[string]string{{"name": "office", "provider": "gitlab", "api_url": remote.URL + "/api/v4", "token": "private-token"}})
 	os.WriteFile(path, hosts, 0600)
-	t.Setenv("WORKBENCH_FORGE_CONFIG", path)
+	s.cfg.ForgeConfigPath = path
 	if err := s.Store.SaveForge(context.Background(), store.ForgeConnection{ID: "forge_import", Host: "office", Repository: "team/repo"}); err != nil {
 		t.Fatal(err)
 	}
@@ -111,8 +114,9 @@ func TestForgeImportPlansAtCapacityAndDeduplicates(t *testing.T) {
 }
 
 func TestPlatformConnectionsRequireAdministrator(t *testing.T) {
+	t.Parallel()
 	s, _ := setup(t)
-	t.Setenv("WORKBENCH_FORGE_CONFIG", "")
+	s.cfg.ForgeConfigPath = ""
 	project := domainProject(t, s, "repo-reader")
 	s.cfg.ProjectTokens = map[string]string{"project-reader": project.ID}
 	members := "/v1/projects/" + project.ID

@@ -18,6 +18,7 @@ import (
 )
 
 func TestSavedVisualizationsArePersonalAndWorkerScoped(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "visualizations")
 	other := domainProject(t, s, "other")

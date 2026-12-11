@@ -32,6 +32,7 @@ func waitWorkReview(t *testing.T, s *Server, project, id string) shared.WorkItem
 }
 
 func TestWorkConversationFollowupPreservesHistoryAndDeduplicates(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	s.cfg.SubscriptionGatewayToken = "configured-resolver"
 	project := domainProject(t, s, "conversation")
@@ -167,6 +168,7 @@ func (rt *followupLostAck) Agent(ctx context.Context, id, method, path string, b
 	return status, reply, err
 }
 func TestWorkConversationRecoversPrivatePublicationAndRefusesActiveRevision(t *testing.T) {
+	t.Parallel()
 	s, base := setup(t)
 	project := domainProject(t, s, "followup-recovery")
 	var item shared.WorkItem
@@ -206,6 +208,7 @@ func TestWorkConversationRecoversPrivatePublicationAndRefusesActiveRevision(t *t
 }
 
 func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
+	t.Parallel()
 	s, rt := setup(t)
 	project := domainProject(t, s, "portable-conversation")
 	foreign := domainProject(t, s, "foreign-conversation-worker")
