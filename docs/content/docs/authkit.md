@@ -12,6 +12,8 @@ Use WorkOS AuthKit to verify a hosted user's identity. The control plane checks 
 4. In WorkOS, register the redirect URI, the same origin followed by `/auth/login` as the sign-in URI, and the same origin followed by `/app/` as the sign-out URI.
 5. Route requests to the dashboard and preserve the public Host header. Use the same hostname in the browser and in WorkOS. Deploy one dashboard replica and verify an approved sign-in.
 
+Behind an ingress, set `DASHBOARD_TRUSTED_PROXY_CIDR` to the network used exclusively by trusted ingress peers. Configure the ingress to overwrite `X-Real-IP` with the verified client address. The login rate limiter uses that header only for connections from the configured network. Without it, the limiter uses the transport peer address.
+
 Incomplete WorkOS settings fail startup. Configure project membership separately. Set `PROJECT_CREATOR_EMAILS` on the control plane for approved accounts that need to create projects.
 
 ## Mount the WorkOS API key in Compose
