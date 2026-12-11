@@ -124,11 +124,6 @@ test("Hermes settings use standard page gutters on both tabs and wide screens", 
     panel.getByRole("link", { name: "Open Hermes workspace", exact: true }),
   ).toBeVisible();
   await expect(page.locator("main aside")).toHaveCount(0);
-  await page.screenshot({
-    path: "artifacts/hermes-agent-desktop.png",
-    animations: "disabled",
-    fullPage: true,
-  });
   await page.getByRole("tab", { name: "Agent", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(
@@ -156,11 +151,6 @@ test("Hermes settings use standard page gutters on both tabs and wide screens", 
     (await page.getByRole("region", { name: "Matrix controls" }).boundingBox())!
       .y,
   ).toBeGreaterThan(lastBottom);
-  await page.screenshot({
-    path: "artifacts/hermes-matrix-desktop.png",
-    animations: "disabled",
-    fullPage: true,
-  });
   for (const width of [1440, 2000, 2560]) {
     await page.setViewportSize({ width, height: 1173 });
     for (const collapsed of [false, true]) {
@@ -172,12 +162,6 @@ test("Hermes settings use standard page gutters on both tabs and wide screens", 
       for (const name of ["Agent", "Matrix"]) {
         await page.getByRole("tab", { name, exact: true }).click();
         await expectWorkspaceWidth(page);
-        if (width === 2000)
-          await page.screenshot({
-            path: `artifacts/hermes-${name.toLowerCase()}-wide-${collapsed ? "collapsed" : "expanded"}.png`,
-            animations: "disabled",
-            fullPage: true,
-          });
       }
     }
   }
@@ -190,11 +174,6 @@ test("Hermes settings use standard page gutters on both tabs and wide screens", 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.screenshot({
-    path: "artifacts/hermes-matrix-mobile.png",
-    animations: "disabled",
-    fullPage: true,
-  });
   expect(posts).toHaveLength(0);
 });
 

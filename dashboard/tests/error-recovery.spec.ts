@@ -174,10 +174,6 @@ for (const theme of ["dark", "light"]) {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
-      await page.screenshot({
-        path: `artifacts/route-error-${theme}-${width}.png`,
-        fullPage: true,
-      });
       failed = false;
       await page.getByRole("button", { name: "Reload page" }).click();
       await expect(
@@ -255,10 +251,6 @@ test("a project-list outage preserves an open work draft and recovers without su
     statusBox.y + statusBox.height,
   );
   await expect(draft).toBeInViewport();
-  await page.screenshot({
-    path: "artifacts/project-list-outage-draft.png",
-    fullPage: true,
-  });
   await expect(draft).toHaveValue(
     "Keep this draft while project navigation recovers.",
   );

@@ -361,19 +361,11 @@ test("factory layout review at desktop and mobile widths", async ({ page }) => {
         page.locator(".project-inventory-row").first(),
       ).toContainText("7 work items");
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({
-      path: `artifacts/factory-${name}-desktop.png`,
-      fullPage: true,
-    });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".factory-body")).toHaveCSS(
       "padding-left",
       "0px",
     );
-    await page.screenshot({
-      path: `artifacts/factory-${name}-mobile.png`,
-      fullPage: true,
-    });
     const overflow = await page.evaluate(() =>
       [...document.querySelectorAll("body *")]
         .filter(
@@ -397,10 +389,6 @@ test("factory layout review at desktop and mobile widths", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
   }
   await page.getByRole("button", { name: "Switch to light theme" }).click();
-  await page.screenshot({
-    path: "artifacts/factory-infrastructure-light.png",
-    fullPage: true,
-  });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page
@@ -493,11 +481,6 @@ test("headers align in both sidebar states and services have a separate page", a
       page.getByLabel("Current project", { exact: true }),
     ).toHaveCount(0);
     expect(brand!.y + brand!.height).toBe(header!.y + header!.height);
-
-    await page.screenshot({
-      path: `artifacts/shell-${state}-header.png`,
-      clip: { x: 0, y: 0, width: 1440, height: 150 },
-    });
   }
   await page.setViewportSize({ width: 1280, height: 600 });
   await expect(
@@ -595,9 +578,6 @@ test("project sections stay in the sidebar and threads belong only to Workspace"
     ).toHaveCount(0);
     const current = (await projectNav.boundingBox())!;
     expect(current).toEqual(initial);
-    await page.screenshot({
-      path: `artifacts/project-sidebar-${label.toLowerCase()}.png`,
-    });
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page
@@ -733,10 +713,6 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
       await expect(
         sidebar.getByRole("link", { name: "Workspace", exact: true }),
       ).toHaveAttribute("href", /projects\/sdk\/work$/);
-      if (label === "Platform")
-        await page.screenshot({
-          path: `artifacts/stable-sidebar-${collapsed ? "collapsed" : "expanded"}.png`,
-        });
     }
     await page.reload();
     await expect(switcher).toBeVisible();
@@ -836,10 +812,6 @@ test("global links, platform tabs and header health are available on desktop and
   await expect(page.getByRole("tabpanel", { name: "Services" })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("tabpanel", { name: "Workers" })).toBeVisible();
-  await page.screenshot({
-    path: "artifacts/platform-workers-desktop.png",
-    animations: "disabled",
-  });
   await docs.click();
   await expect(page).toHaveURL(/\/app\/help$/);
   await expect(
@@ -860,7 +832,6 @@ test("global links, platform tabs and header health are available on desktop and
       ),
     ).toBe(true);
   }
-  await page.screenshot({ path: "artifacts/docs-mobile.png" });
   await theme.click();
   await expect(
     header.getByRole("button", { name: "Switch to dark theme" }),
@@ -966,10 +937,6 @@ test("thread filter options stay readable in both themes and support keyboard se
       );
     });
     expect(Math.min(...contrast)).toBeGreaterThanOrEqual(4.5);
-    await page.screenshot({
-      path: `artifacts/thread-filter-${theme}.png`,
-      animations: "disabled",
-    });
     await page.keyboard.press("Escape");
     await expect(filter).toBeFocused();
   }
