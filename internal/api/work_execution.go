@@ -3,9 +3,9 @@ package api
 import (
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 	"agent-workbench/internal/subscriptions"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,7 +16,7 @@ import (
 func workError(w http.ResponseWriter, err error) {
 	var response error
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, store.ErrNotFound):
 		response = shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
 	case errors.Is(err, orchestration.ErrConflict):
 		response = shared.CodedError{Status: http.StatusConflict, Code: "WORK_STATE_CONFLICT"}
@@ -240,7 +240,7 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 		}
 		shared.JSON(w, 202, existing)
 		return
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	} else if !errors.Is(err, store.ErrNotFound) {
 		workError(w, err)
 		return
 	}

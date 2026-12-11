@@ -55,14 +55,14 @@ func (s *Server) registerBoardStart(mux *shared.ManagementMux) {
 				return
 			}
 			// Only replay this action's receipt, never trigger another run.
-			var receipt string
-			if err = s.Store.DB.QueryRowContext(r.Context(), `SELECT metadata FROM work_attempts WHERE project_id=$1 AND work_item_id=$2 AND delivery_key=$3`, in.ProjectID, id, key).Scan(&receipt); err != nil || len(attempts) == 0 {
+			receipt, err := repo.AttemptReceipt(r.Context(), in.ProjectID, id, key)
+			if err != nil || len(attempts) == 0 {
 				shared.Error(w, 409, "WORK_STATE_CONFLICT")
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(200)
-			_, _ = w.Write([]byte(receipt))
+			_, _ = w.Write(receipt)
 			return
 		}
 		if item.State != "planned" && item.State != "draft" && item.State != "in_progress" {
@@ -76,7 +76,7 @@ func (s *Server) registerBoardStart(mux *shared.ManagementMux) {
 		if !s.checkWorkDependencies(w, r, repo, b) {
 			return
 		}
-		old, _ := json.Marshal(item)
+		previous := item
 		if in.Selection != nil {
 			item.Provider, item.Model, item.ReasoningEffort = in.Selection.Provider, in.Selection.Model, in.Selection.ReasoningEffort
 		}
@@ -157,15 +157,8 @@ func (s *Server) registerBoardStart(mux *shared.ManagementMux) {
 			item.ControllerID = p.human.ID
 		}
 		item.UpdatedAt = s.now()
-		data, _ := json.Marshal(item)
-		result, err := s.Store.DB.ExecContext(r.Context(), `UPDATE work_items SET metadata=$1 WHERE id=$2 AND project_id=$3 AND metadata=$4`, string(data), id, in.ProjectID, string(old))
-		if err != nil {
+		if err = repo.ReplaceWork(r.Context(), previous, item); err != nil {
 			workError(w, err)
-			return
-		}
-		n, _ := result.RowsAffected()
-		if n != 1 {
-			shared.Error(w, 409, "WORK_STATE_CONFLICT")
 			return
 		}
 		attempt, err := repo.RunWork(r.Context(), in.ProjectID, id, key, s.now())

@@ -1,8 +1,8 @@
 package api
 
 import (
+	"agent-workbench/internal/store"
 	"context"
-	"database/sql"
 	"errors"
 	"mime"
 	"net/http"
@@ -50,7 +50,7 @@ func (s *Server) setProjectRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.Store.SetProjectRepository(r.Context(), r.PathValue("id"), input.Connection, *input.Enabled)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrNotFound) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		} else {
 			shared.Error(w, 503, "STORAGE_UNAVAILABLE")

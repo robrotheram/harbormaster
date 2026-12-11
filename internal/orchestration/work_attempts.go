@@ -18,7 +18,17 @@ func (r Repository) Attempts(ctx context.Context, project, id string) ([]shared.
 	return jsonmetadata.Query[shared.WorkAttempt](ctx, r.DB, `SELECT metadata FROM work_attempts WHERE project_id=$1 AND work_item_id=$2 ORDER BY id`, project, id)
 }
 func (r Repository) AttemptByDeliveryKey(ctx context.Context, project, id, key string) (shared.WorkAttempt, error) {
-	return jsonmetadata.Get[shared.WorkAttempt](ctx, r.DB, `SELECT metadata FROM work_attempts WHERE project_id=$1 AND work_item_id=$2 AND delivery_key=$3`, project, id, key)
+	body, err := r.AttemptReceipt(ctx, project, id, key)
+	var attempt shared.WorkAttempt
+	if err == nil {
+		err = json.Unmarshal(body, &attempt)
+	}
+	return attempt, err
+}
+func (r Repository) AttemptReceipt(ctx context.Context, project, id, key string) ([]byte, error) {
+	var body []byte
+	err := r.DB.QueryRowContext(ctx, `SELECT metadata FROM work_attempts WHERE project_id=$1 AND work_item_id=$2 AND delivery_key=$3`, project, id, key).Scan(&body)
+	return body, err
 }
 
 func (r Repository) Attempt(ctx context.Context, project, work, id string) (shared.WorkAttempt, error) {
@@ -150,14 +160,8 @@ func (r Repository) runWork(ctx context.Context, project, id, key string, revisi
 	item.LatestAttemptID = a.ID
 	item.State = "queued"
 	item.UpdatedAt = now.UTC()
-	b2, _ := json.Marshal(item)
-	res, err := tx.ExecContext(ctx, `UPDATE work_items SET metadata=$1 WHERE id=$2 AND project_id=$3 AND metadata=$4`, string(b2), id, project, old)
-	if err != nil {
+	if err = compareAndSwapWork(ctx, tx, project, id, old, item); err != nil {
 		return a, err
-	}
-	n, _ := res.RowsAffected()
-	if n != 1 {
-		return a, ErrConflict
 	}
 	return a, tx.Commit()
 }
@@ -195,14 +199,8 @@ func (r Repository) saveAttempt(ctx context.Context, project string, a shared.Wo
 			item.State = "running"
 		}
 		item.UpdatedAt = a.UpdatedAt
-		ib, _ := json.Marshal(item)
-		res, e := tx.ExecContext(ctx, `UPDATE work_items SET metadata=$1 WHERE id=$2 AND metadata=$3`, string(ib), item.ID, old)
-		if e != nil {
-			return e
-		}
-		n, _ := res.RowsAffected()
-		if n != 1 {
-			return ErrConflict
+		if err = compareAndSwapWork(ctx, tx, project, item.ID, old, item); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()
@@ -240,19 +238,13 @@ func (r Repository) ReviewRevisionBy(ctx context.Context, project, id, decision,
 	old, _ := json.Marshal(item)
 	item.State = target
 	item.UpdatedAt = now.UTC()
-	b, _ := json.Marshal(item)
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return item, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE work_items SET metadata=$1 WHERE id=$2 AND project_id=$3 AND metadata=$4`, string(b), id, project, string(old))
-	if err != nil {
+	if err = compareAndSwapWork(ctx, tx, project, id, string(old), item); err != nil {
 		return item, err
-	}
-	n, _ := res.RowsAffected()
-	if n != 1 {
-		return item, ErrConflict
 	}
 	if item.LatestAttemptID != "" {
 		attempt, err := jsonmetadata.Get[shared.WorkAttempt](ctx, tx, `SELECT metadata FROM work_attempts WHERE id=$1 AND project_id=$2 AND work_item_id=$3`, item.LatestAttemptID, project, id)

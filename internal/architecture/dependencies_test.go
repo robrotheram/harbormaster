@@ -18,6 +18,7 @@ func TestModuleDependencies(t *testing.T) {
 	root := filepath.Join("..", "..", "internal")
 	rules := map[string][]string{
 		"designroom":               {"net/http", "database/sql", "agent-workbench/internal/api", "agent-workbench/internal/runtime", "agent-workbench/internal/workspace"},
+		"api":                      {"database/sql"},
 		"lifecycle":                {"net/http", "database/sql", "os/exec", "agent-workbench/internal/api", "agent-workbench/internal/store", "agent-workbench/internal/runtime", "agent-workbench/internal/workspace"},
 		"workspacesvc":             {"net/http", "database/sql", "agent-workbench/internal/api", "agent-workbench/internal/store", "agent-workbench/internal/workspace", "agent-workbench/internal/runtime"},
 		"orchestration":            {"net/http", "agent-workbench/internal/api", "agent-workbench/internal/dashboard", "agent-workbench/internal/mcpserver", "agent-workbench/internal/runtime", "agent-workbench/internal/workspace"},

@@ -17,6 +17,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+var ErrNotFound = sql.ErrNoRows
+
 type Store struct {
 	DB *sql.DB
 }

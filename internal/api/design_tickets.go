@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"database/sql"
+
 	"errors"
 	"net/http"
 	"strings"
@@ -135,7 +135,7 @@ func (s *Server) suggestDesignTickets(w http.ResponseWriter, r *http.Request) {
 		prompt += " for " + section
 	}
 	added, err := s.Store.SaveDesignTickets(r.Context(), in.room.Project, in.Revision, actor, prompt, tickets, in.Thread)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
 		return
 	}
@@ -165,7 +165,7 @@ func (s *Server) createDesignTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	project := r.PathValue("id")
 	id, err := s.Store.CreateDesignTicket(r.Context(), project, in.ID, actor, s.now(), in.Version)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_SUGGESTION_CHANGED")
 		return
 	}
@@ -231,7 +231,7 @@ func (s *Server) commentDesignTicket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) finishDesignReview(w http.ResponseWriter, project string, err error) {
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_SUGGESTION_CHANGED")
 		return
 	}

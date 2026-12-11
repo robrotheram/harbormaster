@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
@@ -39,7 +38,7 @@ func (s *Server) deleteDesignDiagram(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) designViewResult(w http.ResponseWriter, r *http.Request, revision int, id string, err error) {
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
 		return
 	}

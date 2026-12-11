@@ -6,7 +6,7 @@ import (
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"crypto/sha256"
-	"database/sql"
+
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -178,7 +178,7 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 			defer unlock()
 			repository := orchestration.Repository{DB: s.Store.DB}
 			item, lookupErr := repository.Work(r.Context(), project, id)
-			if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+			if lookupErr != nil && !errors.Is(lookupErr, store.ErrNotFound) {
 				workError(w, lookupErr)
 				return
 			}
@@ -197,7 +197,7 @@ func (s *Server) registerForges(mux *shared.ManagementMux) {
 				return
 			}
 			source := &store.BoardSource{ConnectionID: c.ID, Repository: c.Repository, Number: number, URL: issue.URL, Title: issue.Title, Description: &issue.Body, State: issue.State, SyncedAt: s.now().UTC().Format(time.RFC3339)}
-			if errors.Is(lookupErr, sql.ErrNoRows) {
+			if errors.Is(lookupErr, store.ErrNotFound) {
 				actor, _ := r.Context().Value(principalKey{}).(principal)
 				planned := shared.BoardCreate{ProjectID: project, Kind: "software", Title: issue.Title, Description: issue.Body, IdempotencyKey: key}
 				item, created, e := s.Store.CreatePlannedTask(r.Context(), planned, actor.human.ID, source, s.now())

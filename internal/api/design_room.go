@@ -3,7 +3,7 @@ package api
 import (
 	"agent-workbench/internal/designroom"
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -117,7 +117,7 @@ func (s *Server) readDesignRoom(w http.ResponseWriter, r *http.Request) {
 		after = -1
 	}
 	room, err := s.Store.DesignThreadRoom(r.Context(), r.PathValue("id"), r.URL.Query().Get("thread"), after)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 404, "DESIGN_THREAD_NOT_FOUND")
 		return
 	}
@@ -261,7 +261,7 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ApplyDiagram {
 		turn, err := s.Store.ApplyDesignDiagram(r.Context(), r.PathValue("id"), in.Revision, in.Elements)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, store.ErrNotFound) {
 			shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
 			return
 		}
@@ -310,7 +310,7 @@ func (s *Server) designAction(w http.ResponseWriter, r *http.Request, forDrawing
 		return in, "", false
 	}
 	room, err := s.Store.DesignThreadRoom(r.Context(), r.PathValue("id"), in.Thread, -1)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 404, "DESIGN_THREAD_NOT_FOUND")
 		return in, "", false
 	}
@@ -528,7 +528,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	turn, err := s.Store.SaveDesignViewTurn(r.Context(), in.room.Project, in.Revision, actor, strings.TrimSpace(in.Question), reply, in.EditBoard, in.DiagramID, views, in.Thread)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_ROOM_CHANGED")
 		return
 	}
@@ -626,7 +626,7 @@ func (s *Server) saveDesignReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rev, err := s.Store.SaveDesignReport(r.Context(), r.PathValue("id"), *in.Base, *in.Markdown)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "PLAN_REPORT_CHANGED")
 		return
 	}
@@ -656,7 +656,7 @@ func (s *Server) postDesignComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	turn, err := s.Store.PostDesignComment(r.Context(), r.PathValue("id"), author, message, in.Thread)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 404, "DESIGN_THREAD_NOT_FOUND")
 		return
 	}
@@ -682,7 +682,7 @@ func (s *Server) createDesignThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.Store.CreateDesignThread(r.Context(), r.PathValue("id"), t)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_THREAD_CONFLICT")
 		return
 	}
@@ -712,7 +712,7 @@ func (s *Server) renameDesignThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.Store.RenameDesignThread(r.Context(), r.PathValue("id"), in.ID, in.Previous, in.Title)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_THREAD_CONFLICT")
 		return
 	}
@@ -743,7 +743,7 @@ func (s *Server) changeDesignThreadState(w http.ResponseWriter, r *http.Request)
 	}
 	project := r.PathValue("id")
 	err := s.Store.ChangeDesignThreadState(r.Context(), project, *in.ID, in.State, *in.Revision)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_THREAD_CONFLICT")
 		return
 	}
