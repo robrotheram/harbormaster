@@ -31,6 +31,7 @@ func (s *Store) migrateHistoryCache(ctx context.Context, tx *sql.Tx) error {
 }
 
 type HistoryCacheState struct {
+	QuotaBlocked   bool   `json:"-"`
 	Cursor         int64  `json:"cached_through"`
 	SourceHigh     int64  `json:"source_high_watermark"`
 	BytesUsed      int64  `json:"-"`
@@ -40,26 +41,71 @@ type HistoryCacheState struct {
 
 func (s *Store) HistoryCacheState(ctx context.Context, workspace string) (HistoryCacheState, error) {
 	var state HistoryCacheState
-	err := s.DB.QueryRowContext(ctx, `SELECT cursor,source_high,bytes_used,capture_limited,synced_at FROM history_cache_state WHERE workspace_id=$1`, workspace).
-		Scan(&state.Cursor, &state.SourceHigh, &state.BytesUsed, &state.CaptureLimited, &state.SyncedAt)
+	err := s.DB.QueryRowContext(ctx, `SELECT h.cursor,h.source_high,h.bytes_used,h.capture_limited,h.synced_at,
+ COALESCE(u.blocked_bytes>0 AND (u.blocked_bytes>$4 OR u.row_count >= $2 OR u.byte_count+u.blocked_bytes>$3),FALSE)
+ FROM history_cache_state h LEFT JOIN worker_metadata_usage u ON u.workspace_id=h.workspace_id AND u.dataset='history' WHERE h.workspace_id=$1`, workspace, s.MetadataLimits.History.Rows, s.MetadataLimits.History.Bytes, WorkerMetadataRecordLimit).
+		Scan(&state.Cursor, &state.SourceHigh, &state.BytesUsed, &state.CaptureLimited, &state.SyncedAt, &state.QuotaBlocked)
+	state.QuotaBlocked = state.QuotaBlocked && !s.MetadataLimits.ReportOnly
+	state.CaptureLimited = state.CaptureLimited || state.QuotaBlocked
 	return state, err
 }
 
 // AppendHistoryCache advances a worker cursor in the same transaction as its
 // records. If two reconcilers read the same page, only one can advance it.
 func (s *Store) AppendHistoryCache(ctx context.Context, ws shared.Workspace, after int64, page shared.HistoryPage, at time.Time) (bool, error) {
+	return s.AppendHistoryPrefix(ctx, ws, after, page, at, 0)
+}
+
+func (s *Store) AppendHistoryPrefix(ctx context.Context, ws shared.Workspace, after int64, page shared.HistoryPage, at time.Time, oversized int64) (bool, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	cursor := after
-	if n := len(page.Records); n > 0 {
-		cursor = page.Records[n-1].Seq
+	usage, err := lockMetadataUsage(ctx, tx, ws.ID, "history")
+	if err != nil {
+		return false, err
 	}
+	cursor := after
 	if _, err = tx.ExecContext(ctx, `INSERT INTO history_cache_state(workspace_id,cursor,source_high,bytes_used,capture_limited,synced_at)
 		VALUES($1,0,0,0,FALSE,'') ON CONFLICT(workspace_id) DO NOTHING`, ws.ID); err != nil {
 		return false, err
+	}
+	var current int64
+	if err = tx.QueryRowContext(ctx, `SELECT cursor FROM history_cache_state WHERE workspace_id=$1`, ws.ID).Scan(&current); err != nil {
+		return false, err
+	}
+	if current != after {
+		return false, nil
+	}
+	for _, record := range page.Records {
+		record.Purpose = ""
+		body, err := json.Marshal(record)
+		if err != nil {
+			return false, err
+		}
+		size := int64(len(body))
+		usage.attempted += size
+		if size > WorkerMetadataRecordLimit || !usage.fits(s.MetadataLimits.History, 1, size) {
+			usage.rejected++
+			if !s.MetadataLimits.ReportOnly || size > WorkerMetadataRecordLimit {
+				usage.blocked = size
+				break
+			}
+		}
+		usage.rows++
+		usage.bytes += size
+		usage.admitted += size
+		cursor = record.Seq
+		if _, err = tx.ExecContext(ctx, `INSERT INTO history_cache(project_id,workspace_id,seq,episode_id,kind,body) VALUES($1,$2,$3,$4,$5,$6)`,
+			ws.ProjectID, ws.ID, record.Seq, record.EpisodeID, record.Kind, string(body)); err != nil {
+			return false, err
+		}
+	}
+	if oversized > 0 && usage.blocked == 0 {
+		usage.rejected++
+		usage.attempted += oversized
+		usage.blocked = oversized
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE history_cache_state SET cursor=$1,
 		source_high=CASE WHEN source_high>$2 THEN source_high ELSE $2 END,
@@ -72,18 +118,10 @@ func (s *Store) AppendHistoryCache(ctx context.Context, ws shared.Workspace, aft
 	if n, err := result.RowsAffected(); err != nil || n != 1 {
 		return false, err
 	}
-	for _, record := range page.Records {
-		record.Purpose = ""
-		body, err := json.Marshal(record)
-		if err != nil {
-			return false, err
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO history_cache(project_id,workspace_id,seq,episode_id,kind,body) VALUES($1,$2,$3,$4,$5,$6)`,
-			ws.ProjectID, ws.ID, record.Seq, record.EpisodeID, record.Kind, string(body)); err != nil {
-			return false, err
-		}
+	if err = usage.save(ctx, tx, ws.ID, "history"); err != nil {
+		return false, err
 	}
-	return true, tx.Commit()
+	return usage.blocked == 0, tx.Commit()
 }
 
 type HistoryFilter struct {

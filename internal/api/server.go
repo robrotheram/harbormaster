@@ -383,21 +383,10 @@ func (s *Server) Reconcile(ctx context.Context) {
 			if ws.Ready {
 				s.syncHistory(ctx, *ws, 4, time.Second)
 				status, b, err := s.Runtime.Agent(ctx, ws.ID, "GET", "/v1/tasks", nil)
-				if err == nil && status == 200 {
+				if err == nil && status == 200 && len(b) <= store.WorkerMetadataResponseLimit {
 					s.captureEvents(ctx, *ws, b)
-					var list struct {
-						Items []shared.Task `json:"items"`
-					}
-					if json.Unmarshal(b, &list) == nil {
-						tasks := list.Items[:0]
-						for _, t := range list.Items {
-							if shared.ValidTask(t, ws.ID) {
-								t.ErrorCode = shared.SanitizedTaskError(t.ErrorCode)
-								tasks = append(tasks, t)
-							}
-						}
-						s.reportWrite("task_observation", ws.ID, s.Store.SaveObservedTasks(ctx, ws.ID, tasks))
-					}
+					tasks := decodeObservedTasks(b, ws.ID)
+					s.reportWrite("task_observation", ws.ID, s.Store.SaveObservedTasks(ctx, ws.ID, tasks))
 				}
 			}
 			s.reconcileRetainedPreview(ctx, ws)

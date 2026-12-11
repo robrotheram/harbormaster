@@ -43,6 +43,9 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 		s.reportWrite("history_cache_state", ws.ID, err)
 		return
 	}
+	if state.QuotaBlocked {
+		return
+	}
 	after, until := state.Cursor, int64(0)
 	if s.sharedWorkspace(ws) || ws.Shared {
 		// The runtime owner is not the owner of all shared conversations.
@@ -53,7 +56,7 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 		if until > 0 {
 			q.Set("until", strconv.FormatInt(until, 10))
 		}
-		page, err := s.workerHistory(ctx, ws.ID, q)
+		page, blocked, err := s.workerHistoryPrefix(ctx, ws.ID, q)
 		if err != nil || page.HighWatermark < after || page.BytesUsed < 0 || (until > 0 && page.HighWatermark < until) {
 			return
 		}
@@ -68,11 +71,11 @@ func (s *Server) syncHistory(ctx context.Context, ws shared.Workspace, pages int
 			}
 			last = record.Seq
 		}
-		if (page.NextAfter != 0 && (page.NextAfter != last || last == after)) ||
-			(page.NextAfter == 0 && last != until) {
+		if blocked == 0 && ((page.NextAfter != 0 && (page.NextAfter != last || last == after)) ||
+			(page.NextAfter == 0 && last != until)) {
 			return
 		}
-		ok, err := s.Store.AppendHistoryCache(ctx, ws, after, page, s.now())
+		ok, err := s.Store.AppendHistoryPrefix(ctx, ws, after, page, s.now(), blocked)
 		s.reportWrite("history_cache_append", ws.ID, err)
 		if err != nil || !ok || last == until {
 			return

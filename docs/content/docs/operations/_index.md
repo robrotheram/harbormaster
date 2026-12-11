@@ -159,3 +159,9 @@ code, plus relevant sanitized logs. Do not attach `.env`, secret files, database
 URLs, authorization headers, private transcripts, raw backups or browser traces
 from a real operator session to public issues. Rotate any accidentally disclosed
 credential; deleting an issue does not revoke it.
+
+### Worker metadata capacity
+
+The control plane measures the UTF-8 JSON bytes it persists for each workspace. History defaults to 20,000 rows and 64 MiB. Observed tasks default to 10,000 rows and 16 MiB. Set positive limits with `WORKER_HISTORY_MAX_ROWS`, `WORKER_HISTORY_MAX_BYTES`, `WORKER_OBSERVATION_MAX_ROWS`, and `WORKER_OBSERVATION_MAX_BYTES`. These defaults are starting values for workload measurement.
+
+Set `WORKER_METADATA_REPORT_ONLY=true` to measure quota crossings during rollout. The 2 MiB response bound and 96 KiB per-record bound apply in both modes. The `worker_metadata_usage` table records local row and byte counts, attempted and admitted bytes, rejected records and the size of the first blocked history record. The history cursor advances through the accepted prefix. Raising capacity or pruning stored rows allows capture to resume. Control-plane task submissions retain their ownership records and can still be accepted at the observation cap. Existing data stays in place on upgrade.

@@ -48,21 +48,39 @@ func (s *Server) readHistory(ctx context.Context, ws shared.Workspace, q url.Val
 }
 
 func (s *Server) workerHistory(ctx context.Context, workspace string, q url.Values) (shared.HistoryPage, error) {
+	page, blocked, err := s.workerHistoryPrefix(ctx, workspace, q)
+	if blocked > 0 {
+		return shared.HistoryPage{}, historyUnavailable
+	}
+	return page, err
+}
+
+func (s *Server) workerHistoryPrefix(ctx context.Context, workspace string, q url.Values) (shared.HistoryPage, int64, error) {
 	var page shared.HistoryPage
 	q.Set("history", "1")
 	q.Set("limit", "20")
 	code, b, err := s.Runtime.Agent(ctx, workspace, "GET", "/v1/tasks?"+q.Encode(), nil)
-	if err != nil || code != 200 || json.Unmarshal(b, &page) != nil || page.SchemaVersion != 1 {
-		return page, historyUnavailable
+	var wire struct {
+		*shared.HistoryPage
+		Records []json.RawMessage `json:"records"`
 	}
-	if len(page.Records) > 20 || page.HighWatermark < 0 || page.NextAfter < 0 || page.NextBefore < 0 {
-		return page, historyUnavailable
+	wire.HistoryPage = &page
+	if err != nil || code != 200 || len(b) > store.WorkerMetadataResponseLimit || json.Unmarshal(b, &wire) != nil || page.SchemaVersion != 1 || len(wire.Records) > 20 || page.HighWatermark < 0 || page.NextAfter < 0 || page.NextBefore < 0 {
+		return page, 0, historyUnavailable
 	}
-	// Ignore purpose claims from the guest. Only operator annotations may label runs.
-	for i := range page.Records {
-		page.Records[i].Purpose = ""
+	page.Records = make([]shared.HistoryRecord, 0, len(wire.Records))
+	for _, raw := range wire.Records {
+		if len(raw) > store.WorkerMetadataRecordLimit {
+			return page, int64(len(raw)), nil
+		}
+		var record shared.HistoryRecord
+		if json.Unmarshal(raw, &record) != nil {
+			return page, 0, historyUnavailable
+		}
+		record.Purpose = ""
+		page.Records = append(page.Records, record)
 	}
-	return page, nil
+	return page, 0, nil
 }
 func (s *Server) serveHistoryPage(w http.ResponseWriter, r *http.Request, ws shared.Workspace, project, episode string) {
 	q := r.URL.Query()

@@ -73,6 +73,7 @@ func TestPostgresMetadataContract(t *testing.T) {
 	}
 	t.Run("design thread forks", func(t *testing.T) { testDesignThreads(t, s) })
 	t.Run("task observations", func(t *testing.T) { testObservedTasks(t, s) })
+	t.Run("metadata limits", func(t *testing.T) { testWorkerMetadataAdmission(t, s) })
 
 	now := time.Now().UTC()
 	project := shared.Project{ID: "project_test", Name: "Test project", CreatedAt: now}
