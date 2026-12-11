@@ -21,6 +21,7 @@ services:
     image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     restart: unless-stopped
     environment:
+      PGDATA: /var/lib/postgresql/data
       POSTGRES_DB: workbench
       POSTGRES_USER: workbench
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password

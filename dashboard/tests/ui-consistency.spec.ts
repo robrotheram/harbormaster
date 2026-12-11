@@ -349,7 +349,7 @@ test("all pages reflow with increased text spacing", async ({ page }) => {
   const { pages } = await fixture(page);
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [key, path, title] of pages) {
+    for (const [, path, title] of pages) {
       await page.goto(path);
       await expect(
         page.getByRole("heading", { name: title, exact: true, level: 1 }),
