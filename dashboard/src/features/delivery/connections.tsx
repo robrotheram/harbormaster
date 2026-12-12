@@ -5,7 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ErrorNotice, State, Modal } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  State,
+  Modal,
+} from "@/shared/components";
 import { APIError, request } from "@/shared/http";
 import type { Project } from "@/shared/types";
 import { evidenceURL, workKeys, type WorkItem } from "@/features/work/api";
@@ -162,13 +167,7 @@ export function RepositoryConnections({
               Add account
             </Button>
           </div>
-          {hosts.isError && (
-            <ErrorNotice
-              error={hosts.error}
-              onRetry={() => void hosts.refetch()}
-              retrying={hosts.isFetching}
-            />
-          )}
+          <QueryErrorNotice query={hosts} retrying={hosts.isFetching} />
           {hosts.data?.items.length === 0 && (
             <p className="text-sm text-muted-foreground">
               Add your first account to connect a repository.
@@ -252,13 +251,10 @@ export function RepositoryConnections({
             </fieldset>
           </form>
         )}
-        {connections.isError && (
-          <ErrorNotice
-            error={connections.error}
-            onRetry={() => void connections.refetch()}
-            retrying={connections.isFetching}
-          />
-        )}
+        <QueryErrorNotice
+          query={connections}
+          retrying={connections.isFetching}
+        />
         {connections.data?.items.map((c) => (
           <div
             key={c.id}
@@ -464,13 +460,7 @@ function Tickets({
         </form>
       </details>
       {issues.isPending && <p role="status">Loading tickets…</p>}
-      {issues.isError && (
-        <ErrorNotice
-          error={issues.error}
-          onRetry={() => void issues.refetch()}
-          retrying={issues.isFetching}
-        />
-      )}{" "}
+      <QueryErrorNotice query={issues} retrying={issues.isFetching} />{" "}
       {action.isError && <ErrorNotice error={action.error} />}
       {imported && (
         <p role="status" className="text-sm">

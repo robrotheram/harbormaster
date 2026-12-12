@@ -52,23 +52,21 @@ export function ThreadComposer({
         <div className="thread-composer-footer">
           <div className="thread-message-controls">
             {controls}
-            <div className="conversation-compose-actions">
-              {alternateAction ?? (
-                <Button
-                  type="submit"
-                  disabled={!canSend}
-                  size="icon"
-                  aria-label={sendLabel}
-                  title={sendLabel}
-                >
-                  {sending ? (
-                    <Loader2 size={16} className="loading-spinner" />
-                  ) : (
-                    <ArrowUp size={16} />
-                  )}
-                </Button>
-              )}
-            </div>
+            {alternateAction ?? (
+              <Button
+                type="submit"
+                disabled={!canSend}
+                size="icon"
+                aria-label={sendLabel}
+                title={sendLabel}
+              >
+                {sending ? (
+                  <Loader2 size={16} className="loading-spinner" />
+                ) : (
+                  <ArrowUp size={16} />
+                )}
+              </Button>
+            )}
           </div>
         </div>
       </div>

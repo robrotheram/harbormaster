@@ -18,7 +18,11 @@ import {
   encodeFile,
   type SavedEntry,
 } from "@/features/project-files/api";
-import { ErrorNotice, useRequestKey } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  useRequestKey,
+} from "@/shared/components";
 import { APIError, request } from "@/shared/http";
 
 function wikiLink(href: string, path: string) {
@@ -323,12 +327,7 @@ export function WikiPage({
           }
         />
       )}
-      {content.isError && (
-        <ErrorNotice
-          error={content.error}
-          onRetry={() => void content.refetch()}
-        />
-      )}
+      <QueryErrorNotice query={content} />
       {removed && (
         <p className="wiki-conflict" role="status">
           A teammate deleted this page. You can copy your Markdown before

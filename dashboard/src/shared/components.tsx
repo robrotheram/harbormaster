@@ -60,6 +60,26 @@ export function Empty({
     </div>
   );
 }
+export function QueryErrorNotice({
+  query,
+  message,
+  retrying,
+}: {
+  query: { isError: boolean; error: unknown; refetch: () => Promise<unknown> };
+  message?: string;
+  retrying?: boolean;
+}) {
+  if (!query.isError) return null;
+  return (
+    <ErrorNotice
+      error={query.error}
+      message={message}
+      onRetry={() => void query.refetch()}
+      retrying={retrying}
+    />
+  );
+}
+
 export function ErrorNotice({
   error,
   title,
@@ -242,19 +262,4 @@ export function useRequestKey() {
       last.current = { body, key: crypto.randomUUID() };
     return last.current.key;
   };
-}
-export function WorkspaceName({ name, id }: { name?: string; id: string }) {
-  return (
-    <span className="flex min-w-0 flex-col gap-1">
-      <strong className="truncate text-sm font-semibold">
-        {name || "Untitled workspace"}
-      </strong>
-      <span
-        className="max-w-56 truncate font-mono text-[11px] text-muted-foreground"
-        title={id}
-      >
-        {id}
-      </span>
-    </span>
-  );
 }

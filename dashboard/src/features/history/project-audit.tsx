@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ErrorNotice } from "@/shared/components";
+import { QueryErrorNotice } from "@/shared/components";
 import { accessBlocked } from "@/shared/query-policy";
 import { APIError, request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
@@ -124,9 +124,7 @@ export function ProjectAudit({ project }: { project: Project }) {
           Older
         </Button>
       </div>
-      {query.isError && (
-        <ErrorNotice error={query.error} onRetry={() => void query.refetch()} />
-      )}
+      <QueryErrorNotice query={query} />
       {query.isPending && <p role="status">Loading audit history…</p>}
       {query.data?.items.length === 0 && (
         <p className="py-4 text-sm text-muted-foreground">

@@ -30,7 +30,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "@/shared/query-keys";
 
 import { useConnectionProfiles } from "@/features/connection-profiles/api";
-import { Empty, ErrorNotice, Observation } from "@/shared/components";
+import { Empty, QueryErrorNotice, Observation } from "@/shared/components";
 import type { Project } from "@/shared/types";
 
 export function Workspaces({ project }: { project: Project }) {
@@ -91,13 +91,7 @@ export function Workspaces({ project }: { project: Project }) {
           settings are shared.
         </p>
       )}
-      {query.isError && (
-        <ErrorNotice
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
-      )}
+      <QueryErrorNotice query={query} retrying={query.isFetching} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex min-h-8 max-w-full flex-wrap items-center border bg-background p-0.5">
           {(

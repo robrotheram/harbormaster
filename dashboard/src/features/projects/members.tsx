@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { request } from "@/shared/http";
-import { ErrorNotice, Form, Modal } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Form,
+  Modal,
+} from "@/shared/components";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -69,12 +74,7 @@ export function ProjectMembers({ project }: { project: string }) {
           </Button>
         )}
       </div>
-      {roster.isError && (
-        <ErrorNotice
-          error={roster.error}
-          onRetry={() => void roster.refetch()}
-        />
-      )}
+      <QueryErrorNotice query={roster} />
       {save.isError && !inviting && <ErrorNotice error={save.error} />}
       {roster.isPending && <p role="status">Loading members…</p>}
       {members.length > 0 && (
@@ -215,12 +215,7 @@ export function ProjectInvitations() {
   if (session.status !== "authenticated") return null;
   return (
     <section className="space-y-3" aria-label="Project invitations">
-      {invitations.isError && (
-        <ErrorNotice
-          error={invitations.error}
-          onRetry={() => void invitations.refetch()}
-        />
-      )}
+      <QueryErrorNotice query={invitations} />
       {accept.isError && <ErrorNotice error={accept.error} />}{" "}
       {!!invitations.data?.items.length && <h2>Project invitations</h2>}
       {invitations.data?.items.map((m) => (

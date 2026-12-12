@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { ErrorNotice } from "@/shared/components";
+import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { evidenceURL, type Artifact, type Attempt } from "@/features/work/api";
 import { runHistory } from "@/features/work/conversation-api";
@@ -66,13 +66,7 @@ export function RecordedChanges({
           Load earlier edits
         </Button>
       )}
-      {history.isError && (
-        <ErrorNotice
-          error={history.error}
-          onRetry={() => void history.refetch()}
-          retrying={history.isFetching}
-        />
-      )}
+      <QueryErrorNotice query={history} retrying={history.isFetching} />
       {more.isError && (
         <ErrorNotice
           error={more.error}
@@ -208,11 +202,7 @@ export function ArtifactViewer({
       ) : isDownload || !url?.startsWith("/ui-api/") ? (
         <p className="review-muted">Download the original file to view it.</p>
       ) : text.isError ? (
-        <ErrorNotice
-          error={text.error}
-          onRetry={() => void text.refetch()}
-          retrying={text.isFetching}
-        />
+        <QueryErrorNotice query={text} retrying={text.isFetching} />
       ) : text.isPending ? (
         <p role="status">Loading file…</p>
       ) : /\.(diff|patch)$/i.test(path) ? (

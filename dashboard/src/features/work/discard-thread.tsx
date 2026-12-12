@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { ErrorNotice, Modal } from "@/shared/components";
+import { ErrorNotice, QueryErrorNotice, Modal } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { request } from "@/shared/http";
 import {
@@ -68,12 +68,7 @@ export function DiscardThread({
         project worktrees and closes the task. Main keeps its current files.
       </p>
       {preview.isPending && <p role="status">Checking all repositories…</p>}
-      {preview.error && (
-        <ErrorNotice
-          error={preview.error}
-          onRetry={() => void preview.refetch()}
-        />
-      )}
+      <QueryErrorNotice query={preview} />
       {data && (
         <>
           <p>

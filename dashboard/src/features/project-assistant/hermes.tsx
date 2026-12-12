@@ -19,7 +19,12 @@ import {
 import { Tabs } from "radix-ui";
 
 import { useConnectionProfiles } from "@/features/connection-profiles/api";
-import { ErrorNotice, Form, useRequestKey } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Form,
+  useRequestKey,
+} from "@/shared/components";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,13 +42,7 @@ export function HermesSettings({ project }: { project: Project }) {
   const query = useQuery(assistantOptions(project.id));
   return (
     <div className="hermes-setup w-full">
-      {query.isError && (
-        <ErrorNotice
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
-      )}
+      <QueryErrorNotice query={query} retrying={query.isFetching} />
       {query.isPending ? (
         <Skeleton className="h-96 w-full" />
       ) : query.data ? (
@@ -450,13 +449,10 @@ function HermesForm({
                     ))}
                   </NativeSelect>
                 </label>
-                {profiles.isError && (
-                  <ErrorNotice
-                    error={profiles.error}
-                    onRetry={() => void profiles.refetch()}
-                    retrying={profiles.isFetching}
-                  />
-                )}
+                <QueryErrorNotice
+                  query={profiles}
+                  retrying={profiles.isFetching}
+                />
                 <p className="text-xs leading-5 text-muted-foreground">
                   Choose an allowlist for external services.{" "}
                   {isAdmin && (

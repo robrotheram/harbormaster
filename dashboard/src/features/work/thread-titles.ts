@@ -14,20 +14,17 @@ const batchSize = 4;
 export function useThreadTitles(project: string, items: WorkItem[]) {
   const board = useQuery(boardOptions(project));
   const { titles: cache } = usePersonalWork();
-  const stored = new Map(
-    (board.data?.items || [])
-      .filter((c) => c.title)
-      .map((c) => [c.id, c.title!]),
+  const cards = new Map(board.data?.items.map((card) => [card.id, card]));
+  const missing = items.filter(
+    (item) => item.specification_path !== "" && !cards.get(item.id)?.title,
   );
-  const needsInstruction = (item: WorkItem) =>
-    item.specification_path !== "" && !stored.has(item.id);
   const scope = JSON.stringify(
-    items.map((item) => [item.id, item.specification_digest]),
+    missing.map((item) => [item.id, item.specification_digest]),
   );
   const [batch, setBatch] = useState({ scope, count: batchSize });
   const count = batch.scope === scope ? batch.count : batchSize;
   const queries = useQueries({
-    queries: items.map((item, index) => ({
+    queries: missing.slice(0, count).map((item) => ({
       ...privateContentOptions,
       retry: false,
       queryKey: [
@@ -40,17 +37,14 @@ export function useThreadTitles(project: string, items: WorkItem[]) {
       queryFn: ({ signal }) =>
         workApi.instruction(project, item.id, signal, "first"),
       staleTime: "static" as const,
-      enabled: index < count && needsInstruction(item),
       retryOnMount: false,
     })),
   });
-  const waiting = queries
-    .slice(0, count)
-    .some((query, i) => query.isPending && needsInstruction(items[i]));
+  const waiting = queries.filter((query) => query.isPending).length;
   useEffect(() => {
-    if (!waiting && count < items.length)
+    if (!waiting && count < missing.length)
       setBatch({ scope, count: count + batchSize });
-  }, [waiting, count, items.length, scope]);
+  }, [waiting, count, missing.length, scope]);
 
   const mounted = useRef(true);
   const currentScope = useRef(scope);
@@ -62,37 +56,29 @@ export function useThreadTitles(project: string, items: WorkItem[]) {
       mounted.current = false;
     };
   }, []);
-  const failed = queries.filter(
-    (query, i) => query.isError && needsInstruction(items[i]),
-  );
-  const pending = queries.filter(
-    (query, i) => query.isPending && needsInstruction(items[i]),
-  ).length;
-  useEffect(() => {
-    items.forEach((item, i) => {
-      const title =
-        stored.get(item.id) ||
-        (queries[i]?.data
-          ? conversationTitle(item, queries[i].data)
-          : undefined);
-      if (title) cache.current.set(item.id, title);
-    });
+  const failed = queries.filter((query) => query.isError);
+  const titles = new Map<string, string>();
+  queries.forEach(({ data }, i) => {
+    if (data) titles.set(missing[i].id, conversationTitle(missing[i], data));
   });
+  for (const item of items) {
+    const title = cards.get(item.id)?.title;
+    if (title) titles.set(item.id, title);
+  }
+  useEffect(() => {
+    for (const [id, title] of titles) cache.current.set(id, title);
+  }, [titles, cache]);
   return {
-    owners: new Map(
-      (board.data?.items || []).map((card) => [card.id, card.owner]),
-    ),
+    cards,
     titles: new Map(
-      items.map((item, index) => [
+      items.map((item) => [
         item.id,
-        stored.get(item.id) ||
-          (queries[index]?.data
-            ? conversationTitle(item, queries[index].data)
-            : cache.current.get(item.id)) ||
+        titles.get(item.id) ??
+          cache.current.get(item.id) ??
           conversationTitle(item),
       ]),
     ),
-    pending,
+    pending: missing.length - queries.length + waiting,
     failed: failed.length,
     retrying,
     retry: async () => {

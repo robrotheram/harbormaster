@@ -4,7 +4,13 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Empty, ErrorNotice, Modal, State } from "@/shared/components";
+import {
+  Empty,
+  ErrorNotice,
+  QueryErrorNotice,
+  Modal,
+  State,
+} from "@/shared/components";
 import { keys } from "@/shared/query-keys";
 import { APIError } from "@/shared/http";
 import { accessBlocked } from "@/shared/query-policy";
@@ -55,13 +61,7 @@ export function WorkerPage({
   const worker = workspaces.find((entry) => entry.id === workerID);
   return (
     <>
-      {query.isError && (
-        <ErrorNotice
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
-      )}
+      <QueryErrorNotice query={query} retrying={query.isFetching} />
       {worker ? (
         <WorkerDetail
           key={worker.id}

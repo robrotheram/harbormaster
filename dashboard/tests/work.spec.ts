@@ -1982,6 +1982,15 @@ test("switches threads without losing drafts and fills the viewport", async ({
   await expect(
     rail.getByRole("button", { name: "Build gallery" }),
   ).toHaveAttribute("aria-pressed", "true");
+  const badge = rail
+    .getByRole("button", { name: "Build gallery" })
+    .getByText("Draft", { exact: true });
+  await input.fill("   ");
+  await expect(badge).toHaveCount(0);
+  await input.fill("Temporary draft");
+  await expect(badge).toBeVisible();
+  await input.clear();
+  await expect(badge).toHaveCount(0);
   await input.fill("Gallery draft stays here");
   await rail.getByRole("button", { name: "Fix login" }).click();
   await expect(

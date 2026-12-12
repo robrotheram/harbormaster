@@ -15,24 +15,33 @@ export function ThreadViewSwitch({
   current,
   viewOptions,
   compact,
-  label = "Thread view",
-  unreadReply = false,
+  unreadReply,
   onFocusUnread,
 }: {
   current: View;
   viewOptions: View[];
   compact: boolean;
-  label?: string;
-  unreadReply?: boolean;
-  onFocusUnread?: () => void;
+  unreadReply: boolean;
+  onFocusUnread: () => void;
 }) {
   const { label: currentView, icon: CurrentViewIcon } = current;
   const focusUnreadOnMenuClose = useRef(false);
+  const unreadDot = unreadReply && (
+    <span className="thread-unread-dot" aria-hidden="true" />
+  );
+  function viewIcon({ label, icon: Icon }: View) {
+    return (
+      <span className="relative inline-flex">
+        <Icon size={compact ? undefined : 15} />
+        {label === "Conversation" && unreadDot}
+      </span>
+    );
+  }
   return (
     <div
       className={compact ? "thread-view-picker" : "thread-view-switch"}
       role="group"
-      aria-label={label}
+      aria-label="Thread view"
     >
       {compact ? (
         <>
@@ -43,7 +52,7 @@ export function ThreadViewSwitch({
                 variant="outline"
                 size="sm"
                 className="h-[34px] w-[7.5rem] justify-start gap-0.5 rounded-[6px] px-1.5 text-xs"
-                aria-label={`${label}: ${currentView}`}
+                aria-label={`Thread view: ${currentView}`}
               >
                 <CurrentViewIcon className="size-3.5" aria-hidden="true" />
                 {currentView}
@@ -59,7 +68,7 @@ export function ThreadViewSwitch({
                 if (focusUnreadOnMenuClose.current) {
                   focusUnreadOnMenuClose.current = false;
                   event.preventDefault();
-                  onFocusUnread?.();
+                  onFocusUnread();
                 }
               }}
             >
@@ -72,49 +81,34 @@ export function ThreadViewSwitch({
                   viewOptions.find((view) => view.label === label)?.select();
                 }}
               >
-                {viewOptions.map(({ label, icon: Icon }) => (
+                {viewOptions.map((view) => (
                   <DropdownMenuRadioItem
-                    key={label}
-                    value={label}
+                    key={view.label}
+                    value={view.label}
                     indicator="trailing-check"
                     className="min-h-11 rounded-[5px] data-[state=checked]:bg-muted data-[state=checked]:font-medium focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
                   >
-                    <span className="relative inline-flex">
-                      <Icon />
-                      {label === "Conversation" && unreadReply && (
-                        <span
-                          className="thread-unread-dot"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </span>
-                    {label}
+                    {viewIcon(view)}
+                    {view.label}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          {unreadReply && (
-            <span className="thread-unread-dot" aria-hidden="true" />
-          )}
+          {unreadDot}
         </>
       ) : (
-        viewOptions.map(({ label, icon: Icon, select }) => (
+        viewOptions.map((view) => (
           <Button
-            key={label}
+            key={view.label}
             type="button"
             variant="ghost"
             size="sm"
-            aria-pressed={currentView === label}
-            onClick={select}
+            aria-pressed={currentView === view.label}
+            onClick={view.select}
           >
-            <span className="relative inline-flex">
-              <Icon size={15} />
-              {label === "Conversation" && unreadReply && (
-                <span className="thread-unread-dot" aria-hidden="true" />
-              )}
-            </span>
-            <span>{label}</span>
+            {viewIcon(view)}
+            <span>{view.label}</span>
           </Button>
         ))
       )}

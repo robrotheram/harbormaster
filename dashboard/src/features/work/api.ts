@@ -9,15 +9,17 @@ export type Artifact = {
   kind?: string;
   content_url?: string;
 };
-export type WorkItem = {
+export type AgentModel = {
+  provider: string;
+  model: string;
+  reasoning_effort?: string;
+};
+export type WorkItem = Partial<AgentModel> & {
   file_space?: "worker" | "worktree";
   archived?: boolean;
   controller_id?: string;
   reviewer_id?: string;
   control_history?: { from: string; to: string; actor: string; at: string }[];
-  provider?: string;
-  model?: string;
-  reasoning_effort?: string;
   id: string;
   project_id: string;
   workspace_id: string;
@@ -52,10 +54,7 @@ export type TaskChanges = {
   diff?: string;
   truncated?: boolean;
 };
-export type WorkCreate = {
-  provider?: string;
-  model?: string;
-  reasoning_effort?: string;
+type WorkCreate = Partial<AgentModel> & {
   project_id: string;
   workspace_id?: string;
   instruction?: string;
@@ -159,7 +158,7 @@ export const workApi = {
     instruction: string,
     expected_attempt_id: string,
     idempotency_key: string,
-    selection?: { provider: string; model: string; reasoning_effort?: string },
+    selection?: AgentModel,
     screenshots?: { content: string; note: string }[],
     workspace?: string,
   ) =>
@@ -205,7 +204,7 @@ export const workApi = {
     project: string,
     id: string,
     idempotency_key: string,
-    selection?: { provider: string; model: string; reasoning_effort?: string },
+    selection?: AgentModel,
   ) =>
     request(path(id) + "/run", {
       project_id: project,

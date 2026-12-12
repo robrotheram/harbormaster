@@ -18,7 +18,11 @@ import { RepositoryExplorer } from "./repository-explorer";
 import type { ProjectRepository } from "@/shared/types";
 import { useCheckouts } from "./checkout-browser";
 import { workspaceOptions } from "@/features/workspaces/api";
-import { ErrorNotice, useRequestKey } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  useRequestKey,
+} from "@/shared/components";
 import { request } from "@/shared/http";
 import { projectFileTreeOptions, encodeFile, type SavedEntry } from "./api";
 import { ProjectUploads, uploadKey } from "./project-uploads";
@@ -198,21 +202,11 @@ export function ProjectFiles({
             {dropError}
           </p>
         )}
-        {!!workers.error && (
-          <ErrorNotice
-            error={workers.error}
-            onRetry={() => void workers.refetch()}
-          />
-        )}
+        <QueryErrorNotice query={workers} />
         {local.error && (
           <ErrorNotice error={local.error} onRetry={local.retry} />
         )}
-        {repositories.error && (
-          <ErrorNotice
-            error={repositories.error}
-            onRetry={() => void repositories.refetch()}
-          />
-        )}
+        <QueryErrorNotice query={repositories} />
       </div>
       <OpenFilesProvider>
         <ProjectRepositorySettings

@@ -8,7 +8,12 @@ import {
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 
-import { ErrorNotice, Form, Modal } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Form,
+  Modal,
+} from "@/shared/components";
 import { Button } from "@/components/ui/button";
 
 import { Textarea } from "@/components/ui/textarea";
@@ -193,13 +198,7 @@ export function WorkspaceSettings({
                   ))}
                 </NativeSelect>
               </label>
-              {globals.isError && (
-                <ErrorNotice
-                  error={globals.error}
-                  onRetry={() => void globals.refetch()}
-                  retrying={globals.isFetching}
-                />
-              )}
+              <QueryErrorNotice query={globals} retrying={globals.isFetching} />
               {globalID && globals.isSuccess && !globalProfile && (
                 <p role="status" className="form-note">
                   Choose an available connection profile before saving.

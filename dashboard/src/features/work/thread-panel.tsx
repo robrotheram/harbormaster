@@ -6,8 +6,21 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { MessagesSquare, Plus, Search } from "lucide-react";
+import {
+  ChevronDown,
+  type LucideIcon,
+  MessagesSquare,
+  Plus,
+  Search,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -91,6 +104,67 @@ export function ThreadListControls({
         />
       </div>
     </>
+  );
+}
+
+const filterIconClass = "size-3.5 text-muted-foreground";
+
+export function ThreadStatusFilter<T extends string>({
+  options,
+  value,
+  onChange,
+  ref,
+}: {
+  options: readonly { id: T; label: string; Icon?: LucideIcon }[];
+  value: T;
+  onChange: (value: T) => void;
+  ref?: ComponentProps<"button">["ref"];
+}) {
+  const { label, Icon } = options.find((option) => option.id === value)!;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={ref}
+          type="button"
+          variant="outline"
+          aria-label={`Filter threads by status: ${label}`}
+          className="conversation-status-filter h-9 w-full justify-start font-normal"
+        >
+          {Icon && <Icon className={filterIconClass} aria-hidden="true" />}
+          <span>{label}</span>
+          <ChevronDown
+            className={Icon ? `ml-auto ${filterIconClass}` : "ml-auto"}
+            aria-hidden="true"
+          />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className={
+          Icon
+            ? "thread-filter-options w-(--radix-dropdown-menu-trigger-width)"
+            : "thread-filter-options min-w-(--radix-dropdown-menu-trigger-width)"
+        }
+      >
+        <DropdownMenuRadioGroup
+          value={value}
+          onValueChange={(id) => onChange(id as T)}
+        >
+          {options.map(({ id, label, Icon }) => (
+            <DropdownMenuRadioItem
+              key={id}
+              value={id}
+              indicator={Icon ? "none" : "leading-dot"}
+              className={Icon && "data-[state=checked]:font-medium"}
+            >
+              {Icon && <Icon className={filterIconClass} aria-hidden="true" />}
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -277,11 +351,16 @@ export function ThreadPanelLayout({
           aria-describedby={undefined}
         >
           <SheetTitle>Threads</SheetTitle>
-          {renderList()}
+          <DrawerList renderList={renderList} />
         </SheetContent>
       </Sheet>
 
       {children(active && phone && hasConversation ? switchButton : undefined)}
     </div>
   );
+}
+
+// Let Sheet mount the list only while the drawer is present.
+function DrawerList({ renderList }: { renderList: () => ReactNode }) {
+  return renderList();
 }

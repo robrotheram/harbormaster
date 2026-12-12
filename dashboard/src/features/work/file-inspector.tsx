@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ErrorNotice } from "@/shared/components";
+import { QueryErrorNotice } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { evidenceURL, type Artifact, type Attempt } from "./api";
 import { FileCode, type LineReference } from "./file-code";
@@ -198,11 +198,7 @@ export function FileInspector({
         </div>
       ) : textEnabled && text.isError ? (
         <div className="file-inspector-body">
-          <ErrorNotice
-            error={text.error}
-            onRetry={() => void text.refetch()}
-            retrying={text.isFetching}
-          />
+          <QueryErrorNotice query={text} retrying={text.isFetching} />
           {codeAsk}
         </div>
       ) : textEnabled && text.isPending ? (

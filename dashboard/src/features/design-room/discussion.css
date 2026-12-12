@@ -38,10 +38,6 @@
   margin: 0;
   padding: 0;
 }
-.design-room .design-discussion-pane .conversation-message.is-user {
-  justify-self: start;
-  background: transparent;
-}
 .design-discussion-pane .conversation-speaker {
   gap: 0.5rem;
   margin-bottom: 0.4rem;
@@ -65,11 +61,6 @@
 }
 .design-discussion-pane .conversation-message-body {
   margin-inline-start: 1.95rem;
-}
-.design-discussion-pane .is-user .conversation-message-body {
-  padding: 0.5rem 0.8rem;
-  border-radius: 0 0.65rem 0.65rem;
-  background: var(--muted);
 }
 .design-task-reference,
 .design-board-receipt {
@@ -188,6 +179,7 @@
   }
 }
 .design-room .design-discussion-pane .conversation-message.is-user {
+  background: transparent;
   justify-self: end;
   max-width: min(86%, 38rem);
 }
@@ -200,6 +192,7 @@
   display: none;
 }
 .design-discussion-pane .is-user .conversation-message-body {
+  background: var(--muted);
   margin: 0;
   border-radius: 0.85rem 0.25rem 0.85rem 0.85rem;
   padding: 0.65rem 0.95rem;

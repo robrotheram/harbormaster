@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ErrorNotice } from "@/shared/components";
+import { QueryErrorNotice } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { ReportBuilder } from "@/features/analysis/report-builder";
 import { prepareReportParts } from "@/features/analysis/report-generation";
@@ -87,14 +87,6 @@ export function WorkReport({
           findings: reports.length ? "" : reportFindings(reply),
         });
 
-  function clearDraft() {
-    personal.setReportDrafts((old) => {
-      const next = { ...old };
-      delete next[draftKey];
-      return next;
-    });
-  }
-
   async function save(title: string, markdown: string) {
     if (!source && !newPath.current) {
       const suffix = Array.from(
@@ -120,7 +112,7 @@ export function WorkReport({
         ? [...old, saved]
         : old.map((report, i) => (i === index ? saved : report));
     });
-    clearDraft();
+    personal.setReportDraft(draftKey, undefined);
     newPath.current = undefined;
     setSelected(reportKey(saved));
     setVersion(undefined);
@@ -149,8 +141,7 @@ export function WorkReport({
           <ul className="grid max-h-[20dvh] min-h-0 gap-1 overflow-y-auto overscroll-contain lg:max-h-none">
             {reports.map((report) => {
               const key = reportKey(report);
-              const active =
-                editing !== "new" && current && reportKey(current) === key;
+              const active = editing !== "new" && currentKey === key;
               return (
                 <li key={key}>
                   <Button
@@ -179,10 +170,9 @@ export function WorkReport({
       <div className="flex min-h-0 min-w-0 flex-col">
         {library.isError && (
           <div className="px-4 pt-4 sm:px-6">
-            <ErrorNotice
-              error={library.error}
+            <QueryErrorNotice
+              query={library}
               message="Could not load reports."
-              onRetry={() => void library.refetch()}
               retrying={library.isFetching}
             />
           </div>
@@ -195,14 +185,12 @@ export function WorkReport({
             worker={worker}
             source={source}
             draft={draft}
-            onChange={(draft) =>
-              personal.setReportDrafts((old) => ({ ...old, [draftKey]: draft }))
-            }
+            onChange={(draft) => personal.setReportDraft(draftKey, draft)}
             onSave={save}
             onCancel={
               current
                 ? () => {
-                    clearDraft();
+                    personal.setReportDraft(draftKey, undefined);
                     newPath.current = undefined;
                     setEditing(undefined);
                     void library.refetch();

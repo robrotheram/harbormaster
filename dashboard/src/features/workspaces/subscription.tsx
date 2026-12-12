@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ErrorNotice } from "@/shared/components";
+import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { request } from "@/shared/http";
 import type { Workspace } from "@/shared/types";
 import {
@@ -54,9 +54,7 @@ export function WorkerSubscriptions({ workspace }: { workspace: Workspace }) {
         </label>
       </section>
       {query.isPending && <p role="status">Loading subscriptions…</p>}
-      {query.error && (
-        <ErrorNotice error={query.error} onRetry={() => void query.refetch()} />
-      )}
+      <QueryErrorNotice query={query} />
       {query.data && (
         <ProviderSelection
           key={provider}

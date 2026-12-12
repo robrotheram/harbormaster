@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ErrorNotice } from "@/shared/components";
+import { QueryErrorNotice } from "@/shared/components";
 import { projectFileTreeOptions } from "@/features/project-files/api";
 import { WikiPage } from "./wiki-page";
 import { pageName, parentFolder, wikiTree, type WikiFolder } from "./wiki-tree";
@@ -245,12 +245,7 @@ export default function ProjectWiki({
               </div>
             )}
             {branch(tree)}
-            {files.isError && (
-              <ErrorNotice
-                error={files.error}
-                onRetry={() => void files.refetch()}
-              />
-            )}
+            <QueryErrorNotice query={files} />
             {files.isPending && <p role="status">Loading pages…</p>}
             {files.isSuccess && !tree.count && !showPlan && (
               <p role="status">No matching pages.</p>
@@ -277,10 +272,7 @@ export default function ProjectWiki({
                 removed={!!openEntry && !entry}
               />
             ) : files.isError ? (
-              <ErrorNotice
-                error={files.error}
-                onRetry={() => void files.refetch()}
-              />
+              <QueryErrorNotice query={files} />
             ) : files.isPending ? (
               <p role="status">Loading page…</p>
             ) : (

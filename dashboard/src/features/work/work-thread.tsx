@@ -37,7 +37,7 @@ import { useUserSession } from "@/features/auth/session";
 import { WorkspaceSettings } from "@/features/workspaces/settings";
 import { Responsibility, memberOptions } from "./responsibility";
 import { usePersonalWork, useLayoutPreference } from "./personal-work";
-import { AgentSelection, type AgentModel } from "./agent-selection";
+import { AgentSelection } from "./agent-selection";
 import { Link, useSearch, useNavigate } from "@tanstack/react-router";
 import { useCompletedReports } from "./completed-report";
 import { replyOutputs } from "./reply-outputs";
@@ -54,8 +54,8 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type Dispatch,
-  type SetStateAction,
+  memo,
+  useSyncExternalStore,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -81,7 +81,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { ErrorNotice, Modal, State, useRequestKey } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Modal,
+  State,
+  useRequestKey,
+} from "@/shared/components";
 import { APIError } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
 import { date, label } from "@/shared/format";
@@ -96,6 +102,7 @@ import {
   workKeys,
   workOptions,
   type Attempt,
+  type AgentModel,
   type WorkItem,
 } from "./api";
 import {
@@ -118,6 +125,12 @@ import {
 import { WorkPreview, type PreviewView } from "./work-preview";
 import { MessageContent, WorkspaceImage } from "./message-content";
 
+const filePages = [{ view: "files", label: "Files", Icon: FileText }] as const;
+const analysisPages = [
+  { view: "datasets", label: "Datasets", Icon: Database },
+  { view: "report", label: "Report", Icon: FileText },
+  ...filePages,
+] as const;
 const activeRunPollInterval = 1000;
 const WorkReport = lazy(() =>
   import("./work-report").then(({ WorkReport }) => ({
@@ -133,8 +146,6 @@ export function WorkConversation({
   project,
   id,
   title,
-  message,
-  setMessage,
   onArchiveChange,
   mobileThreadSwitch,
   owner,
@@ -144,9 +155,7 @@ export function WorkConversation({
   title?: string;
   owner?: string;
   mobileThreadSwitch?: ReactNode;
-  message: string;
   onArchiveChange: (archived: boolean) => void;
-  setMessage: Dispatch<SetStateAction<string>>;
 }) {
   const client = useQueryClient();
   const [renaming, setRenaming] = useState(false);
@@ -156,12 +165,23 @@ export function WorkConversation({
   const [previewView, setPreviewView] = useState<PreviewView>();
   const personal = usePersonalWork();
   const revision = personal.editRevisions[id];
-  const { focusComposer } = personal;
+  const { focusComposer, drafts } = personal;
+  const message = useSyncExternalStore(drafts.subscribe, () => drafts.get(id));
   const route = useSearch({ strict: false });
-  const lastWorkspaceTool = useRef<
-    Pick<typeof route, "view" | "artifact" | "dataset"> | undefined
-  >(undefined);
+  type WorkspaceTool = Pick<typeof route, "view" | "artifact" | "dataset">;
+  const lastWorkspaceTool = useRef<WorkspaceTool>(undefined);
   const navigate = useNavigate();
+  function navigateThread(
+    search: WorkspaceTool & { work?: string; attempt?: string },
+    replace = false,
+  ) {
+    return navigate({
+      to: "/projects/$projectId/$section",
+      params: { projectId: project.id, section: "work" },
+      search: { work: id, ...search },
+      replace,
+    });
+  }
   const [layout, setLayout] = useLayoutPreference<string>("output", "closed");
   const filesOpen = route.view === "files" && route.work === id;
   useEffect(() => {
@@ -202,10 +222,11 @@ export function WorkConversation({
   );
   const selectElement = useCallback(
     (text: string) => {
-      setMessage((old) => (old ? old + "\n" + text : text));
+      const old = drafts.get(id);
+      drafts.set(id, old ? old + "\n" + text : text);
       requestAnimationFrame(() => composer.current?.focus());
     },
-    [setMessage],
+    [drafts, id],
   );
   const composer = useRef<HTMLTextAreaElement>(null);
   const feed = useRef<HTMLDivElement>(null);
@@ -217,24 +238,27 @@ export function WorkConversation({
     [id, personal.positions],
   );
   const restorePosition = useRef(personal.positions.current.get(id));
+  function stopRestoringScroll() {
+    restorePosition.current = undefined;
+  }
   const follow = useRef(!personal.positions.current.has(id) && !route.attempt);
+  const stopFollowing = useCallback(() => {
+    follow.current = false;
+  }, []);
   const [newActivity, setNewActivity] = useState(false);
   const announceActivity = useCallback(() => {
     if (!workspaceVisible.current && !follow.current) setNewActivity(true);
   }, []);
-  const showConversation = (latestMessage = false) => {
+  function rememberWorkspace() {
     if (workspaceOpen)
       lastWorkspaceTool.current = route.view
         ? { view: route.view, artifact: route.artifact, dataset: route.dataset }
         : undefined;
+  }
+  const showConversation = (latestMessage = false) => {
+    rememberWorkspace();
     setLayout("closed");
-    if (route.view)
-      void navigate({
-        to: "/projects/$projectId/$section",
-        params: { projectId: project.id, section: "work" },
-        search: { work: id, attempt: route.attempt },
-        replace: true,
-      });
+    if (route.view) void navigateThread({ attempt: route.attempt }, true);
     setUnreadReply(false);
     if (latestMessage) follow.current = true;
     requestAnimationFrame(() => {
@@ -249,16 +273,10 @@ export function WorkConversation({
   const reopenWorkspace = () => {
     if (workspaceOpen) return;
     if (lastWorkspaceTool.current) {
-      void navigate({
-        to: "/projects/$projectId/$section",
-        params: { projectId: project.id, section: "work" },
-        search: {
-          work: id,
-          attempt: route.attempt,
-          ...lastWorkspaceTool.current,
-        },
-        replace: true,
-      });
+      void navigateThread(
+        { attempt: route.attempt, ...lastWorkspaceTool.current },
+        true,
+      );
     } else if (reviewOpen) void showWorkspace("workspace");
     else setLayout("workspace");
   };
@@ -266,14 +284,9 @@ export function WorkConversation({
     view: "workspace" | "datasets" | "files" | "report" | "review",
     latestRevision = false,
   ) =>
-    navigate({
-      to: "/projects/$projectId/$section",
-      params: { projectId: project.id, section: "work" },
-      search: {
-        work: id,
-        attempt: latestRevision ? undefined : route.attempt,
-        view,
-      },
+    navigateThread({
+      view,
+      attempt: latestRevision ? undefined : route.attempt,
     });
   const itemQuery = useQuery({
     queryKey: workKeys.detail(project.id, id),
@@ -314,8 +327,8 @@ export function WorkConversation({
     dataScience && route.view === "datasets" && route.work === id;
   const reportOpen =
     dataScience && route.view === "report" && route.work === id;
-  const analysisOpen =
-    dataScience && workspaceOpen && !filesOpen && !datasetsOpen && !reportOpen;
+  const primaryTool = !filesOpen && !datasetsOpen && !reportOpen;
+  const analysisOpen = dataScience && workspaceOpen && primaryTool;
   const projectWork = useQuery({
     ...workOptions(project.id),
     enabled: !!analysisOpen,
@@ -390,8 +403,20 @@ export function WorkConversation({
         queryKey: catalogKey(project.id, analysisWorker),
       });
   }, [client, dataScience, project.id, analysisWorker, finishedAttempt]);
-  const otherOutput = outputSources.filter(({ artifact }) => !artifact);
-  const hasOutput = outputSources.length > 0 || visualFiles.length > 0;
+  const sources = dataScience
+    ? outputSources.filter(({ artifact }) => !artifact)
+    : outputSources;
+  const workOutput =
+    fileAttempt && (sources.length || visualFiles.length) ? (
+      <WorkOutput
+        key={fileAttempt.id}
+        project={project.id}
+        attempt={fileAttempt}
+        sources={sources}
+        files={visualFiles}
+        onAsk={selectElement}
+      />
+    ) : null;
   const actions = item && workActions(item.state);
   const running =
     !!item && (actions?.cancel || (!!latest && activeAttempt(latest.state)));
@@ -519,34 +544,22 @@ export function WorkConversation({
   const messageTooLong =
     new TextEncoder().encode(instructionText).length > 16000;
   function clearEditRevision() {
-    personal.setEditRevisions((old) => {
-      if (!old[id]) return old;
-      const next = { ...old };
-      delete next[id];
-      return next;
-    });
+    personal.setEditRevision(id, undefined);
   }
   function draftAnalysis(prompt?: string) {
     clearEditRevision();
     setMove(undefined);
     if (prompt) {
-      setMessage((current) =>
-        current.trim() ? `${current}\n\n${prompt}` : prompt,
-      );
+      const current = drafts.get(id);
+      drafts.set(id, current.trim() ? `${current}\n\n${prompt}` : prompt);
     }
     composer.current?.focus();
   }
-  function updateAreas(next: ReviewArea[]) {
-    personal.setReviewAreas((old) => ({
-      ...old,
-      [draftID]: { areas: next, key: crypto.randomUUID() },
-    }));
+  function updateAreas(areas: ReviewArea[]) {
+    personal.setReviewAreas(draftID, { areas, key: crypto.randomUUID() });
   }
-  function updateShots(next: ReviewScreenshot[]) {
-    personal.setReviewScreenshots((old) => ({
-      ...old,
-      [draftID]: { shots: next, key: crypto.randomUUID() },
-    }));
+  function updateShots(shots: ReviewScreenshot[]) {
+    personal.setReviewScreenshots(draftID, { shots, key: crypto.randomUUID() });
   }
   async function attachImage(file: File) {
     setReadingImage(true);
@@ -627,32 +640,19 @@ export function WorkConversation({
         destination,
       );
     },
-    onMutate: () => draftID,
-    onSuccess: async (_, action, submittedDraft) => {
+    onMutate: () => ({ submittedDraft: draftID, text: message }),
+    onSuccess: async (_, action, { submittedDraft, text }) => {
       setActionSequence((v) => v + 1);
       if (action === "continue") {
         clearEditRevision();
         setMove(undefined);
-        setMessage("");
-        personal.setReviewAreas((old) => {
-          const next = { ...old };
-          delete next[submittedDraft];
-          return next;
-        });
-        personal.setReviewScreenshots((old) => {
-          const next = { ...old };
-          delete next[submittedDraft];
-          return next;
-        });
+        if (drafts.get(id) === text) drafts.set(id, "");
+        personal.setReviewAreas(submittedDraft, undefined);
+        personal.setReviewScreenshots(submittedDraft, undefined);
         compiledImage.current = null;
         follow.current = true;
         if (route.attempt) {
-          await navigate({
-            to: "/projects/$projectId/$section",
-            params: { projectId: project.id, section: "work" },
-            search: { work: id, view: route.view },
-            replace: true,
-          });
+          await navigateThread({ view: route.view }, true);
         }
       }
       if (action === "request-changes") setChangeRequest(undefined);
@@ -683,26 +683,17 @@ export function WorkConversation({
     });
     return () => observer.disconnect();
   }, [!!item]);
-  if (itemQuery.isError)
-    return (
-      <section className="conversation-main">
-        {mobileThreadSwitch && (
-          <div className="thread-mobile-bar">{mobileThreadSwitch}</div>
-        )}
-        <ErrorNotice
-          error={itemQuery.error}
-          onRetry={() => void itemQuery.refetch()}
-          retrying={itemQuery.isFetching}
-        />
-      </section>
-    );
   if (!item)
     return (
       <section className="conversation-main">
         {mobileThreadSwitch && (
           <div className="thread-mobile-bar">{mobileThreadSwitch}</div>
         )}
-        <p role="status">Loading conversation…</p>
+        {itemQuery.isError ? (
+          <QueryErrorNotice query={itemQuery} retrying={itemQuery.isFetching} />
+        ) : (
+          <p role="status">Loading conversation…</p>
+        )}
       </section>
     );
   const emptyThread =
@@ -776,10 +767,7 @@ export function WorkConversation({
               (local || (!!user && candidate.controller_id === user)),
           );
     if (!target) return false;
-    personal.setEditRevisions((old) => ({
-      ...old,
-      [target.id]: edit,
-    }));
+    personal.setEditRevision(target.id, edit);
     focusComposer.current = target.id;
     if (target.id === id) {
       setMove(undefined);
@@ -787,11 +775,7 @@ export function WorkConversation({
       composer.current?.focus();
       if (route.attempt) void showWorkspace("workspace", true);
     } else {
-      void navigate({
-        to: "/projects/$projectId/$section",
-        params: { projectId: project.id, section: "work" },
-        search: { work: target.id, view: "workspace" },
-      });
+      void navigateThread({ work: target.id, view: "workspace" });
     }
     return true;
   }
@@ -808,6 +792,8 @@ export function WorkConversation({
     shots.length <= screenshotLimit &&
     !!instructionText.trim() &&
     !messageTooLong;
+  const archiveLabel = item.archived ? "Restore thread" : "Archive thread";
+  const ArchiveIcon = item.archived ? ArchiveRestore : Archive;
   const retry = latest && !["planned", "in_progress"].includes(item.state);
   const runAction =
     actions?.run && !emptyThread ? (
@@ -839,7 +825,6 @@ export function WorkConversation({
     <div className="conversation-heading-title">
       <div className="thread-heading-summary min-w-0">
         <div className="flex min-w-0 items-center gap-1">
-          {" "}
           <h2 title={title} className="line-clamp-2">
             {title || `${label(item.kind)} conversation`}
           </h2>
@@ -875,14 +860,9 @@ export function WorkConversation({
       size="sm"
       value={route.attempt ?? ""}
       onChange={(event) =>
-        void navigate({
-          to: "/projects/$projectId/$section",
-          params: { projectId: project.id, section: "work" },
-          search: {
-            work: id,
-            attempt: event.target.value || undefined,
-            view: "files",
-          },
+        void navigateThread({
+          attempt: event.target.value || undefined,
+          view: "files",
         })
       }
     >
@@ -897,6 +877,7 @@ export function WorkConversation({
         .reverse()}
     </NativeSelect>
   );
+  const workspacePages = dataScience ? analysisPages : filePages;
   const workspaceTools = (
     <div
       className="thread-workspace-tools"
@@ -908,43 +889,26 @@ export function WorkConversation({
       <Button
         variant="ghost"
         size="sm"
-        aria-pressed={!filesOpen && !datasetsOpen && !reportOpen}
+        aria-pressed={primaryTool}
         onClick={() => {
-          if (filesOpen || datasetsOpen || reportOpen) {
+          if (!primaryTool) {
             void showWorkspace("workspace");
           } else if (!dataScience && !desktop) setPreviewView("web");
         }}
       >
         <PanelRightOpen size={15} /> {dataScience ? "Analysis" : "Preview"}
       </Button>
-      {dataScience && (
-        <>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={datasetsOpen}
-            onClick={() => void showWorkspace("datasets")}
-          >
-            <Database size={15} /> Datasets
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={reportOpen}
-            onClick={() => void showWorkspace("report")}
-          >
-            <FileText size={15} /> Report
-          </Button>
-        </>
-      )}
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-pressed={filesOpen}
-        onClick={() => void showWorkspace("files")}
-      >
-        <FileText size={15} /> Files
-      </Button>
+      {workspacePages.map(({ view, label, Icon }) => (
+        <Button
+          key={view}
+          variant="ghost"
+          size="sm"
+          aria-pressed={route.work === id && route.view === view}
+          onClick={() => void showWorkspace(view)}
+        >
+          <Icon size={15} /> {label}
+        </Button>
+      ))}
       {!mobileThreadSwitch && runPicker}
     </div>
   );
@@ -963,14 +927,7 @@ export function WorkConversation({
       label: "Review",
       icon: GitPullRequest,
       select: () => {
-        if (workspaceOpen)
-          lastWorkspaceTool.current = route.view
-            ? {
-                view: route.view,
-                artifact: route.artifact,
-                dataset: route.dataset,
-              }
-            : undefined;
+        rememberWorkspace();
         void showWorkspace("review", true);
       },
     },
@@ -1251,10 +1208,7 @@ export function WorkConversation({
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label={
-                    item.archived ? "Restore thread" : "Archive thread"
-                  }
-                  title={item.archived ? "Restore thread" : "Archive thread"}
+                  title={archiveLabel}
                   disabled={archive.isPending}
                   onClick={() =>
                     archive.mutate(!item.archived, {
@@ -1263,12 +1217,7 @@ export function WorkConversation({
                     })
                   }
                 >
-                  {item.archived ? (
-                    <ArchiveRestore size={16} />
-                  ) : (
-                    <Archive size={16} />
-                  )}
-                  {item.archived ? "Restore thread" : "Archive thread"}
+                  <ArchiveIcon size={16} /> {archiveLabel}
                 </Button>
               )}
 
@@ -1318,15 +1267,9 @@ export function WorkConversation({
         <div
           className="conversation-feed"
           hidden={workspaceOpen || reviewOpen}
-          onWheel={() => {
-            restorePosition.current = undefined;
-          }}
-          onPointerDown={() => {
-            restorePosition.current = undefined;
-          }}
-          onKeyDown={() => {
-            restorePosition.current = undefined;
-          }}
+          onWheel={stopRestoringScroll}
+          onPointerDown={stopRestoringScroll}
+          onKeyDown={stopRestoringScroll}
           ref={attachFeed}
           onScroll={() => {
             const el = feed.current!;
@@ -1370,24 +1313,16 @@ export function WorkConversation({
                   }
                 />
               )}
-            {!earlier && attempts.length > 1 && (
+            {(earlier || attempts.length > 1) && (
               <Button
                 variant="ghost"
+                size={earlier ? "sm" : "default"}
                 onClick={() => {
-                  follow.current = false;
-                  setEarlier(true);
+                  if (!earlier) follow.current = false;
+                  setEarlier(!earlier);
                 }}
               >
-                Show earlier conversation
-              </Button>
-            )}
-            {earlier && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setEarlier(false)}
-              >
-                Hide earlier conversation
+                {earlier ? "Hide" : "Show"} earlier conversation
               </Button>
             )}
             {(route.attempt
@@ -1410,9 +1345,7 @@ export function WorkConversation({
                 onAsk={selectElement}
                 editVisualizations={dataScience}
                 onActivity={announceActivity}
-                onOlder={() => {
-                  follow.current = false;
-                }}
+                onOlder={stopFollowing}
               />
             ))}
             {running && (
@@ -1452,7 +1385,7 @@ export function WorkConversation({
         <section
           className="thread-workspace"
           aria-label="Task workspace"
-          hidden={!workspaceOpen || filesOpen || datasetsOpen || reportOpen}
+          hidden={!workspaceOpen || !primaryTool}
         >
           {dataScience ? (
             analysisOpen && (
@@ -1467,13 +1400,7 @@ export function WorkConversation({
                     onSelect={(id) =>
                       setDatasetSelection({ worker: item.workspace_id, id })
                     }
-                    onBrowse={() =>
-                      void navigate({
-                        to: "/projects/$projectId/$section",
-                        params: { projectId: project.id, section: "work" },
-                        search: { work: id, view: "datasets" },
-                      })
-                    }
+                    onBrowse={() => void showWorkspace("datasets", true)}
                     onDraft={
                       controlsAgent && canContinue && !mutation.isPending
                         ? draftAnalysis
@@ -1513,52 +1440,30 @@ export function WorkConversation({
                 />
                 {attemptQuery.isError && (
                   <div className="px-4 pb-4 sm:px-6">
-                    <ErrorNotice
-                      error={attemptQuery.error}
+                    <QueryErrorNotice
+                      query={attemptQuery}
                       message="Harbormaster could not load the run history for this analysis."
-                      onRetry={() => void attemptQuery.refetch()}
                       retrying={attemptQuery.isFetching}
                     />
                   </div>
                 )}
-                {fileAttempt &&
-                  (otherOutput.length > 0 || visualFiles.length > 0) && (
-                    <div className="analysis-results min-w-0 px-4 pb-5 sm:px-6">
-                      <WorkOutput
-                        key={fileAttempt.id}
-                        project={project.id}
-                        attempt={fileAttempt}
-                        sources={otherOutput}
-                        files={visualFiles}
-                        onAsk={selectElement}
-                      />
-                    </div>
-                  )}
+                {workOutput && (
+                  <div className="analysis-results min-w-0 px-4 pb-5 sm:px-6">
+                    {workOutput}
+                  </div>
+                )}
               </>
             )
           ) : (
             <WorkPreview
               project={project.id}
               workspace={item.workspace_id}
-              revision={
-                latest && !activeAttempt(latest.state) ? latest.id : undefined
-              }
+              revision={finishedAttempt}
               mode={desktop ? "desktop" : "web"}
               view={previewView}
               onViewChange={setPreviewView}
               onSelection={selectElement}
-              output={
-                !desktop && workspaceOpen && hasOutput && fileAttempt ? (
-                  <WorkOutput
-                    key={fileAttempt.id}
-                    project={project.id}
-                    attempt={fileAttempt}
-                    sources={outputSources}
-                    files={visualFiles}
-                    onAsk={selectElement}
-                  />
-                ) : undefined
-              }
+              output={!desktop && workspaceOpen ? workOutput : undefined}
               renderReview={
                 workspaceOpen &&
                 !filesOpen &&
@@ -1584,7 +1489,7 @@ export function WorkConversation({
             />
           )}
         </section>
-        {datasetsOpen && dataScience && (
+        {datasetsOpen && (
           <section className="thread-workspace" aria-label="Datasets page">
             <div className="min-w-0 space-y-4 px-4 py-5 sm:px-6">
               <h2 className="text-lg font-semibold">Datasets</h2>
@@ -1706,7 +1611,7 @@ export function WorkConversation({
                 "aria-describedby": messageTooLong
                   ? "work-followup-error"
                   : undefined,
-                onChange: (e) => setMessage(e.target.value),
+                onChange: (e) => drafts.set(id, e.target.value),
                 placeholder: running
                   ? "Draft your next instruction…"
                   : revision
@@ -1823,20 +1728,8 @@ export function WorkConversation({
                 <AgentSelection
                   compact
                   workspace={destination || item.workspace_id}
-                  provider={selection?.provider ?? item.provider ?? ""}
-                  model={selection?.model ?? item.model ?? ""}
-                  reasoning={
-                    selection
-                      ? selection.reasoning_effort || ""
-                      : item.reasoning_effort || ""
-                  }
-                  onReasoning={(effort, provider, model) =>
-                    setSelection({
-                      provider,
-                      model,
-                      reasoning_effort: effort,
-                    })
-                  }
+                  selection={selection ?? item}
+                  onChange={setSelection}
                   disabled={running || mutation.isPending}
                 />
               }
@@ -1949,7 +1842,7 @@ function HistoryReadError({
   );
 }
 
-function RunConversation({
+const RunConversation = memo(function RunConversation({
   project,
   attempt,
   onOlder,
@@ -2029,10 +1922,7 @@ function RunConversation({
     },
   });
   const lastSequence = useRef<number | undefined>(undefined);
-  const newestSequence = history.data?.page.records.reduce(
-    (last, record) => Math.max(last, record.seq),
-    0,
-  );
+  const newestSequence = historyAfter(history.data);
   useEffect(() => {
     if (newestSequence === undefined) return;
     if (
@@ -2084,9 +1974,9 @@ function RunConversation({
   useEffect(() => {
     onReply?.(attempt.id, replyContent, replyLoading);
   }, [onReply, attempt.id, replyContent, replyLoading]);
-  const lastMessage = records
-    .filter((r) => r.kind === "user.message" || r.kind === "assistant.message")
-    .at(-1);
+  const lastMessage = records.findLast(
+    (r) => r.kind === "user.message" || r.kind === "assistant.message",
+  );
   const next = cursor ?? history.data?.page.next_before;
   return (
     <section className="conversation-run" aria-label="Task activity">
@@ -2285,7 +2175,7 @@ function RunConversation({
         )}
     </section>
   );
-}
+});
 
 function groupActivity(records: HistoryRecord[]): HistoryRecord[][] {
   const groups: HistoryRecord[][] = [];

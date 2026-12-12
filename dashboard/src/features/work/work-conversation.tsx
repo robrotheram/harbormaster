@@ -3,6 +3,7 @@ import {
   ThreadPanelLayout,
   ThreadRowTooltip,
   ThreadListControls,
+  ThreadStatusFilter,
 } from "./thread-panel";
 import { AgentSelection } from "./agent-selection";
 import { conversationTitle } from "./conversation-title";
@@ -11,9 +12,9 @@ import {
   useState,
   useEffect,
   type ReactNode,
-  useCallback,
+  useMemo,
   useRef,
-  type SetStateAction,
+  useSyncExternalStore,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -27,20 +28,24 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-} from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ErrorNotice, Form, useRequestKey } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Form,
+  useRequestKey,
+} from "@/shared/components";
 import { date, label } from "@/shared/format";
 import type { Project } from "@/shared/types";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { WorkConversation } from "./work-thread";
-import { workApi, workKeys, workOptions, type WorkItem } from "./api";
+import {
+  workApi,
+  workKeys,
+  workOptions,
+  type WorkItem,
+  type AgentModel,
+} from "./api";
 import { startsInWorkspace, workProfiles, type WorkProfile } from "./profiles";
 import { stages, workStage, workStatus, type WorkStage } from "./stages";
 
@@ -67,6 +72,10 @@ function ProjectConversations({ project }: { project: Project }) {
   const navigate = useNavigate();
   const search = useSearch({ strict: false });
   const personal = usePersonalWork();
+  const badges = useSyncExternalStore(
+    personal.drafts.subscribe,
+    personal.drafts.badges,
+  );
   const selected = search.work ?? personal.lastThread;
   useEffect(() => {
     personal.setLastThread(selected);
@@ -76,17 +85,6 @@ function ProjectConversations({ project }: { project: Project }) {
   const [visibleLimit, setVisibleLimit] = useState(20);
   const [stage, setStage] = useState<ThreadFilter>("all");
   const [worklist, setWorklist] = useState(false);
-  const { drafts, setDrafts } = personal;
-  const setThreadDraft = useCallback(
-    (value: SetStateAction<string>) => {
-      setDrafts((old) => ({
-        ...old,
-        [selected]:
-          typeof value === "function" ? value(old[selected] || "") : value,
-      }));
-    },
-    [selected],
-  );
   const select = (id: string, openWorkspace = false) => {
     setWorklist(false);
     navigate({
@@ -95,67 +93,62 @@ function ProjectConversations({ project }: { project: Project }) {
       search: { work: id, view: openWorkspace ? "workspace" : undefined },
     });
   };
-  const order = useRef<string[]>([]);
-  // Planning records without an execution context belong in Overview.
-  const loaded = (query.data || [])
-    .filter(
-      (item) => !(item.workspace_id === "" && item.specification_path === ""),
-    )
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  for (const item of loaded)
-    if (!order.current.includes(item.id)) order.current.push(item.id);
-  const items = loaded.sort(
-    (a, b) => order.current.indexOf(a.id) - order.current.indexOf(b.id),
-  );
+  // Preserve the first-seen order across polls. New threads join newest first.
+  const order = useRef(new Map<string, number>());
+  const items = useMemo(() => {
+    const rank = order.current;
+    const threads = (query.data ?? []).filter(
+      (item) => item.workspace_id !== "" || item.specification_path !== "",
+    );
+    const added = threads
+      .filter((item) => !rank.has(item.id))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    for (const item of added) rank.set(item.id, rank.size);
+    return threads.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  }, [query.data]);
   const term = filter.trim().toLowerCase();
-  const matchesStage = (item: WorkItem, filter: ThreadFilter) =>
-    item.archived
-      ? filter === "archived"
-      : filter === "all" || workStage(item.state) === filter;
-  const eligible = items.filter((item) => matchesStage(item, stage));
+  const counts = new Map<ThreadFilter, number>();
+  const eligible = items.filter((item) => {
+    const state = item.archived ? "archived" : workStage(item.state);
+    counts.set(state, (counts.get(state) ?? 0) + 1);
+    return stage === "all" ? !item.archived : stage === state;
+  });
+  counts.set("all", items.length - (counts.get("archived") ?? 0));
   const selectedItem = items.find((item) => item.id === selected);
-  const titleItems = [
-    ...new Map(
-      [
-        ...(selectedItem ? [selectedItem] : []),
-        ...(term ? eligible : eligible.slice(0, visibleLimit)),
-      ].map((item) => [item.id, item]),
-    ).values(),
-  ];
+  const candidates = term ? eligible : eligible.slice(0, visibleLimit);
+  const titleItems = selectedItem
+    ? [selectedItem, ...candidates.filter((item) => item !== selectedItem)]
+    : candidates;
   const titleState = useThreadTitles(project.id, titleItems);
   const titles = titleState.titles;
-  const matches = eligible.filter((i) =>
-    [
-      titles.get(i.id) || conversationTitle(i),
-      i.specification_path,
-      i.id,
-      i.kind,
-      threadTypes[i.kind]?.label || "",
-      workProfiles.find((profile) => profile.kind === i.kind)?.label || "",
-      titleState.owners.get(i.id) || "",
-    ].some((v) => v.toLowerCase().includes(term)),
-  );
+  const matches = !term
+    ? eligible
+    : eligible.filter((i) =>
+        [
+          titles.get(i.id) || conversationTitle(i),
+          i.specification_path,
+          i.id,
+          i.kind,
+          threadTypes[i.kind]?.label || "",
+          workProfiles.find((profile) => profile.kind === i.kind)?.label || "",
+          titleState.cards.get(i.id)?.owner || "",
+        ].some((v) => v.toLowerCase().includes(term)),
+      );
   const visible = matches.slice(0, visibleLimit);
-  const stageLabel = (id: ThreadFilter) => {
-    const label =
-      id === "all"
-        ? "All threads"
-        : threadFilters.find((entry) => entry.id === id)!.label;
+  const filters = threadFilters.map(({ id, label }) => {
     const count =
-      query.isPending || query.isError
-        ? "—"
-        : items.filter((item) => matchesStage(item, id)).length;
-    return `${label} (${count})`;
-  };
+      query.isPending || query.isError ? "—" : (counts.get(id) ?? 0);
+    return { id, label: `${id === "all" ? "All threads" : label} (${count})` };
+  });
   const renderThread = (item: WorkItem, compact = false) => {
     const title = titles.get(item.id) || conversationTitle(item);
-    const owner = titleState.owners.get(item.id);
+    const owner = titleState.cards.get(item.id)?.owner;
     const { label: type, Icon } = threadTypes[item.kind] ?? {
       label: label(item.kind),
       Icon: MessageSquare,
     };
     const status = workStatus(item.state);
-    const hasDraft = !!drafts[item.id]?.trim();
+    const hasDraft = badges.has(item.id);
     const details = [type, label(status), hasDraft && "Unsent draft"]
       .filter(Boolean)
       .join(". ");
@@ -256,36 +249,14 @@ function ProjectConversations({ project }: { project: Project }) {
           },
         }}
       />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="outline"
-            aria-label={`Filter threads by status: ${stageLabel(stage)}`}
-            className="conversation-status-filter h-9 w-full justify-between font-normal"
-          >
-            <span>{stageLabel(stage)}</span>
-            <ChevronDown size={14} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="thread-filter-options min-w-(--radix-dropdown-menu-trigger-width)"
-        >
-          <DropdownMenuRadioGroup
-            value={stage}
-            onValueChange={(value) => {
-              setStage(value as ThreadFilter);
-              setVisibleLimit(20);
-            }}
-          >
-            {threadFilters.map((entry) => (
-              <DropdownMenuRadioItem key={entry.id} value={entry.id}>
-                {stageLabel(entry.id)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <ThreadStatusFilter
+        options={filters}
+        value={stage}
+        onChange={(value) => {
+          setStage(value);
+          setVisibleLimit(20);
+        }}
+      />
       {(filter || stage !== "all") && (
         <Button
           variant="ghost"
@@ -299,13 +270,7 @@ function ProjectConversations({ project }: { project: Project }) {
           Clear filters
         </Button>
       )}
-      {query.isError && (
-        <ErrorNotice
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
-      )}
+      <QueryErrorNotice query={query} retrying={query.isFetching} />
       {query.isPending && <p role="status">Loading work…</p>}
       <div className="conversation-work-items">
         {!!term && titleState.pending > 0 && (
@@ -412,13 +377,11 @@ function ProjectConversations({ project }: { project: Project }) {
               project={project}
               id={selected}
               title={titles.get(selected)}
-              owner={titleState.owners.get(selected)}
+              owner={titleState.cards.get(selected)?.owner}
               onArchiveChange={(archived) => {
                 if (archived) select("");
                 else setStage("all");
               }}
-              message={drafts[selected] || ""}
-              setMessage={setThreadDraft}
             />
           ) : (
             <div className="new-thread-surface">
@@ -445,9 +408,7 @@ function NewConversation({
   project: Project;
   onCreated: (item: WorkItem) => void;
 }) {
-  const [provider, setProvider] = useState("");
-  const [model, setModel] = useState("");
-  const [reasoning, setReasoning] = useState("");
+  const [selection, setSelection] = useState<AgentModel>();
   const [workspace, setWorkspace] = useState<string>();
   const [defaultModelConfirmed, setDefaultModelConfirmed] = useState(false);
   const [kind, setKind] = useState<WorkProfile>("software");
@@ -476,9 +437,8 @@ function NewConversation({
       const payload = {
         project_id: project.id,
         workspace_id: selectedWorkspace,
-        ...(provider ? { provider } : {}),
-        ...(provider && model ? { model } : {}),
-        ...(reasoning ? { reasoning_effort: reasoning } : {}),
+        ...selection,
+        reasoning_effort: selection?.reasoning_effort || undefined,
         empty_thread: true as const,
         kind,
         artifact_paths: outputPaths,
@@ -497,7 +457,7 @@ function NewConversation({
     !mutation.isPending &&
     (automaticWorker
       ? defaultModelConfirmed
-      : !!(selectedWorkspace && provider && model)) &&
+      : !!(selectedWorkspace && selection?.provider && selection.model)) &&
     !tooManyOutputs;
   return (
     <section className="conversation-new" aria-label="New work conversation">
@@ -527,14 +487,10 @@ function NewConversation({
         ) : (
           <AgentSelection
             workspace={selectedWorkspace}
-            provider={provider}
-            model={model}
-            reasoning={reasoning}
-            onReasoning={(effort, nextProvider, nextModel) => {
+            selection={selection}
+            onChange={(next) => {
               setWorkspace(selectedWorkspace);
-              setReasoning(effort);
-              setProvider(nextProvider);
-              setModel(nextModel);
+              setSelection(next);
             }}
             disabled={mutation.isPending}
             requireModel
@@ -549,9 +505,7 @@ function NewConversation({
               onChange={(e) => {
                 setWorkspace(e.target.value);
                 setDefaultModelConfirmed(false);
-                setProvider("");
-                setModel("");
-                setReasoning("");
+                setSelection(undefined);
               }}
               disabled={mutation.isPending}
             >
@@ -604,15 +558,9 @@ function NewConversation({
             </p>
           )}
         </details>
-        {workers.isError && (
-          <ErrorNotice
-            error={workers.error}
-            onRetry={() => void workers.refetch()}
-            retrying={workers.isFetching}
-          />
-        )}
+        <QueryErrorNotice query={workers} retrying={workers.isFetching} />
         {mutation.isError && <ErrorNotice error={mutation.error} />}
-        <div className="conversation-compose-actions">
+        <div className="mt-3 flex justify-end">
           <Button disabled={!canSend}>
             {mutation.isPending ? "Creating…" : "Create thread"}
           </Button>

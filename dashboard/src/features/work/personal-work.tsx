@@ -11,22 +11,61 @@ import {
   type ReactNode,
 } from "react";
 
+function useDrafts<T>() {
+  const [drafts, setDrafts] = useState<Record<string, T | undefined>>({});
+  function setDraft(id: string, value: T | undefined) {
+    setDrafts((old) => {
+      if (old[id] === value) return old;
+      const next = { ...old };
+      if (value === undefined) delete next[id];
+      else next[id] = value;
+      return next;
+    });
+  }
+  return [drafts, setDraft] as const;
+}
+
+// The list subscribes to badge changes, the composer to its own text.
+// Both read the same draft even when a send finishes after switching threads.
+function createDrafts() {
+  const text = new Map<string, string>();
+  let badges = new Set<string>();
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    badges: () => badges,
+    get: (id: string) => text.get(id) ?? "",
+    set(id: string, value: string) {
+      if (value) text.set(id, value);
+      else text.delete(id);
+      const present = !!value.trim();
+      if (present !== badges.has(id)) {
+        badges = new Set(badges);
+        if (present) badges.add(id);
+        else badges.delete(id);
+      }
+      listeners.forEach((notify) => notify());
+    },
+  };
+}
+
 // Private text lives only for this mounted project/session, including route changes.
 function usePersonalState() {
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [reportDrafts, setReportDrafts] = useState<Record<string, ReportDraft>>(
-    {},
-  );
-  const [editRevisions, setEditRevisions] = useState<
-    Record<string, VisualizationRevision | undefined>
-  >({});
+  const [drafts] = useState(createDrafts);
+  const [reportDrafts, setReportDraft] = useDrafts<ReportDraft>();
+  const [editRevisions, setEditRevision] = useDrafts<VisualizationRevision>();
+  const [reviewScreenshots, setReviewScreenshots] = useDrafts<{
+    shots: ReviewScreenshot[];
+    key: string;
+  }>();
+  const [reviewAreas, setReviewAreas] = useDrafts<{
+    areas: ReviewArea[];
+    key: string;
+  }>();
   const focusComposer = useRef("");
-  const [reviewScreenshots, setReviewScreenshots] = useState<
-    Record<string, { shots: ReviewScreenshot[]; key: string }>
-  >({});
-  const [reviewAreas, setReviewAreas] = useState<
-    Record<string, { areas: ReviewArea[]; key: string }>
-  >({});
   const titles = useRef(new Map<string, string>());
   const positions = useRef(new Map<string, number>());
   const [lastThread, setLastThread] = useState("");
@@ -36,11 +75,10 @@ function usePersonalState() {
     reviewScreenshots,
     setReviewScreenshots,
     drafts,
-    setDrafts,
     reportDrafts,
-    setReportDrafts,
+    setReportDraft,
     editRevisions,
-    setEditRevisions,
+    setEditRevision,
     focusComposer,
     titles,
     positions,
@@ -64,8 +102,9 @@ function PersonalSession({ children }: { children: ReactNode }) {
   );
 }
 export function usePersonalWork() {
-  const fallback = usePersonalState();
-  return useContext(PersonalWork) || fallback;
+  const state = useContext(PersonalWork);
+  if (!state) throw new Error("Personal work requires a project session");
+  return state;
 }
 export function useLayoutPreference<T extends string | number>(
   key: string,

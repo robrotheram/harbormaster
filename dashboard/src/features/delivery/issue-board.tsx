@@ -28,17 +28,19 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-import {
-  AgentSelection,
-  type AgentModel,
-} from "@/features/work/agent-selection";
+import { AgentSelection } from "@/features/work/agent-selection";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { WorkspaceForm } from "@/features/workspaces/workspace-form";
-import { ErrorNotice, Modal, Form } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Modal,
+  Form,
+} from "@/shared/components";
 import { request } from "@/shared/http";
 import { label } from "@/shared/format";
 import type { Project } from "@/shared/types";
-import { workKeys } from "@/features/work/api";
+import { workKeys, type AgentModel } from "@/features/work/api";
 import { startsInWorkspace } from "@/features/work/profiles";
 import { boardApi, boardKey, boardOptions, type BoardCard } from "./board-api";
 import {
@@ -389,9 +391,7 @@ function Board({ project }: { project: Project }) {
           </div>
         </div>
       )}
-      {board.isError && (
-        <ErrorNotice error={board.error} onRetry={() => void board.refetch()} />
-      )}
+      <QueryErrorNotice query={board} />
       {board.isPending ? (
         <p role="status">Loading tasks…</p>
       ) : (
@@ -818,16 +818,9 @@ function StartWorkDialog({
           <AgentSelection
             key={worker.id}
             workspace={worker.id}
-            provider={selection?.provider || ""}
-            model={selection?.model || ""}
-            reasoning={selection?.reasoning_effort}
+            selection={selection}
             disabled={pending}
-            onReasoning={(effort, provider, model) =>
-              setModelChoice({
-                workerID: worker.id,
-                model: { provider, model, reasoning_effort: effort },
-              })
-            }
+            onChange={(model) => setModelChoice({ workerID: worker.id, model })}
           />
         )}
         {worker && (!worker.ready || (requireModel && !selection?.model)) && (
@@ -844,12 +837,7 @@ function StartWorkDialog({
               : "Create and start a worker to run this task."}
           </p>
         )}
-        {workers.isError && (
-          <ErrorNotice
-            error={workers.error}
-            onRetry={() => void workers.refetch()}
-          />
-        )}
+        <QueryErrorNotice query={workers} />
         {!!error && <ErrorNotice error={error} />}
         <div className="flex flex-wrap justify-end gap-2">
           {!card.work.workspace_id &&

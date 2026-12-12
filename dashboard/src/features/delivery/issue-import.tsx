@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ErrorNotice } from "@/shared/components";
+import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { request } from "@/shared/http";
 import { boardKey } from "./board-api";
 import { workKeys } from "@/features/work/api";
@@ -77,10 +77,7 @@ export function IssueImport({
         {capabilities.isPending ? (
           <p role="status">Checking import access…</p>
         ) : capabilities.isError ? (
-          <ErrorNotice
-            error={capabilities.error}
-            onRetry={() => void capabilities.refetch()}
-          />
+          <QueryErrorNotice query={capabilities} />
         ) : (
           <>
             <h3>Ask a platform operator to import issues</h3>

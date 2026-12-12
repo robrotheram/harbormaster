@@ -7,7 +7,12 @@ import {
 } from "@/features/delivery/board-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ErrorNotice, Form, Modal } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Form,
+  Modal,
+} from "@/shared/components";
 
 export function RenameThread({
   project,
@@ -66,12 +71,7 @@ export function RenameThread({
         {tooLong && (
           <p role="alert">Shorten the title to fit within 256 bytes.</p>
         )}
-        {board.isError && (
-          <ErrorNotice
-            error={board.error}
-            onRetry={() => void board.refetch()}
-          />
-        )}
+        <QueryErrorNotice query={board} />
         {save.isError && <ErrorNotice error={save.error} />}
         <div className="flex justify-end gap-2">
           <Button

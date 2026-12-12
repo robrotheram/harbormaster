@@ -23,7 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CommitGraph, useCommitHistory, type Commit } from "./commit-graph";
-import { ErrorNotice } from "@/shared/components";
+import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { request } from "@/shared/http";
 import { CheckoutFiles, type Checkout } from "./checkout-browser";
@@ -512,9 +512,7 @@ function CommitPatch({
   return (
     <>
       {!patch.data && heading}
-      {patch.error && (
-        <ErrorNotice error={patch.error} onRetry={() => void patch.refetch()} />
-      )}
+      <QueryErrorNotice query={patch} />
       {patch.isPending && <p role="status">Loading changes…</p>}
       {patch.data && (
         <>
@@ -572,12 +570,7 @@ export function RepositoryRemoteSettings({
   });
   return (
     <>
-      {settings.error && (
-        <ErrorNotice
-          error={settings.error}
-          onRetry={() => void settings.refetch()}
-        />
-      )}
+      <QueryErrorNotice query={settings} />
       {settings.isPending && <p>Loading settings…</p>}
       {settings.data && (
         <form

@@ -4,7 +4,12 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Empty, Modal, ErrorNotice } from "@/shared/components";
+import {
+  Empty,
+  Modal,
+  ErrorNotice,
+  QueryErrorNotice,
+} from "@/shared/components";
 import { request } from "@/shared/http";
 
 export type AgentSubscription = {
@@ -108,9 +113,7 @@ export function AgentSubscriptions() {
       </p>
       {!!error && !deleting && <ErrorNotice error={error} />}
       {query.isPending && <p role="status">Loading subscriptions…</p>}
-      {query.error && (
-        <ErrorNotice error={query.error} onRetry={() => void query.refetch()} />
-      )}
+      <QueryErrorNotice query={query} />
       {message && (
         <p role="status" className="text-sm">
           {message}

@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  type LucideIcon,
   Boxes,
   Plus,
   Server,
@@ -47,6 +48,7 @@ import {
 import {
   Empty,
   ErrorNotice,
+  QueryErrorNotice,
   Form,
   Modal,
   useRequestKey,
@@ -227,52 +229,57 @@ export function ProjectShell({
   }, [navigationProject?.id]);
   const sidebarTooltips = collapsed && !mobile;
   const sidebarAction = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  function navLink(
+    { label, icon: Icon }: { label: string; icon: LucideIcon },
+    active: boolean,
+    route:
+      | { to: "/" | "/connections" | "/platform" }
+      | {
+          to: "/projects/$projectId/$section";
+          params: { projectId: string; section: Section };
+        },
+  ) {
+    const projectLink = "params" in route;
+    return (
+      <SidebarTooltip
+        key={projectLink ? route.params.section : route.to}
+        label={label}
+        enabled={sidebarTooltips}
+      >
+        <Link
+          {...route}
+          aria-label={label}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "factory-nav",
+            projectLink && "project-section-nav",
+            active && "is-active",
+          )}
+          onClick={() => setMobile(false)}
+        >
+          <Icon size={projectLink ? 16 : undefined} />
+          <span className="rail-label">{label}</span>
+        </Link>
+      </SidebarTooltip>
+    );
+  }
   const factoryNavigation = (
     <nav
       aria-label="Harbormaster navigation"
       className="shrink-0 px-2.5 pt-3 space-y-1"
     >
-      {(
-        [
-          {
-            to: "/",
-            label: "Projects",
-            icon: FolderGit2,
-            active: !projectID && !globalPage,
-          },
-          {
-            to: "/connections",
-            label: "Connections",
-            icon: Cable,
-            active: repositories,
-          },
-          {
-            to: "/platform",
-            label: "Platform",
-            icon: Server,
-            active: platform,
-          },
-        ] as const
-      )
-        .filter((item) => item.to !== "/platform" || isAdmin)
-        .map((item) => (
-          <SidebarTooltip
-            key={item.to}
-            label={item.label}
-            enabled={sidebarTooltips}
-          >
-            <Link
-              to={item.to}
-              aria-label={item.label}
-              aria-current={item.active ? "page" : undefined}
-              className={cn("factory-nav", item.active && "is-active")}
-              onClick={() => setMobile(false)}
-            >
-              <item.icon />
-              <span className="rail-label">{item.label}</span>
-            </Link>
-          </SidebarTooltip>
-        ))}
+      {navLink(
+        { label: "Projects", icon: FolderGit2 },
+        !projectID && !globalPage,
+        { to: "/" },
+      )}
+      {navLink({ label: "Connections", icon: Cable }, repositories, {
+        to: "/connections",
+      })}
+      {isAdmin &&
+        navLink({ label: "Platform", icon: Server }, platform, {
+          to: "/platform",
+        })}
     </nav>
   );
   const navigation = (
@@ -373,31 +380,10 @@ export function ProjectShell({
                   <div ref={setDesignSidebar} />
                 </div>
               ) : (
-                <SidebarTooltip
-                  key={item.id}
-                  label={item.label}
-                  enabled={sidebarTooltips}
-                >
-                  <Link
-                    to="/projects/$projectId/$section"
-                    params={{
-                      projectId: navigationProject.id,
-                      section: item.id,
-                    }}
-                    className={cn(
-                      "factory-nav project-section-nav",
-                      inProject && section === item.id && "is-active",
-                    )}
-                    aria-label={item.label}
-                    aria-current={
-                      inProject && section === item.id ? "page" : undefined
-                    }
-                    onClick={() => setMobile(false)}
-                  >
-                    <item.icon size={16} />
-                    <span className="rail-label">{item.label}</span>
-                  </Link>
-                </SidebarTooltip>
+                navLink(item, inProject && section === item.id, {
+                  to: "/projects/$projectId/$section",
+                  params: { projectId: navigationProject.id, section: item.id },
+                })
               ),
             )}
           </nav>
@@ -574,9 +560,8 @@ export function ProjectShell({
                     </p>
                   </div>
                 </div>
-                <ErrorNotice
-                  error={projects.error}
-                  onRetry={() => void projects.refetch()}
+                <QueryErrorNotice
+                  query={projects}
                   retrying={projects.isFetching}
                 />
                 <Button asChild variant="outline">

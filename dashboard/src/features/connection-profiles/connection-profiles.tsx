@@ -28,7 +28,12 @@ import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { ErrorNotice, Form, Modal } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Form,
+  Modal,
+} from "@/shared/components";
 import type { GlobalConnectionProfile, ConnectionPolicy } from "@/shared/types";
 
 export function ConnectionProfiles() {
@@ -62,13 +67,7 @@ export function ConnectionProfiles() {
           Create profile
         </Button>
       </div>
-      {query.isError && (
-        <ErrorNotice
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
-      )}
+      <QueryErrorNotice query={query} retrying={query.isFetching} />
       {query.isPending ? (
         <Skeleton className="h-72 w-full" />
       ) : query.data ? (

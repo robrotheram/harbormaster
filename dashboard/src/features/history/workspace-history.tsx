@@ -5,7 +5,7 @@ import { historyExport } from "./history-export";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { APIError } from "@/shared/http";
-import { Modal, ErrorNotice } from "@/shared/components";
+import { Modal, ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { Project, Workspace } from "@/shared/types";
@@ -128,11 +128,7 @@ export function WorkspaceHistory({
       )}
       {query.isError && (
         <>
-          <ErrorNotice
-            error={query.error}
-            onRetry={() => void query.refetch()}
-            retrying={query.isFetching || busy}
-          />
+          <QueryErrorNotice query={query} retrying={query.isFetching || busy} />
           {query.error instanceof APIError &&
             query.error.code === "HISTORY_WORKSPACE_STOPPED" && (
               <Button disabled={busy} onClick={() => start.mutate()}>

@@ -39,15 +39,19 @@ import {
 } from "@/features/work/thread-panel";
 import { ThreadComposer } from "@/features/work/thread-composer";
 import { DesignRoomLinks, type DesignSidebarHost } from "./sidebar";
-import { ErrorNotice, useRequestKey } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  useRequestKey,
+} from "@/shared/components";
 import { APIError, request } from "@/shared/http";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { capabilityOptions } from "@/features/delivery/capabilities";
 import {
   AgentModelPicker,
   useAgentModels,
-  type AgentModel,
 } from "@/features/work/agent-selection";
+import type { AgentModel } from "@/features/work/api";
 import {
   useSharedRoom,
   endpoint,
@@ -65,12 +69,9 @@ type DesignRoomProps = {
   sidebar: DesignSidebarHost;
 };
 
-export default function DesignRoom({
-  project,
-  theme,
-  sidebar,
-}: DesignRoomProps) {
-  const { thread = "" } = useSearch({ strict: false });
+export default function DesignRoom(props: DesignRoomProps) {
+  const { project } = props;
+  const { thread = "", view, page, proposal } = useSearch({ strict: false });
   const drafts = useRef(new Map<string, string>());
   const focusNewThread = useRef("");
   const { query, connections, presence } = useSharedRoom(project, thread);
@@ -94,16 +95,18 @@ export default function DesignRoom({
       (query.error instanceof APIError &&
         [401, 403, 404].includes(query.error.status)))
   )
-    return (
-      <ErrorNotice error={query.error} onRetry={() => void query.refetch()} />
-    );
+    return <QueryErrorNotice query={query} />;
   if (!query.data) return <p role="status">Opening design room…</p>;
   return (
     <RoomLayout
-      project={project}
-      theme={theme}
-      sidebar={sidebar}
+      {...props}
       thread={thread}
+      activeThread={
+        query.data.threads?.find((item) => item.id === thread) ?? mainThread
+      }
+      view={view === "conversation" || view === "report" ? view : "board"}
+      page={page}
+      proposal={proposal}
       focusNewThread={focusNewThread}
       drafts={drafts.current}
       room={query.data}
@@ -115,8 +118,14 @@ export default function DesignRoom({
   );
 }
 
+type MessageAction = "ask" | "suggestions" | "document" | "reply";
+
 type EditorProps = DesignRoomProps & {
   thread: string;
+  activeThread: DesignThread;
+  view: "conversation" | "report" | "board";
+  page?: string;
+  proposal?: string;
   drafts: Map<string, string>;
   focusNewThread: React.RefObject<string>;
   room: Room;
@@ -129,6 +138,10 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
   const {
     project,
     thread,
+    activeThread,
+    view,
+    page,
+    proposal,
     room,
     sidebar,
     refresh,
@@ -140,47 +153,36 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
     busy: false,
     editing: false,
   });
-  const [pending, setPending] = useState("");
   const [actionError, setActionError] = useState<unknown>();
   const [resetMain, setResetMain] = useState(0);
   const [threadsOpen, setThreadsOpen] = useState(false);
   const [threadSearch, setThreadSearch] = useState("");
-  const [creatingThread, setCreatingThread] = useState(false);
+  const [threadBusy, setThreadBusy] = useState(false);
+  const busy = loading || editorState.busy || threadBusy;
   const threadKey = useRequestKey();
-  const activeThread =
-    room.threads?.find((item) => item.id === thread) ?? mainThread;
 
   const archived = !!activeThread.archived;
   const [showArchived, setShowArchived] = useState(archived);
   useEffect(() => {
     setShowArchived(archived);
   }, [archived]);
-  const route = useSearch({ strict: false });
   const navigate = useNavigate();
-  const view =
-    route.view === "report" || route.view === "conversation"
-      ? route.view
-      : "board";
-  const page = route.page;
   const params = { projectId: project, section: "design" };
   const conversationOpen = view === "conversation";
   const latestReply = room.turns?.at(-1)?.revision ?? 0;
   const [readReply, setReadReply] = useState(latestReply);
+  const unread = !conversationOpen && latestReply > readReply;
   const wasInConversation = useRef(conversationOpen);
   useEffect(() => {
     if (conversationOpen) {
-      if (
-        !wasInConversation.current &&
-        latestReply > readReply &&
-        !route.proposal
-      )
+      if (!wasInConversation.current && latestReply > readReply && !proposal)
         document
           .getElementById("design-discussion")
           ?.focus({ preventScroll: true });
       setReadReply(latestReply);
     }
     wasInConversation.current = conversationOpen;
-  }, [conversationOpen, latestReply, readReply, route.proposal]);
+  }, [conversationOpen, latestReply, readReply, proposal]);
   function selectThread(id: string, ignoreBlocker = false) {
     return navigate({
       to: "/projects/$projectId/$section",
@@ -191,9 +193,9 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
     });
   }
   async function createThread(turn?: Exchange) {
-    if (loading || editorState.busy || pending || creatingThread) return;
+    if (busy) return;
     const origin = location.href;
-    setCreatingThread(true);
+    setThreadBusy(true);
     setThreadsOpen(false);
     setActionError(undefined);
     const words = Array.from(
@@ -220,7 +222,7 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
     } catch (error) {
       if (location.href === origin) setActionError(error);
     } finally {
-      setCreatingThread(false);
+      setThreadBusy(false);
     }
   }
   function threadActionsDisabled(id: string) {
@@ -228,12 +230,7 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
       room.main_has_content ??
       (!thread && !!(room.turns?.length || room.tickets?.length || room.brief));
     return (
-      loading ||
-      editorState.busy ||
-      !!pending ||
-      creatingThread ||
-      (!id && !mainHasContent) ||
-      (id === thread && editorState.editing)
+      busy || (!id && !mainHasContent) || (id === thread && editorState.editing)
     );
   }
   async function changeThreadState(
@@ -243,7 +240,7 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
   ) {
     const originalURL = location.href;
     setActionError(undefined);
-    setPending("thread-state");
+    setThreadBusy(true);
     try {
       await request(endpoint(project) + "/thread-state", {
         id,
@@ -263,7 +260,7 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
       await refresh();
       throw error;
     } finally {
-      setPending("");
+      setThreadBusy(false);
     }
   }
   const renderThreads = (compact: boolean, hideButton?: ReactNode) => (
@@ -277,7 +274,7 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
       project={project}
       active={thread}
       threads={room.threads ?? []}
-      busy={loading || editorState.busy || !!pending || creatingThread}
+      busy={busy}
       deleteAction={
         <DeleteThread
           key={thread}
@@ -308,12 +305,10 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
         current={view}
         thread={thread || undefined}
         page={page}
-        unread={!conversationOpen && latestReply > readReply}
+        unread={unread}
       />
       <span className="sr-only" role="status">
-        {!conversationOpen && latestReply > readReply
-          ? "New conversation message"
-          : ""}
+        {unread ? "New conversation message" : ""}
       </span>
       <ThreadPanelLayout
         hasConversation
@@ -349,17 +344,15 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
               </div>
             </section>
           ) : (
-            <>
-              <Editor
-                key={thread || `main:${resetMain}`}
-                {...props}
-                mobileSwitch={mobileSwitch}
-                creatingThread={creatingThread || !!pending}
-                createThread={createThread}
-                threadError={threadsOpen ? undefined : actionError}
-                reportState={setEditorState}
-              />
-            </>
+            <Editor
+              key={thread ? `editor:${thread}` : `main:${resetMain}`}
+              {...props}
+              mobileSwitch={mobileSwitch}
+              threadBusy={threadBusy}
+              createThread={createThread}
+              threadError={threadsOpen ? undefined : actionError}
+              reportState={setEditorState}
+            />
           )
         }
       </ThreadPanelLayout>
@@ -369,6 +362,10 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
 
 function Editor({
   thread,
+  activeThread,
+  view,
+  page,
+  proposal,
   focusNewThread,
   drafts,
   project,
@@ -378,21 +375,24 @@ function Editor({
   presence,
   refresh,
   mobileSwitch,
-  creatingThread,
+  threadBusy,
   createThread,
   threadError,
   reportState,
 }: EditorProps & {
   threadError: unknown;
   mobileSwitch: ReactNode;
-  creatingThread: boolean;
+  threadBusy: boolean;
   createThread: (turn?: Exchange) => Promise<void>;
   reportState: (state: { busy: boolean; editing: boolean }) => void;
 }) {
   const [editTarget, setEditTarget] = useState<DesignView | null>(null);
   const dirty = editTarget !== null;
   const [actionError, setActionError] = useState<unknown>();
-  const [pending, setPending] = useState("");
+  const [pending, setPending] = useState<
+    "" | "diagram" | "rename" | MessageAction
+  >("");
+  const busy = threadBusy || !!pending;
   const draftKey = project + "/" + thread;
   const [question, updateQuestion] = useState(drafts.get(draftKey) ?? "");
   function setQuestion(text: string) {
@@ -400,17 +400,9 @@ function Editor({
     else drafts.delete(draftKey);
     updateQuestion(text);
   }
-  const activeThread =
-    room.threads?.find((item) => item.id === thread) ?? mainThread;
   const [documentRequest, setDocumentRequest] = useState("");
   const [submitted, setSubmitted] = useState<{ text: string; base: number }>();
-  const route = useSearch({ strict: false });
   const navigate = useNavigate();
-  const view =
-    route.view === "report" || route.view === "conversation"
-      ? route.view
-      : "board";
-  const page = route.page;
   const [replyDraft, setReplyDraft] = useState<{
     task: DesignTicket;
     text: string;
@@ -426,6 +418,8 @@ function Editor({
     !!reply && new TextEncoder().encode(reply.text.trim()).length > 4000;
   const [receipt, setReceipt] = useState(0);
   const waitingForTurn = receipt > room.revision;
+  const turnPending =
+    pending === "ask" || pending === "suggestions" || waitingForTurn;
   const [documentDraft, setDocumentDraft] = useState<DocumentDraft | null>(
     null,
   );
@@ -485,10 +479,25 @@ function Editor({
       /* Optional tab preference. */
     }
   }
-  async function saveDiagramName(title: string, rename: boolean) {
+  async function saveName(
+    action: "diagram" | "rename",
+    save: () => Promise<void>,
+  ) {
     setActionError(undefined);
-    setPending("diagram");
+    setPending(action);
     try {
+      await save();
+      return true;
+    } catch (error) {
+      setActionError(error);
+      await refresh();
+      return false;
+    } finally {
+      setPending("");
+    }
+  }
+  function saveDiagramName(title: string, rename: boolean) {
+    return saveName("diagram", async () => {
       const result = await request<{ diagram_id: string }>(endpoint(project), {
         revision: room.revision,
         ...(rename
@@ -497,14 +506,7 @@ function Editor({
       });
       await refresh();
       if (!rename) selectDiagram(result.diagram_id);
-      return true;
-    } catch (e) {
-      setActionError(e);
-      await refresh();
-      return false;
-    } finally {
-      setPending("");
-    }
+    });
   }
   const count = selectedIDs.length;
   const workers = useQuery(workspaceOptions(project));
@@ -552,23 +554,15 @@ function Editor({
       alive.current = false;
     };
   }, []);
+  const confirmLeave = editing || !!pending;
   useBlocker({
     shouldBlockFn: ({ current, next }) =>
       (current.pathname !== next.pathname ||
         ("thread" in current.search ? current.search.thread : undefined) !==
           ("thread" in next.search ? next.search.thread : undefined)) &&
-      (dirty ||
-        reportEditing ||
-        !!documentRequest ||
-        !!replyDraft?.text ||
-        !!pending) &&
+      confirmLeave &&
       !window.confirm("Leave the design room with changes still in progress?"),
-    enableBeforeUnload:
-      dirty ||
-      reportEditing ||
-      !!documentRequest ||
-      !!replyDraft?.text ||
-      !!pending,
+    enableBeforeUnload: confirmLeave,
   });
   function sendBlocker() {
     if (workers.isPending || capabilities.isPending)
@@ -594,7 +588,7 @@ function Editor({
       ? "Shorten the reply to 4,000 bytes."
       : ""
     : blocked;
-  const ready = !pending && !creatingThread && !blocked;
+  const ready = !busy && !blocked;
   const visibleIDs = new Set(
     room.elements
       .filter((e) => !e.isDeleted && e.type !== "layer" && !e.containerId)
@@ -623,24 +617,15 @@ function Editor({
       }),
     );
   }
-  async function renameThread(previous_title: string, title: string) {
-    setPending("rename");
-    setActionError(undefined);
-    try {
+  function renameThread(previous_title: string, title: string) {
+    return saveName("rename", async () => {
       await request(endpoint(project) + "/rename-thread", {
         id: thread,
         previous_title,
         title,
       });
       await refresh();
-      return true;
-    } catch (error) {
-      setActionError(error);
-      await refresh();
-      return false;
-    } finally {
-      setPending("");
-    }
+    });
   }
   useEffect(() => {
     if (thread && focusNewThread.current === thread) {
@@ -656,18 +641,31 @@ function Editor({
     workspace_id: worker,
     selection,
   };
-  async function ask(message = question) {
-    if (!ready) return;
-    setPending("ask");
-    setSubmitted({ text: message, base: room.revision });
-    setQuestion("");
+  async function send(action: MessageAction, perform: () => Promise<void>) {
+    if (action !== "reply" && !ready) return;
+    setPending(action);
     setActionError(undefined);
     try {
+      await perform();
+    } catch (error) {
+      if (alive.current) {
+        setActionError(error);
+        if (action === "ask") setQuestion(question);
+      }
+    } finally {
+      if (action === "suggestions") await refresh();
+      if (alive.current) setPending("");
+    }
+  }
+  function ask() {
+    return send("ask", async () => {
+      setSubmitted({ text: question, base: room.revision });
+      setQuestion("");
       const result = await request<{ revision: number; diagram_id?: string }>(
         endpoint(project) + "/ask",
         {
           ...workerInput,
-          question: message,
+          question,
           edit_board: !conversationOpen,
           selected: selectedIDs,
         },
@@ -679,20 +677,10 @@ function Editor({
       await refresh();
       if (result.diagram_id && result.diagram_id !== diagramID)
         selectDiagram(result.diagram_id);
-    } catch (e) {
-      if (alive.current) {
-        setActionError(e);
-        setQuestion(message);
-      }
-    } finally {
-      if (alive.current) setPending("");
-    }
+    });
   }
-  async function draftDocument(instruction = "") {
-    if (!ready) return;
-    setPending("document");
-    setActionError(undefined);
-    try {
+  function draftDocument(instruction = "") {
+    return send("document", async () => {
       const result = await request<{ markdown: string; base_revision: number }>(
         endpoint(project) + "/draft-document",
         { ...workerInput, question: instruction },
@@ -706,18 +694,12 @@ function Editor({
         preview: true,
       });
       if (instruction) setDocumentRequest("");
-    } catch (e) {
-      if (alive.current) setActionError(e);
-    } finally {
-      if (alive.current) setPending("");
-    }
+    });
   }
-  async function suggestTasks(fromMessage = false) {
-    if (!ready || !hasPlan) return;
-    setPending("suggestions");
-    setSubmitted({ text: "Suggest tasks", base: room.revision });
-    setActionError(undefined);
-    try {
+  function suggestTasks(fromMessage = false) {
+    if (!hasPlan) return;
+    return send("suggestions", async () => {
+      setSubmitted({ text: "Suggest tasks", base: room.revision });
       const result = await request<{ revision: number }>(
         endpoint(project) + "/suggest-tickets",
         workerInput,
@@ -727,12 +709,7 @@ function Editor({
       if (!alive.current) return;
       setReceipt(result.revision);
       if (fromMessage) setQuestion("");
-    } catch (error) {
-      if (alive.current) setActionError(error);
-    } finally {
-      await refresh();
-      if (alive.current) setPending("");
-    }
+    });
   }
   function startReply(task: DesignTicket) {
     setReplyDraft((draft) =>
@@ -743,28 +720,22 @@ function Editor({
     setActionError(undefined);
     document.getElementById("room-question")?.focus();
   }
-  async function sendReply() {
-    if (!reply || !reply.text.trim() || replyTooLong || pending) return;
-    setPending("reply");
-    setActionError(undefined);
-    try {
-      await request(endpoint(project) + "/ticket-comment", {
-        id: reply.task.id,
-        thread_id: thread || undefined,
-        comment_id: commentKey([reply.key, reply.text.trim()]),
-        text: reply.text.trim(),
-      });
-      if (!alive.current) return;
-      setReplyDraft(null);
-      await refresh();
-    } catch (error) {
-      if (alive.current) setActionError(error);
-    } finally {
-      if (alive.current) setPending("");
-    }
-  }
   function sendMessage() {
-    if (reply) return sendReply();
+    if (reply) {
+      const text = reply.text.trim();
+      if (!text || replyTooLong || pending) return;
+      return send("reply", async () => {
+        await request(endpoint(project) + "/ticket-comment", {
+          id: reply.task.id,
+          thread_id: workerInput.thread_id,
+          comment_id: commentKey([reply.key, text]),
+          text,
+        });
+        if (!alive.current) return;
+        setReplyDraft(null);
+        await refresh();
+      });
+    }
     if (reportOpen) return draftDocument(documentRequest);
     if (
       conversationOpen &&
@@ -779,17 +750,10 @@ function Editor({
       compact
       query={models}
       workspace={worker}
-      provider={selection?.provider || ""}
-      model={selection?.model || ""}
-      reasoning={selection?.reasoning_effort}
+      selection={selection}
       disabled={!!pending}
       requireModel={requireModel}
-      onReasoning={(reasoning_effort, provider, model) =>
-        setChoice({
-          worker,
-          selection: { provider, model, reasoning_effort },
-        })
-      }
+      onChange={(selection) => setChoice({ worker, selection })}
     />
   );
   const subscriptionHint = worker &&
@@ -833,7 +797,7 @@ function Editor({
               <>
                 <DesignThreadTitle
                   thread={activeThread}
-                  busy={!!pending || creatingThread}
+                  busy={busy}
                   rename={renameThread}
                 />
                 {activeThread.archived && (
@@ -953,7 +917,7 @@ function Editor({
         <Discussion
           key={thread || room.main_generation || 0}
           thread={thread}
-          disabled={!!pending || creatingThread}
+          disabled={busy}
           fork={(turn) => void createThread(turn)}
           project={project}
           visible={conversationOpen}
@@ -968,7 +932,7 @@ function Editor({
                 }
           }
           tickets={room.tickets ?? []}
-          proposal={route.proposal}
+          proposal={proposal}
           refresh={refresh}
           reply={startReply}
           replyDisabled={!!pending || !!reply?.text.trim()}
@@ -980,14 +944,10 @@ function Editor({
               : t.board?.elements?.some((id) => visibleIDs.has(id))) === true &&
             ((t.diagram_id ?? "") === diagramID || (!dirty && !pending))
           }
-          pending={
-            pending === "ask" || pending === "suggestions" || waitingForTurn
-          }
+          pending={turnPending}
           pendingQuestion={
             submitted &&
-            (pending === "ask" ||
-              pending === "suggestions" ||
-              waitingForTurn) &&
+            turnPending &&
             !room.turns?.some(
               (turn) =>
                 turn.revision > submitted.base &&
@@ -1041,18 +1001,8 @@ function Editor({
             {!!(actionError || threadError) && (
               <ErrorNotice error={actionError || threadError} />
             )}
-            {!reply && workers.isError && (
-              <ErrorNotice
-                error={workers.error}
-                onRetry={() => void workers.refetch()}
-              />
-            )}
-            {!reply && capabilities.isError && (
-              <ErrorNotice
-                error={capabilities.error}
-                onRetry={() => void capabilities.refetch()}
-              />
-            )}
+            {!reply && <QueryErrorNotice query={workers} />}
+            {!reply && <QueryErrorNotice query={capabilities} />}
             {!reply && subscriptionHint}
             <ThreadComposer
               label={reply ? "Reply to " + reply.task.title : messageLabel}
@@ -1089,14 +1039,14 @@ function Editor({
                       ? "Send message"
                       : "Update whiteboard"
               }
-              sending={["ask", "document", "suggestions", "reply"].includes(
-                pending,
-              )}
+              sending={
+                !!pending && pending !== "diagram" && pending !== "rename"
+              }
               field={{
                 id: "room-question",
                 value: composerText,
                 maxLength: 4000,
-                disabled: !!pending || creatingThread,
+                disabled: busy,
                 "aria-describedby":
                   composerBlocker && composerText.trim()
                     ? "room-send-blocker"

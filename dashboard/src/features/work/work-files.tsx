@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { ErrorNotice } from "@/shared/components";
+import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { AgentReview } from "@/features/delivery/agent-review";
 import { RecordedChanges } from "@/features/delivery/review-viewer";
@@ -234,9 +234,8 @@ export function WorkFiles({
                     (running ? (
                       <p>Changes appear after this run finishes.</p>
                     ) : bothListsFailed ? null : changes.isError ? (
-                      <ErrorNotice
-                        error={changes.error}
-                        onRetry={() => void changes.refetch()}
+                      <QueryErrorNotice
+                        query={changes}
                         retrying={changes.isFetching}
                       />
                     ) : changes.isLoading ? (
@@ -257,9 +256,8 @@ export function WorkFiles({
                   {i === 1 &&
                     !bothListsFailed &&
                     (workspace.isError ? (
-                      <ErrorNotice
-                        error={workspace.error}
-                        onRetry={() => void workspace.refetch()}
+                      <QueryErrorNotice
+                        query={workspace}
                         retrying={workspace.isFetching}
                       />
                     ) : workspace.isLoading ? (

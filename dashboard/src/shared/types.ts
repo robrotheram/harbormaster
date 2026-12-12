@@ -60,22 +60,6 @@ export interface Workspace {
   cpu_cores?: number | null;
   memory_bytes?: number | null;
 }
-export interface Schedule {
-  revision?: number;
-  id: string;
-  project_id: string;
-  workspace_id: string;
-  name: string;
-  instruction_path: string;
-  provider: string;
-  enabled: boolean;
-  run_at: string;
-  interval_seconds: number;
-  next_run_at?: string | null;
-  last_run_at?: string | null;
-  last_error_code?: string;
-  created_at: string;
-}
 export interface Run {
   id: string;
   project_id: string;

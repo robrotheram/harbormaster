@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ErrorNotice } from "@/shared/components";
+import { QueryErrorNotice } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { workApi } from "./api";
 import { decodeBase64File, previewExcerpt } from "@/shared/file-content";
@@ -142,11 +142,7 @@ export function WorkspaceFile({
         )
       ) : file.isError ? (
         <div className="file-inspector-body">
-          <ErrorNotice
-            error={file.error}
-            onRetry={() => void file.refetch()}
-            retrying={file.isFetching}
-          />
+          <QueryErrorNotice query={file} retrying={file.isFetching} />
         </div>
       ) : file.isPending ? (
         <p className="file-viewer-notice" role="status">

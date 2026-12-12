@@ -2,7 +2,7 @@ import { logsOptions, type Logs } from "./logs-api";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { Modal, ErrorNotice, Observation } from "@/shared/components";
+import { Modal, QueryErrorNotice, Observation } from "@/shared/components";
 import { label } from "@/shared/format";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -145,13 +145,7 @@ export function WorkspaceLogs({
             ))}
           </div>
         )}
-      {query.isError && (
-        <ErrorNotice
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          retrying={query.isFetching}
-        />
-      )}
+      <QueryErrorNotice query={query} retrying={query.isFetching} />
       <div
         className="dashboard-panel max-h-[60dvh] overflow-auto focus-visible:outline-2 focus-visible:outline-ring"
         role="log"

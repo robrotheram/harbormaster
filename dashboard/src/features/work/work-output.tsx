@@ -22,14 +22,12 @@ export function WorkOutput({
   sources,
   files,
   onAsk,
-  editVisualizations = false,
 }: {
   project: string;
   attempt: Attempt;
   sources: ReplyOutput[];
   files: Artifact[];
   onAsk: (message: string) => void;
-  editVisualizations?: boolean;
 }) {
   return (
     <section className="workspace-output" aria-label="Agent output">
@@ -40,7 +38,6 @@ export function WorkOutput({
             project={project}
             worker={attempt.workspace_id}
             id={artifact}
-            canEditDetails={editVisualizations}
           />
         ) : path ? (
           imagePath(path) ? (

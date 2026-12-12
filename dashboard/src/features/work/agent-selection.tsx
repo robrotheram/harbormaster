@@ -5,12 +5,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { request } from "@/shared/http";
 import { label } from "@/shared/format";
+import type { AgentModel } from "./api";
 
-export type AgentModel = {
-  provider: string;
-  model: string;
-  reasoning_effort?: string;
-};
 type Catalog = {
   workspace_id: string;
   default_provider?: string;
@@ -39,10 +35,8 @@ export function useAgentModels(workspace?: string) {
 
 type SelectionProps = {
   workspace?: string;
-  provider: string;
-  model: string;
-  reasoning?: string;
-  onReasoning: (effort: string, provider: string, model: string) => void;
+  selection?: Partial<AgentModel>;
+  onChange: (selection: AgentModel) => void;
   disabled?: boolean;
   compact?: boolean;
   requireModel?: boolean;
@@ -56,26 +50,29 @@ export function AgentSelection(props: SelectionProps) {
 export function AgentModelPicker({
   query,
   workspace,
-  provider,
-  model,
-  reasoning = "",
-  onReasoning,
+  selection,
+  onChange,
   disabled = false,
   compact = false,
   requireModel = false,
 }: SelectionProps & { query: ReturnType<typeof useAgentModels> }) {
-  const options = query.data?.items || [];
+  const {
+    provider = "",
+    model = "",
+    reasoning_effort: reasoning = "",
+  } = selection ?? {};
+  const {
+    items: options = [],
+    default_provider: defaultProvider = "",
+    default_model: defaultModel = "",
+  } = query.data ?? {};
   const value = provider && model ? JSON.stringify([provider, model]) : "";
-  const defaultAvailable = options.some(
-    (s) =>
-      s.provider === query.data?.default_provider &&
-      s.model === query.data?.default_model,
-  );
-  const known = options.some(
-    (s) => s.provider === provider && s.model === model,
-  );
-  const activeProvider = provider || query.data?.default_provider || "";
-  const activeModel = model || query.data?.default_model || "";
+  const available = (provider: string, model: string) =>
+    options.some((item) => item.provider === provider && item.model === model);
+  const defaultAvailable = available(defaultProvider, defaultModel);
+  const known = available(provider, model);
+  const activeProvider = provider || defaultProvider;
+  const activeModel = model || defaultModel;
   const reasoningLevels =
     query.data?.reasoning_efforts?.[`${activeProvider}/${activeModel}`] ??
     (activeProvider === "codex"
@@ -83,6 +80,16 @@ export function AgentModelPicker({
       : activeProvider === "claude"
         ? ["low", "medium", "high", "xhigh", "max"]
         : []);
+  function defaultLabel() {
+    if (query.isError)
+      return requireModel ? "Models unavailable" : "Worker default";
+    if (query.isPending && workspace) return "Loading models…";
+    if (!options.length)
+      return query.data ? "No models available" : "Worker default";
+    return defaultAvailable && !requireModel
+      ? `${defaultModel} (worker default)`
+      : "Choose a model";
+  }
   const picker = (
     <div className="conversation-model-picker">
       <NativeSelect
@@ -105,30 +112,19 @@ export function AgentModelPicker({
         onChange={(e) => {
           const [nextProvider, nextModel] = e.target.value
             ? (JSON.parse(e.target.value) as [string, string])
-            : [
-                query.data?.default_provider || "",
-                query.data?.default_model || "",
-              ];
-          onReasoning("", nextProvider, nextModel);
+            : [defaultProvider, defaultModel];
+          onChange({
+            provider: nextProvider,
+            model: nextModel,
+            reasoning_effort: "",
+          });
         }}
       >
         <option
           value=""
           disabled={requireModel || (!!query.data && !defaultAvailable)}
         >
-          {query.isError
-            ? requireModel
-              ? "Models unavailable"
-              : "Worker default"
-            : query.isPending && workspace
-              ? "Loading models…"
-              : query.data && options.length === 0
-                ? "No models available"
-                : defaultAvailable && !requireModel
-                  ? `${query.data?.default_model} (worker default)`
-                  : options.length > 0
-                    ? "Choose a model"
-                    : "Worker default"}
+          {defaultLabel()}
         </option>
         {value && !known && (
           <option value={value} disabled>
@@ -152,7 +148,11 @@ export function AgentModelPicker({
             value={reasoning}
             disabled={disabled || (!defaultAvailable && !known)}
             onChange={(event) =>
-              onReasoning(event.target.value, activeProvider, activeModel)
+              onChange({
+                provider: activeProvider,
+                model: activeModel,
+                reasoning_effort: event.target.value,
+              })
             }
           >
             <option value="">Default reasoning</option>
@@ -191,11 +191,11 @@ export function AgentModelPicker({
           variant="ghost"
           size="sm"
           className="thread-model-trigger"
-          aria-label={`Choose model: ${model || query.data?.default_model || "Model"}`}
+          aria-label={`Choose model: ${activeModel || "Model"}`}
           disabled={disabled}
         >
           <SlidersHorizontal size={14} />
-          <span>{model || query.data?.default_model || "Choose model"}</span>
+          <span>{activeModel || "Choose model"}</span>
           <ChevronDown size={12} />
         </Button>
       </Popover.Trigger>

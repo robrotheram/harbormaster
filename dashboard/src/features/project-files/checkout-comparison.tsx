@@ -8,7 +8,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { ErrorNotice } from "@/shared/components";
+import { QueryErrorNotice } from "@/shared/components";
 import { type Checkout, useCheckoutFile } from "./checkout-browser";
 
 const MultiFileDiff = lazy(async () => ({
@@ -106,7 +106,7 @@ function Comparison({
     return (
       <div className="space-y-2 text-sm">
         <p>Could not read this path in the selected checkout.</p>
-        <ErrorNotice error={file.error} onRetry={() => void file.refetch()} />
+        <QueryErrorNotice query={file} />
       </div>
     );
   if (!file.data) return <p role="status">Loading checkout file…</p>;

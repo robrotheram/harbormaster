@@ -3,7 +3,13 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
-import { ErrorNotice, Form, Modal, useRequestKey } from "@/shared/components";
+import {
+  ErrorNotice,
+  QueryErrorNotice,
+  Form,
+  Modal,
+  useRequestKey,
+} from "@/shared/components";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -140,13 +146,10 @@ export function WorkspaceForm({
               ))}
             </NativeSelect>
           </label>
-          {globalConnections.isError && (
-            <ErrorNotice
-              error={globalConnections.error}
-              onRetry={() => void globalConnections.refetch()}
-              retrying={globalConnections.isFetching}
-            />
-          )}
+          <QueryErrorNotice
+            query={globalConnections}
+            retrying={globalConnections.isFetching}
+          />
           {globalConnectionID &&
             globalConnections.isSuccess &&
             !selectedProfile && (

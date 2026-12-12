@@ -4,7 +4,6 @@ import {
   Archive,
   ArchiveRestore,
   Check,
-  ChevronDown,
   CornerDownRight,
   MessageSquare,
   Pencil,
@@ -13,25 +12,19 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   ThreadListControls,
+  ThreadStatusFilter,
   ThreadRowTooltip,
 } from "@/features/work/thread-panel";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { ErrorNotice } from "@/shared/components";
 import { Input } from "@/components/ui/input";
 import type { DesignThread } from "./room-sync";
 
 export const mainThread: DesignThread = { id: "", title: "Main conversation" };
 
-const threadFilters = {
-  active: { label: "Active threads", Icon: MessageSquare },
-  archived: { label: "Archived threads", Icon: Archive },
-};
+const threadFilters = [
+  { id: "active", label: "Active threads", Icon: MessageSquare },
+  { id: "archived", label: "Archived threads", Icon: Archive },
+] as const;
 
 function threadRows(threads: DesignThread[], archived: boolean) {
   const all = [mainThread, ...threads];
@@ -210,8 +203,6 @@ export function DesignThreadList({
     );
   });
   if (compact) return <>{items}</>;
-  const filter = archived ? "archived" : "active";
-  const { label, Icon: FilterIcon } = threadFilters[filter];
   return (
     <nav className="conversation-worklist" aria-label="Conversation threads">
       <ThreadListControls
@@ -227,51 +218,12 @@ export function DesignThreadList({
           },
         }}
       />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            ref={filterTrigger}
-            type="button"
-            variant="outline"
-            className="conversation-status-filter h-9 w-full justify-start font-normal"
-            aria-label={`Filter threads by status: ${label}`}
-          >
-            <FilterIcon
-              className="size-3.5 text-muted-foreground"
-              aria-hidden="true"
-            />
-            {label}
-            <ChevronDown
-              className="ml-auto size-3.5 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          className="thread-filter-options w-(--radix-dropdown-menu-trigger-width)"
-        >
-          <DropdownMenuRadioGroup
-            value={filter}
-            onValueChange={(value) => setArchived(value === "archived")}
-          >
-            {Object.entries(threadFilters).map(([value, { label, Icon }]) => (
-              <DropdownMenuRadioItem
-                key={value}
-                value={value}
-                indicator="none"
-                className="data-[state=checked]:font-medium"
-              >
-                <Icon
-                  className="size-3.5 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                {label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <ThreadStatusFilter
+        ref={filterTrigger}
+        options={threadFilters}
+        value={archived ? "archived" : "active"}
+        onChange={(value) => setArchived(value === "archived")}
+      />
       {!!error && <ErrorNotice error={error} />}
       <div ref={list} className="conversation-work-items">
         {items}
