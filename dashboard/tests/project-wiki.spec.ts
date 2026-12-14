@@ -1,10 +1,15 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type BrowserContext } from "@playwright/test";
 import { changeRoomView } from "./design-room-view";
 
 const root = "/app/projects/project_one/documentation";
 async function setupWiki(context: BrowserContext) {
   const entries = new Map<string, { version: string; body: string }>();
-  const contents = new Map<string, string>();
+  const contents = new Map<string, string | Buffer>();
+  let boardRevision = 1;
+  const diagrams: { id: string; title: string; source: string }[] = [];
+  let report = "# System architecture",
+    revision = 1;
   function publish(path: string, body: string) {
     const version = "pf_" + (contents.size + 1);
     entries.set(path, { version, body });
@@ -26,12 +31,29 @@ async function setupWiki(context: BrowserContext) {
       return route.fulfill({
         json: { items: [{ id: "project_one", name: "Trial" }] },
       });
+    if (path.endsWith("/design-room/report")) {
+      const input = route.request().postDataJSON();
+      expect(input.base_revision).toBe(revision);
+      report = input.markdown;
+      return route.fulfill({ json: { report_revision: ++revision } });
+    }
+    if (path.endsWith("/design-room") && route.request().method() === "POST") {
+      const data = route.request().postDataJSON();
+      expect(data.revision).toBe(boardRevision);
+      const id = "diagram_" + (diagrams.length + 1);
+      diagrams.push({ id, title: data.new_diagram_title, source: data.source });
+      return route.fulfill({
+        json: { diagram_id: id, revision: ++boardRevision },
+      });
+    }
     if (path.endsWith("/design-room"))
       return route.fulfill({
         json: {
           project_id: "project_one",
-          revision: 1,
-          report: "# System architecture",
+          revision: boardRevision,
+          diagrams,
+          report_revision: revision,
+          report,
           elements: [],
           source: "flowchart LR\nA --> B",
         },
@@ -54,13 +76,10 @@ async function setupWiki(context: BrowserContext) {
             status: 409,
             json: { code: "PROJECT_FILE_CONFLICT" },
           });
-        return route.fulfill({
-          status: 201,
-          json: publish(
-            data.path,
-            Buffer.from(data.content, "base64").toString("utf8"),
-          ),
-        });
+        const bytes = Buffer.from(data.content, "base64");
+        const saved = publish(data.path, bytes.toString("utf8"));
+        contents.set(saved.version, bytes);
+        return route.fulfill({ status: 201, json: saved });
       }
       return route.fulfill({
         json: {
@@ -154,7 +173,8 @@ test("teammates publish, link, find and revise project documentation", async ({
     "Restore the checkpoint.",
   );
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Pages", exact: true }).click();
+  await page.getByRole("button", { name: "Search pages" }).click();
+  await expect(index).toBeVisible();
   await page.getByLabel("Find pages").fill("on call");
   await expect(index.getByRole("link")).toHaveCount(1);
   await index.getByRole("link", { name: "On call" }).click();
@@ -196,13 +216,28 @@ test("organize pages in subfolders and link across branches", async ({
   publish("docs/Decision log.md", "# Decisions");
   await page.goto(root);
   const index = page.getByRole("navigation", { name: "Documentation pages" });
-  const teams = index.getByRole("button", { name: "Teams" });
+  const teams = index.getByRole("button", { name: "Teams", exact: true });
   await expect(teams).toHaveAttribute("aria-expanded", "false");
-  await page.getByLabel("Find pages").fill("Support");
+  const search = page.getByRole("button", { name: "Search pages" });
+  const field = index.getByRole("searchbox", { name: "Find pages" });
+  await expect(field).toBeHidden();
+  await search.click();
+  await expect(field).toBeFocused();
+  await field.fill("Support");
   await expect(index.getByRole("link", { name: "Handbook" })).toHaveCount(1);
-  await page.getByLabel("Find pages").clear();
+  await field.press("Escape");
+  await expect(field).toBeHidden();
+  await expect(search).toBeFocused();
+  await search.click();
+  await expect(field).toHaveValue("");
+  await page.getByRole("button", { name: "Close search" }).click();
+  await expect(field).toBeHidden();
   await expect(teams).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("link", { name: "New folder" }).click();
+  await page.getByRole("link", { name: "New page" }).click();
+  await page
+    .locator(".wiki-writing")
+    .getByRole("button", { name: "New folder", exact: true })
+    .click();
   await page
     .getByRole("combobox", { name: "Folder" })
     .selectOption("docs/Teams");
@@ -240,7 +275,9 @@ test("organize pages in subfolders and link across branches", async ({
   ).toBeVisible();
   await teams.click();
   await page.getByRole("button", { name: "Incidents", exact: true }).click();
-  await expect(index.getByRole("button", { name: "Incidents" })).toBeFocused();
+  await expect(
+    index.getByRole("button", { name: "Incidents", exact: true }),
+  ).toBeFocused();
   await page
     .getByRole("article")
     .getByRole("link", { name: "Recovery" })
@@ -250,7 +287,10 @@ test("organize pages in subfolders and link across branches", async ({
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Pages", exact: true }).click();
-  await index.getByRole("link", { name: "Add page to ops" }).click();
+  await index
+    .getByRole("button", { name: "ops", exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New page" }).click();
   await expect(page.getByRole("combobox", { name: "Folder" })).toHaveValue(
     "docs/ops",
   );
@@ -259,4 +299,707 @@ test("organize pages in subfolders and link across branches", async ({
   await save.click();
   await expect(page.getByRole("article")).toContainText("Another branch");
   expect(entries.has("docs/ops/First response.md")).toBe(true);
+});
+
+test("create empty folders and share page order without changing file paths", async ({
+  context,
+  page,
+}) => {
+  const { publish, entries } = await setupWiki(context);
+  publish(
+    "docs/Introduction.md",
+    "# Introduction\n\nRead [Recovery](ops/Recovery.md).",
+  );
+  publish("docs/Decisions.md", "# Decisions");
+  publish("docs/Working agreements.md", "# Working agreements");
+  publish("docs/Engineering/Releases.md", "# Releases");
+  await page.goto(root + "?page=docs%2FIntroduction.md");
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  const pages = nav.locator(".wiki-leaf a");
+  await expect(pages).toHaveText([
+    "System architecture",
+    "Decisions",
+    "Introduction",
+    "Working agreements",
+  ]);
+  await page
+    .locator(".wiki-heading")
+    .getByRole("button", { name: "New folder" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Folder name").fill("Engineering/Runbooks");
+  await dialog.getByRole("button", { name: "Create folder" }).click();
+  await expect(nav.getByText("Empty folder")).toBeVisible();
+  await page.reload();
+  const engineering = nav.getByRole("button", {
+    name: "Engineering",
+    exact: true,
+  });
+  await engineering.click();
+  const folder = nav.getByRole("button", { name: "Runbooks", exact: true });
+  await expect(folder).toBeVisible();
+  const first = nav.getByRole("link", { name: "Introduction" });
+  await first.dragTo(nav.getByRole("link", { name: "Decisions" }), {
+    targetPosition: { x: 40, y: 3 },
+  });
+  await expect(pages).toHaveText([
+    "Releases",
+    "System architecture",
+    "Introduction",
+    "Decisions",
+    "Working agreements",
+  ]);
+  await nav.getByRole("button", { name: "Actions for Decisions" }).click();
+  await page.getByRole("menuitem", { name: "Move down" }).click();
+  await expect(pages).toHaveText([
+    "Releases",
+    "System architecture",
+    "Introduction",
+    "Working agreements",
+    "Decisions",
+  ]);
+  await first.dragTo(folder);
+  await expect(pages).toHaveText([
+    "Introduction",
+    "Releases",
+    "System architecture",
+    "Working agreements",
+    "Decisions",
+  ]);
+  await expect(
+    page.getByRole("button", { name: "Runbooks", exact: true }),
+  ).toHaveCount(2);
+  await page.getByRole("link", { name: "New page", exact: true }).click();
+  await page.getByRole("button", { name: "Link page" }).click();
+  await dialog.getByLabel("Search documentation").fill("Runbooks");
+  await dialog
+    .getByRole("button", { name: "Engineering/Runbooks/Introduction" })
+    .click();
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(
+    "[Introduction](Introduction.md)",
+  );
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await first.click();
+  await expect(page.getByRole("article")).toContainText("Read Recovery");
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const tree = other.getByRole("navigation", { name: "Documentation pages" });
+  await expect(tree.locator(".wiki-leaf a")).toHaveText([
+    "Introduction",
+    "Releases",
+    "System architecture",
+    "Working agreements",
+    "Decisions",
+  ]);
+  await other.setViewportSize({ width: 390, height: 844 });
+  await other.getByRole("button", { name: "Pages", exact: true }).click();
+  await tree.getByRole("button", { name: "Actions for Introduction" }).click();
+  await other.getByRole("menuitem", { name: "Move page…" }).click();
+  await other.getByLabel("Destination").selectOption("docs");
+  await other.getByLabel("Position").selectOption("docs/Decisions.md");
+  await other.getByRole("button", { name: "Move page", exact: true }).click();
+  await expect(tree.locator(".wiki-leaf a")).toHaveText([
+    "Releases",
+    "System architecture",
+    "Working agreements",
+    "Introduction",
+    "Decisions",
+  ]);
+  expect(entries.has("docs/Introduction.md")).toBe(true);
+  expect(entries.has("docs/Engineering/Runbooks/Introduction.md")).toBe(false);
+  await page.reload();
+  await page
+    .getByRole("article")
+    .getByRole("link", { name: "Recovery" })
+    .click();
+  await expect(page.getByRole("article")).toContainText(
+    "Restore the checkpoint.",
+  );
+  const recovery = nav.getByRole("link", { name: "Recovery", exact: true });
+  await recovery.dragTo(page.locator(".wiki-heading"));
+  await expect(
+    nav.locator('[data-page="docs/ops/Recovery.md"]'),
+  ).toHaveAttribute("data-parent", "docs");
+  await expect(recovery).toHaveAttribute("aria-current", "page");
+});
+
+test("folder changes protect newer layouts and allow removing an empty subfolder", async ({
+  context,
+  page,
+}) => {
+  const { publish, entries } = await setupWiki(context);
+  const path = "docs/.harbormaster-wiki.json";
+  await page.goto(root);
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  await page
+    .locator(".wiki-heading")
+    .getByRole("button", { name: "New folder" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByLabel("Folder name");
+  const create = dialog.getByRole("button", { name: "Create folder" });
+  await name.fill("../outside");
+  await expect(create).toBeDisabled();
+  await name.fill("ops");
+  await expect(create).toBeDisabled();
+  await name.fill("Team");
+  const concurrent = publish(
+    path,
+    JSON.stringify({ format: 1, folders: ["docs/Engineering"], order: {} }),
+  );
+  await create.click();
+  await expect(dialog.getByRole("alert")).toContainText("A teammate changed");
+  expect(entries.get(path)?.version).toBe(concurrent.version);
+  await expect(
+    dialog.getByRole("option", { name: "Engineering" }),
+  ).toBeAttached();
+  await create.click();
+  await expect(dialog).toBeHidden();
+  await nav
+    .getByRole("button", { name: "Actions for Team", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "New subfolder" }).click();
+  await expect(dialog.getByLabel("Parent folder")).toHaveValue("docs/Team");
+  await name.fill("Archive");
+  await create.click();
+  await nav.getByRole("button", { name: "Actions for Archive" }).click();
+  await page.getByRole("menuitem", { name: "Remove folder" }).click();
+  await dialog.getByRole("button", { name: "Remove folder" }).click();
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(
+    nav.getByRole("button", { name: "Engineering", exact: true }),
+  ).toBeVisible();
+  await nav.getByRole("button", { name: "Team", exact: true }).click();
+  await expect(nav.getByText("Empty folder")).toBeVisible();
+  await expect(nav.getByText("Archive")).toHaveCount(0);
+});
+
+test("create folders in place from the tree without leaving a page draft", async ({
+  page,
+  context,
+}) => {
+  const { entries } = await setupWiki(context);
+  await page.goto(root);
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  await page.getByRole("link", { name: "New page" }).click();
+  await page.getByLabel("Page title").fill("Draft");
+  await page.getByLabel("Page Markdown").fill("Keep this draft.");
+  const ops = nav.getByRole("button", { name: "ops", exact: true });
+  const menu = page.getByRole("menu", { name: "Wiki actions" });
+  const newFolder = menu.getByRole("menuitem", { name: "New folder" });
+  const name = nav.getByRole("textbox", { name: "Folder name" });
+  await ops.click({ button: "right" });
+  await expect(menu).toBeVisible();
+  await newFolder.click();
+  await expect(name).toBeFocused();
+  await name.fill("Response");
+  await name.press("Enter");
+  const response = nav.getByRole("button", { name: "Response", exact: true });
+  await expect(response).toBeFocused();
+  await response.press("ArrowLeft");
+  await expect(response).toHaveAttribute("aria-expanded", "false");
+  await response.press("ArrowLeft");
+  await expect(ops).toBeFocused();
+  await ops.press("Shift+F10");
+  await expect(newFolder).toBeFocused();
+  await page.keyboard.press("Enter");
+  await name.fill("Response");
+  await expect(nav.getByRole("alert")).toContainText("already exists");
+  await name.press("Escape");
+  await expect(name).toHaveCount(0);
+  await expect(ops).toBeFocused();
+  const recovery = nav.getByRole("link", { name: "Recovery", exact: true });
+  await recovery.click({ button: "right" });
+  await newFolder.click();
+  await name.fill("Team/Standards");
+  await name.press("Enter");
+  await expect(
+    nav.getByRole("button", { name: "Standards", exact: true }),
+  ).toBeVisible();
+  await nav
+    .locator(".wiki-tree")
+    .click({ button: "right", position: { x: 5, y: 5 } });
+  await newFolder.click();
+  await name.fill("Handbook");
+  await name.press("Enter");
+  await expect(
+    nav.getByRole("button", { name: "Handbook", exact: true }),
+  ).toBeVisible();
+  expect(
+    JSON.parse(entries.get("docs/.harbormaster-wiki.json")!.body).folders,
+  ).toEqual(
+    expect.arrayContaining([
+      "docs/Handbook",
+      "docs/ops/Response",
+      "docs/ops/Team/Standards",
+    ]),
+  );
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(
+    "Keep this draft.",
+  );
+  await page
+    .locator(".wiki-heading")
+    .getByRole("button", { name: "New folder" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "New folder" });
+  await expect(dialog.getByLabel("Folder name")).toBeFocused();
+  await dialog.getByLabel("Folder name").press("Escape");
+  await expect(dialog).toBeHidden();
+  await page
+    .locator(".wiki-heading")
+    .getByRole("button", { name: "New folder" })
+    .click();
+  await dialog.getByLabel("Parent folder").selectOption("docs/Handbook");
+  await dialog.getByLabel("Folder name").fill("Principles");
+  await dialog.getByLabel("Folder name").press("Enter");
+  await expect(
+    nav.getByRole("button", { name: "Principles", exact: true }),
+  ).toBeFocused();
+});
+
+test("open the tree menu on touch and create inside the chosen folder", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  try {
+    await setupWiki(context);
+    const page = await context.newPage();
+    await page.goto(root);
+    await page.getByRole("button", { name: "Pages", exact: true }).tap();
+    const nav = page.getByRole("navigation", { name: "Documentation pages" });
+    const ops = nav.getByRole("button", { name: "ops", exact: true });
+    await ops.dispatchEvent("pointerdown", {
+      pointerType: "touch",
+      clientX: 85,
+      clientY: 290,
+    });
+    const menu = page.getByRole("menu", { name: "Wiki actions" });
+    await expect(menu).toBeVisible();
+    await page
+      .locator('[data-folder="docs/ops"]')
+      .dispatchEvent("pointerup", { pointerType: "touch" });
+    await menu.getByRole("menuitem", { name: "New folder" }).tap();
+    await nav.getByLabel("Folder name").fill("Releases");
+    await nav.getByRole("button", { name: "Create folder" }).tap();
+    const releases = nav.getByRole("button", { name: "Releases", exact: true });
+    await expect(releases).toBeVisible();
+    await releases.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "New page" }).click();
+    await expect(page.getByRole("combobox", { name: "Folder" })).toHaveValue(
+      "docs/ops/Releases",
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test("optional icons follow a page without modifying its Markdown or URL", async ({
+  context,
+  page,
+}) => {
+  const { entries } = await setupWiki(context);
+  await page.goto(root);
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  const link = nav.getByRole("link", { name: "Launch checklist", exact: true });
+  const change = page.getByRole("button", { name: "Change page icon" });
+  const picker = page.getByRole("dialog", { name: "Page icon" });
+  await page.getByRole("link", { name: "New page", exact: true }).click();
+  await page.getByLabel("Page title").fill("Launch checklist");
+  await page.getByRole("button", { name: "Add page icon" }).click();
+  await picker.getByRole("button", { name: "Rocket" }).click();
+  await page.getByLabel("Page Markdown").fill("Ready for launch.");
+  await page.getByRole("button", { name: "Publish page" }).click();
+  await expect(link).toContainText("🚀");
+  const original = entries.get("docs/Launch checklist.md");
+  expect(original?.body).toBe("# Launch checklist\n\nReady for launch.\n");
+  const url = page.url();
+  await page.reload();
+  await expect(change).toContainText("🚀");
+  await change.click();
+  const custom = picker.getByLabel("Custom emoji");
+  await custom.fill("🐳🐳");
+  await expect(
+    picker.getByRole("button", { name: "Use", exact: true }),
+  ).toBeDisabled();
+  await custom.fill("👩🏽‍💻");
+  await custom.press("Enter");
+  await expect(link).toContainText("👩🏽‍💻");
+  await link.dragTo(nav.getByRole("button", { name: "ops", exact: true }));
+  await expect(
+    nav.getByRole("button", { name: "ops", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await page.reload();
+  await expect(link).toContainText("👩🏽‍💻");
+  await page.getByRole("button", { name: "Edit page" }).click();
+  await change.click();
+  await picker.getByRole("button", { name: "Remove icon" }).click();
+  await page.getByRole("button", { name: "Publish page" }).click();
+  await expect(page.getByRole("button", { name: "Edit page" })).toBeVisible();
+  await expect(link).toHaveText("Launch checklist");
+  await expect(page).toHaveURL(url);
+  expect(entries.get("docs/Launch checklist.md")).toEqual(original);
+});
+
+test("the shared report and project files use one full-size editor and keep their links when renamed", async ({
+  page,
+  context,
+}) => {
+  const { entries } = await setupWiki(context);
+  await page.goto(root);
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  const title = page.getByLabel("Page title");
+  const pane = page.getByRole("region", { name: "Document pages" });
+  const toolbar = page.getByRole("group", { name: "Report actions" });
+  const checkEditor = async (label: string) => {
+    const editor = page.getByLabel(label);
+    await expect(editor).toBeVisible();
+    await expect(
+      toolbar.getByRole("group", { name: "Markdown formatting" }),
+    ).toBeVisible();
+    await expect(
+      toolbar.getByRole("button", { name: "Link page" }),
+    ).toBeVisible();
+    const bounds = (await pane.boundingBox())!;
+    const input = (await editor.boundingBox())!;
+    expect(input.width).toBeCloseTo(bounds.width);
+    expect(input.height).toBeCloseTo(bounds.height);
+    expect(input.x).toBeCloseTo(bounds.x);
+    expect(input.y).toBeCloseTo(bounds.y);
+  };
+  const plan = nav.getByRole("link", { name: "System architecture" });
+  await expect(plan).toHaveAttribute("aria-current", "page");
+  await plan.dragTo(nav.getByRole("button", { name: "ops", exact: true }));
+  await expect(nav.getByRole("status")).toHaveText("Page order saved");
+  await toolbar.getByRole("button", { name: "Edit Markdown" }).click();
+  await checkEditor("Design plan Markdown");
+  await title.fill("Service design");
+  const report = page.getByLabel("Design plan Markdown");
+  await expect(report).toHaveValue("# Service design");
+  await report.press("Control+End");
+  await report.press("Enter");
+  await report.press("Enter");
+  await toolbar.getByRole("button", { name: "Link page" }).click();
+  await page.getByRole("button", { name: "ops/Recovery" }).click();
+  await toolbar.getByRole("button", { name: "Save document" }).click();
+  await expect(nav.getByRole("link", { name: "Service design" })).toBeVisible();
+  await page.reload();
+  await expect(
+    nav.getByRole("button", { name: "ops", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await page
+    .getByRole("article")
+    .getByRole("link", { name: "Recovery" })
+    .click();
+  await page.getByRole("button", { name: "Rename page" }).click();
+  await expect(title).toBeFocused();
+  await checkEditor("Page Markdown");
+  const url = page.url();
+  await expect(title).toHaveValue("Recovery");
+  await title.fill("Restore [v2]");
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(
+    "# Restore \\[v2\\]\n\nRestore the checkpoint.",
+  );
+  await toolbar.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("heading", { name: "Recovery" })).toBeVisible();
+  await toolbar.getByRole("button", { name: "Edit page" }).click();
+  await title.fill("Restore [v2]");
+  await toolbar.getByRole("button", { name: "Preview" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Restore [v2]" }),
+  ).toBeVisible();
+  await toolbar.getByRole("button", { name: "Publish page" }).click();
+  await expect(nav.getByRole("link", { name: "Restore [v2]" })).toBeVisible();
+  await expect(page).toHaveURL(url);
+  expect(entries.get("docs/ops/Recovery.md")?.body).toBe(
+    "# Restore \\[v2\\]\n\nRestore the checkpoint.",
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Search pages" }).click();
+  await nav.getByRole("searchbox").fill("restore");
+  await expect(nav.getByRole("link", { name: "Restore [v2]" })).toBeVisible();
+  await page.getByRole("link", { name: "New page", exact: true }).click();
+  await checkEditor("Page Markdown");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkEditor("Page Markdown");
+  await toolbar.getByRole("button", { name: "Link page" }).click();
+  await page.getByRole("button", { name: "ops/Restore [v2]" }).click();
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(
+    "[Restore \\[v2\\]](ops/Recovery.md)",
+  );
+});
+
+test("collapse the wiki without losing a draft or folder state", async ({
+  page,
+  context,
+}) => {
+  const { publish } = await setupWiki(context);
+  publish("docs/Launch.md", "# Launch");
+  publish(
+    "docs/.harbormaster-wiki.json",
+    JSON.stringify({
+      format: 1,
+      folders: [],
+      order: {},
+      icons: { "docs/Launch.md": "🚀" },
+    }),
+  );
+  await page.goto(root + "?page=docs%2Fops%2FRecovery.md");
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  const ops = nav.getByRole("button", { name: "ops", exact: true });
+  const collapse = page.getByRole("button", { name: "Collapse wiki sidebar" });
+  const expand = page.getByRole("button", { name: "Expand wiki sidebar" });
+  await expect(ops).toHaveAttribute("aria-expanded", "true");
+  await expect(ops).toHaveText("ops");
+  await expect(nav.getByRole("heading", { name: "Pages" })).toHaveCount(0);
+  await expect(nav.locator(".wiki-folder a")).toHaveCount(0);
+  await expect(nav.getByText(/Drag pages/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit page" }).click();
+  const editor = page.getByLabel("Page Markdown");
+  await editor.fill("Draft stays open.");
+  const width = (await editor.boundingBox())!.width;
+  await collapse.click();
+  await expect(nav).toBeVisible();
+  expect((await nav.boundingBox())!.width).toBe(48);
+  await expect(ops).toBeVisible();
+  await expect(ops).toHaveText("");
+  const recovery = nav.getByRole("link", { name: "Recovery", exact: true });
+  const launch = nav.getByRole("link", { name: "Launch", exact: true });
+  await expect(recovery).toHaveAttribute("aria-current", "page");
+  await expect(recovery.locator("svg")).toBeVisible();
+  await expect(launch).toHaveText("🚀");
+  await recovery.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("ops / Recovery");
+  await ops.click();
+  await expect(recovery).toBeHidden();
+  await ops.press("ArrowRight");
+  await expect(recovery).toBeVisible();
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  expect((await editor.boundingBox())!.width).toBeGreaterThan(width + 200);
+  await expand.press("Enter");
+  await expect(ops).toHaveAttribute("aria-expanded", "true");
+  await expect(editor).toHaveValue("Draft stays open.");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await collapse.click();
+  await page.reload();
+  await expect(expand).toBeVisible();
+  await expect(launch).toBeVisible();
+  await launch.click();
+  await expect(page.getByRole("heading", { name: "Launch" })).toBeVisible();
+  await expect(expand).toBeVisible();
+  await expect(launch).toHaveAttribute("aria-current", "page");
+  await recovery.click();
+  await expect(page.getByRole("heading", { name: "Recovery" })).toBeVisible();
+  await page
+    .locator(".wiki-reader")
+    .getByRole("button", { name: "ops", exact: true })
+    .click();
+  await expect(ops).toBeFocused();
+  await ops.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "New page" }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Folder", exact: true }),
+  ).toHaveValue("docs/ops");
+});
+
+test("compact wiki actions open search and folder creation in the full sidebar", async ({
+  page,
+  context,
+}) => {
+  await setupWiki(context);
+  await page.goto(root);
+  const collapse = page.getByRole("button", { name: "Collapse wiki sidebar" });
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  await collapse.click();
+  await page.getByRole("button", { name: "Search pages" }).click();
+  const search = nav.getByRole("searchbox");
+  await expect(search).toBeFocused();
+  await search.press("Escape");
+  await collapse.click();
+  await nav
+    .getByRole("button", { name: "ops", exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New folder" }).click();
+  await expect(collapse).toBeVisible();
+  await expect(nav.getByLabel("Folder name")).toBeFocused();
+});
+
+test("toggle all nested folders in the full and compact wiki", async ({
+  page,
+  context,
+}) => {
+  const { publish } = await setupWiki(context);
+  publish("docs/ops/Incidents/Checklist.md", "# Checklist");
+  publish("docs/Teams/Support/Handbook.md", "# Handbook");
+  await page.goto(root);
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  const expand = page.getByRole("button", { name: "Expand all folders" });
+  const collapse = page.getByRole("button", { name: "Collapse all folders" });
+  const ops = nav.getByRole("button", { name: "ops", exact: true });
+  const teams = nav.getByRole("button", { name: "Teams", exact: true });
+  const checklist = nav.getByRole("link", { name: "Checklist" });
+  const handbook = nav.getByRole("link", { name: "Handbook" });
+  await expand.click();
+  await expect(checklist).toBeVisible();
+  await expect(handbook).toBeVisible();
+  await ops.click();
+  await teams.click();
+  await expect(expand).toBeEnabled();
+  await ops.click();
+  await collapse.click();
+  await expect(ops).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Collapse wiki sidebar" }).click();
+  await expand.press("Enter");
+  await expect(checklist).toBeVisible();
+  await expect(handbook).toBeVisible();
+  await collapse.click();
+  await expect(checklist).toBeHidden();
+  await expect(handbook).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Expand wiki sidebar" }),
+  ).toBeVisible();
+});
+
+test("create a whiteboard diagram at the cursor without losing the draft", async ({
+  context,
+  page,
+}) => {
+  await setupWiki(context);
+  await page.goto(root);
+  await page.getByRole("link", { name: "New page" }).click();
+  await page.getByLabel("Page title").fill("Review");
+  const editor = page.getByLabel("Page Markdown");
+  await editor.fill("BeforeAfter");
+  await editor.evaluate((el: HTMLTextAreaElement) =>
+    el.setSelectionRange(6, 6),
+  );
+  const formatting = page.getByRole("group", { name: "Markdown formatting" });
+  const diagram = formatting.getByRole("button", { name: "Insert diagram" });
+  await diagram.click();
+  await page.getByRole("button", { name: "Create diagram" }).click();
+  await page.getByLabel("Diagram name").fill("Review process");
+  await page.getByLabel("Mermaid source").fill("");
+  const create = page.getByRole("button", { name: "Create and insert" });
+  await expect(create).toBeDisabled();
+  await page
+    .getByLabel("Mermaid source")
+    .fill("flowchart LR\n A[Open] --> B[Approve]");
+  await expect(
+    page.getByRole("img", { name: "Diagram preview" }),
+  ).toBeVisible();
+  await create.click();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue(
+    /Before\n\n```harbormaster-diagram\nproject_one\/diagram_1\n```\n\nAfter/,
+  );
+  await diagram.click();
+  await expect(
+    page.getByRole("button", { name: "Insert Review process" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.getByRole("img", { name: "Review process" })).toBeVisible();
+});
+
+test("insert a table and project images, publish, reuse and export them", async ({
+  context,
+  page,
+}) => {
+  const { entries } = await setupWiki(context);
+  await page.goto(root);
+  await page.getByRole("link", { name: "New page" }).click();
+  await page.getByLabel("Page title").fill("Guide");
+  const editor = page.getByLabel("Page Markdown");
+  await editor.fill("![External](https://example.com/blocked.png)");
+  await editor.press("Control+End");
+  await page.getByRole("button", { name: "Insert table" }).click();
+  await page.getByRole("button", { name: "3 columns, 2 rows" }).click();
+  await expect(editor).toBeFocused();
+  await editor.pressSequentially("Name");
+  await expect(editor).toHaveValue(/\| Name \| Column 2 \| Column 3 \|/);
+  await editor.press("Control+End");
+  const png = await page.screenshot({
+    clip: { x: 0, y: 0, width: 80, height: 60 },
+  });
+  const image = page
+    .getByRole("group", { name: "Markdown formatting" })
+    .getByRole("button", { name: "Insert image" });
+  await image.click();
+  const dialog = page.getByRole("dialog", { name: "Insert image" });
+  const upload = dialog.getByLabel("Upload image");
+  const confirm = dialog.getByRole("button", { name: "Insert image" });
+  await upload.setInputFiles({
+    name: "invalid.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("invalid"),
+  });
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  await upload.setInputFiles({
+    name: "sample.png",
+    mimeType: "image/png",
+    buffer: png,
+  });
+  await dialog.getByLabel("Alt text").fill("A [screenshot]");
+  await confirm.click();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue(
+    /\/ui-api\/projects\/project_one\/file-versions\/pf_3\/content/,
+  );
+  await page.getByRole("button", { name: "Publish page" }).click();
+  await expect(page.getByRole("button", { name: "Edit page" })).toBeVisible();
+  await page.reload();
+  const article = page.getByRole("article");
+  await expect(
+    article.getByRole("columnheader", { name: "Name" }),
+  ).toBeVisible();
+  await expect(article.getByRole("row")).toHaveCount(3);
+  await expect(
+    article.getByRole("img", { name: "A [screenshot]" }),
+  ).toHaveJSProperty("naturalWidth", 80);
+  await expect(article.getByRole("img")).toHaveCount(1);
+  await expect(article).toContainText("External");
+  for (const format of ["HTML", "PDF"]) {
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    const download = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: "Download " + format }).click();
+    const contents = await readFile((await (await download).path())!);
+    if (format === "HTML")
+      expect(contents.toString()).toContain(
+        "data:image/png;base64," + png.toString("base64"),
+      );
+    else expect(contents.toString("latin1")).toContain("/Subtype /Image");
+  }
+  await page.getByRole("button", { name: "Edit page" }).click();
+  await editor.press("Control+End");
+  await image.click();
+  await dialog.getByLabel("Project files").selectOption("pf_3");
+  await confirm.click();
+  await expect(editor).toHaveValue(/pf_3\/content[\s\S]+pf_3\/content/);
+  await expect(editor).toBeFocused();
+  expect(
+    [...entries.keys()].filter((path) => path.endsWith(".png")),
+  ).toHaveLength(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(image).toBeInViewport({ ratio: 1 });
+  await expect(
+    page.getByRole("button", { name: "Insert diagram" }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () =>
+      page
+        .getByRole("group", { name: "Markdown formatting" })
+        .getByRole("button")
+        .evaluateAll(
+          (buttons) =>
+            new Set(buttons.map((button) => button.getBoundingClientRect().y))
+              .size,
+        ),
+    )
+    .toBe(1);
 });

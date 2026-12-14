@@ -1,8 +1,7 @@
 import { memo, useMemo, type ComponentProps } from "react";
-import { render } from "pele";
 import { ReportPreview } from "@/features/analysis/report-preview";
 import type { DesignView } from "./room-sync";
-import { diagramOptions } from "./diagram-render";
+import { diagramImage } from "./diagram-render";
 import { useDocumentDiagrams } from "./document-diagrams";
 import {
   diagramLanguage,
@@ -18,18 +17,9 @@ const DiagramFigure = memo(function DiagramFigure({
   source: string;
 }) {
   try {
-    const { svg } = render(source, {
-      ...diagramOptions,
-      responsive: false,
-      padding: 20,
-    });
     return (
       <figure>
-        <img
-          alt={title}
-          src={"data:image/svg+xml," + encodeURIComponent(svg)}
-          data-rasterize=""
-        />
+        <img alt={title} src={diagramImage(source)} data-rasterize="" />
       </figure>
     );
   } catch {
@@ -59,7 +49,7 @@ export function DesignReport({
   ComponentProps<typeof ReportPreview>,
   "renderBlock" | "downloadMarkdown" | "appendix"
 > & { appendRemaining?: boolean }) {
-  const diagrams = useDocumentDiagrams();
+  const { diagrams } = useDocumentDiagrams();
   const prepared = useMemo(
     () => diagramReport(report.markdown, diagrams, appendRemaining),
     [report.markdown, diagrams, appendRemaining],

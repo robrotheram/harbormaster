@@ -8,50 +8,216 @@ export function parentFolder(path: string) {
   return path.slice(0, path.lastIndexOf("/"));
 }
 
+// The room report has a stable layout key, but is never a project file.
+export const planPath = "docs/.harbormaster-design-plan";
+export type PageItem = { path: string; title: string };
+
 export type WikiFolder = {
   path: string;
   children: Map<string, WikiFolder>;
-  pages: SavedEntry[];
+  pages: PageItem[];
   count: number;
 };
 
-export function wikiTree(files: SavedEntry[], query = "") {
+export type WikiLayout = {
+  format: 1;
+  folders: string[];
+  order: Record<string, string[]>;
+  titles?: Record<string, string>;
+  icons?: Record<string, string>;
+};
+
+export const emptyLayout: WikiLayout = { format: 1, folders: [], order: {} };
+
+const emoji = new RegExp("^\\p{RGI_Emoji}$", "v");
+export function isPageIcon(value: unknown): value is string {
+  return typeof value === "string" && emoji.test(value);
+}
+
+export function parseLayout(text: string | null): WikiLayout {
+  const invalid = new Error(
+    "The wiki layout is invalid. Check docs/.harbormaster-wiki.json in Project files.",
+  );
+  let data;
+  try {
+    data = JSON.parse(text ?? "null");
+  } catch {
+    throw invalid;
+  }
+  const folder = (path: unknown) =>
+    typeof path === "string" && !pathError(path, "a");
+  if (
+    data?.format !== 1 ||
+    !Array.isArray(data.folders) ||
+    !data.folders.every(folder) ||
+    !data.order ||
+    typeof data.order !== "object" ||
+    Array.isArray(data.order)
+  )
+    throw invalid;
+  if (
+    data.icons !== undefined &&
+    (!data.icons ||
+      typeof data.icons !== "object" ||
+      Array.isArray(data.icons) ||
+      Object.entries(data.icons).some(
+        ([path, icon]) => !path.startsWith("docs/") || !isPageIcon(icon),
+      ))
+  )
+    throw invalid;
+  if (
+    data.titles !== undefined &&
+    (!data.titles ||
+      typeof data.titles !== "object" ||
+      Array.isArray(data.titles) ||
+      Object.entries(data.titles).some(
+        ([path, title]) =>
+          !path.startsWith("docs/") ||
+          typeof title !== "string" ||
+          !title.trim() ||
+          /[\r\n]/.test(title),
+      ))
+  )
+    throw invalid;
+  const seen = new Set<string>();
+  for (const [parent, paths] of Object.entries(data.order)) {
+    if (!folder(parent) || !Array.isArray(paths)) throw invalid;
+    for (const path of paths) {
+      if (
+        typeof path !== "string" ||
+        !path.startsWith("docs/") ||
+        seen.has(path)
+      )
+        throw invalid;
+      seen.add(path);
+    }
+  }
+  return data;
+}
+
+export function wikiTree(
+  files: SavedEntry[],
+  query = "",
+  layout = emptyLayout,
+  planTitle?: string,
+) {
   const root: WikiFolder = {
     path: "docs",
     children: new Map(),
     pages: [],
     count: 0,
   };
-  const folders = [root.path];
-  const pages = files
+  const nodes = new Map([[root.path, root]]);
+  const locations = new Map<string, string>();
+  const ranks = new Map<string, number>();
+  for (const [folder, paths] of Object.entries(layout.order)) {
+    paths.forEach((path, index) => {
+      locations.set(path, folder);
+      ranks.set(path, index);
+    });
+  }
+  const compare = new Intl.Collator(undefined, { numeric: true }).compare;
+  const matches = (path: string) =>
+    path.slice(5).toLocaleLowerCase().includes(query);
+  const candidates = files
     .filter(
       (file) =>
-        file.path.startsWith("docs/") &&
-        /\.(md|markdown)$/i.test(file.name) &&
-        pageName(file.path.slice(5)).toLocaleLowerCase().includes(query),
+        file.path.startsWith("docs/") && /\.(md|markdown)$/i.test(file.name),
     )
-    .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
-  for (const page of pages) {
-    let folder = root;
-    folder.count++;
-    for (const name of page.path.split("/").slice(1, -1)) {
-      let child = folder.children.get(name);
-      if (!child) {
-        child = {
-          path: folder.path + "/" + name,
-          children: new Map(),
-          pages: [],
-          count: 0,
-        };
-        folders.push(child.path);
-        folder.children.set(name, child);
-      }
-      folder = child;
-      folder.count++;
-    }
-    folder.pages.push(page);
+    .sort((a, b) => compare(a.path, b.path));
+  function ensure(path: string): WikiFolder {
+    const existing = nodes.get(path);
+    if (existing) return existing;
+    const parent = ensure(parentFolder(path));
+    const node: WikiFolder = { path, children: new Map(), pages: [], count: 0 };
+    parent.children.set(path.slice(parent.path.length + 1), node);
+    nodes.set(path, node);
+    return node;
   }
-  return { root, folders, pages };
+  for (const path of layout.folders) if (matches(path)) ensure(path);
+  const pages: SavedEntry[] = [];
+  const items: PageItem[] = [];
+  function include(page: PageItem) {
+    const folder = locations.get(page.path) ?? parentFolder(page.path);
+    locations.set(page.path, folder);
+    if (!matches(folder + "/" + page.title)) return false;
+    items.push(page);
+    ensure(folder).pages.push(page);
+    for (let at = folder; at; at = at === "docs" ? "" : parentFolder(at))
+      nodes.get(at)!.count++;
+    return true;
+  }
+  if (planTitle) {
+    if (!ranks.has(planPath)) ranks.set(planPath, -1);
+    include({ path: planPath, title: planTitle });
+  }
+  for (const file of candidates) {
+    if (
+      include({
+        path: file.path,
+        title: layout.titles?.[file.path] ?? pageName(file.name),
+      })
+    )
+      pages.push(file);
+  }
+  for (const node of nodes.values()) {
+    node.children = new Map(
+      [...node.children].sort(([a], [b]) => compare(a, b)),
+    );
+    node.pages.sort(
+      (a, b) =>
+        (ranks.get(a.path) ?? Infinity) - (ranks.get(b.path) ?? Infinity) ||
+        compare(a.title, b.title),
+    );
+  }
+  return {
+    root,
+    folders: [...nodes.keys()].sort(compare),
+    pages,
+    items,
+    planTitle,
+    nodes,
+    locations,
+  };
+}
+
+// A page keeps its file path and relative links when its place in the wiki changes.
+export function movePage(
+  layout: WikiLayout,
+  tree: ReturnType<typeof wikiTree>,
+  path: string,
+  folder: string,
+  before?: string,
+): WikiLayout {
+  const source = tree.locations.get(path);
+  if (
+    !source ||
+    !tree.nodes.has(source) ||
+    !tree.nodes.has(folder) ||
+    path === before
+  )
+    return layout;
+  const order = { ...layout.order };
+  const siblings = (parent: string) =>
+    tree.nodes
+      .get(parent)!
+      .pages.map((p) => p.path)
+      .filter((p) => p !== path);
+  const target = siblings(folder);
+  const index = before ? target.indexOf(before) : target.length;
+  if (index < 0) return layout;
+  target.splice(index, 0, path);
+  if (
+    source === folder &&
+    target.every((item, i) => tree.nodes.get(folder)!.pages[i].path === item)
+  )
+    return layout;
+  order[source] = siblings(source);
+  if (!order[source].length) delete order[source];
+  order[folder] = target;
+  const folders = new Set(layout.folders);
+  if (source !== "docs" && source !== folder) folders.add(source);
+  return { ...layout, folders: [...folders], order };
 }
 
 // Match the project file API's path limits, including docs and the extension.
@@ -88,7 +254,9 @@ export function pathError(folder: string, title: string) {
   return "";
 }
 
-export function pageLink(folder: string, target: SavedEntry) {
+export function pageLink(folder: string, target: PageItem) {
+  const label = target.title.replace(/[\\`*_\[\]<>~&]/g, "\\$&");
+  if (target.path === planPath) return `[${label}](?view=report)`;
   const from = folder.split("/");
   const to = target.path.split("/");
   while (from.length && to.length > 1 && from[0] === to[0]) {
@@ -102,6 +270,5 @@ export function pageLink(folder: string, target: SavedEntry) {
       .join("/")
       .replaceAll("(", "%28")
       .replaceAll(")", "%29");
-  const label = pageName(target.name).replace(/[\\`*_\[\]<>~&]/g, "\\$&");
   return `[${label}](${href})`;
 }

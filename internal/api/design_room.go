@@ -198,7 +198,10 @@ func (s *Server) saveDesignRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.NewTitle != "" || in.DiagramID != "" {
-		if in.Revision < 0 || in.ApplyDiagram || in.Elements != nil || (in.NewTitle != "" && (!designroom.ValidViewTitle(in.NewTitle) || in.DiagramID != "" || in.Source != nil)) || (in.DiagramID != "" && (!shared.ValidID(in.DiagramID) || in.Source == nil || !shared.ValidBoardSource(*in.Source))) {
+		invalidCreate := in.NewTitle != "" && (!designroom.ValidViewTitle(in.NewTitle) || in.DiagramID != "")
+		invalidUpdate := in.DiagramID != "" && (!shared.ValidID(in.DiagramID) || in.Source == nil)
+		if in.Revision < 0 || in.ApplyDiagram || in.Elements != nil || invalidCreate || invalidUpdate ||
+			(in.Source != nil && !shared.ValidBoardSource(*in.Source)) {
 			shared.Error(w, 400, "INVALID_DESIGN_SCENE")
 			return
 		}

@@ -65,6 +65,7 @@ function usePersonalState() {
     areas: ReviewArea[];
     key: string;
   }>();
+  const wikiImport = useRef<{ title: string; text: string } | null>(null);
   const focusComposer = useRef("");
   const titles = useRef(new Map<string, string>());
   const positions = useRef(new Map<string, number>());
@@ -79,6 +80,7 @@ function usePersonalState() {
     setReportDraft,
     editRevisions,
     setEditRevision,
+    wikiImport,
     focusComposer,
     titles,
     positions,

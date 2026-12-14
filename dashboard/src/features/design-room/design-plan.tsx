@@ -1,18 +1,20 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Eye, Pencil, Save, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { MarkdownEditor } from "@/features/analysis/markdown-editor";
+import {
+  DocumentWorkspace,
+  type PageDraft,
+} from "@/features/project-wiki/document-workspace";
+import type { WikiNavigation } from "@/features/project-wiki/project-wiki";
+import { planPath } from "@/features/project-wiki/wiki-tree";
 import { reportDraft, reportMarkdown } from "@/features/analysis/report-model";
-import { InsertDiagram } from "./document-diagrams";
 import { DeleteAction } from "./delete-action";
-import { DesignReport } from "./design-report";
 import { MarkdownPreview } from "@/shared/rendered-file";
 import { ErrorNotice } from "@/shared/components";
 import { request } from "@/shared/http";
 import { endpoint, type Room } from "./room-sync";
 
-export type DocumentDraft = { base: number; text: string; preview: boolean };
+export type DocumentDraft = PageDraft & { base: number };
 
 function newDocument(room: Room) {
   return `# System design
@@ -40,10 +42,9 @@ List unresolved decisions, their impact and who can resolve them.`;
 }
 
 export function DesignPlan({
-  project,
-  visible,
+  active,
   hasDocument,
-  toolbarTarget,
+  navigation,
   room,
   draft,
   setDraft,
@@ -54,10 +55,9 @@ export function DesignPlan({
   children,
 }: {
   children: ReactNode;
-  project: string;
-  visible: boolean;
+  active: boolean;
   hasDocument: boolean;
-  toolbarTarget: HTMLElement | null;
+  navigation: WikiNavigation;
   room: Room;
   draft: DocumentDraft | null;
   setDraft: (draft: DocumentDraft | null) => void;
@@ -66,6 +66,7 @@ export function DesignPlan({
   busy: boolean;
   refresh: () => Promise<unknown>;
 }) {
+  const { project } = navigation;
   const saved = room.report ?? "",
     revision = room.report_revision ?? 0;
   const [saving, setSaving] = useState(false);
@@ -100,22 +101,43 @@ export function DesignPlan({
       setSaving(false);
     }
   }
+  // Keep the revision receipt alive if another page opens during a save.
+  if (!active) return null;
   const locked = saving || receipt !== undefined;
   const published = hasDocument && (!!saved || revision === 0);
   const tooLong =
     draft !== null && new TextEncoder().encode(draft.text).length > 24000;
-  if (!visible) return null;
-  const writing = !!draft && !draft.preview;
   const narrative =
     (draft?.text ?? saved).trim() ||
     reportMarkdown("System design", room.brief?.trim() || "");
-  const { title } = reportDraft(narrative, "System design.md");
-  function renderToolbar(exportMenu?: ReactNode, formatting?: ReactNode) {
-    if (!toolbarTarget) return null;
-    return createPortal(
-      <>
-        {formatting && <div className="plan-formatting">{formatting}</div>}
-        {!draft && !saved && (
+  const title =
+    draft?.title ?? reportDraft(narrative, "System design.md").title;
+  return (
+    <DocumentWorkspace
+      navigation={navigation}
+      path={planPath}
+      title={title}
+      source={room.project_id}
+      markdown={narrative}
+      draft={draft}
+      update={(changes) => draft && setDraft({ ...draft, ...changes })}
+      locked={locked}
+      canSave={
+        !!draft &&
+        !conflict &&
+        !!draft.text.trim() &&
+        draft.text !== saved &&
+        !tooLong
+      }
+      save={() => void save()}
+      cancel={() => {
+        setDraft(null);
+        setError(undefined);
+      }}
+      editLabel={saved ? "Edit Markdown" : "Write document"}
+      edit={busy || locked ? undefined : () => edit(saved || newDocument(room))}
+      actions={
+        !saved && (
           <Button
             size="sm"
             variant="ghost"
@@ -130,167 +152,63 @@ export function DesignPlan({
               <span className="plan-action-context"> from room</span>
             </span>
           </Button>
-        )}
-        <div className="plan-toolbar-actions">
-          {draft ? (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={locked}
-                aria-label={
-                  draft.preview ? "Write Markdown" : "Preview Markdown"
-                }
-                onClick={() => {
-                  setDraft({ ...draft, preview: !draft.preview });
-                }}
-              >
-                {draft.preview ? (
-                  <>
-                    <Pencil /> Write
-                  </>
-                ) : (
-                  <>
-                    <Eye /> Preview
-                  </>
-                )}
-              </Button>
-              {exportMenu}
-              <div className="plan-save-actions">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={locked}
-                  onClick={() => {
-                    setDraft(null);
-                    setError(undefined);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  aria-label={locked ? "Saving document…" : "Save document"}
-                  disabled={
-                    locked ||
-                    conflict ||
-                    !draft.text.trim() ||
-                    draft.text === saved ||
-                    tooLong
-                  }
-                  onClick={() => {
-                    void save();
-                  }}
-                >
-                  <Save />
-                  {locked ? "Saving…" : "Save"}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  edit(saved || newDocument(room));
-                }}
-              >
-                <Pencil />
-                {saved ? "Edit Markdown" : "Write document"}
-              </Button>
-              {exportMenu}
-              {published && (
-                <DeleteAction
-                  label="Delete design plan"
-                  name={title}
-                  description="This clears the Design plan. The project’s whiteboard diagrams and tickets are kept."
-                  disabled={busy || locked}
-                  remove={async () => {
-                    try {
-                      await request(endpoint(project) + "/report", {
-                        base_revision: revision,
-                        markdown: "",
-                      });
-                    } finally {
-                      await refresh();
-                    }
-                  }}
-                />
-              )}
-            </>
-          )}
-        </div>
-      </>,
-      toolbarTarget,
-    );
-  }
-  return (
-    <section
-      aria-label="Design plan"
-      className="design-plan"
-      data-writing={writing}
-    >
-      <section aria-label="Design document" className="plan-document">
-        {conflict && draft && (
-          <div className="space-y-2">
-            <p role="status">
-              The shared plan changed while you were editing. Compare the saved
-              version before continuing with your draft.
-            </p>
-            <MarkdownPreview text={saved} />
-            <Button
-              variant="outline"
-              onClick={() => {
-                setDraft({ ...draft, base: revision });
-                setError(undefined);
-              }}
-            >
-              Keep editing against this version
-            </Button>
-          </div>
-        )}
-        {tooLong && (
-          <p role="alert">Shorten the plan to 24,000 bytes before saving.</p>
-        )}
-        {!!error && <ErrorNotice error={error} />}
-        {(draft ? draft.preview : published) ? (
-          <DesignReport
-            source={{ path: room.project_id, worker: "" }}
-            report={{
-              title,
-              markdown: /^\s*#\s+/u.test(narrative)
-                ? narrative
-                : reportMarkdown(title, narrative),
-              parts: [],
+        )
+      }
+      remove={
+        published && (
+          <DeleteAction
+            label="Delete design plan"
+            name={title}
+            description="This clears the Design plan. The project’s whiteboard diagrams and tickets are kept."
+            disabled={busy || locked}
+            remove={async () => {
+              try {
+                await request(endpoint(project) + "/report", {
+                  base_revision: revision,
+                  markdown: "",
+                });
+              } finally {
+                await refresh();
+              }
             }}
-            appendRemaining
-            renderToolbar={renderToolbar}
           />
-        ) : draft ? (
-          <MarkdownEditor
-            label="Design plan Markdown"
-            renderInsert={(insert) => (
-              <InsertDiagram insert={insert} disabled={locked} />
-            )}
-            renderFormatting={(formatting) =>
-              renderToolbar(undefined, formatting)
-            }
-            disabled={locked}
-            value={draft.text}
-            onChange={(text) => setDraft({ ...draft, text })}
-          />
-        ) : (
-          <>
-            {renderToolbar()}
-            <p className="text-sm text-muted-foreground">
-              Start a design on the whiteboard or write the document here.
-            </p>
-          </>
-        )}
-      </section>
+        )
+      }
+      notices={
+        <>
+          {conflict && draft && (
+            <div className="space-y-2">
+              <p role="status">
+                The shared plan changed while you were editing. Compare the
+                saved version before continuing with your draft.
+              </p>
+              <MarkdownPreview text={saved} />
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDraft({ ...draft, base: revision });
+                  setError(undefined);
+                }}
+              >
+                Keep editing against this version
+              </Button>
+            </div>
+          )}
+          {tooLong && (
+            <p role="alert">Shorten the plan to 24,000 bytes before saving.</p>
+          )}
+          {!!error && <ErrorNotice error={error} />}
+        </>
+      }
+      empty={
+        !published && (
+          <p className="text-sm text-muted-foreground">
+            Start a design on the whiteboard or write the document here.
+          </p>
+        )
+      }
+    >
       {children}
-    </section>
+    </DocumentWorkspace>
   );
 }

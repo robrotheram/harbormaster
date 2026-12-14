@@ -1,8 +1,10 @@
-import { useId, useRef, type ReactNode } from "react";
+import "./markdown-editor.css";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 import {
   Bold,
   Code,
   Heading2,
+  ImagePlus,
   Italic,
   Link,
   List,
@@ -11,6 +13,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+
+import { InsertTable } from "./insert-table";
+import { InsertImage } from "./insert-image";
 
 const inlineFormats = [
   {
@@ -65,23 +70,27 @@ const lineFormats = [
 ];
 
 export function MarkdownEditor({
+  project,
   value,
   label = "Findings (Markdown)",
+  autoFocus,
   renderFormatting,
   renderInsert,
   disabled,
   onChange,
 }: {
+  project: string;
   value: string;
   label?: string;
-  renderFormatting?: (formatting: ReactNode) => ReactNode;
+  autoFocus?: boolean;
+  renderFormatting: (formatting: ReactNode) => ReactNode;
   renderInsert?: (
     insert: (block: string, inline?: boolean) => void,
   ) => ReactNode;
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
-  const id = useId();
+  const [image, setImage] = useState<File | null>();
   const input = useRef<HTMLTextAreaElement>(null);
 
   function replace(
@@ -98,6 +107,40 @@ export function MarkdownEditor({
     });
   }
 
+  function insert(block: string, inline?: boolean, select?: string) {
+    const field = input.current;
+    if (!field || disabled) return;
+    const start = field.selectionStart,
+      end = field.selectionEnd;
+    if (inline) {
+      const caret = start + block.length;
+      replace(start, end, block, caret, caret);
+      return;
+    }
+    const before = value.slice(0, start),
+      after = value.slice(end);
+    const prefix =
+      !before || before.endsWith("\n\n")
+        ? ""
+        : before.endsWith("\n")
+          ? "\n"
+          : "\n\n";
+    const suffix = after.startsWith("\n\n")
+      ? ""
+      : after.startsWith("\n")
+        ? "\n"
+        : "\n\n";
+    const inserted = prefix + block + suffix;
+    const caret = start + prefix.length + block.length + 2;
+    const first = select ? start + inserted.indexOf(select) : caret;
+    replace(
+      start,
+      end,
+      inserted,
+      first,
+      select ? first + select.length : caret,
+    );
+  }
   const formatting = (
     <div
       role="group"
@@ -167,63 +210,82 @@ export function MarkdownEditor({
           <Icon />
         </Button>
       ))}
-      {renderInsert?.((block, inline) => {
-        const field = input.current;
-        if (!field || disabled) return;
-        const start = field.selectionStart,
-          end = field.selectionEnd;
-        if (inline) {
-          const caret = start + block.length;
-          replace(start, end, block, caret, caret);
-          return;
-        }
-        const before = value.slice(0, start),
-          after = value.slice(end);
-        const prefix =
-          !before || before.endsWith("\n\n")
-            ? ""
-            : before.endsWith("\n")
-              ? "\n"
-              : "\n\n";
-        const suffix = after.startsWith("\n\n")
-          ? ""
-          : after.startsWith("\n")
-            ? "\n"
-            : "\n\n";
-        const inserted = prefix + block + suffix;
-        const caret = start + prefix.length + block.length + 2;
-        replace(start, end, inserted, caret, caret);
-      })}
+      <span className="mx-0.5 self-stretch border-l" aria-hidden="true" />
+      <InsertTable
+        disabled={disabled}
+        insert={(block) => insert(block, false, "Column 1")}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        title="Insert image"
+        aria-label="Insert image"
+        disabled={disabled}
+        onClick={() => setImage(null)}
+      >
+        <ImagePlus />
+      </Button>
+      {renderInsert?.(insert)}
     </div>
   );
   const field = (
     <Textarea
-      id={id}
       ref={input}
-      aria-label={renderFormatting ? label : undefined}
-      autoFocus={!!renderFormatting}
+      aria-label={label}
+      autoFocus={autoFocus}
       disabled={disabled}
+      onPaste={(event) => {
+        const pasted = event.clipboardData.files[0];
+        if (pasted?.type.startsWith("image/")) {
+          event.preventDefault();
+          setImage(pasted);
+        }
+      }}
       rows={15}
       value={value}
-      className="min-h-64 resize-y rounded-none border-0 px-3 py-3 font-mono text-sm leading-6 shadow-none focus-visible:ring-0"
+      className="document-markdown font-mono shadow-none focus-visible:ring-0"
       onChange={(event) => onChange(event.target.value)}
     />
   );
-  if (renderFormatting)
-    return (
-      <>
-        {renderFormatting(formatting)}
-        {field}
-      </>
-    );
   return (
-    <div className="grid gap-2">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <div className="overflow-hidden rounded-md border border-input focus-within:border-ring">
-        {formatting}
-        {field}
+    <>
+      {renderFormatting(formatting)}
+      {field}
+      {image !== undefined && (
+        <InsertImage
+          project={project}
+          initialFile={image}
+          close={() => setImage(undefined)}
+          insert={(block) => {
+            setImage(undefined);
+            insert(block);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+export function DocumentToolbar({
+  title,
+  target,
+  children,
+}: {
+  title: ReactNode;
+  target?: Ref<HTMLDivElement>;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="plan-command-bar">
+      <div className="plan-page-title">{title}</div>
+      <div
+        role="group"
+        className="plan-toolbar"
+        aria-label="Report actions"
+        ref={target}
+      >
+        {children}
       </div>
     </div>
   );

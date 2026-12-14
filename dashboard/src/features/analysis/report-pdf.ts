@@ -22,6 +22,8 @@ function inline(parent: Node, style: Partial<ContentText> = {}): ContentText[] {
     }
     if (!(node instanceof HTMLElement)) return [];
     switch (node.tagName) {
+      case "IMG":
+        return [{ ...style, text: node.getAttribute("alt") ?? "" }];
       case "BR":
         return [{ text: "\n" }];
       case "STRONG":
@@ -145,7 +147,14 @@ function blocks(parent: HTMLElement): Content[] {
       ];
     }
     if (element instanceof HTMLTableElement) return table(element);
-    if (tag === "FIGURE") return figure(element);
+    if (
+      tag === "FIGURE" ||
+      (tag === "P" &&
+        element.childElementCount === 1 &&
+        element.firstElementChild?.tagName === "IMG" &&
+        !element.textContent?.trim())
+    )
+      return figure(element);
     if (tag === "UL" || tag === "OL") {
       const items = Array.from(element.children).map((item): Content => {
         const stack: Content[] = [];
@@ -229,7 +238,7 @@ export async function downloadReportPDF(
   filename: string,
 ) {
   const snapshot = article.cloneNode(true) as HTMLElement;
-  // These SVGs rely on browser CSS layout and variables. Preserve their appearance in PDF.
+  // Convert browser-rendered diagrams and project images to PDF-compatible PNGs.
   for (const image of snapshot.querySelectorAll<HTMLImageElement>(
     "img[data-rasterize]",
   )) {
@@ -242,7 +251,7 @@ export async function downloadReportPDF(
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Could not prepare a diagram for the PDF.");
+    if (!context) throw new Error("Could not prepare an image for the PDF.");
     context.fillStyle = "#fff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);

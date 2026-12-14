@@ -8,6 +8,8 @@ import {
   useState,
   type ReactElement,
 } from "react";
+import { useIsFetching } from "@tanstack/react-query";
+import { ReportImage } from "./report-image";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ChevronDown, FileDown, Pencil } from "lucide-react";
@@ -104,11 +106,12 @@ function ReportVisual({ part }: { part: ReportPart }) {
 type RenderBlock = (language: string, value: string) => React.ReactNode;
 
 const ReportEmbeds = createContext<{
+  project: string;
   renderBlock?: RenderBlock;
   worker: string;
   preparing: boolean;
   parts: Map<string, ReportPart>;
-}>({ worker: "", preparing: false, parts: new Map() });
+}>({ project: "", worker: "", preparing: false, parts: new Map() });
 
 function ReportCode({ children }: { children?: React.ReactNode }) {
   const { worker, preparing, parts, renderBlock } = useContext(ReportEmbeds);
@@ -142,11 +145,21 @@ function ReportCode({ children }: { children?: React.ReactNode }) {
 const markdownComponents: NonNullable<
   Parameters<typeof Markdown>[0]["components"]
 > = {
-  img: ({ alt }) => (alt ? <span>{alt}</span> : null),
+  img: function EmbeddedImage({ src, alt }) {
+    const { project } = useContext(ReportEmbeds);
+    return (
+      <ReportImage
+        project={project}
+        src={typeof src === "string" ? src : undefined}
+        alt={alt}
+      />
+    );
+  },
   pre: ReportCode,
 };
 
 export function ReportPreview({
+  project,
   report,
   source,
   preparing = false,
@@ -158,6 +171,7 @@ export function ReportPreview({
   appendix,
   onEdit,
 }: {
+  project: string;
   report: ReportDocument;
   source: { path: string; worker: string };
   preparing?: boolean;
@@ -169,12 +183,15 @@ export function ReportPreview({
   appendix?: React.ReactNode;
   onEdit?: () => void;
 }) {
+  const loadingImages =
+    useIsFetching({ queryKey: ["report-image", project] }) > 0;
   const article = useRef<HTMLElement>(null);
   const [error, setError] = useState<unknown>();
   const [exporting, setExporting] = useState(false);
   const filename = reportFilename(report.title);
   const embeds = useMemo(
     () => ({
+      project,
       renderBlock,
       worker: source.worker,
       preparing,
@@ -182,7 +199,7 @@ export function ReportPreview({
         report.parts.map((part) => [reportReference(part.item), part]),
       ),
     }),
-    [source.worker, preparing, report.parts, renderBlock],
+    [project, source.worker, preparing, report.parts, renderBlock],
   );
   useEffect(() => {
     article.current?.focus({ preventScroll: true });
@@ -212,13 +229,13 @@ export function ReportPreview({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem
-          disabled={preparing}
+          disabled={preparing || loadingImages}
           onSelect={() => void exportPDF()}
         >
           Download PDF
         </DropdownMenuItem>
         <DropdownMenuItem
-          disabled={preparing}
+          disabled={preparing || loadingImages}
           onSelect={() => {
             if (article.current)
               downloadReport(

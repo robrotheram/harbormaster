@@ -1,46 +1,54 @@
 import { useRef, useState } from "react";
-import { FileText, Link2 } from "lucide-react";
+import { PageIcon } from "./page-icon";
+import { FileSymlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/shared/components";
-import type { SavedEntry } from "@/features/project-files/api";
-import { pageLink, pageName } from "./wiki-tree";
+import { pageLink, type PageItem } from "./wiki-tree";
 
 export function InsertPageLink({
   folder,
   pages,
+  icons,
+  locations,
   insert,
   disabled,
 }: {
   folder: string;
-  pages: SavedEntry[];
+  pages: PageItem[];
+  icons?: Record<string, string>;
+  locations: Map<string, string>;
   insert: (text: string) => void;
   disabled: boolean;
 }) {
   const inserted = useRef(false);
   const [search, setSearch] = useState<string | null>(null);
+  const label = (page: PageItem) =>
+    (locations.get(page.path) + "/" + page.title).slice(5);
+  const query = search?.trim().toLocaleLowerCase();
   const matches =
     search === null
       ? []
       : pages.filter((page) =>
-          page.path
-            .slice(5)
+          label(page)
             .toLocaleLowerCase()
-            .includes(search.trim().toLocaleLowerCase()),
+            .includes(query ?? ""),
         );
   return (
     <>
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Link page"
+        title="Link page"
         disabled={disabled || !pages.length}
         onClick={() => {
           inserted.current = false;
           setSearch("");
         }}
       >
-        <Link2 /> Link page
+        <FileSymlink />
       </Button>
       {search !== null && (
         <Modal
@@ -70,8 +78,8 @@ export function InsertPageLink({
                     insert(pageLink(folder, page));
                   }}
                 >
-                  <FileText className="size-4 shrink-0" />
-                  {pageName(page.path.slice(5))}
+                  <PageIcon icon={icons?.[page.path]} />
+                  {label(page)}
                 </button>
               </li>
             ))}

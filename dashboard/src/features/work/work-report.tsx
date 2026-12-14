@@ -1,19 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Plus } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { BookPlus, FileText, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { QueryErrorNotice } from "@/shared/components";
-import { privateContentOptions } from "@/shared/private-content";
 import { ReportBuilder } from "@/features/analysis/report-builder";
-import { prepareReportParts } from "@/features/analysis/report-generation";
+import { useReportParts } from "@/features/analysis/use-report-parts";
 import {
   defaultReportDraft,
   reportDraft,
   reportFilename,
   reportFindings,
-  reportReference,
-  reportReferences,
+  projectReportMarkdown,
 } from "@/features/analysis/report-model";
 import { ReportPreview } from "@/features/analysis/report-preview";
 import { workApi, type Attempt, type WorkItem } from "./api";
@@ -270,32 +269,48 @@ function WorkspaceReportPreview({
   versionPicker?: ReactNode;
   onEdit?: () => void;
 }) {
-  const items = useMemo(
-    () => reportReferences(source.markdown, source.worker),
-    [source.markdown, source.worker],
+  const { parts, preparing } = useReportParts(
+    project,
+    source.markdown,
+    source.worker,
   );
-  const parts = useQuery({
-    ...privateContentOptions,
-    queryKey: [
-      "project",
-      project,
-      "report-visuals",
-      items.map(reportReference),
-    ],
-    enabled: items.length > 0,
-    retry: false,
-    queryFn: ({ signal }) => prepareReportParts({ project, items, signal }),
-  });
+  const navigate = useNavigate();
+  const { wikiImport } = usePersonalWork();
+  const { title } = reportDraft(source.markdown, source.path);
+  function copyToWiki() {
+    wikiImport.current = {
+      title,
+      text: projectReportMarkdown(source.markdown, source.worker),
+    };
+    void navigate({
+      to: "/projects/$projectId/$section",
+      params: { projectId: project, section: "design" },
+      search: { view: "report", page: "new-report" },
+    });
+  }
   return (
     <ReportPreview
+      project={project}
       report={{
-        title: reportDraft(source.markdown, source.path).title,
+        title,
         markdown: source.markdown,
-        parts: parts.data ?? [],
+        parts,
       }}
       source={source}
-      preparing={items.length > 0 && parts.isPending}
-      toolbarStart={versionPicker}
+      preparing={preparing}
+      toolbarStart={
+        <div className="flex flex-wrap items-center gap-2">
+          {versionPicker}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={copyToWiki}
+            title="Open a private draft for review before publishing"
+          >
+            <BookPlus /> Copy to wiki
+          </Button>
+        </div>
+      }
       onEdit={onEdit}
     />
   );

@@ -4162,6 +4162,32 @@ test("groups captured revisions under a single task report", async ({
     article.getByRole("heading", { name: "First field report" }),
   ).toBeVisible();
   await expect(article.getByText("First captured observations.")).toBeVisible();
+  await page.route("**/projects/A/design-room", (route) =>
+    route.fulfill({ json: { project_id: "A", revision: 1, elements: [] } }),
+  );
+  await page.route("**/projects/A/files**", (route) => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.getByRole("button", { name: "Copy to wiki" }).click();
+  await expect(page.getByLabel("Page title")).toHaveValue("First field report");
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(previous);
+  await expect(
+    page.getByRole("button", { name: "Publish page" }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.goto("/app/projects/A/work?work=work_one&view=report");
+  await expect(
+    article.getByRole("heading", { name: "Completed field report" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Copy to wiki" }).click();
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(
+    /ws_one\/chart_field/,
+  );
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(
+    article.getByRole("img", { name: "Counts by hour" }),
+  ).toBeVisible();
   expect(f.errors).toEqual([]);
 });
 
@@ -4323,9 +4349,44 @@ test("opens and revises a report visualization from the unified Analysis workspa
   await findings.fill(
     (await findings.inputValue()) + "\n\nCensus observations.",
   );
+  await findings.press("Control+End");
+  await page.getByRole("button", { name: "Insert table" }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(findings).toHaveValue(/\| Column 1 \| Column 2 \|/);
+  await findings.press("Control+End");
+  await page.route("**/projects/A/files**", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+  await findings.evaluate(async (field) => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve),
+    );
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(
+      new File([png!], "paste.png", { type: "image/png" }),
+    );
+    field.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  const insertImage = page.getByRole("dialog", { name: "Insert image" });
+  await expect(
+    insertImage.getByRole("img", { name: "Image preview" }),
+  ).toBeVisible();
+  await insertImage.getByRole("button", { name: "Cancel" }).click();
+  expect(reportWrites).toHaveLength(0);
   await page.getByRole("button", { name: "Save and preview" }).click();
   const report = page.getByRole("article", { name: "Report content" });
   await expect(report.getByText("Census observations.")).toBeVisible();
+  await expect(
+    report.getByRole("columnheader", { name: "Column 2" }),
+  ).toBeVisible();
   expect(reportWrites).toHaveLength(1);
   expect(reportWrites[0]).toMatchObject({
     path,

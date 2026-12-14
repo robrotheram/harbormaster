@@ -560,82 +560,6 @@
   --plan-inset: clamp(0.625rem, 2.5vw, 2rem);
   overflow: hidden;
 }
-.plan-command-bar,
-.plan-toolbar,
-.plan-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.plan-command-bar {
-  flex: none;
-  min-height: 3.25rem;
-  padding: 0.5rem var(--thread-gutter);
-  gap: 0.5rem var(--thread-gutter);
-  border-bottom: 1px solid var(--border);
-}
-.plan-page-title {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 550;
-  font-size: 0.875rem;
-}
-.plan-page-title svg {
-  width: 1rem;
-  height: 1rem;
-}
-@container (min-width:55rem) {
-  .plan-command-bar:has(.plan-formatting) {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-  }
-  .plan-command-bar:has(.plan-formatting) .plan-toolbar {
-    display: grid;
-    grid-column: 2/-1;
-    grid-template-columns: subgrid;
-  }
-  .plan-command-bar:has(.plan-formatting) .plan-toolbar-actions {
-    justify-self: end;
-  }
-}
-.plan-toolbar {
-  flex: 1 1 max-content;
-  min-width: 0;
-  justify-content: flex-end;
-  gap: 0.5rem 1rem;
-}
-.plan-toolbar-actions {
-  justify-content: flex-end;
-}
-.plan-save-actions {
-  display: flex;
-  align-items: center;
-  gap: inherit;
-}
-.plan-toolbar button {
-  min-height: 2rem;
-}
-.plan-formatting {
-  margin-inline: auto;
-  max-width: 100%;
-}
-.plan-formatting [role="group"] {
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.plan-formatting button:not(.report-insert-diagram) {
-  width: 2.125rem;
-  height: 2.125rem;
-}
-.plan-formatting [role="group"] > span[aria-hidden="true"] {
-  align-self: center;
-  height: 1.125rem;
-}
 .plan-document-pane {
   flex: 1;
   min-width: 0;
@@ -672,24 +596,6 @@
   flex-direction: column;
   min-height: 0;
 }
-.plan-document > textarea {
-  flex: 1;
-  field-sizing: fixed;
-  min-height: 8rem;
-  resize: none;
-  padding: 1.25rem var(--thread-gutter);
-  border: 0;
-  border-radius: 0;
-  background: var(--card);
-  color: var(--foreground);
-  font-size: 0.9375rem;
-  line-height: 1.7;
-  tab-size: 2;
-  scrollbar-gutter: stable;
-}
-.plan-document > textarea:focus-visible {
-  box-shadow: inset 2px 0 var(--ring);
-}
 /* Wheel and touch input anywhere on a page scroll the document pane. */
 .plan-document .report-body {
   overflow: visible;
@@ -705,44 +611,6 @@
   padding: clamp(1.25rem, 4vw, 3.5rem);
   margin-inline: auto;
   border: 1px solid var(--border);
-}
-@container (max-width: 54rem) {
-  .plan-formatting {
-    margin-inline: 0 auto;
-  }
-}
-@container (max-width: 40rem) {
-  .plan-document > textarea {
-    padding-block: 1rem;
-    font-size: 1rem;
-  }
-}
-@container (max-width: 26rem) {
-  .plan-toolbar {
-    justify-content: space-between;
-    column-gap: 0.375rem;
-  }
-  .plan-toolbar-actions {
-    margin-inline-start: auto;
-    gap: 0.375rem;
-  }
-  .plan-formatting {
-    width: 100%;
-  }
-  .plan-action-context {
-    display: none;
-  }
-  .plan-toolbar > button,
-  .plan-toolbar .plan-toolbar-actions button {
-    padding-inline: 0.375rem;
-  }
-  .plan-formatting [role="group"] {
-    gap: 0.125rem;
-    justify-content: space-between;
-  }
-  .plan-formatting button:not(.report-insert-diagram) {
-    width: 2rem;
-  }
 }
 .design-room .thread-footer {
   max-height: 45dvh;

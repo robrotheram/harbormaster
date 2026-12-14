@@ -1,12 +1,17 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChartNoAxesCombined, Map as MapIcon, Table2 } from "lucide-react";
+import {
+  FileText,
+  ChartNoAxesCombined,
+  Map as MapIcon,
+  Table2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ReportSnippets } from "./report-snippets";
 import { ErrorNotice } from "@/shared/components";
 import { DataError } from "./data-state";
-import { MarkdownEditor } from "./markdown-editor";
+import { DocumentToolbar, MarkdownEditor } from "./markdown-editor";
 import {
   reportDraft,
   reportReference,
@@ -38,7 +43,6 @@ export function ReportBuilder({
   onSave: (title: string, markdown: string) => Promise<void>;
   onCancel?: () => void;
 }) {
-  const formId = useId();
   const details = useVisualizationDetails(project);
   const catalog = useWorkerVisualizations(project, worker);
   const saving = useRef(false);
@@ -82,72 +86,81 @@ export function ReportBuilder({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-6 sm:px-6">
-        <h2 className="text-lg font-semibold">
-          {source ? "Edit report" : "New report"}
-        </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {onCancel && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={onCancel}
+    <form
+      className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-auto"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <h2 className="sr-only">{source ? "Edit report" : "New report"}</h2>
+      <MarkdownEditor
+        project={project}
+        value={findings}
+        disabled={busy}
+        onChange={(findings) => onChange({ ...draft, findings })}
+        renderFormatting={(formatting) => (
+          <>
+            <DocumentToolbar
+              title={
+                <>
+                  <FileText className="shrink-0" />
+                  <Input
+                    aria-label="Report title"
+                    placeholder="Report title"
+                    value={draft.title}
+                    maxLength={200}
+                    required
+                    disabled={busy}
+                    onChange={(event) =>
+                      onChange({ ...draft, title: event.target.value })
+                    }
+                  />
+                </>
+              }
             >
-              Cancel
-            </Button>
-          )}
-          <Button type="submit" size="sm" form={formId} disabled={!canSave}>
-            Save and preview
-          </Button>
-        </div>
-      </header>
-      {busy && (
-        <p
-          role="status"
-          className="shrink-0 px-4 pb-4 text-sm text-muted-foreground sm:px-6"
-        >
-          Saving report…
-        </p>
-      )}
-      {error !== undefined && (
-        <div className="shrink-0 px-4 pb-4 sm:px-6">
-          <ErrorNotice error={error} />
-        </div>
-      )}
-      <form
-        id={formId}
-        className="min-h-0 flex-1 overflow-auto overscroll-contain px-4 pb-5 sm:px-6"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
-      >
-        <fieldset
-          disabled={busy}
-          className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(13rem,18rem)]"
-        >
-          <div className="min-w-0 space-y-5">
-            <label className="grid gap-2 text-sm font-medium">
-              Report title
-              <Input
-                value={draft.title}
-                maxLength={200}
-                required
-                onChange={(event) =>
-                  onChange({ ...draft, title: event.target.value })
-                }
-              />
-            </label>
-            <MarkdownEditor
-              value={findings}
-              onChange={(findings) => onChange({ ...draft, findings })}
-            />
-          </div>
-          <div className="min-w-0 space-y-3 text-sm">
-            <h3 className="font-medium">Visualizations</h3>
+              <div className="plan-formatting">{formatting}</div>
+              <div className="plan-toolbar-actions">
+                {onCancel && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={onCancel}
+                  >
+                    Cancel
+                  </Button>
+                )}
+                <Button type="submit" size="sm" disabled={!canSave}>
+                  Save and preview
+                </Button>
+              </div>
+            </DocumentToolbar>
+            {busy && (
+              <p
+                role="status"
+                className="shrink-0 px-4 pb-4 text-sm text-muted-foreground sm:px-6"
+              >
+                Saving report…
+              </p>
+            )}
+            {error !== undefined && (
+              <div className="shrink-0 px-4 pb-4 sm:px-6">
+                <ErrorNotice error={error} />
+              </div>
+            )}
+          </>
+        )}
+      />
+      {(catalog.isError ||
+        (!!worker && catalog.isPending) ||
+        items.length > 0) && (
+        <details open className="shrink-0 border-t px-4 text-sm sm:px-6">
+          <summary className="cursor-pointer py-2 font-medium">
+            Visualizations
+          </summary>
+          <div className="max-h-[22dvh] space-y-2 overflow-auto pb-2">
             {catalog.isError && (
               <DataError
                 error={catalog.error}
@@ -158,9 +171,6 @@ export function ReportBuilder({
               <p role="status" className="text-muted-foreground">
                 Loading visualizations…
               </p>
-            )}
-            {(!worker || (catalog.isSuccess && !items.length)) && (
-              <p className="text-muted-foreground">No visualizations.</p>
             )}
             {!!items.length && (
               <>
@@ -201,8 +211,8 @@ export function ReportBuilder({
               </>
             )}
           </div>
-        </fieldset>
-      </form>
-    </div>
+        </details>
+      )}
+    </form>
   );
 }

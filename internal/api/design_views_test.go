@@ -195,3 +195,25 @@ func TestDeleteDesignDiagram(t *testing.T) {
 		t.Fatal(room, turn)
 	}
 }
+
+func TestCreateDiagramWithSource(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	const path = "/v1/projects/default/design-room"
+	const create = `{"revision":0,"new_diagram_title":"Queue","source":"flowchart LR\nA --> B"}`
+	checkStatus(t, request(t, s, "POST", path, `{"revision":0,"new_diagram_title":"Queue","source":"bad\u0000"}`), 400)
+	checkStatus(t, request(t, s, "POST", path, `{"revision":0,"new_diagram_title":"Queue","diagram_id":"existing","source":"flowchart LR"}`), 400)
+	w := request(t, s, "POST", path, create)
+	checkStatus(t, w, 200)
+	var saved struct {
+		ID string `json:"diagram_id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil || saved.ID == "" {
+		t.Fatal(w.Body.String())
+	}
+	checkStatus(t, request(t, s, "POST", path, create), 409)
+	room, err := s.Store.DesignRoom(t.Context(), "default", -1)
+	if err != nil || room.Revision != 1 || len(room.Diagrams) != 1 || room.Diagrams[0] != (store.DesignView{ID: saved.ID, Title: "Queue", Source: "flowchart LR\nA --> B"}) {
+		t.Fatalf("unexpected diagram: %+v, %v", room.Diagrams, err)
+	}
+}

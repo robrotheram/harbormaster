@@ -44,11 +44,33 @@ The bottom of the sidebar has **Projects** and **Connections**. Platform operato
 
 ## Project documentation
 
-Open **Design room** in the project sidebar and select **Documentation**. The **Design plan** page shows the shared plan and architecture diagrams. Edit the plan from its toolbar. Switch to **Whiteboard** or **Conversation** and return to continue an open page draft.
+Open **Design room** in the project sidebar and select **Documentation**. The shared design report opens in the project wiki. It appears in the sidebar under its title, or **Design plan** before it has a title. You can move it to a folder, reorder it and link to it like any other page. Switch to **Whiteboard** or **Conversation** and return to continue an open page draft.
 
-Use **Find pages** to search by page or folder name. Expand a folder to browse its pages. On a small screen, select **Pages** to open the tree. Select a folder in the breadcrumb above a page to reveal it in the tree.
+Select **Collapse wiki sidebar** beside **Project wiki** to make more room for the editor. Folder, page and emoji icons stay visible. Hover over an icon or focus it with the keyboard to see its name and folder path. Select **Expand wiki sidebar** to show the labels again. Your browser remembers this setting on desktop.
 
-Select **New page** and choose a folder, or use **+** beside a folder to start a page there. To create a folder, select **New folder** and enter a name. Use a slash to create several levels at once, such as `Operations/Runbooks`. Give the page a title, write its Markdown, and select **Publish page**. The folder appears with its first published page. Copy the page URL to share it with a teammate. Select **Edit page** to publish a new version.
+Select the **Search pages** magnifying glass to find a page or folder. Press Escape to close search and restore the tree. Expand a folder to browse its pages. Select **Expand all folders** to open every level, then use the same button to **Collapse all folders**. On a small screen, select **Pages** to open the tree. Select a folder in the breadcrumb above a page to reveal it in the tree.
+
+Right-click a folder and select **New folder** to add a subfolder directly in the tree. Right-click a page to create a folder beside it, or right-click empty space to create one at the top level. Type a name and press Enter to create the folder or Escape to cancel. On a touch screen, press and hold to open the menu. With a keyboard, use the arrow keys to navigate the tree and Shift+F10 to open the menu.
+
+To choose a parent in a dialog, select **New folder** in the sidebar. Enter a name, choose the parent folder and select **Create folder**. Use a slash to create several levels at once, such as `Operations/Runbooks`. The folder appears immediately, even when empty. Open the **…** menu beside a folder to create a subfolder or remove an empty folder.
+
+Right-click a folder and select **New page** to start a page there. You can also select **New page** in the sidebar toolbar and choose a folder. Give the page a title, write its Markdown, and select **Publish page**. Copy the page URL to share it with a teammate. Select **Edit page** to publish a new version.
+
+The Markdown toolbar works the same way on wiki pages, design plans and task reports.
+
+- Select **Insert table** and choose the number of columns and rows. You can use the arrow keys and Enter. The editor adds a header row and selects the first heading so you can type over it.
+- Select **Insert image** to choose an image from **Project files** or upload a PNG, JPEG, GIF or WebP file up to 1 MiB. You can also paste an image into the editor. Check the preview, add alt text and select **Insert image**. New uploads go to `docs/images/` in shared **Project files** and stay there if you discard the draft.
+- Images keep the file version you inserted. PDF and HTML exports include the images. Markdown downloads keep the project links. External images display as alt text.
+
+To rename a published page or the design plan, click its title in the toolbar. You can also change **Page title** while editing the Markdown. The title and the first Markdown heading stay in sync. Select **Publish page** or **Save** to update the heading and page tree. The URL and file path stay the same, so existing links still open the page.
+
+To bring a task report into the wiki, open the report, choose the version you want and select **Copy to wiki**. Review the draft, choose a folder and select **Publish page** to share it with the project. The copy is independent of the original report. Charts and tables still load from the originating worker.
+
+To give a page an emoji, select **Add page icon** beside the title. Choose a preset or paste one emoji. On a published page, select the icon in the toolbar to change or remove it. The icon appears in the page tree and link picker. It leaves the title, file name and URL unchanged.
+
+Drag a page between two pages to reorder it, onto a folder to move it inside, or onto **Drop at root** in the sidebar header to return it to the top level. You can also open the **…** menu beside a page and select **Move up**, **Move down** or **Move page**. **Move page** lets you choose both a folder and a position. Clear the search field before dragging.
+
+Everyone on the project sees the same wiki layout. Harbormaster saves it in `docs/.harbormaster-wiki.json` in **Project files**. Moving a page in the wiki leaves its Markdown file and URL in place, so existing links keep working.
 
 To remove a wiki page, open it and select the **Delete page** trash icon in the document toolbar. Confirm the page name to remove it from the wiki and the current project files. On the built-in **Design plan** page, **Delete design plan** clears the document so you can write a new plan.
 
@@ -60,7 +82,7 @@ The wiki shows Markdown files under `docs/` in **Project files**. For example, p
 2. Describe what you want to design in the message field. The assistant chooses a diagram format for your question. You can also ask for a specific view, such as a sequence diagram or a C4 container diagram. Select a component to focus the conversation. To edit the Mermaid text directly, select **Edit source** beside **Notes**.
 3. Review the preview and select **Publish diagram**. Other open rooms receive the shared revision. Independent line edits merge into open drafts. If edits overlap, compare the shared source before publishing yours.
 4. Open **Design room settings** to choose a ready project worker. Choose an available model in the message field. Use **Update whiteboard** to ask the assistant to revise the drawing. To convert the current board, name the format in your request. For example, “Show the components inside the review API as a C4 component diagram.”
-5. Open **Conversation** to ask a question about the design. Open **Documentation** and select **Design plan** to read the document with its diagrams.
+5. Open **Conversation** to ask a question about the design. Open **Documentation** to read the shared plan with its diagrams.
 
 In **Conversation**, select **New thread** to start a new discussion. The first message supplies its title. Use the pencil beside the title to rename it. To branch at an exchange, hover or focus the message and select **Fork from here**. Touch devices show the fork icon beside the speaker. The fork includes messages through that exchange and appears below its source in the thread list. On wide screens, **Hide thread panel** collapses the list to a rail of thread icons. Select an icon to open its conversation, or use **Show thread panel** to restore the names and search field. Drag the panel edge to resize it. On smaller screens, **Switch thread** opens the list in a drawer. Share a thread’s URL to bring a teammate into the discussion. Each thread has its own discussion and design brief. Diagrams and published documents are shared across the project.
 
@@ -74,9 +96,9 @@ Your laser pointer and new notes share a personal color. Use the toolbar swatch 
 
 ### Write a design document
 
-While writing a design plan or wiki page, place the cursor where you want a figure. Select **Insert diagram** and choose a published whiteboard diagram. To paste the reference elsewhere, use its **Copy Markdown** button. The figure follows changes to the drawing and its title. The design plan lists the remaining drawings under **Architecture diagrams**, in whiteboard order. **Export** downloads a PDF or standalone HTML file with the drawings. The Markdown download includes their editable Mermaid source.
+While writing a design plan or wiki page, place the cursor where you want a figure. Select **Insert diagram** and choose a published whiteboard diagram or **Create diagram**. To create one, name the drawing, edit the Mermaid source and check the preview. **Create and insert** publishes the diagram to the shared whiteboard immediately and inserts its reference at the cursor. To paste the reference elsewhere, use its **Copy Markdown** button. The figure follows changes to the drawing and its title. The design plan lists the remaining drawings under **Architecture diagrams**, in whiteboard order. **Export** downloads a PDF or standalone HTML file with the drawings. The Markdown download includes their editable Mermaid source.
 
-In **Design plan**, select **Draft from room** to draft a Markdown document using the shared brief, diagrams and discussion. To request a particular focus, use the message field. For example, ask “Explain how recovery works and how we’ll test it.” The draft opens for review. Select **Write** to edit it. Use the formatting tools above the document, then select **Preview** to review your changes or **Save** to share them. To request a revision to a saved document, describe the change in the message field.
+On an empty design plan, select **Draft from room** to draft a Markdown document using the shared brief, diagrams and discussion. To request a particular focus, use the message field. For example, ask “Explain how recovery works and how we’ll test it.” The draft opens for review. Select **Write** to edit it. Use the formatting tools above the document, then select **Preview** to review your changes or **Save** to share them. To request a revision to a saved document, describe the change in the message field.
 
 Select **Write document** to start without a worker. The outline covers scope, architecture and data flows, decisions, security, operations, rollout, verification and open questions. Record what the team knows, what it plans to test, and what still needs a decision.
 

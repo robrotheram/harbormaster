@@ -6,7 +6,6 @@ import { Discussion } from "./discussion";
 import { DesignPlan, type DocumentDraft } from "./design-plan";
 import ProjectWiki from "@/features/project-wiki/project-wiki";
 import { DocumentDiagrams } from "./document-diagrams";
-import { PlanWorkspace } from "./plan-workspace";
 import {
   Sheet,
   SheetContent,
@@ -958,41 +957,43 @@ function Editor({
           }
         />
         <div className="thread-workspace" hidden={!reportOpen}>
-          <DocumentDiagrams room={room}>
-            <ProjectWiki project={project} visible={reportOpen} page={page}>
-              <PlanWorkspace>
-                {(toolbarTarget) => (
-                  <DesignPlan
-                    toolbarTarget={toolbarTarget}
-                    hasDocument={hasPlan}
-                    visible={reportOpen && !page}
-                    project={project}
-                    room={room}
-                    draft={documentDraft}
-                    setDraft={setDocumentDraft}
-                    generate={() => void draftDocument()}
-                    busy={!!pending}
-                    blocked={
-                      blocked ||
-                      (!hasPlan && !room.turns?.length
-                        ? "Describe the system in the message field first."
-                        : "")
-                    }
-                    refresh={refresh}
-                  >
-                    {room.work_id && (
-                      <Link
-                        className="design-implementation-link"
-                        to="/projects/$projectId/$section"
-                        params={{ projectId: project, section: "work" }}
-                        search={{ work: room.work_id }}
-                      >
-                        Open implementation · Revision {room.approved_revision}
-                      </Link>
-                    )}
-                  </DesignPlan>
-                )}
-              </PlanWorkspace>
+          <DocumentDiagrams room={room} refresh={refresh}>
+            <ProjectWiki
+              project={project}
+              visible={reportOpen}
+              page={page}
+              report={room.report}
+            >
+              {(navigation) => (
+                <DesignPlan
+                  navigation={navigation}
+                  hasDocument={hasPlan}
+                  active={!page}
+                  room={room}
+                  draft={documentDraft}
+                  setDraft={setDocumentDraft}
+                  generate={() => void draftDocument()}
+                  busy={!!pending}
+                  blocked={
+                    blocked ||
+                    (!hasPlan && !room.turns?.length
+                      ? "Describe the system in the message field first."
+                      : "")
+                  }
+                  refresh={refresh}
+                >
+                  {room.work_id && (
+                    <Link
+                      className="design-implementation-link"
+                      to="/projects/$projectId/$section"
+                      params={{ projectId: project, section: "work" }}
+                      search={{ work: room.work_id }}
+                    >
+                      Open implementation · Revision {room.approved_revision}
+                    </Link>
+                  )}
+                </DesignPlan>
+              )}
             </ProjectWiki>
           </DocumentDiagrams>
         </div>
