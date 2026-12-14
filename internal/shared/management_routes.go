@@ -2,6 +2,7 @@ package shared
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -20,9 +21,9 @@ const (
 
 // ManagementRoute declares a control-plane endpoint and its ingress policies.
 type ManagementRoute struct {
-	method, pattern          string
-	dashboardLimit, apiLimit int64
-	sharedHuman              sharedHumanRule
+	servePattern, method, pattern string
+	dashboardLimit                int64
+	sharedHuman                   sharedHumanRule
 }
 
 // ManagementMux accepts routes with declared ingress and body policies.
@@ -32,26 +33,40 @@ func (m *ManagementMux) ServeHTTP(w http.ResponseWriter, r *http.Request) { m.in
 
 // Register uses the same pattern as the API body limit and dashboard access rules.
 func (route ManagementRoute) Register(mux *ManagementMux, handler http.HandlerFunc) {
-	mux.inner.HandleFunc(route.servePattern(), handler)
+	mux.inner.HandleFunc(route.servePattern, handler)
 }
 
-func (route ManagementRoute) servePattern() string {
-	if route.method == "" {
-		return route.pattern
-	}
-	return route.method + " " + route.pattern
+type dashboardRouteKey struct {
+	method, resource string
+	depth            int
 }
 
-var managementRoutes []ManagementRoute
-var apiBodyLimits = map[string]int64{}
+func dashboardKey(method, path string) dashboardRouteKey {
+	resource, _, _ := strings.Cut(path, "/")
+	return dashboardRouteKey{method, resource, strings.Count(path, "/")}
+}
+
+var (
+	managementPatterns []string
+	humanRoutes        []ManagementRoute
+	dashboardRoutes    = map[dashboardRouteKey][]ManagementRoute{}
+	apiBodyLimits      = map[string]int64{}
+)
 
 func declareRoute(pattern string, dashboardLimit, apiLimit int64, human sharedHumanRule) ManagementRoute {
 	method, path, ok := strings.Cut(pattern, " ")
 	if !ok {
 		method, path = "", pattern
 	}
-	route := ManagementRoute{method, path, dashboardLimit, apiLimit, human}
-	managementRoutes = append(managementRoutes, route)
+	route := ManagementRoute{pattern, method, path, dashboardLimit, human}
+	managementPatterns = append(managementPatterns, pattern)
+	if human != noSharedHuman {
+		humanRoutes = append(humanRoutes, route)
+	}
+	if dashboardLimit != 0 {
+		key := dashboardKey(method, strings.TrimPrefix(path, "/v1/"))
+		dashboardRoutes[key] = append(dashboardRoutes[key], route)
+	}
 	apiBodyLimits[pattern] = apiLimit
 	return route
 }
@@ -231,11 +246,7 @@ var (
 // ManagementPatterns returns the declared method and path patterns, including
 // the concrete terminal actions served by the wildcard route.
 func ManagementPatterns() []string {
-	patterns := make([]string, 0, len(managementRoutes))
-	for _, route := range managementRoutes {
-		patterns = append(patterns, route.servePattern())
-	}
-	return patterns
+	return slices.Clone(managementPatterns)
 }
 
 // APIBodyLimit uses the pattern selected by ServeMux. Looking at the decoded
@@ -250,9 +261,8 @@ func DashboardBodyLimit(method, path string) int64 {
 		return 0
 	}
 	path = path[1:]
-	for _, route := range managementRoutes {
-		if route.dashboardLimit != 0 && route.method == method &&
-			matchRouteSegments(path, route.pattern[len("/v1/"):], true) {
+	for _, route := range dashboardRoutes[dashboardKey(method, path)] {
+		if matchRouteSegments(path, route.pattern[len("/v1/"):], true) {
 			return route.dashboardLimit
 		}
 	}
@@ -290,10 +300,7 @@ func LocalDashboardRouteAllowed(method, path string) bool {
 // ServeMux still resolves methods and paths, then handlers enforce membership.
 func SharedHumanRouteAllowed(method, path string) bool {
 	_, relativePath, _ := strings.Cut(strings.Trim(path, "/"), "/")
-	for _, route := range managementRoutes {
-		if route.sharedHuman == noSharedHuman {
-			continue
-		}
+	for _, route := range humanRoutes {
 		if route.method != method && route.sharedHuman != sharedHumanAnyExact && route.sharedHuman != sharedHumanAnyTrimmed {
 			continue
 		}
@@ -325,23 +332,20 @@ func SharedHumanRouteAllowed(method, path string) bool {
 	return false
 }
 
+// Match the rest of the route before validating an ID. Many routes have
+// the same ID prefix but a different literal action at the end.
 func matchRouteSegments(path, pattern string, validIDs bool) bool {
-	for {
-		part, rest, more := strings.Cut(path, "/")
-		segment, remainingPattern, morePattern := strings.Cut(pattern, "/")
-		if more != morePattern {
-			return false
-		}
-		if strings.HasPrefix(segment, "{") {
-			if validIDs && !ValidID(part) {
-				return false
-			}
-		} else if segment != part {
-			return false
-		}
-		if !more {
-			return true
-		}
-		path, pattern = rest, remainingPattern
+	part, rest, more := strings.Cut(path, "/")
+	segment, tail, morePattern := strings.Cut(pattern, "/")
+	if more != morePattern {
+		return false
 	}
+	wildcard := strings.HasPrefix(segment, "{")
+	if !wildcard && segment != part {
+		return false
+	}
+	if more && !matchRouteSegments(rest, tail, validIDs) {
+		return false
+	}
+	return !wildcard || !validIDs || ValidID(part)
 }

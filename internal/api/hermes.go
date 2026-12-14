@@ -256,7 +256,7 @@ func (s *Server) hermesAction(action string) http.HandlerFunc {
 		if err != nil {
 			return storageFailure.wrap(err)
 		}
-		if err = s.refresh(r.Context(), &ws); err != nil || !ws.Ready {
+		if err = s.Service.Refresh(r.Context(), &ws); err != nil || !ws.Ready {
 			shared.Error(w, 409, "NOT_READY")
 			return nil
 		}
@@ -267,10 +267,10 @@ func (s *Server) hermesAction(action string) http.HandlerFunc {
 					shared.Error(w, 409, "WORKSPACE_BUSY")
 					return nil
 				}
-				if e := s.stop(r.Context(), &ws); e != nil {
+				if e := s.Service.Stop(r.Context(), &ws); e != nil {
 					return runtimeFailure.wrap(e)
 				}
-				if e := s.start(r.Context(), &ws); e != nil {
+				if e := s.Service.Start(r.Context(), &ws); e != nil {
 					return runtimeFailure.wrap(e)
 				}
 				err = s.Runtime.MatrixAction(r.Context(), ws.ID, "enable", c.Matrix)

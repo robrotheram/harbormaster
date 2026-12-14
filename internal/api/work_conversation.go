@@ -89,7 +89,7 @@ func (s *Server) getWorkItemInstruction(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	ws, workerErr := s.Store.Workspace(ctx, workspaceID)
-	if workerErr != nil || !s.workspaceInProject(ws, project) || ws.State == "STOPPED" || s.refresh(ctx, &ws) != nil || !ws.Ready {
+	if workerErr != nil || !s.workspaceInProject(ws, project) || ws.State == "STOPPED" || s.Service.Refresh(ctx, &ws) != nil || !ws.Ready {
 		if attemptID != "" {
 			attempt, err := repo.Attempt(ctx, project, item.ID, attemptID)
 			if err == nil && attempt.TaskID != "" {
@@ -245,7 +245,7 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 			return nil
 		}
 		// Catch up the source if it is already running. A move never starts it.
-		if source, err := s.Store.Workspace(ctx, item.WorkspaceID); err == nil && s.workspaceInProject(source, in.ProjectID) && s.refresh(ctx, &source) == nil && source.Ready {
+		if source, err := s.Store.Workspace(ctx, item.WorkspaceID); err == nil && s.workspaceInProject(source, in.ProjectID) && s.Service.Refresh(ctx, &source) == nil && source.Ready {
 			s.syncHistory(ctx, source, 16, 4*time.Second)
 		}
 		handoff, err = s.workHandoffContext(ctx, run.attempts, in.ExpectedAttemptID)
@@ -260,7 +260,7 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 	if err = s.prepareWorkSubscription(r, ws.ID, provider); err != nil {
 		return workFailure.wrap(err)
 	}
-	if err = s.start(r.Context(), &ws); err != nil {
+	if err = s.Service.Start(r.Context(), &ws); err != nil {
 		return runtimeFailure.wrap(err)
 	}
 

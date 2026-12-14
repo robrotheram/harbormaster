@@ -34,28 +34,17 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			return err
 		}
 		defer os.RemoveAll(tmp)
-		repos := m.cfg.Repositories
-		if len(repos) != 1 {
-			repos = append([]shared.ProjectRepository{{}}, repos...)
-		}
 		digest := sha256.New()
 		var plans []approvalRepository
 		foundPath := false
-		for i, repo := range repos {
+		for i, repo := range m.reviewRepositories() {
 			rel := m.repositoryDirectory(repo.Name)
 			main, task := filepath.Join("main", rel), filepath.Join("worktrees", id, rel)
-			if err := validateLinkedCheckout(m.project, main, task); err != nil {
+			target, source, err := m.reviewCheckouts(ctx, main, task)
+			if err != nil {
 				return err
 			}
-			info, err := m.project.Lstat(filepath.Join(main, ".git"))
-			if err != nil || !info.IsDir() {
-				return errReviewUnavailable
-			}
-			p := approvalRepository{
-				main: reviewGit{ctx: ctx, dir: filepath.Join(m.project.Name(), main)},
-				task: reviewGit{ctx: ctx, dir: filepath.Join(m.project.Name(), task)},
-				ref:  "refs/heads/task/" + id,
-			}
+			p := approvalRepository{main: target, task: source, ref: "refs/heads/task/" + id}
 			var nested []shared.ProjectRepository
 			if len(m.cfg.Repositories) > 1 && rel == "" {
 				nested = m.cfg.Repositories
@@ -190,16 +179,13 @@ func (p *approvalRepository) prepare(index string, nested []shared.ProjectReposi
 		if err != nil {
 			return "", err
 		}
+		slices.Sort(differ)
 		for _, path := range staged {
-			if reviewableProjectPath(path) && slices.Contains(differ, path) {
+			if _, found := slices.BinarySearch(differ, path); found && reviewableProjectPath(path) {
 				return "", errStagedChanges
 			}
 		}
 	}
-	count, err := p.task.value("rev-list", "--count", p.target+".."+p.head)
-	if err != nil {
-		return "", err
-	}
-	p.ahead, err = strconv.Atoi(count)
+	p.ahead, err = p.task.commitsAhead(p.target, p.head)
 	return mainRef, err
 }

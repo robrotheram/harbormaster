@@ -78,6 +78,35 @@ func (g reviewGit) paths(args ...string) ([]string, error) {
 	return strings.Split(strings.TrimSuffix(string(out.Data), "\x00"), "\x00"), nil
 }
 
+// A single repository occupies the project root. Otherwise the root has
+// its own checkout alongside the configured repositories.
+func (m *Manager) reviewRepositories() []shared.ProjectRepository {
+	repos := m.cfg.Repositories
+	if len(repos) == 1 {
+		return repos
+	}
+	return append([]shared.ProjectRepository{{}}, repos...)
+}
+
+func (m *Manager) reviewCheckouts(ctx context.Context, main, task string) (reviewGit, reviewGit, error) {
+	if err := validateLinkedCheckout(m.project, main, task); err != nil {
+		return reviewGit{}, reviewGit{}, err
+	}
+	info, err := m.project.Lstat(filepath.Join(main, ".git"))
+	if err != nil || !info.IsDir() {
+		return reviewGit{}, reviewGit{}, errReviewUnavailable
+	}
+	return reviewGit{ctx: ctx, dir: filepath.Join(m.project.Name(), main)}, reviewGit{ctx: ctx, dir: filepath.Join(m.project.Name(), task)}, nil
+}
+
+func (g reviewGit) commitsAhead(target, head string) (int, error) {
+	count, err := g.value("rev-list", "--count", target+".."+head)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(count)
+}
+
 func (m *Manager) reviewWorktree(w http.ResponseWriter, ctx context.Context, dir, mainDir, id string, req shared.WorktreeReviewRequest) {
 	var review shared.WorktreeReview
 	err := withProjectLock(ctx, m.project, func() error {
@@ -114,11 +143,7 @@ func (m *Manager) reviewWorktree(w http.ResponseWriter, ctx context.Context, dir
 			return errReviewChanged
 		}
 		review.Version = version
-		count, err := task.value("rev-list", "--count", target+".."+head)
-		if err != nil {
-			return err
-		}
-		review.CommitsAhead, err = strconv.Atoi(count)
+		review.CommitsAhead, err = task.commitsAhead(target, head)
 		if err != nil {
 			return err
 		}

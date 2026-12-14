@@ -135,7 +135,7 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 	}
 	publish := b.Description != nil || item.SpecificationPath == ""
 	if publish || in.Selection != nil {
-		if err = s.start(r.Context(), &ws); err != nil {
+		if err = s.Service.Start(r.Context(), &ws); err != nil {
 			return runtimeFailure.wrap(err)
 		}
 	}

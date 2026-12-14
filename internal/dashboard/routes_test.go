@@ -69,6 +69,18 @@ func TestUIRouteBoundary(t *testing.T) {
 		{"POST", "/projects/p_one/hermes/assistant/extra", false},
 		{"POST", "/projects/p_one/hermes/matrix/start", true},
 		{"GET", "/workspaces/ws_one/history/export", true},
+		{"GET", "/work-items", true}, {"POST", "/work-items", true},
+		{"GET", "/work-items/work_1", true}, {"POST", "/work-items/work_1", false},
+		{"GET", "/work-items/work_1/attempts", true}, {"POST", "/work-items/work_1/attempts", false},
+		{"GET", "/work-items/work_1/files", true}, {"POST", "/work-items/work_1/files", true},
+		{"GET", "/work-items/work_1/attempts/attempt_one/changes", true},
+		{"POST", "/work-items/work_1/attempts/attempt_one/changes", false},
+		{"GET", "/work-items/work_1/instruction", true}, {"POST", "/work-items/work_1/instruction", false},
+		{"POST", "/work-items/work_1/continue", true}, {"GET", "/work-items/work_1/continue", false},
+		{"POST", "/work-items/work_1/continue/extra", false},
+		{"POST", "/work-items/work_1/run", true}, {"POST", "/work-items/work_1/cancel", true},
+		{"POST", "/work-items/work_1/review", true}, {"GET", "/work-items/work_1/run", false},
+		{"POST", "/work-items/work_1/exec", false}, {"GET", "/work-items/work_1/attempts/other", false},
 		{"GET", "/work-items/work_one/attempts/attempt_one/history", true},
 		{"GET", "/projects/project_one/audit-history", true},
 		{"POST", "/projects/project_one/audit-history", false},
@@ -126,30 +138,6 @@ func TestAssistantIngressKeepsOperatorAuthority(t *testing.T) {
 
 	if calls != 1 {
 		t.Fatalf("untrusted request reached control plane: %d calls", calls)
-	}
-}
-
-func TestFactoryWorkIngressIsExplicit(t *testing.T) {
-	for _, test := range []struct {
-		method, path string
-		allowed      bool
-	}{
-		{"GET", "/work-items", true}, {"POST", "/work-items", true},
-		{"GET", "/work-items/work_1", true}, {"POST", "/work-items/work_1", false},
-		{"GET", "/work-items/work_1/attempts", true}, {"POST", "/work-items/work_1/attempts", false},
-		{"GET", "/work-items/work_1/files", true}, {"POST", "/work-items/work_1/files", true},
-		{"GET", "/work-items/work_1/attempts/attempt_one/changes", true},
-		{"POST", "/work-items/work_1/attempts/attempt_one/changes", false},
-		{"GET", "/work-items/work_1/instruction", true}, {"POST", "/work-items/work_1/instruction", false},
-		{"POST", "/work-items/work_1/continue", true}, {"GET", "/work-items/work_1/continue", false},
-		{"POST", "/work-items/work_1/continue/extra", false},
-		{"POST", "/work-items/work_1/run", true}, {"POST", "/work-items/work_1/cancel", true},
-		{"POST", "/work-items/work_1/review", true}, {"GET", "/work-items/work_1/run", false},
-		{"POST", "/work-items/work_1/exec", false}, {"GET", "/work-items/work_1/attempts/other", false},
-	} {
-		if got := shared.DashboardBodyLimit(test.method, test.path) > 0; got != test.allowed {
-			t.Errorf("%s %s: allowed=%v", test.method, test.path, got)
-		}
 	}
 }
 

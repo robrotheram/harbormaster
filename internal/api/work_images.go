@@ -89,7 +89,7 @@ func (s *Server) readWorkImage(w http.ResponseWriter, r *http.Request, workspace
 	}
 	unlock := s.operations.Lock(ws.ID)
 	defer unlock()
-	if err := s.refresh(r.Context(), &ws); err != nil {
+	if err := s.Service.Refresh(r.Context(), &ws); err != nil {
 		shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 		return nil
 	}

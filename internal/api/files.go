@@ -60,7 +60,7 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 // worker can pick up a profile revision at startup.
 func (s *Server) allowHandoffDestination(w http.ResponseWriter, r *http.Request, ws shared.Workspace) bool {
 	if ws.ConnectionMode == "open" || ws.EffectiveConnections().Mode == "open" ||
-		s.resolveConnectionProfile(r.Context(), &ws) != nil || ws.EffectiveConnections().Mode == "open" {
+		s.Service.ResolveConnectionProfile(r.Context(), &ws) != nil || ws.EffectiveConnections().Mode == "open" {
 		shared.Error(w, 403, "OPEN_WORKER_TRANSFER_DENIED")
 		return false
 	}

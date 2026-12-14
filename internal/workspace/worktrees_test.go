@@ -199,7 +199,7 @@ func TestEveryRepositoryFollowsTheTaskAcrossWorkers(t *testing.T) {
 		q := shared.ProjectBrowseRequest{Checkout: "work_first", Action: "repository", Repositories: repositories, Query: shared.RepositoryQuery{Repository: repo.Name}}
 		read := func() shared.RepositoryView {
 			out := httptest.NewRecorder()
-			BrowseProject(volume, q, out)
+			BrowseProjectMode(volume, "project-browse", q, out)
 			var v shared.RepositoryView
 			if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &v) != nil {
 				t.Fatal(out.Code, out.Body.String())
@@ -246,7 +246,7 @@ func TestSingleNamedRepositoryUsesCheckoutRoot(t *testing.T) {
 	}
 	q := shared.ProjectBrowseRequest{Checkout: "work_single", Action: "repository", Repositories: repos, Query: shared.RepositoryQuery{Repository: "api"}}
 	response := httptest.NewRecorder()
-	BrowseProject(dir, q, response)
+	BrowseProjectMode(dir, "project-browse", q, response)
 	if response.Code != 200 || !strings.Contains(response.Body.String(), "Initialize project") {
 		t.Fatal(response.Code, response.Body.String())
 	}

@@ -32,7 +32,7 @@ func (s *Server) getWorkspacePorts(w http.ResponseWriter, r *http.Request) error
 	if !ok {
 		return nil
 	}
-	if err := s.refresh(r.Context(), &ws); err != nil {
+	if err := s.Service.Refresh(r.Context(), &ws); err != nil {
 		return runtimeFailure.wrap(err)
 	}
 	if !ws.Ready {
@@ -64,12 +64,12 @@ func (s *Server) applicationsAction(w http.ResponseWriter, r *http.Request) erro
 			shared.Error(w, 400, "INVALID_APPLICATION")
 			return nil
 		}
-		if err := s.start(r.Context(), &ws); err != nil {
+		if err := s.Service.Start(r.Context(), &ws); err != nil {
 			return runtimeFailure.wrap(err)
 		}
 		body, _ = json.Marshal(in)
 	} else {
-		if err := s.refresh(r.Context(), &ws); err != nil {
+		if err := s.Service.Refresh(r.Context(), &ws); err != nil {
 			return runtimeFailure.wrap(err)
 		}
 		if !ws.Ready {

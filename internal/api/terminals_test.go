@@ -1,25 +1,41 @@
 package api
 
 import (
+	"strings"
 	"testing"
 
 	"agent-workbench/internal/store"
 )
 
-func TestTerminalOperatorAccessAndNoImplicitStart(t *testing.T) {
+func TestWorkerAdminAccessAndNoImplicitStart(t *testing.T) {
 	t.Parallel()
 	s, rt := setup(t)
 	ws := create(t, s, "terminal")
-	s.cfg.ProjectTokens = map[string]string{"project-agent": "default"}
-	path := "/v1/workspaces/" + ws.ID + "/terminals"
-	body := `{"id":"terminal_test","cols":80,"rows":24}`
-	if r := domainRequest(t, s, "project-agent", "POST", path, body); r.Code != 403 {
-		t.Fatal("project agent obtained operator shell", r.Code)
+	s.cfg.ProjectTokens = map[string]string{"project-agent": ws.ProjectID}
+	worker := "/v1/workspaces/" + ws.ID
+	const body = `{"id":"terminal_test","cols":80,"rows":24}`
+	for _, test := range []struct{ endpoint, body string }{
+		{"setup", `{"operation":"tools-restore"}`},
+		{"terminals", body},
+	} {
+		t.Run(test.endpoint, func(t *testing.T) {
+			path := worker + "/" + test.endpoint
+			denied := domainRequest(t, s, "project-agent", "POST", path, test.body)
+			checkStatus(t, denied, 403)
+			if !strings.Contains(denied.Body.String(), "PROJECT_ADMIN_REQUIRED") {
+				t.Fatal(denied.Body)
+			}
+			stopped := request(t, s, "POST", path, test.body)
+			checkStatus(t, stopped, 409)
+			if !strings.Contains(stopped.Body.String(), "WORKSPACE_NOT_READY") {
+				t.Fatal(stopped.Body)
+			}
+			if observation, err := rt.Inspect(t.Context(), ws.ID); err != nil || observation.Ready || rt.starts != 0 {
+				t.Fatal("request started a worker", observation, err)
+			}
+		})
 	}
-	checkStatus(t, request(t, s, "POST", path, body), 409)
-	if rt.starts != 0 {
-		t.Fatal("terminal started compute")
-	}
+	path := worker + "/terminals"
 	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/start", `{"idempotency_key":"terminal-start"}`), 200)
 	checkStatus(t, request(t, s, "POST", path, body), 201)
 	if r := domainRequest(t, s, "project-agent", "POST", path+"/terminal_test/exchange", `{"cols":80,"rows":24}`); r.Code != 403 {

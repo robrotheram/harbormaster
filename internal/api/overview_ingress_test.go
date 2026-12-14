@@ -5,22 +5,29 @@ import (
 	"agent-workbench/internal/shared"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func dashboardIngress(t *testing.T, s *Server) http.Handler {
+	t.Helper()
+	control := httptest.NewServer(s.Handler())
+	t.Cleanup(control.Close)
+	ingress, err := dashboard.NewInteractiveHandler(control.URL, control.URL, "control-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ingress
+}
 
 // Exercise the actual browser ingress and API together: mocking /ui-api would
 // miss an endpoint present in the API but absent from the dashboard allowlist.
 func TestOverviewThroughDashboardIngress(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
-	upstream := httptest.NewServer(s.Handler())
-	defer upstream.Close()
-	ingress, err := dashboard.NewInteractiveHandler(upstream.URL, upstream.URL, "control-token")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ingress := dashboardIngress(t, s)
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://localhost/ui-api"+path, strings.NewReader(body))
 		r.Header.Set("Origin", "http://localhost")

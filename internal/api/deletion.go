@@ -90,7 +90,7 @@ func (s *Server) deleteStoppedWorkspaces(targets []shared.Workspace, project str
 			return nil
 		}
 	}
-	stop := s.stop
+	stop := s.Service.Stop
 	if project != "" {
 		stop = s.Service.ForceStop
 	}

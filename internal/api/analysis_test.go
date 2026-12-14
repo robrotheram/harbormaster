@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"agent-workbench/internal/dashboard"
 	"agent-workbench/internal/runtime/controllerclient"
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
@@ -109,12 +108,7 @@ func TestAnalysisGatewayStreamsAndAuthorizes(t *testing.T) {
 		t.Fatal("denied request reached runtime")
 	}
 
-	control := httptest.NewServer(s.Handler())
-	t.Cleanup(control.Close)
-	ingress, err := dashboard.NewInteractiveHandler(control.URL, control.URL, "control-token")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ingress := dashboardIngress(t, s)
 	ui := httptest.NewServer(ingress)
 	t.Cleanup(ui.Close)
 	pipeRead, pipeWrite := io.Pipe()

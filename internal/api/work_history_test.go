@@ -1,7 +1,6 @@
 package api
 
 import (
-	"agent-workbench/internal/dashboard"
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
 	"bufio"
@@ -54,12 +53,7 @@ func TestWorkHistoryStreamsThroughDashboardAndResumes(t *testing.T) {
 		t.Fatalf("attempt not dispatched: %v", err)
 	}
 
-	control := httptest.NewServer(s.Handler())
-	defer control.Close()
-	ingress, err := dashboard.NewInteractiveHandler(control.URL, control.URL, "control-token")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ingress := dashboardIngress(t, s)
 	ui := httptest.NewServer(ingress)
 	defer ui.Close()
 	path := ui.URL + "/ui-api/work-items/" + item.ID + "/attempts/" + attempt.ID + "/history/events?after=0&project_id="

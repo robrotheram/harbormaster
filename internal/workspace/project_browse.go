@@ -11,11 +11,7 @@ import (
 	"time"
 )
 
-// BrowseProject runs with only the project volume mounted and no worker credentials.
-func BrowseProject(dir string, input shared.ProjectBrowseRequest, w http.ResponseWriter) {
-	BrowseProjectMode(dir, "project-browse", input, w)
-}
-
+// BrowseProjectMode runs with only the project volume mounted and no worker credentials.
 func BrowseProjectMode(dir, mode string, input shared.ProjectBrowseRequest, w http.ResponseWriter) {
 	readOnly := mode == "project-browse-read"
 	if !input.Valid() || readOnly && !input.ReadOnly() {
@@ -62,12 +58,13 @@ func BrowseProjectMode(dir, mode string, input shared.ProjectBrowseRequest, w ht
 		shared.JSON(w, 200, struct{}{})
 		return
 	}
-	body, _ := json.Marshal(input.Query)
+	var query any = input.Query
 	if input.Action == "inspect" {
-		body, _ = json.Marshal(struct {
+		query = struct {
 			Path string `json:"path"`
-		}{input.Path})
+		}{input.Path}
 	}
+	body, _ := json.Marshal(query)
 	req, _ := http.NewRequestWithContext(ctx, "POST", "/project", bytes.NewReader(body))
 	req.SetPathValue("work", input.Checkout)
 	switch input.Action {

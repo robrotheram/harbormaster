@@ -14,19 +14,8 @@ func (s *Server) registerTerminals(mux *shared.ManagementMux) {
 }
 
 func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
-	ws, ok := s.workspace(w, r)
+	ws, ok := s.workspaceForAdmin(w, r)
 	if !ok {
-		return
-	}
-	if ws.Shared {
-		if !s.admin(w, r) {
-			return
-		}
-	} else if !s.projectAdmin(w, r, ws.ProjectID) {
-		return
-	}
-	if r.URL.RawQuery != "" {
-		requestFailure.write(w, invalidRequest)
 		return
 	}
 	path := "/v1/terminals"

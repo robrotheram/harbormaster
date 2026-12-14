@@ -111,15 +111,6 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	server.coordination = &coordination.Service{DB: s.DB, Blobs: server.projectBlobStore}
 	return server
 }
-func (s *Server) refresh(ctx context.Context, w *shared.Workspace) error {
-	return s.Service.Refresh(ctx, w)
-}
-func (s *Server) start(ctx context.Context, w *shared.Workspace) error {
-	return s.Service.Start(ctx, w)
-}
-func (s *Server) stop(ctx context.Context, w *shared.Workspace) error {
-	return s.Service.Stop(ctx, w)
-}
 
 var runtimeUnavailable = shared.CodedError{Status: http.StatusServiceUnavailable, Code: "RUNTIME_UNAVAILABLE"}
 
@@ -231,9 +222,14 @@ func (s *Server) Handler() http.Handler {
 	shared.GetWorkspaces.Register(secured, handleRequest(s.getWorkspaces))
 	shared.GetWorkspace.Register(secured, s.getWorkspace)
 	shared.GetWorkspaceStartReadiness.Register(secured, s.getWorkspaceStartReadiness)
-	shared.PostWorkspaceStart.Register(secured, handleRequest(s.postWorkspaceStart))
-	shared.PostWorkspaceStop.Register(secured, handleRequest(s.postWorkspaceStop))
-	shared.PostWorkspaceForceStop.Register(secured, handleRequest(s.postWorkspaceForceStop))
+	shared.PostWorkspaceStart.Register(secured, s.workspaceMutation(s.startWorkspace))
+	shared.PostWorkspaceStop.Register(secured, s.workspaceMutation(s.Service.Stop))
+	forceStop := s.workspaceMutation(s.Service.ForceStop)
+	shared.PostWorkspaceForceStop.Register(secured, func(w http.ResponseWriter, r *http.Request) {
+		if s.admin(w, r) {
+			forceStop(w, r)
+		}
+	})
 
 	shared.PostWorkspaceTasks.Register(secured, handleRequest(s.postWorkspaceTasks))
 	shared.GetWorkspaceTask.Register(secured, s.getWorkspaceTask)
@@ -289,7 +285,7 @@ func (s *Server) taskRoute(w http.ResponseWriter, r *http.Request, suffix string
 		return
 	}
 	if noStart {
-		if err := s.refresh(r.Context(), &ws); err != nil {
+		if err := s.Service.Refresh(r.Context(), &ws); err != nil {
 			runtimeFailure.write(w, err)
 			return
 		}
@@ -375,7 +371,7 @@ func (s *Server) Reconcile(ctx context.Context) {
 			continue
 		}
 		ws := &current
-		if e = s.refresh(ctx, ws); e == nil {
+		if e = s.Service.Refresh(ctx, ws); e == nil {
 			if ws.State == "STARTING" && ws.StartupReason == protocol.WorkspaceNetworkUnreachable {
 				// Restore the saved policy before reconnecting the controller
 				// and gateways. The next observation verifies worker readiness.
@@ -394,7 +390,7 @@ func (s *Server) Reconcile(ctx context.Context) {
 			}
 			s.reconcileRetainedPreview(ctx, ws)
 			if ws.State == "READY" && ws.IdleStopAt != nil && !s.now().Before(*ws.IdleStopAt) {
-				_ = s.stop(ctx, ws)
+				_ = s.Service.Stop(ctx, ws)
 			}
 		}
 		s.captureEvents(ctx, *ws, nil)
@@ -647,7 +643,7 @@ func (s *Server) getWorkspaces(w http.ResponseWriter, r *http.Request) error {
 			continue
 		}
 		items[i] = current
-		_ = s.refresh(r.Context(), &items[i])
+		_ = s.Service.Refresh(r.Context(), &items[i])
 		s.reportWrite("observe", items[i].ID, s.Store.Save(r.Context(), items[i]))
 		items[i].Shared = s.sharedWorkspace(items[i])
 		filtered = append(filtered, items[i])
@@ -664,7 +660,7 @@ func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_ = s.refresh(r.Context(), &ws)
+	_ = s.Service.Refresh(r.Context(), &ws)
 	s.reportWrite("observe", ws.ID, s.Store.Save(r.Context(), ws))
 	shared.JSON(w, 200, ws)
 }
@@ -680,58 +676,30 @@ func (s *Server) getWorkspaceStartReadiness(w http.ResponseWriter, r *http.Reque
 	shared.JSON(w, 200, s.Service.StartReadiness(ctx, ws))
 }
 
-func (s *Server) postWorkspaceStart(w http.ResponseWriter, r *http.Request) error {
-	if !mutationKey(w, r) {
-		return nil
+func (s *Server) startWorkspace(ctx context.Context, ws *shared.Workspace) error {
+	if err := s.Service.ResolveConnectionProfile(ctx, ws); err != nil {
+		return err
 	}
-	unlock := s.operations.Lock(r.PathValue("id"))
-	defer unlock()
-	ws, ok := s.workspace(w, r)
-	if !ok {
-		return nil
-	}
-	if e := s.resolveConnectionProfile(r.Context(), &ws); e != nil {
-		return runtimeFailure.wrap(e)
-	}
-	if e := s.start(r.Context(), &ws); e != nil {
-		return runtimeFailure.wrap(e)
-	}
-	shared.JSON(w, 200, ws)
-	return nil
+	return s.Service.Start(ctx, ws)
 }
 
-func (s *Server) postWorkspaceStop(w http.ResponseWriter, r *http.Request) error {
-	if !mutationKey(w, r) {
+func (s *Server) workspaceMutation(action func(context.Context, *shared.Workspace) error) http.HandlerFunc {
+	return handleRequest(func(w http.ResponseWriter, r *http.Request) error {
+		if !mutationKey(w, r) {
+			return nil
+		}
+		unlock := s.operations.Lock(r.PathValue("id"))
+		defer unlock()
+		ws, ok := s.workspace(w, r)
+		if !ok {
+			return nil
+		}
+		if err := action(r.Context(), &ws); err != nil {
+			return runtimeFailure.wrap(err)
+		}
+		shared.JSON(w, 200, ws)
 		return nil
-	}
-	unlock := s.operations.Lock(r.PathValue("id"))
-	defer unlock()
-	ws, ok := s.workspace(w, r)
-	if !ok {
-		return nil
-	}
-	if e := s.stop(r.Context(), &ws); e != nil {
-		return runtimeFailure.wrap(e)
-	}
-	shared.JSON(w, 200, ws)
-	return nil
-}
-
-func (s *Server) postWorkspaceForceStop(w http.ResponseWriter, r *http.Request) error {
-	if !s.admin(w, r) || !mutationKey(w, r) {
-		return nil
-	}
-	unlock := s.operations.Lock(r.PathValue("id"))
-	defer unlock()
-	ws, ok := s.workspace(w, r)
-	if !ok {
-		return nil
-	}
-	if err := s.Service.ForceStop(r.Context(), &ws); err != nil {
-		return runtimeFailure.wrap(err)
-	}
-	shared.JSON(w, 200, ws)
-	return nil
+	})
 }
 
 func (s *Server) postWorkspaceTasks(w http.ResponseWriter, r *http.Request) error {
@@ -758,7 +726,7 @@ func (s *Server) postWorkspaceTasks(w http.ResponseWriter, r *http.Request) erro
 		return invalidRequest
 	}
 	b, _ := json.Marshal(req)
-	if e := s.start(r.Context(), &ws); e != nil {
+	if e := s.Service.Start(r.Context(), &ws); e != nil {
 		return runtimeFailure.wrap(e)
 	}
 	s.forward(w, r, ws.ID, "POST", "/v1/tasks", b, true)
@@ -819,7 +787,7 @@ func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req
 		if req.Branch == "" {
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "BRANCH_REQUIRED"}
 		}
-		if err = s.start(ctx, &parent); err != nil {
+		if err = s.Service.Start(ctx, &parent); err != nil {
 			return shared.Workspace{}, false, runtimeFailure.wrap(err)
 		}
 		if parent.State != "READY" || parent.ActiveRuns > 0 || parent.BackgroundJobs > 0 {

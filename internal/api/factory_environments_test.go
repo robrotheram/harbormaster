@@ -1,7 +1,6 @@
 package api
 
 import (
-	"agent-workbench/internal/dashboard"
 	"agent-workbench/internal/testutil"
 	"context"
 	"encoding/json"
@@ -62,12 +61,7 @@ func testFactoryAPIRetention(t *testing.T, expire bool) {
 	if retry.Code != 201 || replay.ID != service.ID {
 		t.Fatalf("promotion replay: %d %s", retry.Code, retry.Body)
 	}
-	upstream := httptest.NewServer(s.Handler())
-	defer upstream.Close()
-	ingress, err := dashboard.NewInteractiveHandler(upstream.URL, upstream.URL, "control-token")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ingress := dashboardIngress(t, s)
 	invokeBrowser := func(method, target, host, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
 		req.Host = host

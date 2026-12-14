@@ -33,25 +33,16 @@ func (m *Manager) discardThread(w http.ResponseWriter, ctx context.Context, id s
 			return err
 		}
 		defer os.RemoveAll(tmp)
-		repos := m.cfg.Repositories
-		if len(repos) != 1 {
-			repos = append([]shared.ProjectRepository{{}}, repos...)
-		}
 		var plans []discardPlan
 		digest := sha256.New()
-		for i, repo := range repos {
+		for i, repo := range m.reviewRepositories() {
 			rel := m.repositoryDirectory(repo.Name)
 			src := filepath.Join("worktrees", id, rel)
 			main := filepath.Join("main", rel)
-			if err := validateLinkedCheckout(m.project, main, src); err != nil {
+			target, task, err := m.reviewCheckouts(ctx, main, src)
+			if err != nil {
 				return err
 			}
-			info, err := m.project.Lstat(filepath.Join(main, ".git"))
-			if err != nil || !info.IsDir() {
-				return errReviewUnavailable
-			}
-			task := reviewGit{ctx: ctx, dir: filepath.Join(m.project.Name(), src)}
-			target := reviewGit{ctx: ctx, dir: filepath.Join(m.project.Name(), main)}
 			p, err := task.prepareDiscard(id, target, filepath.Join(tmp, strconv.Itoa(i)))
 			if err != nil {
 				return err
@@ -95,7 +86,7 @@ func (m *Manager) discardThread(w http.ResponseWriter, ctx context.Context, id s
 				return err
 			}
 			for _, path := range changed {
-				if !slices.Contains(p.paths, path) {
+				if _, ok := slices.BinarySearch(p.paths, path); !ok {
 					return errReviewUnavailable
 				}
 			}
@@ -142,11 +133,7 @@ func (g reviewGit) prepareDiscard(id string, main reviewGit, index string) (disc
 	if p.base, err = g.value("merge-base", p.head, p.main); err != nil {
 		return p, err
 	}
-	count, err := g.value("rev-list", "--count", p.main+".."+p.head)
-	if err != nil {
-		return p, err
-	}
-	if p.ahead, err = strconv.Atoi(count); err != nil {
+	if p.ahead, err = g.commitsAhead(p.main, p.head); err != nil {
 		return p, err
 	}
 	if p.staged, err = g.value("write-tree"); err != nil {
@@ -156,7 +143,11 @@ func (g reviewGit) prepareDiscard(id string, main reviewGit, index string) (disc
 		return p, err
 	}
 	// Include staged-only changes and files changed by earlier task commits.
-	for _, tree := range []string{p.head, p.staged, p.tree} {
+	trees := []string{p.head, p.staged, p.tree}
+	for i, tree := range trees {
+		if slices.Contains(trees[:i], tree) {
+			continue
+		}
 		names, err := g.paths("diff", "--no-renames", "--name-only", "-z", p.base, tree, "--")
 		if err != nil {
 			return p, err

@@ -24,7 +24,7 @@ func (s *Server) postWorkspaceEnableT3(w http.ResponseWriter, r *http.Request) e
 		shared.Error(w, 409, "AGENT_PROTOCOL_UNAVAILABLE")
 		return nil
 	}
-	if err := s.start(r.Context(), &ws); err != nil {
+	if err := s.Service.Start(r.Context(), &ws); err != nil {
 		return runtimeFailure.wrap(err)
 	}
 	status, _, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/console/enable", nil)

@@ -207,7 +207,6 @@ func (s *Server) importForgeIssue(w http.ResponseWriter, r *http.Request, projec
 		return
 	}
 	shared.JSON(w, 200, item)
-	return
 }
 
 func (s *Server) serveForgeIssues(w http.ResponseWriter, r *http.Request, host forge.Host, c store.ForgeConnection, project string, input forgeIssueInput) {

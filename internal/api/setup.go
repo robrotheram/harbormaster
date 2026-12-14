@@ -8,20 +8,26 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-func (s *Server) workerSetup(w http.ResponseWriter, r *http.Request) {
+func (s *Server) workspaceForAdmin(w http.ResponseWriter, r *http.Request) (shared.Workspace, bool) {
 	ws, ok := s.workspace(w, r)
 	if !ok {
-		return
+		return ws, false
 	}
 	if ws.Shared {
-		if !s.admin(w, r) {
-			return
-		}
-	} else if !s.projectAdmin(w, r, ws.ProjectID) {
-		return
+		ok = s.admin(w, r)
+	} else {
+		ok = s.projectAdmin(w, r, ws.ProjectID)
 	}
-	if r.URL.RawQuery != "" {
+	if ok && r.URL.RawQuery != "" {
 		requestFailure.write(w, invalidRequest)
+		return ws, false
+	}
+	return ws, ok
+}
+
+func (s *Server) workerSetup(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.workspaceForAdmin(w, r)
+	if !ok {
 		return
 	}
 	var body []byte

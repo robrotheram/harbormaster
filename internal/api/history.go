@@ -28,7 +28,7 @@ func (s *Server) readHistory(ctx context.Context, ws shared.Workspace, q url.Val
 	}
 	liveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := s.refresh(liveCtx, &ws); err == nil {
+	if err := s.Service.Refresh(liveCtx, &ws); err == nil {
 		if ws.Ready {
 			if page, err := s.workerHistory(liveCtx, ws.ID, q); err == nil {
 				return page, nil, nil

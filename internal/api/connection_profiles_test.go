@@ -61,7 +61,7 @@ func TestGlobalProfileVersioningAndWorkspaceAdoption(t *testing.T) {
 	}
 	// Internal accesses to running workspaces retain the applied policy snapshot.
 	current, _ := s.Store.Workspace(context.Background(), a.ID)
-	if err := s.start(context.Background(), &current); err != nil {
+	if err := s.Service.Start(context.Background(), &current); err != nil {
 		t.Fatal(err)
 	}
 	if current.ConnectionProfileRevision != 1 || len(r.policy.Destinations) != 1 {

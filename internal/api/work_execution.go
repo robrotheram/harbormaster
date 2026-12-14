@@ -84,7 +84,7 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			return
 		}
-		if err := s.start(r.Context(), &ws); err != nil {
+		if err := s.Service.Start(r.Context(), &ws); err != nil {
 			runtimeFailure.write(w, err)
 			return
 		}

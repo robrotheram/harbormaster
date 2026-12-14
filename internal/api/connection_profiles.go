@@ -1,7 +1,6 @@
 package api
 
 import (
-	"agent-workbench/internal/lifecycle"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"context"
@@ -10,11 +9,8 @@ import (
 	"strings"
 )
 
-func (s *Server) resolveConnectionProfile(ctx context.Context, w *shared.Workspace) error {
-	return s.Service.ResolveConnectionProfile(ctx, w)
-}
 func (s *Server) selectConnectionProfile(ctx context.Context, actor principal, w *shared.Workspace) error {
-	if err := s.resolveConnectionProfile(ctx, w); err != nil {
+	if err := s.Service.ResolveConnectionProfile(ctx, w); err != nil {
 		return err
 	}
 	if !actor.admin && w.EffectiveConnections().Mode == "open" {
@@ -23,9 +19,6 @@ func (s *Server) selectConnectionProfile(ctx context.Context, actor principal, w
 	return nil
 }
 
-func (s *Server) checkConnectionTransition(w shared.Workspace) error {
-	return lifecycle.CheckConnections(w)
-}
 func (s *Server) registerConnectionProfiles(mux *shared.ManagementMux) {
 	shared.GetConnectionProfiles.Register(mux, handleRequest(s.getConnectionProfiles))
 

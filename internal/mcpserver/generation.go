@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"agent-workbench/internal/shared"
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -23,32 +22,8 @@ func generationMCP(c Config, next http.Handler) http.Handler {
 			http.Error(w, "unauthorized", 401)
 			return
 		}
-		body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 512<<10))
-		if e != nil {
-			http.Error(w, "invalid body", 400)
-			return
-		}
-		rpc, err := shared.PolicyJSON(body)
-		if err != nil {
-			http.Error(w, "invalid RPC", 400)
-			return
-		}
-		switch method, _ := rpc["method"].(string); method {
-		case "initialize", "notifications/initialized", "ping", "tools/list":
-		case "tools/call":
-			params, _ := rpc["params"].(map[string]any)
-			name, _ := params["name"].(string)
-			if !shared.ProjectToolAllowed(name) {
-				http.Error(w, "forbidden tool", 403)
-				return
-			}
-		default:
-			http.Error(w, "forbidden method", 403)
-			return
-		}
-		body, err = json.Marshal(rpc)
-		if err != nil {
-			http.Error(w, "invalid RPC", 400)
+		body, ok := shared.ReadProjectRPC(w, r)
+		if !ok {
 			return
 		}
 		forwarded := r.Clone(r.Context())

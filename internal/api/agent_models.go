@@ -35,7 +35,7 @@ func (s *Server) getWorkspaceModels(w http.ResponseWriter, r *http.Request) erro
 	if !ok {
 		return nil
 	}
-	if err := s.refresh(r.Context(), &ws); err != nil {
+	if err := s.Service.Refresh(r.Context(), &ws); err != nil {
 		return runtimeFailure.wrap(err)
 	}
 	if !ws.Ready {

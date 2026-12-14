@@ -260,7 +260,7 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 		input.Digest = hex.EncodeToString(digest[:])
 		release := s.operations.Lock(ws.ID)
 		defer release()
-		if err := s.start(ctx, &ws); err != nil {
+		if err := s.Service.Start(ctx, &ws); err != nil {
 			return shared.WorkItem{}, false, runtimeFailure.wrap(err)
 		}
 		if err := s.publishConversationFile(ctx, ws.ID, input.Path, []byte(instruction)); err != nil {
