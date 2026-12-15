@@ -42,7 +42,7 @@ func (s *Service) StartReadiness(ctx context.Context, w shared.Workspace) StartR
 	out := StartReadiness{WorkspaceID: w.ID, ProjectID: w.ProjectID, CheckedAt: s.Now(), CanStart: true, Checks: []StartCheck{}}
 	add := func(id, label, status, code, message string) {
 		out.Checks = append(out.Checks, StartCheck{id, label, status, code, message})
-		if status != "passed" {
+		if status != "passed" && status != "warning" {
 			out.CanStart = false
 		}
 	}
@@ -99,12 +99,37 @@ func (s *Service) StartReadiness(ctx context.Context, w shared.Workspace) StartR
 	}
 	if err := s.Store.CheckWorkspaceCapacity(ctx, w, s.Config.Limits); err != nil {
 		if errors.Is(err, shared.ErrQuotaExceeded) {
-			add("capacity", "Factory capacity", "blocked", "QUOTA_EXCEEDED", "The worker or resource quota is full. Stop an idle worker in Infrastructure, then check again.")
+			message := "The platform has insufficient resources for this worker."
+			var exceeded shared.WorkspaceLimitError
+			if errors.As(err, &exceeded) {
+				switch exceeded.Scope {
+				case "global_running":
+					message = "Shared mode supports one running worker."
+				case "global_cpu":
+					message = fmt.Sprintf("Starting this worker would exceed the platform CPU budget of %g cores.", exceeded.Limit)
+				case "global_memory":
+					message = fmt.Sprintf("Starting this worker would exceed the platform memory budget of %g MiB.", exceeded.Limit/(1<<20))
+				}
+			}
+			add("capacity", "Platform capacity", "blocked", "QUOTA_EXCEEDED", message+" Stop an idle worker and check again.")
 		} else {
-			add("capacity", "Factory capacity", "unknown", "STORAGE_UNAVAILABLE", "Could not read current allocations. Check Platform services, then check again.")
+			add("capacity", "Platform capacity", "unknown", "STORAGE_UNAVAILABLE", "Could not read current allocations. Check Platform services, then check again.")
 		}
 	} else {
-		add("capacity", "Factory capacity", "passed", "", "Current allocations leave enough capacity for this worker.")
+		add("capacity", "Platform capacity", "passed", "", "Current allocations leave enough capacity for this worker.")
+	}
+	if w.State == "STOPPED" {
+		limits, err := s.Store.WorkerLimits(ctx, w.ProjectID, s.Config.WorkerDefaults)
+		if err != nil {
+			add("worker-limits", "Worker limits", "warning", "STORAGE_UNAVAILABLE", "Could not check worker limits.")
+		} else {
+			if p := limits.Project; p.ExceededBy(1) {
+				add("project-limit", "Project worker limit", "warning", "PROJECT_WORKER_SOFT_LIMIT", fmt.Sprintf("Starting this worker would bring this project to %d workers, above its worker limit of %d.", p.Running+1, p.SoftLimit))
+			}
+			if g := limits.Global; g.ExceededBy(1) {
+				add("global-limit", "Global worker limit", "warning", "GLOBAL_WORKER_SOFT_LIMIT", fmt.Sprintf("Starting this worker would exceed the global worker limit of %d.", g.SoftLimit))
+			}
+		}
 	}
 	return out
 }

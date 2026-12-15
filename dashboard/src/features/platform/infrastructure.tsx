@@ -9,6 +9,8 @@ import {
   Cpu,
   MemoryStick,
 } from "lucide-react";
+import { WorkerLimitSetting } from "@/features/workspaces/worker-limit";
+import { usePlatformAdmin } from "@/features/auth/session";
 import { snapshotOptions } from "./api";
 import {
   BulkWorkerAction,
@@ -32,6 +34,7 @@ import { bytes } from "@/shared/format";
 import type { Project } from "@/shared/types";
 
 export function Infrastructure({ projects }: { projects: Project[] }) {
+  const isAdmin = usePlatformAdmin();
   const snapshot = useQuery(snapshotOptions());
   const queries = useQueries({
     queries: projects.map((p) => workspaceOptions(p.id)),
@@ -83,11 +86,7 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
         <div className="infra-resources">
           <span>
             <Boxes size={13} />
-            Running{" "}
-            <strong>
-              {usage?.running_workspaces ?? "—"}
-              <em> / {usage?.max_running_workspaces ?? "—"}</em>
-            </strong>
+            Running <strong>{usage?.running_workspaces ?? "—"}</strong>
           </span>
           <span>
             <Cpu size={13} />
@@ -96,6 +95,7 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
               {usage?.cpu_allocated == null
                 ? "—"
                 : `${usage.cpu_allocated} ${usage.cpu_allocated === 1 ? "core" : "cores"}`}
+              {usage?.cpu_quota != null && <em> / {usage.cpu_quota} cores</em>}
             </strong>
           </span>
           <span>
@@ -105,8 +105,16 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
               {usage?.memory_allocated_bytes == null
                 ? "—"
                 : bytes(usage.memory_allocated_bytes)}
+              {usage?.memory_quota_bytes != null && (
+                <em> / {bytes(usage.memory_quota_bytes)}</em>
+              )}
             </strong>
           </span>
+        </div>
+      )}
+      {isAdmin && (
+        <div className="mb-4">
+          <WorkerLimitSetting />
         </div>
       )}
       {snapshot.isError && <ErrorNotice error={snapshot.error} />}

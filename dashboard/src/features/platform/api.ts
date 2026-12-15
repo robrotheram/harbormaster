@@ -18,7 +18,8 @@ interface Snapshot {
   };
   usage?: {
     running_workspaces?: number;
-    max_running_workspaces?: number;
+    cpu_quota?: number;
+    memory_quota_bytes?: number;
     cpu_allocated?: number;
     memory_allocated_bytes?: number;
   };

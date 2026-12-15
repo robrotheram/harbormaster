@@ -239,6 +239,11 @@ var (
 	WorkspaceDesktopByPath                   = declareRoute("/v1/workspaces/{id}/desktop/{path...}", 0, 0, noSharedHuman)
 	WorkspaceConsoleByPath                   = declareRoute("/v1/workspaces/{id}/console/{path...}", 0, 0, noSharedHuman)
 	GetWorkspace                             = declareRoute("GET /v1/workspaces/{id}", 0, 0, noSharedHuman)
+	GetProjectWorkerLimit                    = declareRoute("GET /v1/projects/{id}/worker-limit", 1024, 0, noSharedHuman)
+	PostProjectWorkerLimit                   = declareRoute("POST /v1/projects/{id}/worker-limit", 1024, 1024, noSharedHuman)
+	GetGlobalWorkerLimit                     = declareRoute("GET /v1/worker-limit", 1024, 0, noSharedHuman)
+	PostGlobalWorkerLimit                    = declareRoute("POST /v1/worker-limit", 1024, 1024, noSharedHuman)
+	PostCheckWorkerLimits                    = declareRoute("POST /v1/worker-limit/check", 32768, 32768, noSharedHuman)
 	GetUsage                                 = declareRoute("GET /v1/usage", 0, 0, noSharedHuman)
 )
 

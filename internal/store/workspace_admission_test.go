@@ -29,7 +29,7 @@ func testWorkspaceAdmission(t *testing.T, first *Store, dsn string) {
 	if err = first.CreateProject(ctx, project, "admission"); err != nil {
 		t.Fatal(err)
 	}
-	limits := shared.WorkspaceLimits{CreatedPerProject: 1, RunningPerUser: 1}
+	limits := shared.WorkspaceLimits{CreatedPerProject: 1, CPU: 1}
 	ws := func(id string) shared.Workspace {
 		return shared.Workspace{ID: id, ProjectID: project.ID, HomeID: id, AgentKind: "codex", State: "STOPPED", CPULimit: 1, MemoryLimitBytes: 512}
 	}
@@ -60,6 +60,24 @@ func testWorkspaceAdmission(t *testing.T, first *Store, dsn string) {
 	if err = second.ReserveWorkspace(shared.WithWorkspaceQuotaUser(ctx, "other"), &w, limits); err != nil || w.QuotaUserID != "owner" || w.QuotaOperation == "" {
 		t.Fatal("reserve original owner", w, err)
 	}
+	defaults := shared.WorkerLimitDefaults{Global: 4, Project: 2}
+	before, err := first.WorkerLimits(ctx, project.ID, defaults)
+	if err != nil || before.Global != (shared.WorkerLimit{SoftLimit: 4, Running: 1}) || before.Project != (shared.WorkerLimit{SoftLimit: 2, Running: 1}) {
+		t.Fatal(before, err)
+	}
+	for id, limit := range map[string]int{"": 5, project.ID: 0} {
+		if err := first.SetWorkerLimit(ctx, id, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := second.WorkerLimits(ctx, project.ID, defaults)
+	if err != nil || after.Project.SoftLimit != 0 || after.Global.SoftLimit != 5 {
+		t.Fatal(after, err)
+	}
+	other, err := second.WorkerLimits(ctx, "default", defaults)
+	if err != nil || other.Project.SoftLimit != 2 || other.Project.Running != 0 || other.Global != after.Global {
+		t.Fatal(other, err)
+	}
 	token := w.QuotaOperation
 	w.State = "ERROR"
 	if err = second.Save(ctx, w); err != nil {
@@ -69,8 +87,12 @@ func testWorkspaceAdmission(t *testing.T, first *Store, dsn string) {
 	if err = first.Create(shared.WithWorkspaceQuotaUser(ctx, "owner"), peer, peer.ID); err != nil {
 		t.Fatal(err)
 	}
+	starts, err := first.PendingStarts(ctx, map[string]bool{peer.ID: true, w.ID: true})
+	if err != nil || starts[project.ID] != 1 {
+		t.Fatal(starts, err)
+	}
 	peer.State = "STARTING"
-	if err = first.ReserveWorkspace(ctx, &peer, limits); !errors.As(err, &over) || over.Scope != "user_running" {
+	if err = first.ReserveWorkspace(ctx, &peer, limits); !errors.As(err, &over) || over.Scope != "global_cpu" {
 		t.Fatal("failed start released capacity", err)
 	}
 	w.State = "STARTING"
@@ -92,6 +114,7 @@ func testWorkspaceAdmission(t *testing.T, first *Store, dsn string) {
 	if err = second.ReserveWorkspace(ctx, &peer, limits); err != nil {
 		t.Fatal(err)
 	}
+	limits.CPU = 2
 	legacy := ws("quota_legacy")
 	if err = first.Create(ctx, legacy, legacy.ID); err != nil {
 		t.Fatal(err)

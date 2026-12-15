@@ -43,6 +43,15 @@ async function setup(page: Page, runningWorker?: string) {
           ),
         },
       });
+    if (url.pathname === "/ui-api/worker-limit")
+      return route.fulfill({ json: { running: 0, soft_limit: 3 } });
+    if (url.pathname === "/ui-api/worker-limit/check")
+      return route.fulfill({
+        json:
+          request.postDataJSON().workspace_ids.length === 4
+            ? { projects: { A: 1 }, global: 3 }
+            : { projects: {}, global: 0 },
+      });
     const match = url.pathname.match(
       /^\/ui-api\/workspaces\/(ws_\w+)\/(start|stop|delete)$/,
     );
@@ -89,6 +98,12 @@ test("bulk lifecycle actions report partial failures and retry only failed worke
     .click();
   await expect(page.getByRole("dialog")).toContainText("Atlas");
   await expect(page.getByRole("dialog")).toContainText("Beacon");
+  await expect(page.getByRole("dialog")).toContainText(
+    "Atlas would exceed its worker limit",
+  );
+  await expect(page.getByRole("dialog")).toContainText(
+    "global worker limit of 3",
+  );
   expect(posts).toHaveLength(0);
   await page
     .getByRole("button", { name: "Start 4 workers", exact: true })

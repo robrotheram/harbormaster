@@ -149,7 +149,7 @@ func (k *Kubernetes) ensureWorkspaceNamespace(ctx context.Context, project strin
 		}
 	}
 	quota := object("v1", "ResourceQuota", "workspace-quota")
-	quota["spec"] = map[string]any{"hard": map[string]any{"pods": "2", "requests.cpu": "3", "limits.cpu": "3", "requests.memory": "3Gi", "limits.memory": "3Gi", "requests.storage": "40Gi", "persistentvolumeclaims": "4", "services.loadbalancers": "0", "services.nodeports": "0"}}
+	quota["spec"] = map[string]any{"hard": map[string]any{"requests.cpu": "3", "limits.cpu": "3", "requests.memory": "3Gi", "limits.memory": "3Gi", "requests.storage": "40Gi", "persistentvolumeclaims": "4", "services.loadbalancers": "0", "services.nodeports": "0"}}
 	if err := k.ensureProjectObject(ctx, base+"/resourcequotas", quota); err != nil {
 		return err
 	}

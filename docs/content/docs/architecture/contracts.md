@@ -21,7 +21,7 @@ The local CLI uses the control token as an Authorization bearer. Project credent
 | `GET /v1/workspaces/{id}/tasks/{task_id}` | Returns task metadata. |
 | `GET /v1/workspaces/{id}/tasks/{task_id}/result` | Takes a byte `offset` and `limit`. Returns `task_id`, `state`, `content`, and `next_offset`. A `next_offset` of `-1` marks the end of the current result. |
 | `POST /v1/workspaces/{id}/tasks/{task_id}/cancel` | Accepts `idempotency_key`. Requests cancellation and returns task metadata. |
-| `GET /v1/usage` | Returns current quota and allocation totals for the request's scope. |
+| `GET /v1/usage` | Returns allocation totals, resource quotas and `running_worker_soft_limit` for the request's scope. |
 
 Task instructions are limited to 64 KiB. Codex and Claude workers accept the corresponding provider choice or use their configured default. Hermes workers run Hermes. Changing the provider on an already accepted task key returns a conflict.
 
@@ -29,9 +29,15 @@ The [Workspace and Task types](../../../../internal/shared/model.go) define the 
 
 Errors use `{code,message,retryable}`. Common codes include `INVALID_REQUEST` (400), `UNAUTHORIZED` (401), `NOT_FOUND_OR_FORBIDDEN` (404), `WORKSPACE_BUSY` and `IDEMPOTENCY_CONFLICT` (409), and `QUOTA_EXCEEDED` (429). Unavailable dependencies can return `NOT_READY`, `RUNTIME_UNAVAILABLE`, or `AGENT_PROTOCOL_UNAVAILABLE` (503).
 
+### Worker soft limits
+
+Platform administrators use `/v1/worker-limit`. Project administrators use `/v1/projects/{id}/worker-limit`. GET returns `running` (including pending reservations) and `soft_limit`. POST accepts `{"soft_limit": 3}` and returns the updated values. Zero disables the warning for that scope.
+
+`POST /v1/worker-limit/check` accepts `workspace_ids` and checks access to all selected workers. For a batch of starts it returns a `projects` map of project IDs to exceeded thresholds and the exceeded `global` threshold, or zero. The check makes no reservations.
+
 ### Startup readiness
 
-`GET /v1/workspaces/{id}/start-readiness` has a five-second deadline and returns `Cache-Control: no-store`. The response contains `workspace_id`, `project_id`, `checked_at`, `can_start`, and `checks`. Every check has `id`, `label`, `status`, and `message`, plus an optional `code`. Status is `passed`, `blocked`, or `unknown`.
+`GET /v1/workspaces/{id}/start-readiness` has a five-second deadline and returns `Cache-Control: no-store`. The response contains `workspace_id`, `project_id`, `checked_at`, `can_start`, and `checks`. Every check has `id`, `label`, `status`, and `message`, plus an optional `code`. Status is `passed`, `warning`, `blocked`, or `unknown`. A `warning` leaves `can_start` unchanged.
 
 The endpoint checks the worker state, runtime capabilities, resources, network policy, branch support, quota, and Hermes setup when applicable. The check creates no reservation or compute. The start request repeats admission under the quota lock. An incompatible capability contract returns `RUNTIME_CAPABILITIES_INCOMPATIBLE` on start.
 

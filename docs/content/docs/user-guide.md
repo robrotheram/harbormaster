@@ -212,6 +212,12 @@ To release capacity, finish or cancel active work and stop any running preview a
 
 To act on several workers, select their checkboxes in the worker list. Choose **Start**, **Stop**, or **Delete** in the bar above the selected rows and review the workers before confirming.
 
+### Set worker limits
+
+Project administrators can open **Settings → General → Project worker limit**. Platform administrators can open **Platform → Workers → Global worker limit**. Enter the number of workers that can run or start at once before a warning appears, then select **Save limit**. Set the value to **0** to turn off that warning.
+
+For example, if two workers are running and the project worker limit is two, starting a third shows a warning. You can still select **Start worker**. CPU, memory and storage availability can prevent a start even when warnings are off.
+
 ## Change a worker's network access
 
 If the task needs a repository or another external service, ask your project administrator which [connection profile](architecture/security.md#workspace-connection-profiles) to use. In **Agents**, open the worker and select **Settings** to see the applied profile. Some changes require a stop and start.

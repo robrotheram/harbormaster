@@ -1,6 +1,7 @@
 import { useUserSession } from "@/features/auth/session";
 import { memberOptions } from "@/features/work/responsibility";
 import { ProjectAudit } from "@/features/history/project-audit";
+import { WorkerLimitSetting } from "@/features/workspaces/worker-limit";
 import { ProjectMembers } from "./members";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { Tabs } from "radix-ui";
@@ -234,6 +235,7 @@ function GeneralSettings({ project }: { project: Project }) {
           </dl>
         )}
       </section>
+      {canManage && <WorkerLimitSetting project={project.id} />}
       <ProjectMembers project={project.id} />
       <section aria-labelledby="delete-project" className="settings-panel">
         <div className="flex flex-wrap items-start justify-between gap-3">

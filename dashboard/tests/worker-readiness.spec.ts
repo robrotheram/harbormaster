@@ -481,3 +481,89 @@ test("worker terminal renders output, sends input, resizes, and closes its sessi
   await expect.poll(() => closes).toBeGreaterThan(0);
   expect(opened).toBe(1);
 });
+
+test("admins save independent project and global worker limits", async ({
+  page,
+}) => {
+  await fixture(page);
+  const limits: Record<string, number> = {
+    "/ui-api/projects/factory/worker-limit": 2,
+    "/ui-api/worker-limit": 4,
+  };
+  await page.route("**/ui-api/**worker-limit", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "POST")
+      limits[path] = route.request().postDataJSON().soft_limit;
+    return route.fulfill({ json: { soft_limit: limits[path], running: 2 } });
+  });
+  await page.goto("/app/projects/factory/settings");
+  const project = page.getByRole("spinbutton", {
+    name: "Project worker limit",
+  });
+  await expect(project).toHaveValue("2");
+  await page
+    .getByRole("button", { name: "About the project worker limit" })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("in this project");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText(/2 running or pending · At limit/)).toBeVisible();
+  const save = page.getByRole("button", { name: "Save limit" });
+  await project.fill("-1");
+  await expect(save).toBeDisabled();
+  await project.fill("0");
+  await save.click();
+  await expect(page.getByText(/Warnings off/)).toBeVisible();
+  await page.goto("/app/platform");
+  const global = page.getByRole("spinbutton", { name: "Global worker limit" });
+  await expect(global).toHaveValue("4");
+  await page
+    .getByRole("button", { name: "About the global worker limit" })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("across all projects");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await global.fill("1");
+  await save.click();
+  await expect(
+    page.getByText(/2 running or pending · Above limit/),
+  ).toBeVisible();
+  await page.goto("/app/projects/factory/settings");
+  await expect(project).toHaveValue("0");
+});
+
+test("a worker limit warning does not block starting a worker", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  await page.route("**/ui-api/workspaces/*/start-readiness", (route) =>
+    route.fulfill({
+      json: {
+        workspace_id: state.worker.id,
+        project_id: state.worker.project_id,
+        can_start: true,
+        checks: [
+          {
+            id: "project-limit",
+            label: "Project worker limit",
+            status: "warning",
+            code: "PROJECT_WORKER_SOFT_LIMIT",
+            message:
+              "Starting this worker would bring this project to 3 workers, above its worker limit of 2.",
+          },
+        ],
+      },
+    }),
+  );
+  await page
+    .locator('[data-workspace="ws_readiness"]')
+    .getByRole("button", { name: "Start", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Ready to start with warnings");
+  await expect(dialog).toContainText("above its worker limit of 2");
+  await dialog
+    .getByRole("button", { name: "Start worker", exact: true })
+    .click();
+  await expect.poll(() => state.starts.length).toBe(1);
+});

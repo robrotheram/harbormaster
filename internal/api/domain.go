@@ -150,6 +150,11 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 func (s *Server) registerDomains(mux *shared.ManagementMux) {
+	shared.GetProjectWorkerLimit.Register(mux, handleRequest(s.workerLimit))
+	shared.PostProjectWorkerLimit.Register(mux, handleRequest(s.workerLimit))
+	shared.GetGlobalWorkerLimit.Register(mux, handleRequest(s.workerLimit))
+	shared.PostGlobalWorkerLimit.Register(mux, handleRequest(s.workerLimit))
+	shared.PostCheckWorkerLimits.Register(mux, handleRequest(s.checkWorkerLimits))
 	s.registerMembership(mux)
 	shared.GetProjectCapabilities.Register(mux, s.getProjectCapabilities)
 	shared.PostProjectAgentAccess.Register(mux, handleRequest(s.postProjectAgentAccess))

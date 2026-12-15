@@ -156,3 +156,81 @@ func TestStartRejectsIncompatibleControllers(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkerSoftLimitsWarnButAllowStart(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	first, second, third := create(t, s, "first"), create(t, s, "second"), create(t, s, "third")
+	s.Runtime = &readinessRuntime{embeddedRuntime: rt, caps: protocol.RuntimeCapability{SchemaVersion: 1, NetworkModes: []string{"blocked"}, Resources: protocol.ResourceLimits{CPUCores: first.CPULimit, MemoryBytes: first.MemoryLimitBytes}}}
+	const project = "/v1/projects/default/worker-limit"
+	const global = "/v1/worker-limit"
+	for _, path := range []string{project, global} {
+		checkStatus(t, request(t, s, "POST", path, `{"soft_limit":1}`), 200)
+	}
+	start := func(w shared.Workspace) {
+		t.Helper()
+		checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+w.ID+"/start", `{"idempotency_key":"start"}`), 200)
+	}
+	warnings := func(w shared.Workspace, want ...string) {
+		t.Helper()
+		out := s.Service.StartReadiness(t.Context(), w)
+		var got []string
+		for _, check := range out.Checks {
+			if check.Status == "warning" {
+				got = append(got, check.Code)
+			}
+		}
+		if !out.CanStart || !reflect.DeepEqual(got, want) {
+			t.Fatalf("want warnings %v, got %+v", want, out)
+		}
+	}
+	batch, _ := json.Marshal(map[string][]string{"workspace_ids": {first.ID, first.ID, second.ID}})
+	response := request(t, s, "POST", "/v1/worker-limit/check", string(batch))
+	var preview struct {
+		Projects map[string]int
+		Global   int
+	}
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &preview) != nil || preview.Global != 1 || preview.Projects["default"] != 1 {
+		t.Fatal(response.Code, response.Body)
+	}
+	s.cfg.ProjectTokens = map[string]string{"foreign-token": "other"}
+	checkStatus(t, domainRequest(t, s, "foreign-token", "POST", "/v1/worker-limit/check", string(batch)), 404)
+	warnings(first)
+	start(first)
+	warnings(second, "PROJECT_WORKER_SOFT_LIMIT", "GLOBAL_WORKER_SOFT_LIMIT")
+	start(second)
+	checkStatus(t, request(t, s, "POST", project, `{"soft_limit":0}`), 200)
+	warnings(third, "GLOBAL_WORKER_SOFT_LIMIT")
+	checkStatus(t, request(t, s, "POST", global, `{"soft_limit":0}`), 200)
+	warnings(third)
+	start(third)
+	for _, path := range []string{project, global} {
+		got := request(t, s, "GET", path, "")
+		var limit shared.WorkerLimit
+		if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &limit) != nil || limit.Running != 3 || limit.SoftLimit != 0 {
+			t.Fatal(got.Code, got.Body)
+		}
+	}
+}
+
+func TestWorkerLimitAccessAndValidation(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	const owner = "owner@example.com"
+	created := humanRequest(t, s, owner, "POST", "/v1/projects", `{"name":"Workers","idempotency_key":"worker-limit-test"}`)
+	var p shared.Project
+	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &p) != nil {
+		t.Fatal(created.Code, created.Body)
+	}
+	path := "/v1/projects/" + p.ID + "/worker-limit"
+	for _, bad := range []string{`{}`, `{"soft_limit":null}`, `{"soft_limit":-1}`, `{"soft_limit":1.2}`, `{"soft_limit":2147483648}`} {
+		checkStatus(t, humanRequest(t, s, owner, "POST", path, bad), 400)
+	}
+	const body = `{"soft_limit":7}`
+	checkStatus(t, humanRequest(t, s, owner, "POST", path, body), 200)
+	checkStatus(t, humanRequest(t, s, owner, "GET", path, ""), 200)
+	checkStatus(t, humanRequest(t, s, "other@example.com", "POST", path, body), 403)
+	checkStatus(t, humanRequest(t, s, owner, "POST", "/v1/worker-limit", body), 403)
+	checkStatus(t, humanRequest(t, s, owner, "GET", "/v1/worker-limit", ""), 403)
+	checkStatus(t, request(t, s, "POST", "/v1/projects/missing/worker-limit", body), 404)
+}

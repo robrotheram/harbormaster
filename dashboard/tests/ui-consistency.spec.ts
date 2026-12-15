@@ -32,7 +32,9 @@ async function fixture(page: Page) {
         generated_at: timestamp,
         usage: {
           running_workspaces: 1,
-          max_running_workspaces: 4,
+          running_worker_soft_limit: 4,
+          cpu_quota: 4,
+          memory_quota_bytes: 4294967296,
           cpu_allocated: 1,
           memory_allocated_bytes: 1073741824,
         },
@@ -61,6 +63,8 @@ async function fixture(page: Page) {
     expect(route.request().method()).toBe("GET");
     const responses: Record<string, unknown> = {
       "/ui-api/projects": { items: [project] },
+      "/ui-api/worker-limit": { running: 1, soft_limit: 4 },
+      "/ui-api/projects/audit/worker-limit": { running: 1, soft_limit: 1 },
       "/ui-api/projects/audit/checkouts/main/files": { paths: ["README.md"] },
       "/ui-api/workspaces": { items: [worker] },
       "/ui-api/work-items": { items: [] },

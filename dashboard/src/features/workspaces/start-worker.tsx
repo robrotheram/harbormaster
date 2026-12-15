@@ -34,6 +34,7 @@ export function StartWorker({
       c.code || "",
     ),
   );
+  const warning = checks.some((c) => c.status === "warning");
   const capacity = checks.some((c) => c.code === "QUOTA_EXCEEDED");
   const hermes = checks.some((c) => c.code === "HERMES_SETUP_REQUIRED");
   return (
@@ -55,7 +56,7 @@ export function StartWorker({
       >
         {query.isFetching ? (
           <Loader2 className="size-4 loading-spinner" />
-        ) : ready ? (
+        ) : ready && !warning ? (
           <Check className="size-4 text-teal-600 dark:text-teal-400" />
         ) : (
           <CircleAlert className="size-4 text-amber-600 dark:text-amber-400" />
@@ -65,7 +66,9 @@ export function StartWorker({
           : query.isError
             ? "Startup check unavailable"
             : ready
-              ? "Startup checks passed"
+              ? warning
+                ? "Ready to start with warnings"
+                : "Startup checks passed"
               : "Action needed before starting"}
       </div>
       {query.isError && <ErrorNotice error={query.error} />}
@@ -82,7 +85,11 @@ export function StartWorker({
                 <CircleAlert
                   className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
                   aria-label={
-                    check.status === "blocked" ? "Blocked" : "Unverified"
+                    check.status === "blocked"
+                      ? "Blocked"
+                      : check.status === "warning"
+                        ? "Warning"
+                        : "Unverified"
                   }
                 />
               )}

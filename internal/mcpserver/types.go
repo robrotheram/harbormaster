@@ -49,12 +49,12 @@ type Result struct {
 	NextOffset int64  `json:"next_offset"`
 }
 type Usage struct {
-	CPUAllocated         float64 `json:"cpu_allocated"`
-	MemoryAllocatedBytes int64   `json:"memory_allocated_bytes"`
-	RunningWorkspaces    int     `json:"running_workspaces"`
-	MaxRunningWorkspaces int     `json:"max_running_workspaces"`
-	CPUQuota             float64 `json:"cpu_quota"`
-	MemoryQuotaBytes     int64   `json:"memory_quota_bytes"`
+	CPUAllocated           float64 `json:"cpu_allocated"`
+	MemoryAllocatedBytes   int64   `json:"memory_allocated_bytes"`
+	RunningWorkspaces      int     `json:"running_workspaces"`
+	RunningWorkerSoftLimit int     `json:"running_worker_soft_limit"`
+	CPUQuota               float64 `json:"cpu_quota"`
+	MemoryQuotaBytes       int64   `json:"memory_quota_bytes"`
 }
 type Empty struct{}
 type WorkspaceInput struct {

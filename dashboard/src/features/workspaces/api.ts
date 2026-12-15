@@ -28,7 +28,7 @@ export interface StartReadiness {
   checks: {
     id: string;
     label: string;
-    status: "passed" | "blocked" | "unknown";
+    status: "passed" | "blocked" | "unknown" | "warning";
     code?: string;
     message: string;
   }[];

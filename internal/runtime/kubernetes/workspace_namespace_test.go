@@ -26,6 +26,11 @@ func TestWorkspaceNamespacesArePrivateRetainedAndRediscovered(t *testing.T) {
 		if ns == "" || ns == k.cfg.CoreNamespace || strings.HasPrefix(ns, "hm-prj-") {
 			t.Fatal("unsafe namespace", ns)
 		}
+		quota := objects["/api/v1/namespaces/"+ns+"/resourcequotas/workspace-quota"]
+		hard := quota["spec"].(map[string]any)["hard"].(map[string]any)
+		if hard["pods"] != nil || hard["limits.memory"] == nil || hard["limits.cpu"] == nil || hard["requests.storage"] == nil {
+			t.Fatal("unexpected worker namespace quota", hard)
+		}
 		binding := objects["/apis/rbac.authorization.k8s.io/v1/namespaces/"+ns+"/rolebindings/workbench-runtime"]
 		if binding["roleRef"].(map[string]any)["name"] != "harbormaster-workspace-runtime" {
 			t.Fatal("unexpected role")

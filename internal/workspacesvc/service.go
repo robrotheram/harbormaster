@@ -18,6 +18,7 @@ type Repository interface {
 	Project(context.Context, string) (shared.Project, error)
 	Workspaces(context.Context) ([]shared.Workspace, error)
 	Save(context.Context, shared.Workspace) error
+	WorkerLimits(context.Context, string, shared.WorkerLimitDefaults) (shared.WorkerLimits, error)
 	CheckWorkspaceCapacity(context.Context, shared.Workspace, shared.WorkspaceLimits) error
 	ReserveWorkspace(context.Context, *shared.Workspace, shared.WorkspaceLimits) error
 	ConnectionProfile(context.Context, string) (shared.ConnectionProfile, error)
@@ -27,6 +28,7 @@ type Config struct {
 	SharedWorkspaceID string
 	IdleTimeout       time.Duration
 	Limits            shared.WorkspaceLimits
+	WorkerDefaults    shared.WorkerLimitDefaults
 }
 
 type Service struct {

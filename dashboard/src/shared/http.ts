@@ -278,7 +278,7 @@ const messages: Record<string, string> = {
     "Kubernetes cannot schedule this worker. Free capacity by stopping an idle worker, or ask your platform administrator to check the cluster.",
   NOT_READY: "The worker is still starting. Check its state and retry shortly.",
   QUOTA_EXCEEDED:
-    "The running worker quota is full. Stop an idle worker and retry.",
+    "A resource quota is full. Check the available capacity or contact an administrator.",
   PROJECT_NAMESPACE_UNAVAILABLE:
     "The deployment namespace could not be prepared. Retry the operation to complete setup.",
   DEFAULT_PROJECT_DELETE_UNSUPPORTED:

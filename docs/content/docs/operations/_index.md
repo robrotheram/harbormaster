@@ -131,22 +131,27 @@ Run `make bootstrap` before restarting Compose. Bootstrap creates the local dash
 
 If the database contains credentials encrypted with the former control token, rotate `CONTROL_TOKEN`. Supply the previous value to the control plane as `CREDENTIAL_LEGACY_DECRYPTION_KEY_FILE`. Keep the active encryption key configured. Re-save the affected integration credentials before removing the legacy key.
 
-Configure scoped credentials before restarting a hosted dashboard. `MAX_PROJECTS_PER_USER` defaults to five. `MAX_RUNNING_WORKSPACES_PER_USER` defaults to two. The global worker limit also applies. Reissue project credentials after rotating the project signing key. [Hosted sign-in](../authkit.md) · [Firecracker Hermes signing key](hermes.md#fixed-project-mcp-channel)
+Configure scoped credentials before restarting a hosted dashboard. `MAX_PROJECTS_PER_USER` defaults to five. Reissue project credentials after rotating the project signing key. [Hosted sign-in](../authkit.md) · [Firecracker Hermes signing key](hermes.md#fixed-project-mcp-channel)
 
-Workspace admission counts retained workspaces until deletion. A start reserves its CPU and memory until the controller confirms the workspace has stopped. A restart charges the original creator. Workers without a recorded creator count toward the installation and project limits.
+## Worker capacity
+
+Project administrators can set a worker limit in **Project settings → General**. Platform administrators can set a separate global worker limit in **Platform → Workers**. Both count running and pending workers. A start that would exceed either value shows a warning in the dashboard. Automatic starts and API calls also remain available above the thresholds.
+
+The control plane uses the environment defaults below until an administrator saves a value for that scope. Saved values persist in the metadata database and take effect without a restart. Set either value to zero to disable its warning. The control plane no longer uses `MAX_RUNNING_WORKSPACES_PER_USER`.
+
+CPU and memory reservations last until the controller confirms a stop. Retained workers count until deletion. Exceeding a resource budget or a retained worker quota returns HTTP 429 with the scope and limit. Shared mode still uses one workspace.
 
 | Control-plane variable | Default | Capacity |
 | --- | ---: | --- |
 | `MAX_WORKSPACES` | 100 | Retained workspaces |
-| `MAX_RUNNING_WORKSPACES` | 4 | Running or pending workspaces (one in shared mode) |
+| `MAX_RUNNING_WORKSPACES` | 4 | Global worker limit |
 | `CPU_QUOTA_MILLICORES` | 4000 | Total CPU available to workers |
 | `MEMORY_QUOTA_BYTES` | 4294967296 | Total memory available to workers |
 | `MAX_WORKSPACES_PER_PROJECT` | 0 | Retained workspaces per project |
-| `MAX_RUNNING_WORKSPACES_PER_PROJECT` | 0 | Running or pending workspaces per project |
+| `MAX_RUNNING_WORKSPACES_PER_PROJECT` | 2 | Project worker limit |
 | `MAX_WORKSPACES_PER_USER` | 0 | Retained workspaces per creator |
 
-The three new tenant limits default to zero (disabled). Measure peak retained and reserved counts by `project_id` and `owner_id` in `workspace_admission` before enabling them. A lower limit lets existing workers continue. New requests exceeding the limit return HTTP 429 with the exhausted scope and configured limit. Remove the new tenant settings to disable enforcement while retaining the admission records.
-
+Kubernetes resource quotas apply independently. New project worker namespaces omit the pod count cap. Existing namespaces keep their quotas. Check `kubectl -n <worker-namespace> describe resourcequota workspace-quota` before increasing concurrency. Review the existing `pods` entry and allow for runtime overhead in CPU and memory budgets. Changing a dashboard warning leaves these resources unchanged.
 
 Hosted native desktop pairing is disabled. Browser-based worker consoles and
 previews continue to use workspace connection tickets.

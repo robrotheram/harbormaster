@@ -21,10 +21,9 @@ func TestLocalDashboardBearerCannotIssueProjectCredentials(t *testing.T) {
 	}
 }
 
-func TestWorkerQuotaIsPerAuthenticatedUserAndPrivate(t *testing.T) {
+func TestWorkerAttributionIsPrivateAndDoesNotCapStarts(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
-	s.cfg.Limits.RunningPerUser = 1
 	project := func(email, key string) shared.Project {
 		r := humanRequest(t, s, email, "POST", "/v1/projects", `{"name":"Quota project","idempotency_key":"`+key+`"}`)
 		var p shared.Project
@@ -58,6 +57,6 @@ func TestWorkerQuotaIsPerAuthenticatedUserAndPrivate(t *testing.T) {
 	if err != nil || reserved.QuotaUserID == "" {
 		t.Fatalf("quota attribution was not persisted: %v", err)
 	}
-	start(alice, a2.ID, http.StatusTooManyRequests)
+	start(alice, a2.ID, http.StatusOK)
 	start(bob, b1.ID, http.StatusOK)
 }

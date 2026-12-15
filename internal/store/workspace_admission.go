@@ -71,43 +71,41 @@ func lockAdmission(ctx context.Context, tx *sql.Tx) error {
 }
 
 func checkAdmission(ctx context.Context, tx *sql.Tx, w shared.Workspace, limits shared.WorkspaceLimits, creation bool) error {
-	type scope struct {
-		name, predicate  string
-		arg              []any
-		created, running int
-	}
-	scopes := []scope{{"global", "1=1", nil, limits.Created, limits.Running}, {"project", "project_id=$1", []any{w.ProjectID}, limits.CreatedPerProject, limits.RunningPerProject}}
-	if w.QuotaUserID != "" {
-		scopes = append(scopes, scope{"user", "owner_id=$1", []any{w.QuotaUserID}, limits.CreatedPerUser, limits.RunningPerUser})
-	}
 	fail := func(name string, limit float64) error {
 		return shared.WorkspaceLimitError{CodedError: shared.ErrQuotaExceeded, Scope: name, Limit: limit}
 	}
-	for _, s := range scopes {
-		var created, running int
-		var cpu float64
-		var memory int64
-		err := tx.QueryRowContext(ctx, "SELECT count(*),count(CASE WHEN reserved>0 THEN 1 END),COALESCE(sum(CASE WHEN reserved>0 THEN cpu ELSE 0 END),0),COALESCE(sum(CASE WHEN reserved>0 THEN memory_bytes ELSE 0 END),0) FROM workspace_admission WHERE "+s.predicate, s.arg...).Scan(&created, &running, &cpu, &memory)
-		if err != nil {
+	if creation {
+		var total, project, user int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*), count(CASE WHEN project_id=$1 THEN 1 END), count(CASE WHEN owner_id=$2 THEN 1 END) FROM workspace_admission`, w.ProjectID, w.QuotaUserID).Scan(&total, &project, &user); err != nil {
 			return err
 		}
-		if creation && s.created > 0 && created >= s.created {
-			return fail(s.name+"_created", float64(s.created))
+		if limits.Created > 0 && total >= limits.Created {
+			return fail("global_created", float64(limits.Created))
 		}
-		if w.State == "STOPPED" {
-			continue
+		if limits.CreatedPerProject > 0 && project >= limits.CreatedPerProject {
+			return fail("project_created", float64(limits.CreatedPerProject))
 		}
-		if s.running > 0 && running >= s.running {
-			return fail(s.name+"_running", float64(s.running))
+		if w.QuotaUserID != "" && limits.CreatedPerUser > 0 && user >= limits.CreatedPerUser {
+			return fail("user_created", float64(limits.CreatedPerUser))
 		}
-		if s.name == "global" {
-			if limits.CPU > 0 && cpu+w.CPULimit > limits.CPU {
-				return fail("global_cpu", limits.CPU)
-			}
-			if limits.Memory > 0 && memory+w.MemoryLimitBytes > limits.Memory {
-				return fail("global_memory", float64(limits.Memory))
-			}
-		}
+	}
+	if w.State == "STOPPED" {
+		return nil
+	}
+	var running int
+	var cpu float64
+	var memory int64
+	if err := tx.QueryRowContext(ctx, `SELECT count(*), COALESCE(sum(cpu),0), COALESCE(sum(memory_bytes),0) FROM workspace_admission WHERE reserved>0`).Scan(&running, &cpu, &memory); err != nil {
+		return err
+	}
+	if limits.SharedWorker && running > 0 {
+		return fail("global_running", 1)
+	}
+	if limits.CPU > 0 && cpu+w.CPULimit > limits.CPU {
+		return fail("global_cpu", limits.CPU)
+	}
+	if limits.Memory > 0 && memory+w.MemoryLimitBytes > limits.Memory {
+		return fail("global_memory", float64(limits.Memory))
 	}
 	return nil
 }

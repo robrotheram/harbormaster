@@ -100,7 +100,7 @@ async function fixture(page: Page, failedProject?: string) {
         generated_at: timestamp,
         usage: {
           running_workspaces: 4,
-          max_running_workspaces: 12,
+          running_worker_soft_limit: 12,
           cpu_allocated: 8,
           memory_allocated_bytes: 8589934592,
         },
@@ -140,6 +140,11 @@ async function fixture(page: Page, failedProject?: string) {
       project = url.searchParams.get("project_id");
     let value: unknown = { items: [] };
     if (path === "/ui-api/projects") value = { items: projects };
+    if (path.endsWith("/worker-limit"))
+      value =
+        path === "/ui-api/worker-limit"
+          ? { running: 4, soft_limit: 12 }
+          : { running: 1, soft_limit: 2 };
     if (path === "/ui-api/workspaces") {
       if (project === failedProject)
         return route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });

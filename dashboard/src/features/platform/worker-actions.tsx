@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { request } from "@/shared/http";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, Minus, Play, Square, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/shared/components";
@@ -166,6 +167,20 @@ export function BulkWorkerAction({
     (r) => r.status === "failed",
   ).length;
   const attempted = Object.keys(results).length > 0;
+  const ids = workers.map((w) => w.id);
+  const preview = useQuery({
+    queryKey: ["worker-limit-preview", ids],
+    queryFn: ({ signal }) =>
+      request<{ projects: Record<string, number>; global: number }>(
+        "/worker-limit/check",
+        { workspace_ids: ids },
+        signal,
+        5000,
+      ),
+    enabled: action === "start" && !attempted,
+    retry: false,
+    gcTime: 0,
+  });
   async function execute() {
     if (inFlight.current) return;
     const targets = workers.filter(
@@ -260,6 +275,34 @@ export function BulkWorkerAction({
             ? "Stop compute for these workers while keeping files and history. Workers with active work may refuse to stop."
             : "Start these workers using their current settings and the available runtime capacity."}
       </p>
+      {action === "start" && !attempted && (
+        <div
+          aria-live="polite"
+          className="space-y-1 text-sm text-amber-700 dark:text-amber-400"
+        >
+          {preview.isPending && (
+            <p className="form-note">Checking worker limits…</p>
+          )}
+          {preview.isError && (
+            <p>
+              Could not check worker limits. You can still start the workers.
+            </p>
+          )}
+          {Object.entries(preview.data?.projects ?? {}).map(([id, limit]) => (
+            <p key={id}>
+              {projects.find((p) => p.id === id)?.name ?? id} would exceed its
+              worker limit of {limit} {limit === 1 ? "worker" : "workers"}.
+            </p>
+          ))}
+          {!!preview.data?.global && (
+            <p>
+              This selection would exceed the global worker limit of{" "}
+              {preview.data.global}{" "}
+              {preview.data.global === 1 ? "worker" : "workers"}.
+            </p>
+          )}
+        </div>
+      )}
       <div className="bulk-worker-list">
         {workers.map((worker) => {
           const result = results[worker.id];

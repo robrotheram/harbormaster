@@ -18,7 +18,7 @@ func WorkspaceQuotaUser(ctx context.Context) string {
 
 type WorkspaceLimits struct {
 	Created, CreatedPerProject, CreatedPerUser int
-	Running, RunningPerProject, RunningPerUser int
+	SharedWorker                               bool
 	CPU                                        float64
 	Memory                                     int64
 }
@@ -30,3 +30,15 @@ type WorkspaceLimitError struct {
 }
 
 func (e WorkspaceLimitError) Unwrap() error { return e.CodedError }
+
+type WorkerLimitDefaults struct{ Global, Project int }
+type WorkerLimit struct {
+	Running   int `json:"running"`
+	SoftLimit int `json:"soft_limit"`
+}
+
+type WorkerLimits struct{ Global, Project WorkerLimit }
+
+func (l WorkerLimit) ExceededBy(starts int) bool {
+	return starts > 0 && l.SoftLimit > 0 && l.Running+starts > l.SoftLimit
+}

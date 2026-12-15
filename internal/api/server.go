@@ -86,12 +86,7 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	if c.Limits.Created == 0 {
 		c.Limits.Created = 100
 	}
-	if c.Limits.Running == 0 {
-		c.Limits.Running = 4
-	}
-	if c.SharedWorkspaceID != "" {
-		c.Limits.Running = 1
-	}
+	c.Limits.SharedWorker = c.SharedWorkspaceID != ""
 	if c.Limits.CPU == 0 {
 		c.Limits.CPU = 4
 	}
@@ -340,18 +335,24 @@ func safeError(code string) bool {
 	}
 	return false
 }
-func (s *Server) usage(items []shared.Workspace) map[string]any {
+func (s *Server) usage(ctx context.Context, items []shared.Workspace, project string) (map[string]any, error) {
+	limits, err := s.Store.WorkerLimits(ctx, project, s.cfg.WorkerDefaults)
+	if err != nil {
+		return nil, err
+	}
+	limit := limits.Global
+	if project != "" {
+		limit = limits.Project
+	}
 	cpu := 0.0
 	var mem int64
-	count := 0
 	for _, ws := range items {
 		if workspacesvc.Reserved(ws) {
 			cpu += ws.CPULimit
 			mem += ws.MemoryLimitBytes
-			count++
 		}
 	}
-	return map[string]any{"cpu_allocated": cpu, "memory_allocated_bytes": mem, "running_workspaces": count, "max_running_workspaces": s.cfg.Limits.Running, "cpu_quota": s.cfg.Limits.CPU, "memory_quota_bytes": s.cfg.Limits.Memory}
+	return map[string]any{"cpu_allocated": cpu, "memory_allocated_bytes": mem, "running_workspaces": limit.Running, "running_worker_soft_limit": limit.SoftLimit, "cpu_quota": s.cfg.Limits.CPU, "memory_quota_bytes": s.cfg.Limits.Memory}, nil
 }
 
 // Reconcile never starts a workspace. Unknown activity prevents automatic stop.
@@ -529,7 +530,11 @@ func (s *Server) DashboardHandler() http.Handler {
 				observed = *ws.ObservedAt
 			}
 		}
-		usage := s.usage(items)
+		usage, err := s.usage(r.Context(), items, "")
+		if err != nil {
+			storageFailure.write(w, err)
+			return
+		}
 		usage["observed_at"] = observed
 		usage["status"] = status
 		services, summary := s.dashboardServices(now)
@@ -774,7 +779,11 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) error {
 			filtered = append(filtered, ws)
 		}
 	}
-	shared.JSON(w, 200, s.usage(filtered))
+	usage, err := s.usage(r.Context(), filtered, project)
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
+	shared.JSON(w, 200, usage)
 	return nil
 }
 
