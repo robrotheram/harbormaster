@@ -2797,7 +2797,7 @@ test("retry is inside the task error and icon controls have accessible labels", 
       const box = (await page
         .locator(".conversation-compose-input")
         .boundingBox())!;
-      if (width === 1600) {
+      if (width === 1600 || draft === "") {
         expect(send.x).toBeGreaterThanOrEqual(field.x + field.width);
       } else {
         expect(send.y).toBeGreaterThanOrEqual(field.y + field.height);

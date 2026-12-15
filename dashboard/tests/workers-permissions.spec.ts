@@ -70,7 +70,8 @@ test("restricted workers show one stable explanation while service health remain
   expect(profileReads).toBe(0);
   await expect(page.getByRole("alert")).toHaveCount(1);
   await page
-    .getByRole("button", { name: "Refresh workers", exact: true })
+    .getByRole("alert")
+    .getByRole("button", { name: "Try again", exact: true })
     .click();
   await expect.poll(() => workerReads).toBe(2);
   const globals = page.getByRole("navigation", {
