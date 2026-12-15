@@ -106,18 +106,18 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 						return
 					}
 				}
-				if a.State == "cancel_requested" {
-					status, _, e := s.Agent.Agent(ctx, ws.ID, "POST", "/v1/tasks/"+a.TaskID+"/cancel", []byte(`{}`))
-					if e != nil || status >= 300 {
-						return
-					}
+				cancelling := a.State == "cancel_requested"
+				if cancelling {
+					body, _ := json.Marshal(map[string]string{"idempotency_key": "work:" + a.ID + ":cancel"})
+					// Even if cancellation is rejected or its acknowledgement is lost,
+					// observe the task. Retry with the same key while it remains active.
+					_, _, _ = s.Agent.Agent(ctx, ws.ID, "POST", "/v1/tasks/"+a.TaskID+"/cancel", body)
 				}
 				status, b, e := s.Agent.Agent(ctx, ws.ID, "GET", "/v1/tasks/"+a.TaskID, nil)
 				var task shared.Task
 				if e != nil || status != 200 || json.Unmarshal(b, &task) != nil || !shared.ValidTask(task, ws.ID) || task.ID != a.TaskID {
 					return
 				}
-				cancelling := a.State == "cancel_requested"
 				a.State = task.State
 				a.ErrorCode = shared.SanitizedTaskError(task.ErrorCode)
 				if cancelling && shared.Active(task.State) {

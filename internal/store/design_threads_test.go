@@ -10,6 +10,21 @@ import (
 	"agent-workbench/internal/shared"
 )
 
+// Older conversations can still reference proposals generated in a named thread.
+func seedLegacyDesignTicket(t *testing.T, s *Store, project, thread string, revision int, ticket DesignTicket) {
+	t.Helper()
+	ctx := t.Context()
+	err := s.changeDesignView(ctx, project, revision, func(tx *sql.Tx, next int) error {
+		if err := insertDesignTicket(ctx, tx, project, thread, ticket); err != nil {
+			return err
+		}
+		return insertDesignExchange(ctx, tx, project, thread, "", shared.DesignExchange{BaseRevision: revision, Revision: next, Author: "alex", Question: "Suggest tasks", Reply: ticket.Title, SuggestedTasks: []string{ticket.ID}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDesignThreads(t *testing.T) {
 	t.Parallel()
 	s := openStore(t, filepath.Join(t.TempDir(), "threads.db"))
@@ -72,9 +87,7 @@ func testDesignThreads(t *testing.T, s *Store) {
 	if err := s.CreateDesignThread(ctx, project, DesignThread{ID: "bad", Title: "bad", Parent: "fork", Fork: second}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("forked from an unrelated turn", err)
 	}
-	if _, err := s.SaveDesignTickets(ctx, project, nested.Revision, "alex", "Suggest tasks", []DesignTicket{{Title: "Check idea", Description: "Test it"}}, "fork"); err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyDesignTicket(t, s, project, "fork", nested.Revision, DesignTicket{ID: "suggest_legacy", Title: "Check idea", Description: "Test it"})
 	r := room("fork", "explore an alternative", 3)
 	id := r.Turns[2].SuggestedTasks[0]
 	if got, err := s.ThreadTickets(ctx, project, "nested", r.Revision+1); err != nil || len(got) != 0 {
@@ -94,14 +107,6 @@ func testDesignThreads(t *testing.T, s *Store) {
 	}
 	if err := s.CommentDesignTicket(ctx, project, id, comment, "fresh"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("comment in unrelated thread", err)
-	}
-	titles, err := s.CoveredDesignTitles(ctx, project, "fresh", r.Revision+1)
-	if err != nil || len(titles) > 0 {
-		t.Fatal("unrelated suggestions passed to the worker", titles, err)
-	}
-	added, err := s.SaveDesignTickets(ctx, project, r.Revision, "alex", "Suggest tasks", []DesignTicket{{Title: "Check idea", Description: "Try the independent idea"}}, "fresh")
-	if err != nil || added != 1 {
-		t.Fatal("another thread blocked suggestions", added, err)
 	}
 	page, err := s.ThreadDiscussion(ctx, project, "nested", forkReply)
 	if err != nil || len(page) != 1 || page[0].Revision != first {

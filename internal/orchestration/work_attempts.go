@@ -299,3 +299,11 @@ func workUniqueConflict(err error) bool {
 	var sqlite interface{ Code() int }
 	return errors.As(err, &sqlite) && (sqlite.Code() == 2067 || sqlite.Code() == 1555)
 }
+
+// WorkspaceInUse includes accepted attempts that have not reached the worker yet.
+// The unique active_workspace constraint remains the final admission check.
+func (r Repository) WorkspaceInUse(ctx context.Context, workspace string) (bool, error) {
+	var busy bool
+	err := r.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM work_attempts WHERE active_workspace=$1)", workspace).Scan(&busy)
+	return busy, err
+}

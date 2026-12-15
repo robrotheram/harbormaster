@@ -135,7 +135,7 @@ async function overview(
       const id = path.split("/")[3],
         card = cards.find((c) => c.id === id)!;
       if (path.endsWith("/start")) {
-        expect(r.request().postDataJSON().workspace_id).toBe("ws_existing");
+        expect(r.request().postDataJSON().workspace_id).toBe("");
         starts++;
         return r.fulfill({
           status: 202,
@@ -501,7 +501,9 @@ test("task tiles open details while execution actions remain independent", async
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await row.getByRole("button", { name: "Start work", exact: true }).click();
   const startDialog = page.getByRole("dialog", { name: "Start work" });
-  await expect(startDialog.getByLabel("Worker")).toHaveValue("ws_existing");
+  await expect(
+    startDialog.getByText("Project Agent", { exact: true }).first(),
+  ).toBeVisible();
   expect(fixture.starts()).toBe(0);
   await startDialog
     .getByRole("button", { name: "Start work", exact: true })
@@ -525,12 +527,11 @@ test("Overview offers explicit worker creation before dispatching", async ({
     .getByRole("button", { name: "Start work", exact: true })
     .click();
   const start = page.getByRole("dialog", { name: "Start work" });
-  await expect(
-    start.getByText("Create and start a worker to run this task."),
-  ).toBeVisible();
+  await expect(start.getByText(/Starts automatically/)).toBeVisible();
   await expect(
     start.getByRole("button", { name: "Start work", exact: true }),
-  ).toBeDisabled();
+  ).toBeEnabled();
+  await start.getByText("Advanced options").click();
   await start.getByRole("button", { name: "Create worker" }).click();
   await expect(
     page.getByRole("dialog", { name: "Create worker" }),

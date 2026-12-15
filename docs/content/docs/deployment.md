@@ -99,7 +99,7 @@ On Kubernetes, use dedicated project worker namespaces and a filesystem StorageC
 
 ## Stop, upgrade, and recover
 
-For Compose, let active work finish or cancel it. Stop the workers in **Workers**, then run `make down`. Dynamically created workers have a separate lifecycle from the Compose services. `make down` keeps the named volumes. The `--volumes` option deletes Compose volumes, including PostgreSQL data.
+For Compose, let active work finish or cancel it. Stop the workers in **Agents**, then run `make down`. Dynamically created workers have a separate lifecycle from the Compose services. `make down` keeps the named volumes. The `--volumes` option deletes Compose volumes, including PostgreSQL data.
 
 When upgrading Compose from PostgreSQL 17 to 19, stop writers, take a logical dump with the old server, and verify a restore into a fresh volume using PostgreSQL 19 before switching volumes. Keep the original volume for rollback. Compose sets `PGDATA` to the mounted metadata directory on both versions.
 
@@ -113,7 +113,7 @@ If your previous deployment used Vault, follow the [credential migration steps](
 | --- | --- |
 | Local dashboard returns 401 | Use `operator` and the password from the same checkout's `.local/secrets/dashboard_local_password`. |
 | Dashboard exits after hosted auth is configured | Remove the local operator credential from the dashboard. Verify the read token and human signing key on both services. |
-| Workspace remains stopped | Open **Workers**, then **Check & start**. Read the failed policy, runtime, or quota check before retrying. |
+| Workspace remains stopped | Open **Agents**, then **Check & start**. Read the failed policy, runtime, or quota check before retrying. |
 | Fixture task works, but native inference fails | Check the provider model, worker subscription binding, and gateway destination policy. |
 | Kubernetes pods are pending | Check pod events, the Kata RuntimeClass, and PVC binding. Keep existing PVCs attached to their recorded owners. |
 | Preview fails after hosted sign-in | Check wildcard DNS and TLS, ingress routing, and whether the preview service is still active. |

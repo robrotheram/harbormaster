@@ -544,6 +544,7 @@ func (s *Server) DashboardHandler() http.Handler {
 }
 
 type workspaceCreate struct {
+	ProjectAgent        bool   `json:"project_agent,omitempty"`
 	Project             string `json:"project_id"`
 	ConnectionProfileID string `json:"connection_profile_id,omitempty"`
 	Key                 string `json:"idempotency_key"`
@@ -566,6 +567,19 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	defer s.createMu.Unlock()
 	if err := s.authorizeProject(ctx, actor, req.Project); err != nil {
 		return shared.Workspace{}, false, err
+	}
+	if req.ProjectAgent {
+		// This binding belongs to the project. No caller-supplied creation
+		// key, profile, or display name can claim it.
+		if req != (workspaceCreate{Project: req.Project, ProjectAgent: true}) {
+			return shared.Workspace{}, false, invalidRequest
+		}
+		if s.cfg.SharedWorkspaceID == "" {
+			req.Key = ":project-agent"
+			req.Name, req.AgentKind, req.TemplateID = "Project Agent", "codex", "development-v1"
+			return s.createWorkspaceLocked(ctx, actor, req)
+		}
+		req.Key = "shared"
 	}
 	if s.cfg.SharedWorkspaceID != "" {
 		if !shared.ValidKey(req.Key) {
@@ -794,6 +808,7 @@ func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "WORKSPACE_BUSY"}
 		}
 	}
+	ws.ProjectAgent = req.ProjectAgent
 	ws.Name, ws.ParentID, ws.Branch = req.Name, req.ParentID, req.Branch
 	if err := s.Store.CreateLimited(ctx, ws, req.Key, s.cfg.Limits); err != nil {
 		if old, readErr := s.Store.ByProjectKey(ctx, req.Project, req.Key); readErr == nil {
@@ -807,6 +822,10 @@ func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req
 func existingWorkspace(req workspaceCreate, old shared.Workspace) (shared.Workspace, bool, error) {
 	if old.ProjectID != req.Project {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
+	}
+	// Settings can change independently of the project binding.
+	if req.ProjectAgent && old.ProjectAgent {
+		return old, false, nil
 	}
 	if old.Name != req.Name || old.ParentID != req.ParentID || old.Branch != req.Branch || old.AgentKind != req.AgentKind || old.TemplateID != req.TemplateID || old.ConnectionProfileID != req.ConnectionProfileID {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}

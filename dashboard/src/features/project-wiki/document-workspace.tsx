@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Eye, Pencil, Save } from "lucide-react";
+import { ChevronRight, Eye, Pencil, Save, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -70,8 +70,6 @@ export function DocumentWorkspace({
   icon,
   chooseIcon,
   creating,
-  location,
-  onInsertLink,
   linkDisabled,
   empty,
 }: {
@@ -95,8 +93,6 @@ export function DocumentWorkspace({
   icon?: string;
   chooseIcon?: (value: string) => void;
   creating?: boolean;
-  location?: ReactNode;
-  onInsertLink?: () => void;
   linkDisabled?: boolean;
   empty?: ReactNode;
 }) {
@@ -113,15 +109,53 @@ export function DocumentWorkspace({
   const folder = tree.locations.get(path) ?? parentFolder(path);
   const parts = creating ? [] : folder.split("/").slice(1);
   const displayTitle = title.trim() || "Untitled page";
+  const saveLabel = plan
+    ? locked
+      ? "Saving…"
+      : "Save"
+    : locked
+      ? "Publishing…"
+      : "Publish page";
   function renderToolbar(menu?: ReactNode, formatting?: ReactNode) {
     if (!toolbar) return null;
     return createPortal(
       <>
-        {formatting && <div className="plan-formatting">{formatting}</div>}
         <div className="plan-toolbar-actions">
           {draft ? (
             <>
+              {writing && (
+                <div className="plan-save-actions">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={locked}
+                    aria-label="Cancel"
+                    title="Cancel"
+                    onClick={cancel}
+                  >
+                    <X />
+                    <span>Cancel</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={locked || !canSave || !title.trim()}
+                    title={saveLabel}
+                    onClick={save}
+                    aria-label={
+                      plan
+                        ? locked
+                          ? "Saving document…"
+                          : "Save document"
+                        : saveLabel
+                    }
+                  >
+                    <Save />
+                    <span>{saveLabel}</span>
+                  </Button>
+                </div>
+              )}
               <Button
+                className="wiki-mode-toggle"
                 size="sm"
                 variant="outline"
                 disabled={locked}
@@ -144,38 +178,6 @@ export function DocumentWorkspace({
                   </>
                 )}
               </Button>
-              {menu}
-              <div className="plan-save-actions">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={locked}
-                  onClick={cancel}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={locked || !canSave || !title.trim()}
-                  onClick={save}
-                  aria-label={
-                    plan
-                      ? locked
-                        ? "Saving document…"
-                        : "Save document"
-                      : undefined
-                  }
-                >
-                  <Save />
-                  {plan
-                    ? locked
-                      ? "Saving…"
-                      : "Save"
-                    : locked
-                      ? "Publishing…"
-                      : "Publish page"}
-                </Button>
-              </div>
             </>
           ) : (
             <>
@@ -194,6 +196,7 @@ export function DocumentWorkspace({
             </>
           )}
         </div>
+        {formatting && <div className="plan-formatting">{formatting}</div>}
       </>,
       toolbar,
     );
@@ -204,7 +207,7 @@ export function DocumentWorkspace({
         target={setToolbar}
         title={
           <>
-            {!writing &&
+            {!draft &&
               parts.map((part, index) => {
                 const parent = "docs/" + parts.slice(0, index + 1).join("/");
                 return (
@@ -256,12 +259,16 @@ export function DocumentWorkspace({
                 {displayTitle}
               </button>
             ) : (
-              <span title={displayTitle}>{displayTitle}</span>
+              <span
+                className={draft ? "truncate" : undefined}
+                title={displayTitle}
+              >
+                {displayTitle}
+              </span>
             )}
           </>
         }
       />
-      {writing && location}
       {notices}
       <div
         className="plan-document-pane"
@@ -293,10 +300,7 @@ export function DocumentWorkspace({
                       pages={tree.items}
                       locations={tree.locations}
                       icons={layoutState.layout.icons}
-                      insert={(link) => {
-                        onInsertLink?.();
-                        insert(link, true);
-                      }}
+                      insert={(link) => insert(link, true)}
                       disabled={locked || !!linkDisabled}
                     />
                     <InsertDiagram insert={insert} disabled={locked} />

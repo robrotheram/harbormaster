@@ -257,6 +257,9 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 	if in.Selection != nil {
 		provider = in.Selection.Provider
 	}
+	if err = s.checkProjectAgentAvailable(r.Context(), ws); err != nil {
+		return err
+	}
 	if err = s.prepareWorkSubscription(r, ws.ID, provider); err != nil {
 		return workFailure.wrap(err)
 	}

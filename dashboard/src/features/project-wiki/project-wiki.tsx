@@ -59,10 +59,7 @@ export default function ProjectWiki({
   const openEntry =
     entry ?? (lastEntry.current?.path === page ? lastEntry.current : undefined);
   const creating =
-    page === "new" ||
-    page === "new-report" ||
-    page === "new-folder" ||
-    page?.startsWith("new/docs/");
+    page === "new" || page === "new-report" || page?.startsWith("new/docs/");
   const folder = openEntry
     ? (tree.locations.get(openEntry.path) ?? parentFolder(openEntry.path))
     : page?.startsWith("new/docs/")

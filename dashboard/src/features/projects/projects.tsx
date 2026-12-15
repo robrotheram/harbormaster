@@ -11,7 +11,10 @@ import { Empty, ErrorNotice, useRequestKey } from "@/shared/components";
 import type { Project } from "@/shared/types";
 import { workOptions } from "@/features/work/api";
 import { workStage } from "@/features/work/stages";
-import { workspaceOptions } from "@/features/workspaces/api";
+import {
+  projectAgentStatus,
+  workspaceOptions,
+} from "@/features/workspaces/api";
 
 export function Projects({
   projects,
@@ -133,7 +136,7 @@ export function Projects({
           <div className="project-inventory-head">
             <span>Project</span>
             <span>Work pipeline</span>
-            <span>Workers</span>
+            <span>Project Agent</span>
             <span />
           </div>
           {shown.map((p) => (
@@ -242,13 +245,10 @@ function ProjectRow({ project }: { project: Project }) {
           "Loading…"
         ) : (
           <>
-            {workers.data?.filter((w) => w.ready).length ?? 0} /{" "}
-            {workers.data?.length ?? 0}
-            <span className="sm:hidden">
-              {" "}
-              {workers.data?.length === 1 ? "worker" : "workers"}
-            </span>{" "}
-            ready
+            <span className="sm:hidden">Project Agent · </span>
+            {projectAgentStatus(
+              workers.data.find((w) => w.project_agent || w.shared),
+            )}
           </>
         )}
       </span>

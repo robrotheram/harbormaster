@@ -1,3 +1,4 @@
+import { mockSpeech } from "./voice-fixture";
 import { test, expect, type Page } from "@playwright/test";
 import type { Workspace } from "../src/shared/types";
 import AxeBuilder from "@axe-core/playwright";
@@ -333,6 +334,202 @@ async function conversationFixture(page: Page) {
   return { item, attempts, posts, state, addRun, finish, errors, apps, ports };
 }
 
+test("typing and voice keep the same composer and action positions", async ({
+  page,
+}) => {
+  await mockSpeech(page);
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  f.addRun();
+  f.finish();
+  await page.goto("/app/projects/A/work?work=work_one");
+  await page.evaluate(() => localStorage.setItem("words", ""));
+  const bar = page.locator(".conversation-compose-input");
+  const button = (name: string) =>
+    bar.getByRole("button", { name, exact: true });
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expect(button("Talk and send")).toBeEnabled();
+    const frame = await bar.boundingBox();
+    const mic = await button("Talk and send").boundingBox();
+    const send = await button("Send").boundingBox();
+    await button("Talk and send").click();
+    await expect(button("Send now")).toBeEnabled();
+    expect(await bar.boundingBox()).toEqual(frame);
+    expect(await button("Cancel").boundingBox()).toEqual(mic);
+    expect(await button("Send now").boundingBox()).toEqual(send);
+    await expect(bar.locator(".voice-wave")).toBeInViewport();
+    await button("Close voice controls").click();
+    await expect(button("Talk and send")).toBeVisible();
+    expect(await bar.boundingBox()).toEqual(frame);
+  }
+  const field = bar.getByRole("textbox");
+  await field.fill("Keep the full draft readable when the screen is narrow.");
+  const draft = (await field.boundingBox())!;
+  const send = (await button("Send").boundingBox())!;
+  expect(draft.y + draft.height).toBeLessThanOrEqual(send.y);
+  expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test("work voice sends finished instructions and reads the completed run once", async ({
+  page,
+}) => {
+  await mockSpeech(page);
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  f.addRun();
+  f.finish();
+  await page.goto("/app/projects/A/work?work=work_one");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await expect(button("Read reply aloud")).toBeVisible();
+  await page.evaluate(() =>
+    localStorage.setItem("words", "When will the report be ready?"),
+  );
+  await button("Talk and send").click();
+  const field = page.getByLabel("Message to your agent");
+  await expect(field).toHaveValue("When will the report be ready?");
+  await expect(button("Send")).toHaveCount(0);
+  expect(f.posts.filter((p) => p.path.endsWith("/continue"))).toHaveLength(0);
+  f.state.reply = "The report will be ready tomorrow.";
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-speech")));
+  await expect(button("Stop task")).toBeVisible();
+  await expect(
+    page.getByText("Stop the run to send new instructions."),
+  ).toHaveCount(0);
+  await expect(page.locator(".voice-wave")).toHaveCount(0);
+  await expect(field).toHaveValue("");
+  await expect(field).toBeHidden();
+  const header = page.locator(".conversation-thread-heading");
+  const composer = page.locator(".conversation-composer");
+  await expect(header.getByRole("button", { name: "Stop task" })).toHaveText(
+    "Stop task",
+  );
+  await expect(composer.getByRole("button", { name: "Stop task" })).toHaveCount(
+    0,
+  );
+  const thinking = page.locator(".voice-thinking");
+  const animation = () =>
+    thinking.evaluate((el) => getComputedStyle(el, "::before").animationName);
+  await expect(thinking).toBeVisible();
+  const status = composer.getByRole("status");
+  await expect(status).toHaveText("Thinking…");
+  await expect(status).toHaveClass("sr-only");
+  expect(await animation()).toBe("voice-thinking");
+  await expect(button("Mute reply")).toHaveText("");
+  await button("Mute reply").hover();
+  await expect(
+    page.getByRole("tooltip", { name: "Mute reply", exact: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(thinking).toBeInViewport();
+  await expect(button("Stop task")).toBeInViewport();
+  await button("Mute reply").click();
+  await expect(button("Unmute reply")).toHaveText("");
+  await expect(button("Unmute reply")).toBeInViewport();
+  await button("Voice settings").focus();
+  await page.keyboard.press("Tab");
+  await expect(button("Unmute reply")).toBeFocused();
+  await expect(
+    page.getByRole("tooltip", { name: "Unmute reply", exact: true }),
+  ).toBeVisible();
+  const line = await thinking.boundingBox();
+  const speaker = await button("Unmute reply").boundingBox();
+  expect(line!.x + line!.width).toBeLessThan(speaker!.x);
+  expect(line!.y).toBeGreaterThan(speaker!.y);
+  expect(line!.y).toBeLessThan(speaker!.y + speaker!.height);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await animation()).toBe("none");
+  await button("Unmute reply").click();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect(f.posts.filter((p) => p.path.endsWith("/cancel"))).toHaveLength(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect(f.posts.find((p) => p.path.endsWith("/continue"))?.body).toMatchObject(
+    {
+      instruction: "When will the report be ready?",
+      expected_attempt_id: "attempt_1",
+    },
+  );
+  const spoken = () => page.evaluate(() => localStorage.getItem("spoken"));
+  expect(await spoken()).toBeNull();
+  f.finish();
+  await expect(button("Stop reply audio")).toBeVisible({ timeout: 12000 });
+  await expect(
+    composer.getByRole("button", { name: /Stop.*audio/ }),
+  ).toHaveCount(0);
+  await expect(thinking).toHaveCount(0);
+  await expect(status).toHaveText("Speaking");
+  await expect(status).toHaveClass("sr-only");
+  await expect(button("Talk and send")).toHaveText("");
+  expect(await spoken()).toBe(f.state.reply);
+  await button("Talk and send").click();
+  await expect(button("Stop reply audio")).toBeHidden();
+  await selectThreadView(page, "Workspace");
+  await expect(button("Cancel")).toBeHidden();
+  await expect(field).toHaveValue("");
+  expect(await page.evaluate(() => localStorage.getItem("aborted"))).toBe(
+    "yes",
+  );
+  await selectThreadView(page, "Conversation");
+  await button("Read reply aloud").click();
+  await expect(button("Stop reply audio")).toBeVisible();
+  await expect(page.locator(".voice-replay")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(button("Stop reply audio")).toHaveCount(0);
+  expect(await spoken()).toBe(f.state.reply.repeat(2));
+  expect(f.errors).toEqual([]);
+});
+
+test("voice mute and playback controls leave the task running, Stop task cancels it", async ({
+  page,
+}) => {
+  await mockSpeech(page);
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  f.addRun();
+  f.finish();
+  await page.goto("/app/projects/A/work?work=work_one");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const ask = async () => {
+    await button("Talk and send").click();
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-speech")));
+    await expect(button("Stop task")).toBeEnabled();
+  };
+  const cancellations = () => f.posts.filter((p) => p.path.endsWith("/cancel"));
+  await ask();
+  await button("Mute reply").click();
+  await expect(button("Unmute reply")).toBeVisible();
+  f.finish();
+  await expect(page.getByText("Ready to talk")).toHaveClass("sr-only", {
+    timeout: 12000,
+  });
+  await expect(button("Talk and send")).toHaveText("");
+  await page.setViewportSize({ width: 320, height: 720 });
+  const mic = await button("Talk and send").boundingBox();
+  const wave = await page.locator(".voice-wave").boundingBox();
+  expect(wave!.x + wave!.width).toBeLessThan(mic!.x);
+  expect(wave!.y).toBeGreaterThanOrEqual(mic!.y);
+  expect(wave!.y + wave!.height).toBeLessThanOrEqual(mic!.y + mic!.height);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(button("Read reply aloud")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("spoken"))).toBeNull();
+  await ask();
+  await expect(button("Mute reply")).toBeVisible();
+  await button("Show earlier conversation").click();
+  await button("Read reply aloud").first().click();
+  await expect(button("Stop reply audio")).toBeVisible();
+  await expect(page.locator(".voice-replay")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(button("Stop reply audio")).toHaveCount(0);
+  await expect(button("Mute reply")).toBeVisible();
+  expect(cancellations()).toHaveLength(0);
+  await button("Stop task").click();
+  await expect(button("Stop task")).toHaveCount(0);
+  expect(cancellations()).toHaveLength(1);
+  expect(f.errors).toEqual([]);
+});
+
 test("archives a thread and restores it after reloading", async ({ page }) => {
   await page.setViewportSize({ width: 2000, height: 1000 });
   const f = await conversationFixture(page);
@@ -374,12 +571,17 @@ test("archives a thread and restores it after reloading", async ({ page }) => {
   ]);
 });
 
+async function chooseWorker(page: Page) {
+  await page.getByText("Advanced options", { exact: true }).click();
+  await page.getByLabel("Worker", { exact: true }).selectOption("ws_one");
+}
+
 test("starts work, shows live tools, inspects files, accepts, and sends changes in one conversation", async ({
   page,
 }) => {
   const f = await conversationFixture(page);
   await page.goto("/app/projects/A/work");
-  await page.getByLabel("Worker", { exact: true }).selectOption("ws_one");
+  await chooseWorker(page);
   await page
     .getByLabel("Model", { exact: true })
     .selectOption(JSON.stringify(["claude", "chosen-model"]));
@@ -751,6 +953,7 @@ test("desktop development opens directly to the worker desktop and keeps it on m
   await page.getByLabel("Work profile").selectOption({
     label: "Desktop App Development",
   });
+  await chooseWorker(page);
   await page
     .getByLabel("Model", { exact: true })
     .selectOption({ label: "worker-model · Codex" });
@@ -2261,6 +2464,7 @@ test("new thread explains output-file limits before creation", async ({
     name: "Create thread",
     exact: true,
   });
+  await chooseWorker(page);
   await page
     .getByLabel("Model", { exact: true })
     .selectOption({ label: "worker-model · Codex" });
@@ -2307,7 +2511,8 @@ test("creates an empty thread after model selection and waits for the first mess
     name: "Create thread",
     exact: true,
   });
-  await expect(start).toBeDisabled();
+  await expect(start).toBeEnabled();
+  await chooseWorker(page);
   await page
     .getByLabel("Model", { exact: true })
     .selectOption({ label: "chosen-model · Claude" });
@@ -2358,10 +2563,8 @@ test("retrying the worker list does not create a thread", async ({ page }) => {
     name: "Create thread",
     exact: true,
   });
-  await expect(start).toBeDisabled();
-  await page
-    .getByLabel("Model", { exact: true })
-    .selectOption("worker-default");
+  await expect(start).toBeEnabled();
+  await expect(page.getByText(/Starts automatically/)).toBeVisible();
   await start.click();
   await expect(page).toHaveURL(/work=work_one/);
   const body = fixture.posts.find((p) => p.path === "/ui-api/work-items")?.body;
@@ -2369,15 +2572,90 @@ test("retrying the worker list does not create a thread", async ({ page }) => {
   expect(body).not.toHaveProperty("model");
 });
 
+test("Project Agent opens a new thread without starting an environment or choosing a ready worker", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page);
+  await page.goto("/app/projects/A/workspaces");
+  const agent = page.getByRole("region", { name: "Project Agent" });
+  await expect(agent).toContainText("On demand");
+  await agent.getByRole("link", { name: "New thread" }).click();
+  await expect(page.getByLabel("Worker", { exact: true })).not.toBeVisible();
+  expect(f.posts).toEqual([]);
+  await page
+    .getByRole("button", { name: "Create thread", exact: true })
+    .click();
+  await expect(page).toHaveURL(/work=work_one/);
+  expect(f.posts).toHaveLength(1);
+  expect(f.posts[0].body).toMatchObject({
+    empty_thread: true,
+    workspace_id: "",
+  });
+  expect(f.posts[0].body).not.toHaveProperty("model");
+});
+
+test("required model selection can wake the Project Agent from a new thread", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page);
+  let ready = false;
+  const agent = {
+    id: "ws_one",
+    project_id: "A",
+    project_agent: true,
+    name: "Project Agent",
+  };
+  await page.route("**/ui-api/projects/A/capabilities", (r) =>
+    r.fulfill({ json: { requires_agent_selection: true } }),
+  );
+  await page.route("**/ui-api/workspaces?**", (r) =>
+    r.fulfill({
+      json: { items: ready ? [{ ...agent, ready: true, state: "READY" }] : [] },
+    }),
+  );
+  await page.route("**/ui-api/workspaces", (r) => {
+    expect(r.request().postDataJSON()).toEqual({
+      project_id: "A",
+      project_agent: true,
+    });
+    return r.fulfill({ json: { ...agent, ready: false, state: "STOPPED" } });
+  });
+  await page.route("**/ui-api/workspaces/ws_one/start", (r) => {
+    ready = true;
+    return r.fulfill({ json: { ...agent, ready: true, state: "READY" } });
+  });
+  await page.goto("/app/projects/A/work");
+  const create = page.getByRole("button", {
+    name: "Create thread",
+    exact: true,
+  });
+  await expect(create).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Start agent to choose a model" })
+    .click();
+  await expect(create).toBeDisabled();
+  await page
+    .getByLabel("Model", { exact: true })
+    .selectOption({ label: "worker-model · Codex" });
+  await create.click();
+  await expect(page).toHaveURL(/work=work_one/);
+  expect(f.posts[0].body).toMatchObject({
+    model: "worker-model",
+    provider: "codex",
+    workspace_id: "",
+  });
+});
+
 test("worker catalog supplies models and restores the worker default", async ({
   page,
 }) => {
   const f = await conversationFixture(page);
   await page.goto("/app/projects/A/work");
+  await chooseWorker(page);
   const model = page.getByLabel("Model", { exact: true });
   await expect(model).toBeEnabled();
   await expect(model.locator("option")).toHaveText([
-    "Choose a model",
+    "worker-model (worker default)",
     "worker-model · Codex",
     "chosen-model · Claude",
   ]);
@@ -2454,6 +2732,7 @@ test("catalog failure offers a retry without creating a thread", async ({
     ),
   );
   await page.goto("/app/projects/A/work");
+  await chooseWorker(page);
   const retry = page.getByRole("button", { name: "Retry loading models" });
   await expect(retry).toBeVisible();
   const model = page.getByLabel("Model", { exact: true });
@@ -4825,10 +5104,11 @@ test("selecting Research / Data Science starts in the analysis workspace", async
     name: "Create thread",
     exact: true,
   });
-  await expect(start).toBeDisabled();
+  await expect(start).toBeEnabled();
   await page.getByLabel("Work profile").selectOption({
     label: "Research / Data Science",
   });
+  await chooseWorker(page);
   await page
     .getByLabel("Model", { exact: true })
     .selectOption({ label: "worker-model · Codex" });

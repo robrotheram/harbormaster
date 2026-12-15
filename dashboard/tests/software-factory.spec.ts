@@ -566,7 +566,7 @@ test("project sections stay in the sidebar and threads belong only to Workspace"
   await expect(page.locator(".project-tabs")).toHaveCount(0);
   await expect(page.locator(".conversation-thread-rail")).toBeVisible();
   for (const [label, heading] of [
-    ["Workers", "Workers"],
+    ["Agents", "Agents"],
     ["Settings", "Project settings"],
   ]) {
     await projectNav.getByRole("link", { name: label, exact: true }).click();
@@ -592,11 +592,11 @@ test("project sections stay in the sidebar and threads belong only to Workspace"
   });
   await drawer
     .getByRole("navigation", { name: "Project navigation" })
-    .getByRole("link", { name: "Workers", exact: true })
+    .getByRole("link", { name: "Agents", exact: true })
     .click();
   await expect(drawer).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Workers", exact: true }),
+    page.getByRole("heading", { name: "Agents", exact: true }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Open navigation", exact: true })

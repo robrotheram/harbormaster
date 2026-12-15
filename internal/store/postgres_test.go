@@ -156,9 +156,7 @@ func TestPostgresMetadataContract(t *testing.T) {
 		if err != nil || room.Revision != comment.Revision || MermaidSource(room.Elements) != source || room.Report != "# Plan" || len(room.Turns) != 3 || room.Turns[2].Question != comment.Question {
 			t.Fatal(room, err)
 		}
-		if _, err = s.SaveDesignTickets(ctx, project.ID, room.Revision, "alice", "Suggest tasks", []DesignTicket{{Title: "Persist an event", Description: "Restore the event after a restart."}}, ""); err != nil {
-			t.Fatal(err)
-		}
+		seedLegacyDesignTicket(t, s, project.ID, "", room.Revision, DesignTicket{ID: "suggest_legacy", Title: "Persist an event", Description: "Restore the event after a restart."})
 		tickets, err := s.DesignTickets(ctx, project.ID)
 		if err != nil || len(tickets) != 1 {
 			t.Fatal(tickets, err)
@@ -202,9 +200,7 @@ func TestPostgresMetadataContract(t *testing.T) {
 		if first.err != nil || second.err != nil || first.id == "" || first.id != second.id {
 			t.Fatal("concurrent ticket creation", first, second)
 		}
-		if _, err := s.SaveDesignTickets(ctx, project.ID, room.Revision, "alice", "Suggest tasks", nil, ""); !errors.Is(err, sql.ErrNoRows) {
-			t.Fatal("accepted stale suggestions", err)
-		}
+
 	})
 
 	t.Run("named design diagram", func(t *testing.T) {

@@ -2,6 +2,9 @@ FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c01
 WORKDIR /ui
 COPY dashboard/package*.json ./
 RUN npm ci
+COPY dashboard/prepare-voice.mjs ./
+ARG VITE_ENABLE_ALAN=0
+RUN node prepare-voice.mjs
 COPY dashboard/ ./
 COPY internal/designroom/design_formats.json /internal/designroom/design_formats.json
 RUN npm run build

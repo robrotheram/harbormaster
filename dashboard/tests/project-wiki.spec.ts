@@ -122,6 +122,12 @@ test("teammates publish, link, find and revise project documentation", async ({
   await expect(index.getByText("private")).toHaveCount(0);
   await page.getByRole("link", { name: "New page" }).click();
   await page.getByLabel("Page title").fill("On call");
+  const reader = page.locator(".wiki-reader");
+  await expect(reader.getByRole("combobox", { name: "Folder" })).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: "New folder" })).toHaveCount(
+    0,
+  );
+  await expect(reader.getByText("docs/On call.md")).toHaveCount(0);
   const editor = page.getByLabel("Page Markdown");
   await editor.fill("Read [Recovery](ops/Recovery.md).");
   await editor.press("Control+End");
@@ -139,6 +145,10 @@ test("teammates publish, link, find and revise project documentation", async ({
   await expect(editor).toHaveValue(/Recovery/);
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.getByRole("heading", { name: "On call" })).toBeVisible();
+  const toolbar = page.getByRole("group", { name: "Report actions" });
+  await expect(toolbar.getByRole("button")).toHaveCount(1);
+  await toolbar.getByRole("button", { name: "Write", exact: true }).click();
+  await expect(editor).toHaveValue(/Recovery/);
   await page.getByRole("button", { name: "Publish page" }).click();
   await expect(page.getByRole("button", { name: "Edit page" })).toBeVisible();
   await expect(
@@ -206,6 +216,41 @@ test("teammates publish, link, find and revise project documentation", async ({
   ).toBeVisible();
 });
 
+test("preview and write share one position beside the page title", async ({
+  page,
+  context,
+}) => {
+  await setupWiki(context);
+  await page.goto(root);
+  await page.getByRole("link", { name: "New page" }).click();
+  const title = page.getByLabel("Page title");
+  await title.fill("Launch checklist and release notes for all teams");
+  await page.getByLabel("Page Markdown").fill("Ready to publish");
+  const toolbar = page.getByRole("group", { name: "Report actions" });
+  const preview = toolbar.getByRole("button", { name: "Preview", exact: true });
+  const write = toolbar.getByRole("button", { name: "Write", exact: true });
+  for (const width of [1800, 1200, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(preview).toBeInViewport({ ratio: 1 });
+    const before = (await preview.boundingBox())!;
+    const field = (await title.boundingBox())!;
+    expect(before.y + before.height / 2).toBeCloseTo(
+      field.y + field.height / 2,
+    );
+    for (const name of ["Cancel", "Publish page"]) {
+      const button = toolbar.getByRole("button", { name, exact: true });
+      await expect(button).toBeInViewport({ ratio: 1 });
+      expect((await button.boundingBox())!.y).toBe(before.y);
+    }
+    await preview.click();
+    await expect(write).toBeVisible();
+    expect(await write.boundingBox()).toEqual(before);
+    await write.click();
+    await expect(preview).toBeVisible();
+    expect(await preview.boundingBox()).toEqual(before);
+  }
+});
+
 test("organize pages in subfolders and link across branches", async ({
   context,
   page,
@@ -213,6 +258,7 @@ test("organize pages in subfolders and link across branches", async ({
   const { entries, publish } = await setupWiki(context);
   publish("docs/Teams/Support/Handbook.md", "# Handbook");
   publish("docs/Teams/Engineering/Handbook.md", "# Engineering");
+  publish("docs/Teams/Support/Incidents/Checklist.md", "# Checklist");
   publish("docs/Decision log.md", "# Decisions");
   await page.goto(root);
   const index = page.getByRole("navigation", { name: "Documentation pages" });
@@ -233,33 +279,28 @@ test("organize pages in subfolders and link across branches", async ({
   await page.getByRole("button", { name: "Close search" }).click();
   await expect(field).toBeHidden();
   await expect(teams).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("link", { name: "New page" }).click();
-  await page
-    .locator(".wiki-writing")
-    .getByRole("button", { name: "New folder", exact: true })
-    .click();
-  await page
-    .getByRole("combobox", { name: "Folder" })
-    .selectOption("docs/Teams");
-  const folder = page.getByRole("textbox", { name: "New folder" });
-  await folder.fill("../invalid");
-  await page.getByLabel("Page title").fill("First response");
+  await teams.click();
+  await index.getByRole("button", { name: "Support", exact: true }).click();
+  await index
+    .getByRole("button", { name: "Incidents", exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New page" }).click();
+  const title = page.getByLabel("Page title");
+  await title.fill("First/response");
+  await expect(page.getByRole("alert")).toContainText("without slashes");
   const editor = page.getByLabel("Page Markdown");
   await editor.fill("See ");
   const save = page.getByRole("button", { name: "Publish page" });
   await expect(save).toBeDisabled();
-  await folder.fill("Support/Incidents");
+  await title.fill("First response");
   await editor.press("Control+End");
   await page.getByRole("button", { name: "Link page" }).click();
   await page.getByLabel("Search documentation").fill("recover");
   await page.getByRole("button", { name: "ops/Recovery" }).click();
   await expect(editor).toHaveValue("See [Recovery](../../../ops/Recovery.md)");
-  await folder.fill("Support");
-  await expect(page.getByText(/You changed folders/)).toBeVisible();
-  await folder.fill("Support/Incidents");
   await changeRoomView(page, "Whiteboard");
   await changeRoomView(page, "Documentation");
-  await expect(folder).toHaveValue("Support/Incidents");
+  await expect(title).toHaveValue("First response");
   await save.click();
   const target = "docs/Teams/Support/Incidents/First response.md";
   await expect(
@@ -291,9 +332,6 @@ test("organize pages in subfolders and link across branches", async ({
     .getByRole("button", { name: "ops", exact: true })
     .click({ button: "right" });
   await page.getByRole("menuitem", { name: "New page" }).click();
-  await expect(page.getByRole("combobox", { name: "Folder" })).toHaveValue(
-    "docs/ops",
-  );
   await page.getByLabel("Page title").fill("First response");
   await editor.fill("Another branch");
   await save.click();
@@ -568,7 +606,7 @@ test("open the tree menu on touch and create inside the chosen folder", async ({
     hasTouch: true,
   });
   try {
-    await setupWiki(context);
+    const { entries } = await setupWiki(context);
     const page = await context.newPage();
     await page.goto(root);
     await page.getByRole("button", { name: "Pages", exact: true }).tap();
@@ -591,9 +629,11 @@ test("open the tree menu on touch and create inside the chosen folder", async ({
     await expect(releases).toBeVisible();
     await releases.click({ button: "right" });
     await menu.getByRole("menuitem", { name: "New page" }).click();
-    await expect(page.getByRole("combobox", { name: "Folder" })).toHaveValue(
-      "docs/ops/Releases",
-    );
+    await page.getByLabel("Page title").fill("Launch");
+    await page.getByLabel("Page Markdown").fill("Release notes");
+    await page.getByRole("button", { name: "Publish page" }).tap();
+    await expect(page.getByRole("heading", { name: "Launch" })).toBeVisible();
+    expect(entries.has("docs/ops/Releases/Launch.md")).toBe(true);
   } finally {
     await context.close();
   }
@@ -713,6 +753,7 @@ test("the shared report and project files use one full-size editor and keep thei
   await expect(
     page.getByRole("heading", { name: "Restore [v2]" }),
   ).toBeVisible();
+  await toolbar.getByRole("button", { name: "Write", exact: true }).click();
   await toolbar.getByRole("button", { name: "Publish page" }).click();
   await expect(nav.getByRole("link", { name: "Restore [v2]" })).toBeVisible();
   await expect(page).toHaveURL(url);
@@ -802,9 +843,8 @@ test("collapse the wiki without losing a draft or folder state", async ({
   await expect(ops).toBeFocused();
   await ops.press("Shift+F10");
   await page.getByRole("menuitem", { name: "New page" }).click();
-  await expect(
-    page.getByRole("combobox", { name: "Folder", exact: true }),
-  ).toHaveValue("docs/ops");
+  await expect(page.getByLabel("Page title")).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("page")).toBe("new/docs/ops");
 });
 
 test("compact wiki actions open search and folder creation in the full sidebar", async ({

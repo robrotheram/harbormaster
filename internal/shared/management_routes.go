@@ -87,7 +87,6 @@ var (
 	PostProjectDesignRoomDeleteDiagram       = declareRoute("POST /v1/projects/{id}/design-room/delete-diagram", 1024, 1024, sharedHumanTrimmedID)
 	PostProjectDesignRoomReport              = declareRoute("POST /v1/projects/{id}/design-room/report", 160<<10, 160<<10, sharedHumanTrimmedID)
 	PostProjectDesignRoomDraftDocument       = declareRoute("POST /v1/projects/{id}/design-room/draft-document", 16384, 16384, noSharedHuman)
-	PostProjectDesignRoomSuggestTickets      = declareRoute("POST /v1/projects/{id}/design-room/suggest-tickets", 8192, 8192, noSharedHuman)
 	PostProjectDesignRoomSaveProposal        = declareRoute("POST /v1/projects/{id}/design-room/save-proposal", 64<<10, 64<<10, sharedHumanTrimmedID)
 	PostProjectDesignRoomTicketComment       = declareRoute("POST /v1/projects/{id}/design-room/ticket-comment", 32<<10, 32<<10, sharedHumanTrimmedID)
 	PostProjectDesignRoomCreateTicket        = declareRoute("POST /v1/projects/{id}/design-room/create-ticket", 1024, 1024, sharedHumanTrimmedID)

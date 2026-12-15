@@ -37,7 +37,7 @@ func proxyAuthorization(w http.ResponseWriter, r *http.Request, origin, path, au
 		return
 	}
 	transport := proxyTransport
-	if r.Method == http.MethodPost && strings.HasPrefix(path, "/v1/projects/") && (strings.HasSuffix(path, "/design-room/ask") || strings.HasSuffix(path, "/design-room/suggest-tickets") || strings.HasSuffix(path, "/design-room/draft-document")) {
+	if r.Method == http.MethodPost && strings.HasPrefix(path, "/v1/projects/") && (strings.HasSuffix(path, "/design-room/ask") || strings.HasSuffix(path, "/design-room/draft-document")) {
 		transport = designProxyTransport
 	}
 	proxy := &httputil.ReverseProxy{FlushInterval: -1, Transport: transport, Rewrite: func(p *httputil.ProxyRequest) {

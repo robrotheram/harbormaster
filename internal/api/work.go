@@ -235,8 +235,13 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 		}
 	}
 	if input.WorkspaceID == "" {
-		hash := sha256.Sum256([]byte(input.ProjectID + "\x00" + input.Key))
-		allocated, _, err := s.createWorkspace(ctx, actor, workspaceCreate{Project: input.ProjectID, Key: "work-" + hex.EncodeToString(hash[:]), AgentKind: "codex", TemplateID: "development-v1"})
+		req := workspaceCreate{Project: input.ProjectID, ProjectAgent: true}
+		if !input.EmptyThread {
+			// Keep the dedicated environment contract for standalone API jobs.
+			hash := sha256.Sum256([]byte(input.ProjectID + "\x00" + input.Key))
+			req = workspaceCreate{Project: input.ProjectID, Key: "work-" + hex.EncodeToString(hash[:]), AgentKind: "codex", TemplateID: "development-v1"}
+		}
+		allocated, _, err := s.createWorkspace(ctx, actor, req)
 		if err != nil {
 			return shared.WorkItem{}, false, workWorkspaceCreateError{err}
 		}
@@ -282,4 +287,20 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 
 func (s *Server) workRepository() orchestration.Repository {
 	return orchestration.Repository{DB: s.Store.DB}
+}
+
+// Check under the worker lock before publishing a request or binding a planned
+// task. A busy agent leaves the task available for another worker.
+func (s *Server) checkProjectAgentAvailable(ctx context.Context, ws shared.Workspace) error {
+	if !ws.ProjectAgent {
+		return nil
+	}
+	busy, err := s.workRepository().WorkspaceInUse(ctx, ws.ID)
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
+	if busy {
+		return shared.CodedError{Status: http.StatusConflict, Code: "WORKSPACE_BUSY"}
+	}
+	return nil
 }

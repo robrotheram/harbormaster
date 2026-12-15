@@ -104,8 +104,15 @@ func (s *Server) postBoardByIDStart(w http.ResponseWriter, r *http.Request) erro
 		item.WorkspaceID = in.WorkspaceID
 	}
 	if item.WorkspaceID == "" {
-		shared.Error(w, http.StatusConflict, "WORKER_SELECTION_REQUIRED")
-		return nil
+		if s.cfg.SharedWorkspaceID != "" && !p.admin {
+			shared.Error(w, http.StatusConflict, "WORKER_SELECTION_REQUIRED")
+			return nil
+		}
+		agent, _, err := s.createWorkspace(r.Context(), p, workspaceCreate{Project: in.ProjectID, ProjectAgent: true})
+		if err != nil {
+			return requestFailure.wrap(err)
+		}
+		item.WorkspaceID = agent.ID
 	}
 	ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
 	if err != nil || !s.workspaceInProject(ws, in.ProjectID) || (in.WorkspaceID != "" && ws.AgentKind == "hermes") {
@@ -129,6 +136,9 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 	if err != nil {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
+	}
+	if err = s.checkProjectAgentAvailable(r.Context(), ws); err != nil {
+		return err
 	}
 	if err = s.prepareWorkSubscription(r, item.WorkspaceID, item.Provider); err != nil {
 		return workFailure.wrap(err)

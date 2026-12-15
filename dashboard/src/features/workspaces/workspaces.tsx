@@ -1,5 +1,5 @@
 import { accessBlocked } from "@/shared/query-policy";
-import { useSearch } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import {
   BulkWorkerAction,
   WorkerSelection,
@@ -8,8 +8,8 @@ import {
 } from "@/features/platform/worker-actions";
 import { WorkerRow } from "./worker-row";
 import { WorkspaceForm } from "./workspace-form";
-import { workspaceOptions } from "./api";
-import { Plus, Search, RefreshCw } from "lucide-react";
+import { projectAgentStatus, workspaceOptions } from "./api";
+import { Bot, MessageSquarePlus, Plus, Search, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -30,7 +30,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "@/shared/query-keys";
 
 import { useConnectionProfiles } from "@/features/connection-profiles/api";
-import { Empty, QueryErrorNotice, Observation } from "@/shared/components";
+import { QueryErrorNotice, Observation } from "@/shared/components";
 import type { Project } from "@/shared/types";
 
 export function Workspaces({ project }: { project: Project }) {
@@ -48,6 +48,7 @@ export function Workspaces({ project }: { project: Project }) {
   const [create, setCreate] = useState(false);
   const workspaces = blocked ? [] : query.data || [];
   const sharedWorkspace = workspaces.some((workspace) => workspace.shared);
+  const agent = workspaces.find((w) => w.project_agent || w.shared);
   const visible = workspaces.filter(
     (w) =>
       (view === "all" ||
@@ -68,16 +69,50 @@ export function Workspaces({ project }: { project: Project }) {
   return (
     <>
       <div className="page-title">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1>Workers</h1>
-            {query.data && (
-              <Badge variant="secondary" className="rounded-full">
-                {workspaces.length}
-              </Badge>
-            )}
+        <h1>Agents</h1>
+      </div>
+      {query.isSuccess && (
+        <section
+          aria-label="Project Agent"
+          className="mb-6 flex flex-wrap items-center gap-4 border-b pb-5"
+        >
+          <Bot className="size-6 text-primary" />
+          <div className="min-w-0 flex-1 basis-48">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold">Project Agent</h2>
+              <Badge variant="secondary">{projectAgentStatus(agent)}</Badge>
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {sharedWorkspace
+                ? "All projects share this worker, its files, history and connection settings."
+                : "Handles new threads and unassigned tasks. Its worker starts automatically when needed."}
+            </p>
           </div>
-        </div>
+          {agent && (
+            <Button variant="outline" asChild>
+              <Link
+                to="/projects/$projectId/workspaces/$workerId"
+                params={{ projectId: project.id, workerId: agent.id }}
+                search={{ panel: "settings" }}
+              >
+                Worker settings
+              </Link>
+            </Button>
+          )}
+          <Button asChild>
+            <Link
+              to="/projects/$projectId/$section"
+              params={{ projectId: project.id, section: "work" }}
+              search={{ work: "" }}
+            >
+              <MessageSquarePlus />
+              New thread
+            </Link>
+          </Button>
+        </section>
+      )}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Execution environments</h2>
         {!sharedWorkspace && (
           <Button disabled={blocked} onClick={() => setCreate(true)}>
             <Plus className="size-4" />
@@ -85,78 +120,77 @@ export function Workspaces({ project }: { project: Project }) {
           </Button>
         )}
       </div>
-      {sharedWorkspace && (
-        <p className="text-sm text-muted-foreground">
-          All projects use this shared workspace. Files, history and connection
-          settings are shared.
-        </p>
-      )}
       <QueryErrorNotice query={query} retrying={query.isFetching} />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex min-h-8 max-w-full flex-wrap items-center border bg-background p-0.5">
-          {(
-            [
-              ["all", "All"],
-              ["running", "Running"],
-              ["stopped", "Stopped"],
-            ] as const
-          ).map(([value, text]) => (
-            <Button
-              key={value}
-              variant={view === value ? "secondary" : "ghost"}
-              size="sm"
-              className="h-6 gap-2 px-3 text-xs"
-              onClick={() => {
-                setView(value);
-                setChecked(new Set());
-              }}
-              aria-pressed={view === value}
-            >
-              {text}
-              <span className="text-muted-foreground">
-                {query.data
-                  ? workspaces.filter(
-                      (w) =>
-                        value === "all" ||
-                        (value === "stopped"
-                          ? w.state === "STOPPED"
-                          : ["READY", "BUSY", "STARTING", "STOPPING"].includes(
-                              w.state,
-                            )),
-                    ).length
-                  : "—"}
-              </span>
-            </Button>
-          ))}
-        </div>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">
-          <div className="compact-search max-sm:w-auto max-sm:min-w-20 max-sm:flex-1">
-            <Search size={14} />
-            <Input
-              aria-label="Search workers"
-              placeholder="Find a worker…"
-              className="h-8 pl-8 text-xs md:text-xs shadow-none"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setChecked(new Set());
-              }}
-            />
+      {!!workspaces.length && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex min-h-8 max-w-full flex-wrap items-center border bg-background p-0.5">
+            {(
+              [
+                ["all", "All"],
+                ["running", "Running"],
+                ["stopped", "Stopped"],
+              ] as const
+            ).map(([value, text]) => (
+              <Button
+                key={value}
+                variant={view === value ? "secondary" : "ghost"}
+                size="sm"
+                className="h-6 gap-2 px-3 text-xs"
+                onClick={() => {
+                  setView(value);
+                  setChecked(new Set());
+                }}
+                aria-pressed={view === value}
+              >
+                {text}
+                <span className="text-muted-foreground">
+                  {query.data
+                    ? workspaces.filter(
+                        (w) =>
+                          value === "all" ||
+                          (value === "stopped"
+                            ? w.state === "STOPPED"
+                            : [
+                                "READY",
+                                "BUSY",
+                                "STARTING",
+                                "STOPPING",
+                              ].includes(w.state)),
+                      ).length
+                    : "—"}
+                </span>
+              </Button>
+            ))}
           </div>
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8"
-            aria-label="Refresh workers"
-            disabled={query.isFetching}
-            onClick={() => refresh()}
-          >
-            <RefreshCw
-              className={cn("size-4", query.isFetching && "loading-refresh")}
-            />
-          </Button>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">
+            <div className="compact-search max-sm:w-auto max-sm:min-w-20 max-sm:flex-1">
+              <Search size={14} />
+              <Input
+                aria-label="Search workers"
+                placeholder="Find a worker…"
+                className="h-8 pl-8 text-xs md:text-xs shadow-none"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setChecked(new Set());
+                }}
+              />
+            </div>
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-8"
+              aria-label="Refresh workers"
+              disabled={query.isFetching}
+              onClick={() => refresh()}
+            >
+              <RefreshCw
+                className={cn("size-4", query.isFetching && "loading-refresh")}
+              />
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
       {batch && (
         <BulkWorkerAction
           batch={batch}
@@ -178,18 +212,10 @@ export function Workspaces({ project }: { project: Project }) {
           ))}
         </div>
       ) : !query.data ? null : workspaces.length === 0 ? (
-        <Empty
-          title="Your project's first worker"
-          action={
-            <Button onClick={() => setCreate(true)}>
-              <Plus />
-              Create worker
-            </Button>
-          }
-        >
-          Choose an agent and a connection profile. Files and history stay with
-          this project when the worker stops.
-        </Empty>
+        <p className="text-sm text-muted-foreground">
+          Create a thread or start a task to use the Project Agent. You can also
+          create a separate worker for a custom environment.
+        </p>
       ) : (
         <div className="dashboard-panel workspace-inventory overflow-hidden">
           <WorkerSelection

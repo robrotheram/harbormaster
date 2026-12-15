@@ -50,6 +50,12 @@ func (a *workAgent) Agent(_ context.Context, ws, method, path string, b []byte) 
 		return 202, b, nil
 	}
 	if strings.HasSuffix(path, "/cancel") {
+		var request struct {
+			Key string `json:"idempotency_key"`
+		}
+		if method != "POST" || json.Unmarshal(b, &request) != nil || !shared.ValidKey(request.Key) {
+			return 400, []byte(`{"code":"INVALID_REQUEST"}`), nil
+		}
 		a.cancelled = true
 		return 200, []byte(`{}`), nil
 	}
@@ -297,6 +303,66 @@ func TestUncertainDispatchCancellationSurvivesRetryableRejection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type rejectedCancelAgent struct {
+	workAgent
+	cancels []string
+	state   string
+}
+
+func (a *rejectedCancelAgent) Agent(ctx context.Context, ws, method, path string, body []byte) (int, []byte, error) {
+	switch path {
+	case "/v1/tasks/task_one/cancel":
+		var request map[string]string
+		if err := json.Unmarshal(body, &request); err != nil {
+			return 0, nil, err
+		}
+		a.cancels = append(a.cancels, request["idempotency_key"])
+		return 409, nil, nil
+	case "/v1/tasks/task_one":
+		reply, _ := json.Marshal(shared.Task{ID: "task_one", WorkspaceID: ws, State: a.state})
+		return 200, reply, nil
+	}
+	return a.workAgent.Agent(ctx, ws, method, path, body)
+}
+
+func TestRejectedCancellationStillObservesWorkerCompletion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := newRepo(t, filepath.Join(t.TempDir(), "cancel.db"))
+	item, _, err := repo.CreateWork(ctx, shared.WorkItem{ProjectID: "project_a", WorkspaceID: "ws_a", SpecificationPath: "work.md", SpecificationDigest: strings.Repeat("a", 64), Kind: "software", CreatedAt: time.Now()}, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt, err := repo.RunWork(ctx, item.ProjectID, item.ID, "run", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := &rejectedCancelAgent{workAgent: workAgent{lost: true}, state: "running"}
+	scheduler := Scheduler{Repository: repo, Cursor: &Cursor{}, Workspaces: &recoveringWorkspaces{workspace: shared.Workspace{ID: item.WorkspaceID, ProjectID: item.ProjectID}}, Lifecycle: workLifecycle{}, Agent: agent, Now: time.Now, Lock: func(...string) func() { return func() {} }}
+	if err = scheduler.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repo.CancelWork(ctx, item.ProjectID, item.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ worker, want string }{{"running", "cancel_requested"}, {"succeeded", "cancelled"}, {"succeeded", "cancelled"}} {
+		agent.state = step.worker
+		if err = scheduler.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got, err := repo.Attempt(ctx, item.ProjectID, item.ID, attempt.ID)
+		if err != nil || got.State != step.want {
+			t.Fatalf("worker %s: got %s, want %s: %v", step.worker, got.State, step.want, err)
+		}
+	}
+	if len(agent.cancels) != 2 || !shared.ValidKey(agent.cancels[0]) || agent.cancels[0] != agent.cancels[1] || agent.cancels[0] == agent.keys[0] {
+		t.Fatalf("expected a stable, distinct cancellation key until completion: %q", agent.cancels)
+	}
+	if got, err := repo.Work(ctx, item.ProjectID, item.ID); err != nil || got.State != "cancelled" {
+		t.Fatalf("work still active: %s, %v", got.State, err)
 	}
 }
 

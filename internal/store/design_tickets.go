@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 
 	"agent-workbench/internal/shared"
@@ -99,58 +98,6 @@ func insertDesignTicket(ctx context.Context, tx *sql.Tx, project, thread string,
 		VALUES($1,$2,$3,$4,$5,$6,$7,(SELECT revision FROM design_rooms WHERE project_id=$1),(SELECT COALESCE(MAX(position),-1)+1 FROM design_tickets WHERE project_id=$1))`,
 		project, t.ID, t.Title, t.Description, t.Section, t.Author, thread)
 	return err
-}
-
-// Planned work belongs to the whole project. Draft suggestions belong to
-// the thread where they were made and forks which include that exchange.
-const coveredDesignTasks = ` FROM design_tickets t WHERE t.project_id=$1 AND
-    (t.work_id<>'' OR EXISTS(SELECT 1 FROM lineage WHERE id=t.thread_id AND t.created_revision<ceiling AND (t.created_revision>0 OR id=$2)))`
-
-func (s *Store) CoveredDesignTitles(ctx context.Context, project, thread string, before int) ([]string, error) {
-	rows, err := s.DB.QueryContext(ctx, designLineage+"SELECT t.title"+coveredDesignTasks+" ORDER BY t.position", project, thread, before)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var titles []string
-	for rows.Next() {
-		var title string
-		if err = rows.Scan(&title); err != nil {
-			return nil, err
-		}
-		titles = append(titles, title)
-	}
-	return titles, rows.Err()
-}
-
-// Additional suggestions leave the team's drafts, review threads and issued tickets intact.
-func (s *Store) SaveDesignTickets(ctx context.Context, project string, revision int, actor, question string, tickets []DesignTicket, thread string) (int, error) {
-	turn := shared.DesignExchange{BaseRevision: revision, Author: actor, Question: question}
-	var summaries []string
-	err := s.changeDesignView(ctx, project, revision, func(tx *sql.Tx, next int) error {
-		turn.Revision = next
-		for _, t := range tickets {
-			var exists bool
-			if err := tx.QueryRowContext(ctx, designLineage+"SELECT EXISTS(SELECT 1"+coveredDesignTasks+" AND LOWER(t.title)=LOWER($4))", project, thread, next+1, t.Title).Scan(&exists); err != nil {
-				return err
-			}
-			if exists {
-				continue
-			}
-			t.ID = shared.NewID("suggest_")
-			if err := insertDesignTicket(ctx, tx, project, thread, t); err != nil {
-				return err
-			}
-			turn.SuggestedTasks = append(turn.SuggestedTasks, t.ID)
-			summaries = append(summaries, "### "+t.Title+"\n"+t.Description)
-		}
-		turn.Reply = strings.Join(summaries, "\n\n")
-		if turn.Reply == "" {
-			turn.Reply = "No additional tasks suggested."
-		}
-		return insertDesignExchange(ctx, tx, project, thread, "", turn)
-	})
-	return len(turn.SuggestedTasks), err
 }
 
 // All review writes lock the room first, in the same order as promotion.

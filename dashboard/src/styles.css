@@ -3632,13 +3632,25 @@
   position: relative;
   width: 100%;
   margin-inline: auto;
+  container-type: inline-size;
 }
 .work-page .conversation-compose-input {
-  display: flex;
-  flex-direction: column;
+  --composer-action: 2.75rem;
+  --composer-gap: 0.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--composer-gap);
+  max-width: 52rem;
+  margin-inline: auto;
+  padding: 0.5rem;
   border: 1px solid var(--input);
-  border-radius: 12px;
+  border-radius: 1.5rem;
   background: var(--navigation-surface);
+}
+.conversation-compose-input
+  > :not(.thread-message-field, .thread-message-controls, .thread-voice) {
+  grid-column: 1 / -1;
 }
 .work-page .conversation-compose-input:focus-within {
   border-color: var(--ring);
@@ -3648,31 +3660,79 @@
 .work-page .conversation-composer textarea {
   min-height: 42px;
   max-height: min(180px, 24dvh);
-  padding: 9px 18px;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
   resize: none;
   border: 0;
-  border-radius: 12px 12px 0 0;
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
   outline: none;
-  font-size: 14px;
+  font-size: 0.9375rem;
   line-height: 1.6;
 }
-.thread-composer-footer {
+.thread-message-field,
+.thread-message-controls {
   display: flex;
   align-items: center;
-  padding: 4px 8px 6px;
+  min-width: 0;
 }
-.thread-composer-footer [data-slot="button"] {
-  height: 34px;
-  border-radius: 7px;
+.thread-message-controls {
+  grid-column: 2;
+  align-self: end;
+  justify-content: flex-end;
+  gap: var(--composer-gap);
+}
+.thread-message-controls > button,
+.thread-message-field .thread-attach,
+.conversation-compose-input .voice-header button {
+  height: var(--composer-action);
+  border-radius: 999px;
+}
+.thread-message-controls > [data-size="icon"],
+.thread-message-field .thread-attach,
+.conversation-compose-input .voice-header button {
+  width: var(--composer-action);
 }
 .thread-message-controls > [data-size="default"] {
   min-width: 82px;
   padding-inline: 14px;
 }
-.thread-message-controls > [data-size="icon"] {
-  width: 34px;
+.thread-message-controls .thread-model-trigger {
+  flex-shrink: 1;
+  max-width: min(15rem, 33cqi);
+}
+.thread-message-field .thread-attach {
+  align-self: end;
+  color: var(--muted-foreground);
+}
+.work-page .thread-attach + textarea {
+  padding-inline-start: 0.25rem;
+}
+@container (max-width: 36rem) {
+  .thread-message-controls .thread-model-trigger {
+    width: var(--composer-action);
+    padding: 0;
+  }
+  .thread-message-controls .thread-model-trigger > :not(:first-child) {
+    display: none;
+  }
+  .conversation-compose-input:not([data-voice])
+    .thread-message-field:has(textarea:not(:placeholder-shown)) {
+    display: contents;
+  }
+  .conversation-compose-input:not([data-voice])
+    textarea:not(:placeholder-shown) {
+    grid-column: 1 / -1;
+    order: -1;
+    padding-inline: 0.75rem;
+  }
+}
+@container (max-width: 24rem) {
+  .work-page .conversation-compose-input {
+    --composer-gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
 }
 .thread-composer-hint {
   margin: 8px 2px 0;
@@ -3785,9 +3845,6 @@
   .work-page .conversation-thread-heading {
     gap: 12px;
   }
-  .work-page .conversation-composer textarea {
-    padding-inline: 14px;
-  }
 }
 
 /* Conversation and workspace share one persistent composer. */
@@ -3818,6 +3875,12 @@
   border-top: 1px solid var(--border);
   background: var(--background);
 }
+@media (max-height: 44rem) {
+  .thread-footer,
+  .work-page .conversation-compose-input {
+    padding-block: 0.25rem;
+  }
+}
 .thread-header-controls,
 .thread-view-switch {
   display: flex;
@@ -3847,17 +3910,6 @@
 .thread-header-controls .thread-settings-trigger {
   width: 34px;
   height: 34px;
-}
-.thread-message-controls {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.thread-message-controls .thread-model-trigger {
-  flex-shrink: 1;
-  max-width: 13rem;
 }
 .thread-view-switch [aria-pressed="true"],
 .thread-workspace-tools [aria-pressed="true"] {
@@ -3978,36 +4030,6 @@
   align-items: center;
   gap: 4px 10px;
 }
-.thread-message-field {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.thread-message-field .thread-attach {
-  margin-left: 8px;
-}
-.work-page .unified-thread .thread-attach + textarea {
-  min-width: 0;
-  padding-left: 6px;
-}
-@media (min-width: 960px) {
-  .work-page .unified-thread .conversation-compose-input {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-  }
-  .unified-thread
-    .conversation-compose-input
-    > :not(.thread-message-field, .thread-composer-footer) {
-    grid-column: 1 / -1;
-  }
-  .unified-thread .thread-composer-footer {
-    grid-column: 2;
-  }
-  .unified-thread .thread-model-trigger {
-    max-width: min(13rem, 22vw);
-  }
-}
 @media (max-width: 760px) {
   .work-page .visual-session.unified-thread {
     --thread-gutter: 12px;
@@ -4021,11 +4043,6 @@
   .thread-view-switch [data-slot="button"] {
     padding-inline: 8px;
     font-size: 12px;
-  }
-}
-@media (max-width: 360px) {
-  .thread-message-controls .thread-model-trigger > span {
-    @apply sr-only;
   }
 }
 .thread-model-trigger:disabled {
@@ -4908,16 +4925,6 @@
   .conversation-thread-drawer .thread-row .conversation-work-name {
     -webkit-line-clamp: unset;
     overflow-wrap: anywhere;
-  }
-  .thread-message-controls {
-    flex: 1;
-    justify-content: space-between;
-  }
-  .thread-composer-footer [data-slot="button"] {
-    min-height: 40px;
-  }
-  .thread-message-controls > [data-size="icon"] {
-    width: 40px;
   }
   .work-page .unified-thread .conversation-composer textarea {
     font-size: 16px;

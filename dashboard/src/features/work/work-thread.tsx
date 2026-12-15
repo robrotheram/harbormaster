@@ -43,6 +43,7 @@ import { useCompletedReports } from "./completed-report";
 import { replyOutputs } from "./reply-outputs";
 import { instructionOptions } from "./conversation-title";
 import { ThreadComposer } from "./thread-composer";
+import { useThreadVoice, type ThreadVoice } from "../voice/thread-voice";
 import { ThreadViewSwitch } from "./thread-view-switch";
 import { ThreadMessage } from "./thread-message";
 import {
@@ -79,6 +80,7 @@ import {
   Paperclip,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -664,6 +666,38 @@ export function WorkConversation({
         await client.invalidateQueries({ queryKey: ["project", project.id] });
     },
   });
+  const emptyThread =
+    item?.state === "draft" &&
+    !item.latest_attempt_id &&
+    !item.specification_path &&
+    !!item.workspace_id;
+  const fieldDisabled =
+    (!emptyThread && !item?.latest_attempt_id) || mutation.isPending;
+  const voice = useThreadVoice({
+    active: !!item && !datasetsOpen && !reportOpen && !reviewOpen,
+    scope: JSON.stringify([
+      project.id,
+      id,
+      workspaceOpen,
+      route.view,
+      route.attempt,
+    ]),
+    question: message,
+    setQuestion: (text) => drafts.set(id, text),
+    fieldId: "work-followup",
+    maxBytes: 16000,
+    busy: fieldDisabled,
+    thinking:
+      !!running || (mutation.isPending && mutation.variables === "continue"),
+    getReply: (attempt) =>
+      !running &&
+      !reply.loading &&
+      reply.attempt === attempt &&
+      fileAttempt?.id === attempt &&
+      !fileAttempt.error_code
+        ? reply.content
+        : undefined,
+  });
   // Follow new content only while the reader is already at the bottom.
   useEffect(() => {
     const el = feed.current;
@@ -681,7 +715,19 @@ export function WorkConversation({
       subtree: true,
       characterData: true,
     });
-    return () => observer.disconnect();
+    const resize = new ResizeObserver(() => {
+      if (
+        !workspaceVisible.current &&
+        follow.current &&
+        restorePosition.current === undefined
+      )
+        el.scrollTop = el.scrollHeight;
+    });
+    resize.observe(el);
+    return () => {
+      observer.disconnect();
+      resize.disconnect();
+    };
   }, [!!item]);
   if (!item)
     return (
@@ -696,11 +742,6 @@ export function WorkConversation({
         )}
       </section>
     );
-  const emptyThread =
-    item.state === "draft" &&
-    !item.latest_attempt_id &&
-    !item.specification_path &&
-    !!item.workspace_id;
   const canContinue = (emptyThread && controlsAgent) || canContinueWork(item);
   const showWorkerPicker =
     canContinue && !emptyThread && !revision && alternateWorkers.length > 0;
@@ -821,6 +862,24 @@ export function WorkConversation({
         )}
       </div>
     ) : null;
+  const stopTask = (
+    <TooltipButton
+      variant={voice.open ? "destructive" : "outline"}
+      size={voice.open ? "sm" : "default"}
+      className={voice.open ? "h-8 rounded-full px-3" : undefined}
+      aria-label="Stop task"
+      tooltip="Cancel the running task"
+      disabled={mutation.isPending || latest?.state === "cancel_requested"}
+      onClick={() => mutation.mutate("cancel")}
+    >
+      <Square size={14} />
+      {latest?.state === "cancel_requested"
+        ? "Stopping…"
+        : voice.open
+          ? "Stop task"
+          : "Stop"}
+    </TooltipButton>
+  );
   const threadTitle = (
     <div className="conversation-heading-title">
       <div className="thread-heading-summary min-w-0">
@@ -846,11 +905,12 @@ export function WorkConversation({
             />
           )}
         </div>
-        {item.state !== "closed" && workStage(item.state) !== "review" && (
-          <div className="thread-heading-state">
+        <div className="thread-heading-state gap-2 empty:hidden">
+          {item.state !== "closed" && workStage(item.state) !== "review" && (
             <State value={workStatus(item.state)} />
-          </div>
-        )}
+          )}
+          {voice.open && running && stopTask}
+        </div>
       </div>
     </div>
   );
@@ -1342,6 +1402,7 @@ export function WorkConversation({
                 }
                 action={a.id === latest?.id ? runAction : null}
                 onReply={a.id === fileAttempt?.id ? recordReply : undefined}
+                playback={voice.playback}
                 onAsk={selectElement}
                 editVisualizations={dataScience}
                 onActivity={announceActivity}
@@ -1599,13 +1660,29 @@ export function WorkConversation({
               </div>
             )}
             <ThreadComposer
+              voice={voice}
               label="Message to your agent"
               canSend={canSend}
               sending={mutation.isPending}
-              onSend={() => mutation.mutate("continue")}
+              onSend={() => {
+                const acknowledge = voice.onSend();
+                mutation.mutate("continue", {
+                  onSuccess: (attempt) => {
+                    if (
+                      attempt &&
+                      typeof attempt === "object" &&
+                      "id" in attempt &&
+                      typeof attempt.id === "string" &&
+                      "work_item_id" in attempt &&
+                      attempt.work_item_id === id
+                    )
+                      acknowledge(attempt.id);
+                  },
+                });
+              }}
               field={{
                 ref: composer,
-                id: "work-followup",
+                id: voice.fieldId,
                 value: message,
                 "aria-invalid": messageTooLong || undefined,
                 "aria-describedby": messageTooLong
@@ -1619,9 +1696,7 @@ export function WorkConversation({
                     : dataScience
                       ? "Ask a question about your data or describe a chart…"
                       : "Tell the agent what to do next…",
-                disabled:
-                  (!emptyThread && !item.latest_attempt_id) ||
-                  mutation.isPending,
+                disabled: fieldDisabled,
               }}
               beforeField={
                 <>
@@ -1700,13 +1775,12 @@ export function WorkConversation({
                         if (file) void attachImage(file);
                       }}
                     />
-                    <Button
-                      type="button"
+                    <TooltipButton
                       className="thread-attach"
                       size="icon"
                       variant="ghost"
                       aria-label="Attach screenshot"
-                      title={
+                      tooltip={
                         shots.length >= screenshotLimit
                           ? "Screenshot limit reached"
                           : "Attach screenshot"
@@ -1720,7 +1794,7 @@ export function WorkConversation({
                       onClick={() => attachmentInput.current?.click()}
                     >
                       <Paperclip />
-                    </Button>
+                    </TooltipButton>
                   </>
                 )
               }
@@ -1733,31 +1807,8 @@ export function WorkConversation({
                   disabled={running || mutation.isPending}
                 />
               }
-              alternateAction={
-                running ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="default"
-                    aria-label="Stop task"
-                    disabled={
-                      mutation.isPending || latest?.state === "cancel_requested"
-                    }
-                    onClick={() => mutation.mutate("cancel")}
-                  >
-                    <Square size={14} />
-                    {latest?.state === "cancel_requested"
-                      ? "Stopping…"
-                      : "Stop"}
-                  </Button>
-                ) : undefined
-              }
+              alternateAction={!voice.open && running ? stopTask : undefined}
             >
-              {running && (
-                <p className="thread-composer-hint">
-                  Stop the run to send new instructions.
-                </p>
-              )}
               {messageTooLong && (
                 <p
                   id="work-followup-error"
@@ -1851,12 +1902,14 @@ const RunConversation = memo(function RunConversation({
   action,
   onLoad,
   onReply,
+  playback,
   editVisualizations,
 }: {
   project: string;
   attempt: Attempt;
   action?: ReactNode;
   onLoad?: () => void;
+  playback: ThreadVoice["playback"];
   onReply?: (attempt: string, content: string, loading: boolean) => void;
   onOlder: () => void;
   onAsk: (message: string) => void;
@@ -1974,6 +2027,9 @@ const RunConversation = memo(function RunConversation({
   useEffect(() => {
     onReply?.(attempt.id, replyContent, replyLoading);
   }, [onReply, attempt.id, replyContent, replyLoading]);
+  const lastReply = records.findLast(
+    (r) => r.kind === "assistant.message" && !r.redacted && r.content?.trim(),
+  );
   const lastMessage = records.findLast(
     (r) => r.kind === "user.message" || r.kind === "assistant.message",
   );
@@ -2046,6 +2102,7 @@ const RunConversation = memo(function RunConversation({
                         minute: "2-digit",
                       })}
                     </time>
+                    {record === lastReply && playback(attempt.id, replyContent)}
                   </>
                 }
                 footer={
@@ -2135,7 +2192,9 @@ const RunConversation = memo(function RunConversation({
       })}
       {result.data?.content && (
         <article className="conversation-message is-agent">
-          <div className="conversation-speaker">Agent reply</div>
+          <div className="conversation-speaker">
+            Agent reply {playback(attempt.id, result.data.content)}
+          </div>
           <div className="conversation-message-body">
             <MessageContent
               content={result.data.content}

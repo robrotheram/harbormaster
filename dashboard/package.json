@@ -12,7 +12,9 @@
     "test:connections": "playwright test tests/connection-pages.spec.ts",
     "test:browser:install": "playwright install chromium firefox",
     "format": "prettier --write src *.config.ts tests",
-    "format:check": "prettier --check src *.config.ts tests"
+    "format:check": "prettier --check src *.config.ts tests",
+    "predev": "node prepare-voice.mjs",
+    "prebuild": "node prepare-voice.mjs"
   },
   "dependencies": {
     "@ark-ui/react": "5.40.1",
@@ -24,6 +26,7 @@
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource/kalam": "5.3.1",
+    "@lichess-org/vosk-browser": "0.0.3",
     "@pierre/diffs": "^1.7.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "5.108.4",
@@ -37,8 +40,10 @@
     "lucide-react": "^1.88.0",
     "maplibre-gl": "^6.19.0",
     "node-diff3": "4.0.0",
+    "onnxruntime-web": "1.24.3",
     "pdfmake": "^0.3.15",
     "pele": "1.13.0",
+    "phonemizer": "1.2.1",
     "radix-ui": "^1.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -74,6 +79,9 @@
   "overrides": {
     "@ts-morph/common": {
       "minimatch": "^11.0.1"
+    },
+    "@lichess-org/vosk-browser": {
+      "uuid": "11.1.1"
     }
   }
 }

@@ -2,6 +2,7 @@ import { DeleteThread, type ThreadState } from "./thread-actions";
 import { DesignThreadList, DesignThreadTitle, mainThread } from "./thread-list";
 import { DiagramSwitcher } from "./diagram-switcher";
 import { DrawingBoard } from "./drawing-board";
+import { useThreadVoice } from "../voice/thread-voice";
 import { Discussion } from "./discussion";
 import { DesignPlan, type DocumentDraft } from "./design-plan";
 import ProjectWiki from "@/features/project-wiki/project-wiki";
@@ -30,8 +31,9 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { ListPlus, Settings2 } from "lucide-react";
+import { Settings2, SlidersHorizontal } from "lucide-react";
 import {
   ThreadPanelLayout,
   alignThreadRail,
@@ -44,6 +46,7 @@ import {
   useRequestKey,
 } from "@/shared/components";
 import { APIError, request } from "@/shared/http";
+import { usePrepareAgent } from "@/features/work/project-agent";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { capabilityOptions } from "@/features/delivery/capabilities";
 import {
@@ -117,7 +120,7 @@ export default function DesignRoom(props: DesignRoomProps) {
   );
 }
 
-type MessageAction = "ask" | "suggestions" | "document" | "reply";
+type MessageAction = "ask" | "document" | "reply";
 
 type EditorProps = DesignRoomProps & {
   thread: string;
@@ -417,8 +420,22 @@ function Editor({
     !!reply && new TextEncoder().encode(reply.text.trim()).length > 4000;
   const [receipt, setReceipt] = useState(0);
   const waitingForTurn = receipt > room.revision;
-  const turnPending =
-    pending === "ask" || pending === "suggestions" || waitingForTurn;
+  const turnPending = pending === "ask" || waitingForTurn;
+  const voice = useThreadVoice({
+    active: !reply && !(reportOpen && !!page),
+    scope: JSON.stringify([project, thread, view, room.main_generation]),
+    fieldId: "room-question",
+    question: composerText,
+    setQuestion: reportOpen ? setDocumentRequest : setQuestion,
+    busy,
+    thinking: turnPending || pending === "document",
+    maxLength: 4000,
+    maxBytes: 4096,
+    getReply: (id) => {
+      const turn = room.turns?.find((turn) => String(turn.revision) === id);
+      return turn && [turn.reply, turn.follow_up].filter(Boolean).join("\n");
+    },
+  });
   const [documentDraft, setDocumentDraft] = useState<DocumentDraft | null>(
     null,
   );
@@ -509,10 +526,11 @@ function Editor({
   }
   const count = selectedIDs.length;
   const workers = useQuery(workspaceOptions(project));
+  const prepare = usePrepareAgent(project);
   const capabilities = useQuery(capabilityOptions(project));
   const available =
     workers.data?.filter(
-      (w) => w.ready && !w.shared && w.agent_kind !== "hermes",
+      (w) => !w.retained_preview && !w.shared && w.agent_kind !== "hermes",
     ) ?? [];
   const storageKey = "design-room.worker." + project;
   const [choice, setChoice] = useState<{
@@ -534,11 +552,14 @@ function Editor({
       /* Optional tab preference. */
     }
   }, [choice, storageKey]);
-  const worker =
-    available.find((w) => w.id === choice.worker)?.id ?? available[0]?.id ?? "";
-  const models = useAgentModels(worker);
+  const target = available.find((w) =>
+    choice.worker ? w.id === choice.worker : w.project_agent,
+  );
+  const worker = target?.id ?? "";
+  const models = useAgentModels(target?.ready ? worker : undefined);
   const requireModel = capabilities.data?.requires_agent_selection === true;
-  const selection = choice.worker === worker ? choice.selection : undefined;
+  const selection = choice.selection;
+  const shared = workers.data?.some((w) => w.shared);
   const modelAvailable =
     !!selection &&
     models.isSuccess &&
@@ -568,8 +589,13 @@ function Editor({
       return "Loading project settings…";
     if (workers.isError || capabilities.isError)
       return "Project settings could not load.";
-    if (!worker) return "Choose a ready project worker to ask the assistant.";
-    if ((requireModel || selection) && !modelAvailable) {
+    if (shared) return "Design requests require a project-isolated worker.";
+    if (choice.worker && !target)
+      return "Choose an available worker in Design room settings.";
+    if (prepare.isPending) return "Loading models…";
+    if (requireModel && !target?.ready && !selection)
+      return "Choose a model to ask the assistant.";
+    if (target?.ready && (requireModel || selection) && !modelAvailable) {
       if (models.isPending) return "Loading worker models…";
       if (models.isError) return "Retry loading the worker’s models.";
       return "Choose an available model to ask the assistant.";
@@ -587,7 +613,9 @@ function Editor({
       ? "Shorten the reply to 4,000 bytes."
       : ""
     : blocked;
-  const ready = !busy && !blocked;
+  const ready = !busy && !blocked && !voice.listening;
+  const canSend =
+    !!composerText.trim() && (reply ? !pending && !replyTooLong : ready);
   const visibleIDs = new Set(
     room.elements
       .filter((e) => !e.isDeleted && e.type !== "layer" && !e.containerId)
@@ -652,12 +680,12 @@ function Editor({
         if (action === "ask") setQuestion(question);
       }
     } finally {
-      if (action === "suggestions") await refresh();
       if (alive.current) setPending("");
     }
   }
   function ask() {
     return send("ask", async () => {
+      const acknowledge = voice.onSend();
       setSubmitted({ text: question, base: room.revision });
       setQuestion("");
       const result = await request<{ revision: number; diagram_id?: string }>(
@@ -672,6 +700,7 @@ function Editor({
         100000,
       );
       if (!alive.current) return;
+      acknowledge(String(result.revision));
       setReceipt(result.revision);
       await refresh();
       if (result.diagram_id && result.diagram_id !== diagramID)
@@ -680,6 +709,7 @@ function Editor({
   }
   function draftDocument(instruction = "") {
     return send("document", async () => {
+      const acknowledge = voice.onSend();
       const result = await request<{ markdown: string; base_revision: number }>(
         endpoint(project) + "/draft-document",
         { ...workerInput, question: instruction },
@@ -692,22 +722,10 @@ function Editor({
         text: result.markdown,
         preview: true,
       });
-      if (instruction) setDocumentRequest("");
-    });
-  }
-  function suggestTasks(fromMessage = false) {
-    if (!hasPlan) return;
-    return send("suggestions", async () => {
-      setSubmitted({ text: "Suggest tasks", base: room.revision });
-      const result = await request<{ revision: number }>(
-        endpoint(project) + "/suggest-tickets",
-        workerInput,
-        undefined,
-        100000,
-      );
-      if (!alive.current) return;
-      setReceipt(result.revision);
-      if (fromMessage) setQuestion("");
+      if (instruction) {
+        acknowledge("document", result.markdown);
+        setDocumentRequest("");
+      }
     });
   }
   function startReply(task: DesignTicket) {
@@ -736,25 +754,43 @@ function Editor({
       });
     }
     if (reportOpen) return draftDocument(documentRequest);
-    if (
-      conversationOpen &&
-      hasPlan &&
-      /^suggest (tasks|tickets)[.!]?$/i.test(question.trim())
-    )
-      return suggestTasks(true);
     return ask();
   }
-  const agentPicker = (
-    <AgentModelPicker
-      compact
-      query={models}
-      workspace={worker}
-      selection={selection}
-      disabled={!!pending}
-      requireModel={requireModel}
-      onChange={(selection) => setChoice({ worker, selection })}
-    />
-  );
+  const prepareLabel = prepare.isPending
+    ? "Loading models…"
+    : selection?.model || "Start agent to choose a model";
+  const agentPicker =
+    !target?.ready && !shared ? (
+      <TooltipButton
+        className="thread-model-trigger"
+        aria-label={prepareLabel}
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={
+          !!pending ||
+          prepare.isPending ||
+          !workers.isSuccess ||
+          (!!choice.worker && !target)
+        }
+        onClick={() => prepare.mutate(target)}
+      >
+        <SlidersHorizontal />
+        <span>{prepareLabel}</span>
+      </TooltipButton>
+    ) : (
+      <AgentModelPicker
+        compact
+        query={models}
+        workspace={worker}
+        selection={selection}
+        disabled={!!pending}
+        requireModel={requireModel}
+        onChange={(selection) =>
+          setChoice({ worker: choice.worker, selection })
+        }
+      />
+    );
   const subscriptionHint = worker &&
     requireModel &&
     models.isSuccess &&
@@ -834,16 +870,18 @@ function Editor({
                     <label htmlFor="design-worker">Project worker</label>
                     <NativeSelect
                       id="design-worker"
-                      value={worker}
-                      disabled={!!pending || !available.length}
+                      value={choice.worker}
+                      disabled={!!pending || shared}
                       onChange={(e) => setChoice({ worker: e.target.value })}
                     >
-                      {!worker && <option value="">No ready worker</option>}
-                      {available.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {w.name || w.id}
-                        </option>
-                      ))}
+                      <option value="">Project Agent</option>
+                      {available
+                        .filter((w) => !w.project_agent)
+                        .map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {w.name || w.id}
+                          </option>
+                        ))}
                     </NativeSelect>
                   </section>
                   <section>
@@ -920,10 +958,16 @@ function Editor({
           fork={(turn) => void createThread(turn)}
           project={project}
           visible={conversationOpen}
+          playback={(turn) =>
+            voice.playback(
+              String(turn.revision),
+              [turn.reply, turn.follow_up].filter(Boolean).join("\n"),
+            )
+          }
           turns={room.turns ?? []}
           hasPlan={hasPlan}
           onPrompt={
-            question || reply || pending
+            voice.listening || question || reply || pending
               ? undefined
               : (prompt) => {
                   setQuestion(prompt);
@@ -934,7 +978,7 @@ function Editor({
           proposal={proposal}
           refresh={refresh}
           reply={startReply}
-          replyDisabled={!!pending || !!reply?.text.trim()}
+          replyDisabled={voice.listening || !!pending || !!reply?.text.trim()}
           onLocate={locate}
           diagrams={diagrams}
           canLocate={(t) =>
@@ -1004,8 +1048,14 @@ function Editor({
             )}
             {!reply && <QueryErrorNotice query={workers} />}
             {!reply && <QueryErrorNotice query={capabilities} />}
+            {!reply && prepare.isError && <ErrorNotice error={prepare.error} />}
             {!reply && subscriptionHint}
+            {voice.open &&
+              (requireModel || selection) &&
+              !modelAvailable &&
+              agentPicker}
             <ThreadComposer
+              voice={voice}
               label={reply ? "Reply to " + reply.task.title : messageLabel}
               beforeField={
                 reply && (
@@ -1026,10 +1076,7 @@ function Editor({
                   </div>
                 )
               }
-              canSend={
-                !!composerText.trim() &&
-                (reply ? !pending && !replyTooLong : ready)
-              }
+              canSend={canSend}
               onSend={() => void sendMessage()}
               sendLabel={
                 reply
@@ -1044,7 +1091,7 @@ function Editor({
                 !!pending && pending !== "diagram" && pending !== "rename"
               }
               field={{
-                id: "room-question",
+                id: voice.fieldId,
                 value: composerText,
                 maxLength: 4000,
                 disabled: busy,
@@ -1067,26 +1114,7 @@ function Editor({
                         ? "Answer the question or propose a change…"
                         : "What should we design?",
               }}
-              controls={
-                !reply && (
-                  <>
-                    {conversationOpen && hasPlan && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={!ready}
-                        title={blocked || undefined}
-                        onClick={() => void suggestTasks()}
-                      >
-                        <ListPlus />
-                        Suggest tasks
-                      </Button>
-                    )}
-                    {agentPicker}
-                  </>
-                )
-              }
+              controls={!reply && agentPicker}
             >
               {composerBlocker && composerText.trim() && (
                 <p

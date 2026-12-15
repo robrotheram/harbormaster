@@ -4,11 +4,8 @@ import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WikiNavigation } from "./project-wiki";
 import { DocumentWorkspace, type PageDraft } from "./document-workspace";
-import { FolderPlus, X } from "lucide-react";
 import { pageName, pathError } from "./wiki-tree";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { DeleteAction } from "@/features/design-room/delete-action";
 import { reportTitle, reportMarkdown } from "@/features/analysis/report-model";
 import { readFilePreview } from "@/shared/file-content";
@@ -37,11 +34,7 @@ export function WikiPage({
   entry?: SavedEntry;
   removed: boolean;
 }) {
-  const {
-    project,
-    layoutState,
-    tree: { folders },
-  } = navigation;
+  const { project, layoutState } = navigation;
   const cache = useQueryClient(),
     navigate = useNavigate(),
     key = useRequestKey();
@@ -61,12 +54,6 @@ export function WikiPage({
   useEffect(() => {
     if (route === "new-report") wikiImport.current = null;
   }, [route, wikiImport]);
-  const [parent, setParent] = useState(folder);
-  const [subfolder, setSubfolder] = useState<string | null>(
-    route === "new-folder" ? "" : null,
-  );
-  const destination = subfolder === null ? parent : parent + "/" + subfolder;
-  const [linkFolder, setLinkFolder] = useState<string>();
   const savedIcon = entry ? (layoutState.layout.icons?.[entry.path] ?? "") : "";
   const [draftIcon, setDraftIcon] = useState<string>();
   const icon = draftIcon ?? savedIcon;
@@ -105,9 +92,7 @@ export function WikiPage({
   const dirty =
     !!draft &&
     (iconChanged ||
-      (entry
-        ? draft.text !== content.data
-        : !!(draft.text || title || subfolder || parent !== folder)));
+      (entry ? draft.text !== content.data : !!(draft.text || title)));
   useBlocker({
     shouldBlockFn: ({ current, next }) =>
       saving ||
@@ -117,8 +102,8 @@ export function WikiPage({
         !window.confirm("Discard the unpublished changes to this page?")),
     enableBeforeUnload: dirty || saving,
   });
-  const path = entry?.path || destination + "/" + name + ".md";
-  const problem = entry ? "" : pathError(destination, name);
+  const path = entry?.path || folder + "/" + name + ".md";
+  const problem = entry ? "" : pathError(folder, name);
   const invalidTitle = !name || !!problem;
   const stale = !!entry && !!draft && draft.base !== entry.version;
   const markdown =
@@ -286,6 +271,16 @@ export function WikiPage({
       }
       notices={
         <>
+          {route === "new-report" && !draft?.preview && (
+            <p className="wiki-hint">
+              Review this copy before publishing it to everyone in the project.
+            </p>
+          )}
+          {problem && (
+            <p className="wiki-hint text-destructive" role="alert">
+              {problem}
+            </p>
+          )}
           {error != null && (
             <ErrorNotice
               error={error}
@@ -343,91 +338,7 @@ export function WikiPage({
           <div>{content.isPending && <p role="status">Loading page…</p>}</div>
         )
       }
-      onInsertLink={() => setLinkFolder((current) => current ?? destination)}
       linkDisabled={!!problem}
-      location={
-        !entry && (
-          <div className="wiki-writing">
-            <div className="wiki-location">
-              <label>
-                Folder
-                <NativeSelect
-                  value={parent}
-                  disabled={saving}
-                  onChange={(event) => setParent(event.target.value)}
-                >
-                  {(folders.includes(parent)
-                    ? folders
-                    : [...folders, parent]
-                  ).map((path) => (
-                    <option key={path} value={path}>
-                      {path === "docs"
-                        ? "Pages (root)"
-                        : path.slice(5).split("/").join(" / ")}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </label>
-              {subfolder === null ? (
-                <Button
-                  variant="outline"
-                  disabled={saving}
-                  onClick={() => setSubfolder("")}
-                >
-                  <FolderPlus /> New folder
-                </Button>
-              ) : (
-                <>
-                  <label>
-                    New folder
-                    <Input
-                      autoFocus
-                      disabled={saving}
-                      placeholder="e.g. Operations/Runbooks"
-                      value={subfolder}
-                      onChange={(e) => setSubfolder(e.target.value)}
-                    />
-                  </label>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Remove new folder"
-                    disabled={saving}
-                    onClick={() => setSubfolder(null)}
-                  >
-                    <X />
-                  </Button>
-                </>
-              )}
-            </div>
-            {route === "new-report" && (
-              <p className="wiki-hint">
-                Review this copy before publishing it to everyone in the
-                project.
-              </p>
-            )}
-            {subfolder !== null && (
-              <p className="wiki-hint">
-                Use / for subfolders. New folders appear when you publish this
-                page.
-              </p>
-            )}
-            {linkFolder && linkFolder !== destination && (
-              <p className="wiki-hint" role="status">
-                You changed folders after inserting a link. Check relative links
-                before publishing.
-              </p>
-            )}
-            {problem && subfolder !== "" ? (
-              <p className="wiki-hint text-destructive" role="alert">
-                {problem}
-              </p>
-            ) : (
-              name && !problem && <p className="wiki-hint">{path}</p>
-            )}
-          </div>
-        )
-      }
     />
   );
 }

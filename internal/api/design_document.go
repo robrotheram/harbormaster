@@ -30,7 +30,7 @@ func (s *Server) draftDesignDocument(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Question = "Draft the design document from our shared work."
 	}
-	q, ok := s.prepareDesignQuestion(w, r, in, scene)
+	q, ok := s.prepareDesignQuestion(w, r, &in, scene)
 	if !ok {
 		return
 	}

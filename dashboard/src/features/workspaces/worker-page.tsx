@@ -87,7 +87,7 @@ export function WorkerPage({
                   to={listRoute}
                   params={{ projectId: project.id, section: "workspaces" }}
                 >
-                  Open Workers
+                  Open Agents
                 </Link>
               </Button>
             }
@@ -217,8 +217,8 @@ function WorkerDetail({
             <Link
               to={listRoute}
               params={{ projectId: project.id, section: "workspaces" }}
-              aria-label="Back to Workers"
-              title="Back to Workers"
+              aria-label="Back to Agents"
+              title="Back to Agents"
             >
               <ArrowLeft aria-hidden="true" />
             </Link>

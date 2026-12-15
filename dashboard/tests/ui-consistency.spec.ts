@@ -128,7 +128,7 @@ const pages = [
     ["board", "Overview"],
     ["work", "Project work"],
     ["files", "Project files"],
-    ["workspaces", "Workers"],
+    ["workspaces", "Agents"],
     ["settings", "Project settings"],
   ].map(([key, title]) => [key, `/app/projects/audit/${key}`, title]),
 ];
@@ -335,11 +335,11 @@ test("keyboard navigation moves to new content and skip links focus main", async
     }
     await page
       .getByRole("navigation", { name: "Project navigation" })
-      .getByRole("link", { name: "Workers", exact: true })
+      .getByRole("link", { name: "Agents", exact: true })
       .focus();
     await page.keyboard.press("Enter");
     await expect(
-      page.getByRole("heading", { name: "Workers", exact: true }),
+      page.getByRole("heading", { name: "Agents", exact: true }),
     ).toBeFocused();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.goBack();

@@ -100,7 +100,6 @@ func (s *Server) registerDesignRoom(mux *shared.ManagementMux) {
 	shared.PostProjectDesignRoomDeleteDiagram.Register(mux, s.deleteDesignDiagram)
 	shared.PostProjectDesignRoomReport.Register(mux, s.saveDesignReport)
 	shared.PostProjectDesignRoomDraftDocument.Register(mux, s.draftDesignDocument)
-	shared.PostProjectDesignRoomSuggestTickets.Register(mux, s.suggestDesignTickets)
 	shared.PostProjectDesignRoomSaveProposal.Register(mux, s.saveDesignProposal)
 	shared.PostProjectDesignRoomTicketComment.Register(mux, s.commentDesignTicket)
 	shared.PostProjectDesignRoomCreateTicket.Register(mux, s.createDesignTicket)
@@ -252,7 +251,7 @@ func (s *Server) designAction(w http.ResponseWriter, r *http.Request, forDrawing
 	if !decodeRouteBody(w, r, &in) {
 		return in, "", false
 	}
-	if !shared.ValidID(in.Workspace) || !validExplicitSelection(in.Selection) || len(in.Question) > 4096 {
+	if (in.Workspace != "" && !shared.ValidID(in.Workspace)) || !validExplicitSelection(in.Selection) || len(in.Question) > 4096 {
 		requestFailure.write(w, invalidRequest)
 		return in, "", false
 	}
@@ -309,7 +308,7 @@ func (s *Server) approveDesignRoom(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if scene == "" || in.Question != "" {
+	if in.Workspace == "" || scene == "" || in.Question != "" {
 		requestFailure.write(w, invalidRequest)
 		return
 	}
@@ -337,12 +336,7 @@ func (s *Server) approveDesignRoom(w http.ResponseWriter, r *http.Request) {
 	s.runWork(w, r, s.workRepository(), item.ID, workRunInput{ProjectID: project, Key: fmt.Sprintf("design-room-run-%d", in.Revision), Selection: in.Selection})
 }
 
-func (s *Server) prepareDesignQuestion(w http.ResponseWriter, r *http.Request, in designAction, scene string) (shared.DesignQuestion, bool) {
-	ws, err := s.Store.Workspace(r.Context(), in.Workspace)
-	if err != nil || ws.ProjectID != r.PathValue("id") || s.sharedWorkspace(ws) {
-		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-		return shared.DesignQuestion{}, false
-	}
+func (s *Server) prepareDesignQuestion(w http.ResponseWriter, r *http.Request, in *designAction, scene string) (shared.DesignQuestion, bool) {
 	provider := ""
 	if in.Selection != nil {
 		provider = in.Selection.Provider
@@ -351,8 +345,35 @@ func (s *Server) prepareDesignQuestion(w http.ResponseWriter, r *http.Request, i
 			return shared.DesignQuestion{}, false
 		}
 	}
+	if in.Workspace == "" {
+		if s.cfg.SharedWorkspaceID != "" {
+			shared.Error(w, 409, "SHARED_WORKSPACE_ONLY")
+			return shared.DesignQuestion{}, false
+		}
+		if in.Selection == nil && s.cfg.RequireAgentSelection {
+			workFailure.write(w, agentSelectionRequired)
+			return shared.DesignQuestion{}, false
+		}
+		agent, _, err := s.createWorkspace(r.Context(), principalFrom(r), workspaceCreate{Project: r.PathValue("id"), ProjectAgent: true})
+		if err != nil {
+			requestFailure.write(w, err)
+			return shared.DesignQuestion{}, false
+		}
+		in.Workspace = agent.ID
+	}
+	unlock := s.operations.Lock(in.Workspace)
+	defer unlock()
+	ws, err := s.Store.Workspace(r.Context(), in.Workspace)
+	if err != nil || ws.ProjectID != r.PathValue("id") || s.cfg.SharedWorkspaceID != "" || ws.AgentKind == "hermes" || ws.RetainedPreview != nil {
+		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		return shared.DesignQuestion{}, false
+	}
 	if err = s.prepareWorkSubscription(r, ws.ID, provider); err != nil {
 		workFailure.write(w, err)
+		return shared.DesignQuestion{}, false
+	}
+	if err = s.Service.Start(r.Context(), &ws); err != nil {
+		runtimeFailure.write(w, err)
 		return shared.DesignQuestion{}, false
 	}
 	notes, err := s.Store.DesignNotes(r.Context(), ws.ProjectID)
@@ -410,7 +431,7 @@ func (s *Server) askDesignRoom(w http.ResponseWriter, r *http.Request) {
 		requestFailure.write(w, invalidRequest)
 		return
 	}
-	question, ok := s.prepareDesignQuestion(w, r, in, scene)
+	question, ok := s.prepareDesignQuestion(w, r, &in, scene)
 	if !ok {
 		return
 	}

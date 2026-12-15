@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   GitFork,
   ArrowDown,
@@ -132,11 +138,13 @@ export function Discussion({
   disabled,
   hasPlan,
   onPrompt,
+  playback,
 }: {
   thread: string;
   fork: (turn: Exchange) => void;
   disabled: boolean;
   hasPlan: boolean;
+  playback: (turn: Exchange) => ReactNode;
   onPrompt?: (prompt: string) => void;
   project: string;
   visible: boolean;
@@ -178,6 +186,16 @@ export function Discussion({
   }, [messages]);
   const follow = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
+  // The voice controls and draft change height independently of new messages.
+  useLayoutEffect(() => {
+    const feed = log.current;
+    if (!visible || !feed) return;
+    const observer = new ResizeObserver(() => {
+      if (follow.current) feed.scrollTop = feed.scrollHeight;
+    });
+    observer.observe(feed);
+    return () => observer.disconnect();
+  }, [visible]);
   const last = messages.at(-1);
   useEffect(() => {
     if (visible && follow.current && log.current)
@@ -353,6 +371,7 @@ export function Discussion({
                   speaker={
                     <>
                       <Speaker assistant name="Design assistant" />
+                      {playback(t)}
                       {forkAction(t)}
                     </>
                   }

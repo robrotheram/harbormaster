@@ -1,11 +1,14 @@
 import type { ComponentProps, ReactNode } from "react";
 import { ArrowUp, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Textarea } from "@/components/ui/textarea";
 import { Form } from "@/shared/components";
+import { useMediaQuery } from "@/shared/use-media-query";
+import type { ThreadVoice } from "../voice/thread-voice";
 import { composerKeyDown } from "./composer-keydown";
 
 export function ThreadComposer({
+  voice,
   label,
   field,
   canSend,
@@ -18,6 +21,7 @@ export function ThreadComposer({
   alternateAction,
   children,
 }: {
+  voice: ThreadVoice;
   label: string;
   field: ComponentProps<typeof Textarea> & { id: string };
   canSend: boolean;
@@ -30,44 +34,84 @@ export function ThreadComposer({
   alternateAction?: ReactNode;
   children?: ReactNode;
 }) {
+  const phone = useMediaQuery("(width < 40rem)");
+  const phonePlaceholder = alternateAction ? "Draft…" : "Message…";
+  const enabled = canSend && !voice.listening;
   return (
     <Form
       onSubmit={() => {
-        if (canSend) onSend();
+        if (enabled) onSend();
       }}
     >
       <label className="sr-only" htmlFor={field.id}>
         {label}
       </label>
-      <div className="conversation-compose-input">
+      <div
+        className="conversation-compose-input"
+        data-voice={voice.open || undefined}
+        data-show-field={voice.showField || undefined}
+        onKeyDown={(event) => {
+          if (
+            voice.open &&
+            event.key === "Escape" &&
+            !event.defaultPrevented &&
+            !event.nativeEvent.isComposing &&
+            event.currentTarget.contains(event.target as Node)
+          ) {
+            event.stopPropagation();
+            voice.escape();
+          }
+        }}
+      >
         {beforeField}
         <div className="thread-message-field">
-          {attachment}
+          {!voice.open && attachment}
           <Textarea
             {...field}
+            value={
+              voice.listening
+                ? [field.value, voice.preview].filter(Boolean).join(" ")
+                : field.value
+            }
+            readOnly={voice.listening || field.readOnly}
+            placeholder={
+              voice.listening
+                ? "Ask a question or give a direction…"
+                : voice.open
+                  ? "Type your message…"
+                  : phone
+                    ? phonePlaceholder
+                    : field.placeholder
+            }
             rows={1}
-            onKeyDown={(event) => composerKeyDown(event, canSend)}
+            onKeyDown={(event) => composerKeyDown(event, enabled)}
           />
         </div>
-        <div className="thread-composer-footer">
-          <div className="thread-message-controls">
-            {controls}
-            {alternateAction ?? (
-              <Button
+        {voice.panel}
+        <div className="thread-message-controls">
+          {voice.open ? (
+            voice.controls
+          ) : (
+            <>
+              {controls}
+              {voice.toggle}
+            </>
+          )}
+          {alternateAction ??
+            ((!voice.open || voice.showSend) && (
+              <TooltipButton
                 type="submit"
-                disabled={!canSend}
+                disabled={!enabled}
                 size="icon"
                 aria-label={sendLabel}
-                title={sendLabel}
               >
                 {sending ? (
                   <Loader2 size={16} className="loading-spinner" />
                 ) : (
                   <ArrowUp size={16} />
                 )}
-              </Button>
-            )}
-          </div>
+              </TooltipButton>
+            ))}
         </div>
       </div>
       {children}

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type LucideIcon,
-  Boxes,
+  BotMessageSquare,
   Plus,
   Server,
   Cable,
@@ -117,7 +117,7 @@ const sections = [
   { id: "design", label: "Design room", icon: Presentation },
   { id: "work", label: "Workspace", icon: ListChecks },
   { id: "files", label: "Project files", icon: Files },
-  { id: "workspaces", label: "Workers", icon: Boxes },
+  { id: "workspaces", label: "Agents", icon: BotMessageSquare },
   { id: "settings", label: "Settings", icon: Settings2 },
   { id: "assistant", label: "Project assistant", icon: Bot },
 ] as const;

@@ -19,7 +19,7 @@ Open your project and select **Overview**. You can plan work here before asking 
 
 1. Select **Create task**. Enter a title and description, then choose a work profile. Save the task.
 2. Open the task to set its priority, assignee, or dependencies.
-3. Select **Start work** when the task is ready and your account can control the agent. Open the conversation to follow execution.
+3. Select **Start work** when the task is ready and your account can control the agent. Unassigned tasks use the Project Agent. To choose another worker or model, open **Advanced options**. Confirm **Start work** to open the conversation and follow execution.
 
 A planned task stays idle until dispatched. Editing its description changes project planning metadata. Send instructions in the conversation to change what the worker does on the next run.
 

@@ -13,7 +13,7 @@ const guides = [
   {
     icon: TerminalSquare,
     title: "Start with a conversation",
-    body: "Open a project and choose Workspace → New thread. Describe the result you need, select a worker, and choose Start work. Follow the agent’s messages and activity in the conversation.",
+    body: "Open a project and choose Workspace → New thread. Choose Create thread and send the Project Agent your instructions. Follow the agent’s messages and activity in the conversation.",
   },
   {
     icon: ShieldCheck,
@@ -23,7 +23,7 @@ const guides = [
   {
     icon: Boxes,
     title: "Choose a project and worker",
-    body: "Open a project, choose Workers, then select Create worker. In worker Settings, choose a network profile to control which services it can reach.",
+    body: "Open a project, choose Agents, then select Create worker. In worker Settings, choose a network profile to control which services it can reach.",
   },
   {
     icon: Monitor,

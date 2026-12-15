@@ -3,6 +3,7 @@ import { Popover } from "radix-ui";
 import { SlidersHorizontal, ChevronDown, RefreshCw } from "lucide-react";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { request } from "@/shared/http";
 import { label } from "@/shared/format";
 import type { AgentModel } from "./api";
@@ -186,7 +187,7 @@ export function AgentModelPicker({
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <Button
+        <TooltipButton
           type="button"
           variant="ghost"
           size="sm"
@@ -197,7 +198,7 @@ export function AgentModelPicker({
           <SlidersHorizontal size={14} />
           <span>{activeModel || "Choose model"}</span>
           <ChevronDown size={12} />
-        </Button>
+        </TooltipButton>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

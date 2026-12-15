@@ -28,7 +28,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-import { AgentSelection } from "@/features/work/agent-selection";
+import { AgentOptions, useAgentTarget } from "@/features/work/project-agent";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { WorkspaceForm } from "@/features/workspaces/workspace-form";
 import {
@@ -697,7 +697,6 @@ function Board({ project }: { project: Project }) {
         <StartWorkDialog
           project={project.id}
           card={startingCard}
-          requireModel={capabilities.data?.requires_agent_selection === true}
           onCreateWorker={() => setCreatingWorker(true)}
           pending={start.isPending}
           error={start.error}
@@ -740,7 +739,6 @@ function Board({ project }: { project: Project }) {
 function StartWorkDialog({
   project,
   card,
-  requireModel,
   pending,
   error,
   onClose,
@@ -749,32 +747,13 @@ function StartWorkDialog({
 }: {
   project: string;
   card: BoardCard;
-  requireModel: boolean;
   pending: boolean;
   error: unknown;
   onClose: () => void;
   onCreateWorker: () => void;
   onStart: (workspace: string, selection?: AgentModel) => void;
 }) {
-  const workers = useQuery(workspaceOptions(project));
-  const eligible = (workers.isError ? [] : workers.data || []).filter(
-    (worker) =>
-      worker.agent_kind !== "hermes" &&
-      !worker.retained_preview &&
-      (!card.work.workspace_id || worker.id === card.work.workspace_id),
-  );
-  const [chosenWorker, setChosenWorker] = useState("");
-  const [modelChoice, setModelChoice] = useState<{
-    workerID: string;
-    model: AgentModel;
-  }>();
-  const worker =
-    eligible.find((item) => item.id === chosenWorker) ||
-    eligible.find((item) => item.ready) ||
-    eligible[0];
-  const selection =
-    modelChoice?.workerID === worker?.id ? modelChoice?.model : undefined;
-  const canStart = worker?.ready && (!requireModel || !!selection?.model);
+  const target = useAgentTarget(project, card.work.workspace_id);
   return (
     <Modal
       title="Start work"
@@ -786,87 +765,27 @@ function StartWorkDialog({
     >
       <Form
         onSubmit={() => {
-          if (worker && canStart && !pending) onStart(worker.id, selection);
+          if (target.canSubmit && !pending)
+            onStart(target.workspace, target.selection);
         }}
       >
-        <label>
-          Worker
-          <NativeSelect
-            value={worker?.id || ""}
-            disabled={pending || eligible.length < 2}
-            onChange={(event) => {
-              setChosenWorker(event.target.value);
-              setModelChoice(undefined);
-            }}
-          >
-            {!eligible.length && (
-              <option value="">
-                {workers.isPending
-                  ? "Loading workers…"
-                  : "No available workers"}
-              </option>
-            )}
-            {eligible.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name || item.id}
-                {!item.ready && item.state ? ` (${label(item.state)})` : ""}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-        {worker?.ready && requireModel && (
-          <AgentSelection
-            key={worker.id}
-            workspace={worker.id}
-            selection={selection}
-            disabled={pending}
-            onChange={(model) => setModelChoice({ workerID: worker.id, model })}
-          />
-        )}
-        {worker && (!worker.ready || (requireModel && !selection?.model)) && (
-          <p>
-            {requireModel
-              ? "Start the worker and load your subscription in its settings to choose a model."
-              : "Start the worker before assigning work."}
-          </p>
-        )}
-        {!worker && workers.isSuccess && (
-          <p>
-            {card.work.workspace_id
-              ? "The worker assigned to this task is unavailable."
-              : "Create and start a worker to run this task."}
-          </p>
-        )}
-        <QueryErrorNotice query={workers} />
-        {!!error && <ErrorNotice error={error} />}
-        <div className="flex flex-wrap justify-end gap-2">
+        <AgentOptions target={target} pending={pending}>
           {!card.work.workspace_id &&
-            workers.isSuccess &&
-            !eligible.some((item) => item.shared) && (
+            target.workers.isSuccess &&
+            !target.worker?.shared && (
               <Button
                 type="button"
                 variant="outline"
-                disabled={pending}
+                disabled={pending || target.prepare.isPending}
                 onClick={onCreateWorker}
               >
                 Create worker
               </Button>
             )}
-          {worker && (!worker.ready || requireModel) && !pending && (
-            <Button variant="outline" asChild>
-              <Link
-                to="/projects/$projectId/workspaces/$workerId"
-                params={{ projectId: project, workerId: worker.id }}
-                search={{
-                  panel: "settings",
-                  tab: requireModel ? "subscriptions" : undefined,
-                }}
-              >
-                {requireModel ? "Subscription settings" : "Worker settings"}
-              </Link>
-            </Button>
-          )}
-          <Button disabled={pending || !canStart}>
+        </AgentOptions>
+        {!!error && <ErrorNotice error={error} />}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button disabled={pending || !target.canSubmit}>
             {pending ? "Starting…" : "Start work"}
           </Button>
         </div>

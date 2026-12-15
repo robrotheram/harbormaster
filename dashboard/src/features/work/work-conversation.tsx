@@ -5,7 +5,7 @@ import {
   ThreadListControls,
   ThreadStatusFilter,
 } from "./thread-panel";
-import { AgentSelection } from "./agent-selection";
+import { AgentOptions, useAgentTarget } from "./project-agent";
 import { conversationTitle } from "./conversation-title";
 import { useThreadTitles } from "./thread-titles";
 import {
@@ -37,15 +37,9 @@ import {
 } from "@/shared/components";
 import { date, label } from "@/shared/format";
 import type { Project } from "@/shared/types";
-import { workspaceOptions } from "@/features/workspaces/api";
+
 import { WorkConversation } from "./work-thread";
-import {
-  workApi,
-  workKeys,
-  workOptions,
-  type WorkItem,
-  type AgentModel,
-} from "./api";
+import { workApi, workKeys, workOptions, type WorkItem } from "./api";
 import { startsInWorkspace, workProfiles, type WorkProfile } from "./profiles";
 import { stages, workStage, workStatus, type WorkStage } from "./stages";
 
@@ -408,23 +402,9 @@ function NewConversation({
   project: Project;
   onCreated: (item: WorkItem) => void;
 }) {
-  const [selection, setSelection] = useState<AgentModel>();
-  const [workspace, setWorkspace] = useState<string>();
-  const [defaultModelConfirmed, setDefaultModelConfirmed] = useState(false);
+  const target = useAgentTarget(project.id);
   const [kind, setKind] = useState<WorkProfile>("software");
   const [outputs, setOutputs] = useState("");
-  const workers = useQuery(workspaceOptions(project.id));
-  const availableWorkers =
-    workers.data?.filter(
-      (w) => w.agent_kind !== "hermes" && !w.retained_preview,
-    ) || [];
-  const selectedWorkspace =
-    workspace ??
-    (availableWorkers.find((w) => w.ready)?.id ||
-      availableWorkers[0]?.id ||
-      "");
-  const automaticWorker =
-    !selectedWorkspace && (workspace === "" || workers.isSuccess);
   const key = useRequestKey();
   const client = useQueryClient();
   const outputPaths = outputs
@@ -436,9 +416,9 @@ function NewConversation({
     mutationFn: () => {
       const payload = {
         project_id: project.id,
-        workspace_id: selectedWorkspace,
-        ...selection,
-        reasoning_effort: selection?.reasoning_effort || undefined,
+        workspace_id: target.workspace,
+        ...target.selection,
+        reasoning_effort: target.selection?.reasoning_effort || undefined,
         empty_thread: true as const,
         kind,
         artifact_paths: outputPaths,
@@ -453,12 +433,7 @@ function NewConversation({
       onCreated(item);
     },
   });
-  const canSend =
-    !mutation.isPending &&
-    (automaticWorker
-      ? defaultModelConfirmed
-      : !!(selectedWorkspace && selection?.provider && selection.model)) &&
-    !tooManyOutputs;
+  const canSend = !mutation.isPending && target.canSubmit && !tooManyOutputs;
   return (
     <section className="conversation-new" aria-label="New work conversation">
       <h2 className="conversation-intro">New thread</h2>
@@ -467,56 +442,8 @@ function NewConversation({
           if (canSend) mutation.mutate();
         }}
       >
-        {automaticWorker ? (
-          <NativeSelect
-            aria-label="Model"
-            value={defaultModelConfirmed ? "worker-default" : ""}
-            onChange={(e) => {
-              setWorkspace("");
-              setDefaultModelConfirmed(e.target.value === "worker-default");
-            }}
-            disabled={mutation.isPending}
-          >
-            <option value="" disabled>
-              Choose a model
-            </option>
-            <option value="worker-default">
-              Use the new worker’s default model
-            </option>
-          </NativeSelect>
-        ) : (
-          <AgentSelection
-            workspace={selectedWorkspace}
-            selection={selection}
-            onChange={(next) => {
-              setWorkspace(selectedWorkspace);
-              setSelection(next);
-            }}
-            disabled={mutation.isPending}
-            requireModel
-          />
-        )}
+        <AgentOptions target={target} pending={mutation.isPending} />
         <div className="conversation-new-options">
-          <label>
-            Worker
-            <NativeSelect
-              aria-label="Worker"
-              value={selectedWorkspace}
-              onChange={(e) => {
-                setWorkspace(e.target.value);
-                setDefaultModelConfirmed(false);
-                setSelection(undefined);
-              }}
-              disabled={mutation.isPending}
-            >
-              <option value="">Automatic worker</option>
-              {availableWorkers.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name || w.id}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
           <label>
             Work profile
             <NativeSelect
@@ -558,7 +485,7 @@ function NewConversation({
             </p>
           )}
         </details>
-        <QueryErrorNotice query={workers} retrying={workers.isFetching} />
+
         {mutation.isError && <ErrorNotice error={mutation.error} />}
         <div className="mt-3 flex justify-end">
           <Button disabled={!canSend}>

@@ -5,6 +5,12 @@ aliases = ["/docs/reference/frontend/readme/"]
 
 The frontend uses React, TanStack Router and Query, Tailwind CSS, and Radix-backed components. Fonts and icons are bundled locally. Follow the [development guide](./_index.md#run-the-frontend-against-a-local-backend) to run Vite. Vite proxies `/auth`, `/ui-api`, and `/dashboard-api` to the dashboard. The development proxy preserves the browser's Host for ingress Origin validation.
 
+## Voice assets
+
+The dashboard build and development server run `dashboard/prepare-voice.mjs`. The first run downloads the 40 MB Vosk English model from alphacephei.com, the Piper Alba and Cori voices (63 MB each) and their metadata from Hugging Face, and the ONNX Runtime license from GitHub. The script verifies the SHA-256 checksum of each file. Later runs reuse the verified files in `dashboard/public/voice/`. The script also adapts the pinned Vosk worker’s generated JavaScript bindings to run under the dashboard content security policy. When upgrading the package, run the Firefox voice test to exercise the bindings, microphone input and neural speech playback together. The browser loads the speech assets from the dashboard when needed.
+
+The optional [Alan voice](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/alan/medium/MODEL_CARD) uses a dataset that Mycroft AI marks as all rights reserved and unavailable for commercial use. Check permissions before enabling or distributing it. For a local build with Alan, run `VITE_ENABLE_ALAN=1 npm run build` in `dashboard/` or use `docker compose build --build-arg VITE_ENABLE_ALAN=1 dashboard` from the repository root. Run `VITE_ENABLE_ALAN=1 npm run test:browser -- discussion-voice` in `dashboard/` to test playback and saved preferences. The standard build omits Alan and falls back to Alba if a browser previously selected Alan.
+
 ## Browser suites
 
 Run these commands from the repository root after installing the frontend dependencies.

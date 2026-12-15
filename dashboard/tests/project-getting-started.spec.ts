@@ -61,13 +61,7 @@ test("empty projects expose only Projects navigation and retry sample creation s
   await expect(
     sidebar.getByRole("link", { name: "Projects", exact: true }),
   ).toBeVisible();
-  for (const name of [
-    "Workspace",
-    "Overview",
-    "Reviews",
-    "Workers",
-    "Settings",
-  ])
+  for (const name of ["Workspace", "Overview", "Reviews", "Agents", "Settings"])
     await expect(sidebar.getByRole("link", { name, exact: true })).toHaveCount(
       0,
     );

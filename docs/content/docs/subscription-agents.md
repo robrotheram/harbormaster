@@ -51,7 +51,7 @@ Keep the credential encryption key or keyring with database backups.
 For Claude, use an Anthropic API key or proxy token for ongoing gateway access.
 Snapshot imports require a fresh login file when the access token expires.
 
-In **Workers**, open the worker's **Settings**, then **Subscriptions**. Select an account for Codex, Claude, or both. A worker can load one account per provider. The same saved subscription
+In **Agents**, open the worker's **Settings**, then **Subscriptions**. Select an account for Codex, Claude, or both. A worker can load one account per provider. The same saved subscription
 can be used across multiple workers. Saving alone does not bind a worker.
 Switching accounts changes only that provider's binding. Deleting a subscription
 removes only that saved account and its bindings; unloading removes only the chosen

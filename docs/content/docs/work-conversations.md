@@ -5,15 +5,15 @@ description = "Create a thread, send the agent a small task, inspect the output 
 
 In this walkthrough, you ask an agent to run a small Python test and write a report. You will inspect the report and decide whether to approve it.
 
-You need access to a project and a worker with a real model configured. Check with your operator if you only have a default local Compose installation. Its synthetic mode can verify the platform with a [CLI smoke test](getting-started.md).
+You need access to a project and a configured model. Check with your operator if you only have a default local Compose installation. Its synthetic mode can verify the platform with a [CLI smoke test](getting-started.md).
 
 ## Create a thread
 
 1. Open your project and select **Workspace** in the project sidebar.
 2. Select **New thread**. Choose **Web Development** for this exercise.
-3. Select a worker and model. If your installation supports automatic provisioning, you can choose **Automatic worker** and confirm the default model.
+3. Keep **Project Agent** and the default model. If your installation requires a model, select **Start agent to choose a model** when prompted, then choose a model. Open **Advanced options** to select a different worker.
 4. Expand **Keep specific output files** and enter `outputs/report.md`. Harbormaster can keep a copy of that file with this revision.
-5. Select **Create thread**. The new thread opens with an empty message box.
+5. Select **Create thread**. The new thread opens with an empty message box. Sending your first message wakes the worker if needed.
 
 ![The new thread form with a work profile, worker, model, and outputs/report.md under Keep specific output files.](../../static/screenshots/new-thread.png)
 
@@ -45,7 +45,7 @@ The thread displays progress as Harbormaster records it. Expand a tool action to
 | What you see | What to do |
 | --- | --- |
 | The model list is empty | Select a different configured worker or ask your operator which model is available. If your team uses personal subscriptions, [load your subscription on the worker](subscription-agents.md). |
-| The worker cannot start | Open it in **Workers**, select **Check & start**, and read the failed check. |
+| The worker cannot start | Open it in **Agents**, select **Check & start**, and read the failed check. |
 | The run failed | Read the error in the thread. Select **Retry task** for a temporary failure or send corrected instructions. |
 | The report is missing | Check the output path and ask the agent to write `outputs/report.md`. |
 | A stopped thread prompts you to load its history | Select **Start worker to load history** if you need messages that are not already available. |

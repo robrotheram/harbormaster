@@ -24,7 +24,6 @@ func TestMutationOriginAndMarker(t *testing.T) {
 		"/projects/one/design-room/delete-diagram",
 		"/projects/one/design-room/report",
 		"/projects/one/design-room/draft-document",
-		"/projects/one/design-room/suggest-tickets",
 		"/projects/one/design-room/save-proposal",
 		"/projects/one/design-room/ticket-comment",
 		"/projects/one/design-room/create-ticket",

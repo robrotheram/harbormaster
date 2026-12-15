@@ -27,7 +27,7 @@ Everything you do with an agent belongs to a project. The project name in the si
 | **Design room** | Sketch with the team, discuss designs, publish project documentation, and review implementation tickets. |
 | **Workspace** | Start a thread, give an agent instructions, and review its reply and files. |
 | **Project files** | Browse project and task checkouts or save a file version for offline review. |
-| **Workers** | See where agents run. Start or stop a worker and inspect its activity. |
+| **Agents** | Start a thread with the Project Agent, inspect its activity, or manage execution environments. |
 | **Settings** | Change project settings and, if you have permission, manage members. |
 
 The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
@@ -36,11 +36,38 @@ The bottom of the sidebar has **Projects** and **Connections**. Platform operato
 
 | Term | Meaning |
 | --- | --- |
+| Project Agent | The default agent for new threads, unassigned tasks and design requests. |
 | Worker | The environment where the agent runs and stores its files. The API calls it a workspace. |
 | Workspace | The project page where you open a thread and review the agent’s work. |
 | Thread | A conversation that keeps your instructions, the agent’s replies, and revisions together. |
 | Task | A unit of work you can plan, assign, and review on the project board. |
 | Project assistant | The project page where you configure Hermes and start a conversation with it. |
+
+## Talk to an assistant
+
+Use the microphone in a **Workspace** thread, the **Design room** message field, or **Project assistant → Work with Hermes**. These share your voice settings. In Design room you can ask a question in **Conversation**, request a diagram change in **Whiteboard**, or dictate a document request in **Documentation**.
+
+Tap the microphone once and allow microphone access if your browser asks. When the waveform appears, ask a question such as “Which decisions are still open?” You can begin speaking while the local dictation model loads.
+
+Your words appear as you speak. When you pause at the end of a phrase, the assistant sends the message, including any text already in the field. In Hermes this starts the task. Select the up arrow to send early or the crossed-out microphone to discard just the current dictation.
+
+To review each message first, select the crossed-out microphone to stop listening, then turn off **Send after speaking** in **Voice settings**. Tap the microphone, then pause or select the check mark. Edit the text and select the up arrow or **Run task**.
+
+As you speak, the bars follow your microphone level and settle when you go quiet. If the browser cannot provide audio levels, the bars stay still. A moving highlight replaces the waveform while the assistant is thinking. The microphone is off.
+
+Select the speaker icon while the assistant is thinking to mute just that reply. Select the crossed-out speaker to unmute it. To stop playback, press **Esc** or select the speaker beside the reply. The task keeps running. To cancel the work itself in Workspace voice mode, select **Stop task** beside the task status at the top of the thread.
+
+In a thread, you can also tap the microphone to interrupt and start your next question. When the assistant finishes, the microphone stays off until you tap it again. Close the voice controls to return to typing with your draft. Switching views, changing threads or hiding the tab also closes voice controls.
+
+Open **Voice settings** on the left to try **Test voice**, change the voice and speed, or turn off **Read replies aloud**. Automatic playback only reads replies to requests you send from this tab while the controls are open. In Workspace, playback waits for the matching run to finish. Use the speaker beside a reply or task result to play it again.
+
+Voice input requires HTTPS or localhost. Check with meeting participants before starting. If **Voice settings** says **English dictation runs on this device**, the dashboard loads a speech model when you first tap the microphone. The first transcript may take a few seconds to appear. Audio stays in the browser and dictation stops after a pause or one minute. Browsers with built-in recognition may use a remote speech service. Only the text you send is shared in the discussion.
+
+Choose **Alba** or **Cori** in **Reply voice** to hear British English speech generated in your browser. Some installations also offer **Alan**. The [Alan model card](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/alan/medium/MODEL_CARD) lists its dataset as all rights reserved and excludes commercial use. Select **Test voice** to hear your choice. You can also select **System voice** if your browser provides one. Choose a speed from **1×** to **1.5×**. The defaults are **Alba** and **1.15×**.
+
+The dashboard remembers the voice, speed, **Send after speaking** and **Read replies aloud** settings for each signed-in user in this browser. Local operator access shares one set of preferences in the browser profile. Starting dictation with automatic playback enabled loads the selected local voice. The first load transfers about 75 MB from the dashboard. Switching to another local voice loads its 63 MB model.
+
+If **Test voice** is silent, check the tab’s mute setting and your audio output device.
 
 ## Project documentation
 
@@ -54,7 +81,7 @@ Right-click a folder and select **New folder** to add a subfolder directly in th
 
 To choose a parent in a dialog, select **New folder** in the sidebar. Enter a name, choose the parent folder and select **Create folder**. Use a slash to create several levels at once, such as `Operations/Runbooks`. The folder appears immediately, even when empty. Open the **…** menu beside a folder to create a subfolder or remove an empty folder.
 
-Right-click a folder and select **New page** to start a page there. You can also select **New page** in the sidebar toolbar and choose a folder. Give the page a title, write its Markdown, and select **Publish page**. Copy the page URL to share it with a teammate. Select **Edit page** to publish a new version.
+Right-click a folder and select **New page** to start a page there. To start a page at the top level, select **New page** in the sidebar toolbar. Give the page a title, write its Markdown, and select **Publish page**. Copy the page URL to share it with a teammate. Select **Edit page** to publish a new version.
 
 The Markdown toolbar works the same way on wiki pages, design plans and task reports.
 
@@ -64,7 +91,7 @@ The Markdown toolbar works the same way on wiki pages, design plans and task rep
 
 To rename a published page or the design plan, click its title in the toolbar. You can also change **Page title** while editing the Markdown. The title and the first Markdown heading stay in sync. Select **Publish page** or **Save** to update the heading and page tree. The URL and file path stay the same, so existing links still open the page.
 
-To bring a task report into the wiki, open the report, choose the version you want and select **Copy to wiki**. Review the draft, choose a folder and select **Publish page** to share it with the project. The copy is independent of the original report. Charts and tables still load from the originating worker.
+To bring a task report into the wiki, open the report, choose the version you want and select **Copy to wiki**. Review the draft and select **Publish page** to share it at the top level of the wiki. The copy is independent of the original report. Charts and tables still load from the originating worker.
 
 To give a page an emoji, select **Add page icon** beside the title. Choose a preset or paste one emoji. On a published page, select the icon in the toolbar to change or remove it. The icon appears in the page tree and link picker. It leaves the title, file name and URL unchanged.
 
@@ -74,14 +101,14 @@ Everyone on the project sees the same wiki layout. Harbormaster saves it in `doc
 
 To remove a wiki page, open it and select the **Delete page** trash icon in the document toolbar. Confirm the page name to remove it from the wiki and the current project files. On the built-in **Design plan** page, **Delete design plan** clears the document so you can write a new plan.
 
-The wiki shows Markdown files under `docs/` in **Project files**. For example, publishing **Recovery** in **Operations / Runbooks** creates `docs/Operations/Runbooks/Recovery.md`. Choose the folder before using **Link page** to insert a relative Markdown link. If you change the draft’s folder afterwards, check its relative links before publishing.
+The wiki shows Markdown files under `docs/` in **Project files**. For example, publishing **Recovery** in **Operations / Runbooks** creates `docs/Operations/Runbooks/Recovery.md`. **Link page** inserts a relative Markdown link from the folder where you started the page.
 
 ## Design together before implementation
 
 1. Open **Design room** in the project sidebar. Share the page URL with project members to work on the same board. Use the links under **Design room** to switch between **Whiteboard**, **Conversation**, and **Documentation**. The message field sits below the board, conversation, and design document. Press Enter to send or Shift+Enter for a new line.
 2. Describe what you want to design in the message field. The assistant chooses a diagram format for your question. You can also ask for a specific view, such as a sequence diagram or a C4 container diagram. Select a component to focus the conversation. To edit the Mermaid text directly, select **Edit source** beside **Notes**.
 3. Review the preview and select **Publish diagram**. Other open rooms receive the shared revision. Independent line edits merge into open drafts. If edits overlap, compare the shared source before publishing yours.
-4. Open **Design room settings** to choose a ready project worker. Choose an available model in the message field. Use **Update whiteboard** to ask the assistant to revise the drawing. To convert the current board, name the format in your request. For example, “Show the components inside the review API as a C4 component diagram.”
+4. Send your request to the Project Agent or use **Design room settings** to select a different worker. If your project requires a model, choose one in the message field. Use **Update whiteboard** to ask the assistant to revise the drawing. To convert the current board, name the format in your request. For example, “Show the components inside the review API as a C4 component diagram.”
 5. Open **Conversation** to ask a question about the design. Open **Documentation** to read the shared plan with its diagrams.
 
 In **Conversation**, select **New thread** to start a new discussion. The first message supplies its title. Use the pencil beside the title to rename it. To branch at an exchange, hover or focus the message and select **Fork from here**. Touch devices show the fork icon beside the speaker. The fork includes messages through that exchange and appears below its source in the thread list. On wide screens, **Hide thread panel** collapses the list to a rail of thread icons. Select an icon to open its conversation, or use **Show thread panel** to restore the names and search field. Drag the panel edge to resize it. On smaller screens, **Switch thread** opens the list in a drawer. Share a thread’s URL to bring a teammate into the discussion. Each thread has its own discussion and design brief. Diagrams and published documents are shared across the project.
@@ -102,11 +129,9 @@ On an empty design plan, select **Draft from room** to draft a Markdown document
 
 Select **Write document** to start without a worker. The outline covers scope, architecture and data flows, decisions, security, operations, rollout, verification and open questions. Record what the team knows, what it plans to test, and what still needs a decision.
 
-### Create tasks from a design
+### Review an existing proposal
 
-In **Design room → Conversation**, select **Suggest tasks** to ask the assistant for work based on the shared design. Each suggestion appears in the conversation with its scope. Select **Reply** to discuss a suggestion with teammates. Replies work even when the project has no running worker.
-
-When the team is ready, select **Create task** on a suggestion. **Open task in Overview** takes you to the planned task. Its **Design source** links back to the suggestion and the design plan.
+Older conversations can contain task proposals. Select **Reply** to discuss one or **Create task** to add it to the project plan. **Open task in Overview** takes you to the planned task. Its **Design source** links back to the proposal and the design plan.
 
 ## Plan a task
 
@@ -169,9 +194,11 @@ Git browsing reads from the linked forge without starting a worker. Publish work
 
 ## Manage a worker
 
-Use an existing worker when you need its files or its configured agent. Use **Workers**, then **Create worker**, when you need a separate environment and have permission to create one.
+Every project has a **Project Agent**. Select **Agents → New thread** or start a task from **Overview**. Harbormaster creates the agent’s worker on first use and starts it when you send work or request the model list. **On demand** means the agent can start when needed. Opening the project or planning a task uses no worker capacity.
 
-1. Open **Workers**. Select a worker row to open its terminal, settings, or activity.
+New threads share the Project Agent’s worker, including its private files and settings. Each thread keeps its own conversation. Existing tasks keep their assigned worker. Choose **Advanced options** to use another worker or model. For a separate environment, select **Agents → Create worker**. Installations configured for a single shared workspace continue to use it across projects.
+
+1. Open **Agents**. Select a worker row to open its terminal, settings, or activity.
 2. To start a stopped worker, select **Start** in the list or **Check & start** on the worker page. Resolve any failed readiness checks. Select **Start worker**. You can leave the page while the worker starts.
 3. When the worker is ready, return to the task in **Workspace**. For interactive work, use [Open T3 or connect the desktop app](interactive-workspaces.md).
 
@@ -187,7 +214,7 @@ To act on several workers, select their checkboxes in the worker list. Choose **
 
 ## Change a worker's network access
 
-If the task needs a repository or another external service, ask your project administrator which [connection profile](architecture/security.md#workspace-connection-profiles) to use. In **Workers**, open the worker and select **Settings** to see the applied profile. Some changes require a stop and start.
+If the task needs a repository or another external service, ask your project administrator which [connection profile](architecture/security.md#workspace-connection-profiles) to use. In **Agents**, open the worker and select **Settings** to see the applied profile. Some changes require a stop and start.
 
 ## Invite someone to your project
 

@@ -3,15 +3,12 @@ const messages: Record<string, string> = {
     "Enter a note of up to 600 characters at a point on the diagram.",
   BOARD_NOTE_CHANGED:
     "A teammate changed or removed this note. Your draft is still here. Reopen the note to see its latest version.",
-  INVALID_TICKET_SUGGESTIONS:
-    "The worker could not format the suggested tickets. Try suggesting tickets again.",
   INVALID_DESIGN_PROPOSAL:
     "Enter a single-line title and a description within the proposal limits.",
   INVALID_DESIGN_COMMENT: "Enter a comment of up to 4,000 bytes.",
   DESIGN_SUGGESTION_CHANGED:
     "A teammate changed this proposal. Review the latest version before continuing.",
-  DESIGN_PLAN_REQUIRED:
-    "Add a brief, diagram, or plan before suggesting tickets.",
+  DESIGN_PLAN_REQUIRED: "Describe the design before asking for a document.",
   INVALID_PLAN_REPORT: "Keep the design plan under 24,000 bytes.",
   PLAN_REPORT_CHANGED:
     "Another participant saved the plan. Compare their version with your draft before saving.",
@@ -82,9 +79,9 @@ const messages: Record<string, string> = {
   EVIDENCE_READ_BUDGET_EXCEEDED:
     "This file is too large for the built-in reader. Inspect it in the worker instead.",
   RETAINED_PREVIEW_UNAVAILABLE:
-    "The preview could not be prepared. Check the source and preview workers in Workers, then try again.",
+    "The preview could not be prepared. Check the source and preview workers in Agents, then try again.",
   RETENTION_METADATA_UNAVAILABLE:
-    "The preview may have started, but its details could not be saved. Check Workers before creating another preview.",
+    "The preview may have started, but its details could not be saved. Check Agents before creating another preview.",
   INVALID_SERVICE_RESPONSE:
     "Harbormaster could not verify the preview's status. Refresh and check the preview worker before trying again.",
   PREVIEW_RELEASE_NOT_CONFIRMED:
@@ -96,7 +93,7 @@ const messages: Record<string, string> = {
   WORK_STATE_CONFLICT:
     "This work changed since you opened it. Reopen the conversation or review to inspect the latest result before trying again.",
   WORKSPACE_UNAVAILABLE:
-    "The worker is unavailable. Open Workers to check its status and start it if needed, then try again.",
+    "The worker is unavailable. Open Agents to check its status and start it if needed, then try again.",
   INSTRUCTION_UNAVAILABLE:
     "The original instructions could not be loaded. Check that the worker is running and the instruction file still exists.",
   ARTIFACT_UNAVAILABLE:
@@ -205,9 +202,9 @@ const messages: Record<string, string> = {
   RESOURCE_LIMIT_UNAVAILABLE:
     "This worker requires resources unavailable in the current runtime template. Check the deployment configuration.",
   ASSISTANT_WORKSPACE_AMBIGUOUS:
-    "This project has multiple Hermes workers. Open the worker you want from Workers.",
+    "This project has multiple Hermes workers. Open the worker you want from Agents.",
   HISTORY_UNAVAILABLE:
-    "Recorded activity is unavailable. Try again. If this continues, check the worker’s status under Workers and share the support details with your administrator.",
+    "Recorded activity is unavailable. Try again. If this continues, check the worker’s status under Agents and share the support details with your administrator.",
   HANDOFF_HISTORY_UNAVAILABLE:
     "The latest request is missing from the central cache. Bring the original worker online to sync its history before moving the conversation.",
   RESULT_UNAVAILABLE:
@@ -327,9 +324,9 @@ const messages: Record<string, string> = {
   INVALID_CONNECTION_PROFILE:
     "This connection profile is unavailable. Select another profile.",
   STOP_WORKSPACE_FIRST:
-    "The worker must stop before this action can finish. Finish active work and close terminals first, then stop the worker in Workers and try again.",
+    "The worker must stop before this action can finish. Finish active work and close terminals first, then stop the worker in Agents and try again.",
   WORKSPACE_CHANGED:
-    "A worker changed while this action was running. Refresh Workers and check its current state before trying again.",
+    "A worker changed while this action was running. Refresh Agents and check its current state before trying again.",
   NETWORK_POLICY_UNAVAILABLE:
     "This runtime cannot apply the requested network policy.",
   RUNTIME_CAPABILITIES_INCOMPATIBLE:

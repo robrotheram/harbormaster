@@ -29,7 +29,7 @@ manifests.
 Pin each platform image by digest using the release image inventory and Kustomize
 `images`. Set `WORKSPACE_IMAGE` to the matching workspace digest in a runtime
 Deployment patch. Project members can apply the approved image to each retained
-worker from **Workers**. A worker with automatic image updates enabled applies
+worker from **Agents**. A worker with automatic image updates enabled applies
 the image on its next start. The update keeps the Sandbox and its private volume.
 Changes to other pod settings still require the environment’s maintenance procedure.
 For Hermes, use the Hermes workspace digest for both `WORKSPACE_IMAGE` and

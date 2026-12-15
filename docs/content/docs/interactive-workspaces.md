@@ -2,11 +2,11 @@
 title = "Use an interactive worker"
 +++
 
-Open the dashboard and select your project's **Workers** page. Configure [native inference](subscription-agents.md) before submitting real tasks in T3. The [user guide](user-guide.md#manage-a-worker) covers worker creation and start checks.
+Open the dashboard and select your project's **Agents** page. Configure [native inference](subscription-agents.md) before submitting real tasks in T3. The [user guide](user-guide.md#manage-a-worker) covers worker creation and start checks.
 
 ## Open T3 in the browser
 
-1. Create a worker with **T3 with Codex**, or select a ready Codex worker in **Workers**. In **Settings**, select **Enable T3** if available.
+1. Create a worker with **T3 with Codex**, or select a ready Codex worker in **Agents**. In **Settings**, select **Enable T3** if available.
 2. Open the worker and start it if needed. Select **Open T3**. If the browser blocks the new tab, allow popups for the dashboard and retry.
 3. Use the T3 tab to create a thread, inspect changes, or open a terminal. The project root is `/data/files`.
 
@@ -31,7 +31,7 @@ The one-use URL grants access to the same files and conversations as the browser
 ## Share files between workers
 
 1. In the same project, start both workers and wait for them to become idle.
-2. In **Workers**, open the source worker, select **Settings**, then **Copy a file**.
+2. In **Agents**, open the source worker, select **Settings**, then **Copy a file**.
 3. Select the destination worker. Enter a source path and a new destination path relative to each worker's project root.
 4. Select **Copy file**. If the response is lost, check the destination before retrying.
 

@@ -27,6 +27,7 @@ type WorkerImageVersion struct {
 }
 
 type Workspace struct {
+	ProjectAgent              bool                `json:"project_agent,omitempty"`
 	ProjectWorktrees          bool                `json:"project_worktrees,omitempty"`
 	AutoUpdateImage           bool                `json:"auto_update_image,omitempty"`
 	WorkerImage               *WorkerImageVersion `json:"worker_image,omitempty"`

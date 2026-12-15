@@ -110,15 +110,10 @@ func TestStartPlannedTaskRetainsIdentityAndRetriesOneAttempt(t *testing.T) {
 	checkStatus(t, got, 404)
 	got = humanRequest(t, s, "alice@example.com", "POST", path, fmt.Sprintf(`{"project_id":%q,"revision":0}`, p.ID))
 	checkStatus(t, got, 409)
-	if got := humanRequest(t, s, "alice@example.com", "POST", path, body); got.Code != 409 || !strings.Contains(got.Body.String(), "WORKER_SELECTION_REQUIRED") {
-		t.Fatal("unassigned start did not require a worker", got.Code, got.Body)
-	}
 	workers, err := s.Store.Workspaces(t.Context())
 	if err != nil || len(workers) != 0 {
-		t.Fatal("unassigned start allocated a worker", workers, err)
+		t.Fatal("unauthorized or stale start allocated a worker", workers, err)
 	}
-	worker := domainWorkspace(t, s, "control-token", p.ID, "overview-worker")
-	body = fmt.Sprintf(`{"project_id":%q,"revision":%d,"workspace_id":%q}`, p.ID, c.Revision, worker.ID)
 	var receipt shared.WorkAttempt
 	for i := 0; i < 2; i++ {
 		got = humanRequest(t, s, "alice@example.com", "POST", path, body)
@@ -126,13 +121,17 @@ func TestStartPlannedTaskRetainsIdentityAndRetriesOneAttempt(t *testing.T) {
 		if got.Code != 202 && got.Code != 200 {
 			t.Fatal("start", got.Code, got.Body)
 		}
-		if json.Unmarshal(got.Body.Bytes(), &a) != nil || a.WorkItemID != c.ID || a.WorkspaceID != worker.ID {
+		if json.Unmarshal(got.Body.Bytes(), &a) != nil || a.WorkItemID != c.ID || a.WorkspaceID == "" {
 			t.Fatal("bad attempt", got.Body)
 		}
-		if i == 1 && receipt.ID != a.ID {
+		if i == 1 && (receipt.ID != a.ID || receipt.WorkspaceID != a.WorkspaceID) {
 			t.Fatal("retry duplicated run")
 		}
 		receipt = a
+	}
+	worker, err := s.Store.Workspace(t.Context(), receipt.WorkspaceID)
+	if err != nil || !worker.ProjectAgent || worker.ProjectID != p.ID {
+		t.Fatal("task did not start on project agent", worker, err)
 	}
 	var count int
 	if err := s.Store.DB.QueryRow(`SELECT COUNT(*) FROM work_items WHERE project_id=$1`, p.ID).Scan(&count); err != nil || count != 3 {

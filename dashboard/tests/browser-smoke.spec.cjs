@@ -142,7 +142,7 @@ test("project workflows preserve boundaries and UI behavior", async ({
     0,
   );
   assert.equal(
-    await page.getByRole("heading", { name: "Workers", exact: true }).count(),
+    await page.getByRole("heading", { name: "Agents", exact: true }).count(),
     1,
   );
   await page
@@ -237,7 +237,7 @@ test("project workflows preserve boundaries and UI behavior", async ({
   await page.getByText(/File copied \(42 B\)/).waitFor();
   await page
     .getByRole("navigation", { name: "Project navigation" })
-    .getByRole("link", { name: "Workers", exact: true })
+    .getByRole("link", { name: "Agents", exact: true })
     .click();
   await page.getByText("Research worker A", { exact: true }).waitFor();
 
@@ -290,7 +290,7 @@ test("project workflows preserve boundaries and UI behavior", async ({
   await page.getByRole("menuitem", { name: "Research", exact: true }).click();
   await page
     .getByRole("navigation", { name: "Project navigation" })
-    .getByRole("link", { name: "Workers", exact: true })
+    .getByRole("link", { name: "Agents", exact: true })
     .click();
   await page.getByText("Research worker A", { exact: true }).waitFor();
   assert(
@@ -336,9 +336,7 @@ test("project workflows preserve boundaries and UI behavior", async ({
     .getByRole("button", { name: /^Switch project:/ })
     .click();
   await page.getByRole("menuitem", { name: "Workspaces", exact: true }).click();
-  await page
-    .getByRole("heading", { name: "Your project's first worker" })
-    .waitFor();
+  await page.getByRole("heading", { name: "Project Agent" }).waitFor();
   await page.goto(new URL("/app/tool-profiles", base).toString());
   await page
     .getByRole("heading", { name: "Page not found", exact: true })

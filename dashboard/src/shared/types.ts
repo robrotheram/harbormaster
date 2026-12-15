@@ -20,6 +20,7 @@ export interface GlobalConnectionProfile {
   updated_at: string;
 }
 export interface Workspace {
+  project_agent?: boolean;
   project_worktrees?: boolean;
   worker_image?: { current: string; target: string };
   auto_update_image?: boolean;

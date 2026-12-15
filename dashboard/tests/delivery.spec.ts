@@ -206,7 +206,8 @@ test("a planned task can use the running worker's subscription model", async ({
   await page.goto(`/app/projects/${project.id}/board`);
   await page.getByRole("button", { name: "Start work", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Start work", exact: true });
-  await expect(dialog.getByLabel("Worker")).toHaveValue("ws_ready");
+  await dialog.getByText("Advanced options").click();
+  await dialog.getByLabel("Worker").selectOption("ws_ready");
   const start = dialog.getByRole("button", { name: "Start work", exact: true });
   await expect(start).toBeDisabled();
   await dialog

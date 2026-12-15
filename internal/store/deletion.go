@@ -38,6 +38,13 @@ func (s *Store) DeleteStopped(ctx context.Context, workspaces []shared.Workspace
 				return shared.CodedError{Status: 409, Code: "STOP_WORKSPACE_FIRST"}
 			}
 		}
+		// Release the internal project binding without recycling a user's
+		// idempotency key or reattaching old threads to the replacement.
+		if ws.ProjectAgent {
+			if _, err = tx.ExecContext(ctx, `UPDATE workspaces SET create_key=$1 WHERE id=$2`, ":deleted-agent:"+ws.ID, ws.ID); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO deleted_resources(kind,id) VALUES('workspace',$1) ON CONFLICT(kind,id) DO NOTHING`, ws.ID); err != nil {
 			return err
 		}

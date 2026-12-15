@@ -165,10 +165,14 @@ test("a design plan starts from the shared design brief and reopens with the sav
   const saveBox = (await toolbar
     .getByRole("button", { name: "Save document" })
     .boundingBox())!;
+  const preview = toolbar.getByRole("button", { name: "Preview Markdown" });
+  const previewBox = (await preview.boundingBox())!;
   expect(titleBox.x - paneBox.x).toBeLessThan(40);
-  expect(paneBox.x + paneBox.width - saveBox.x - saveBox.width).toBeLessThan(
-    40,
-  );
+  expect(saveBox.y).toBe(previewBox.y);
+  expect(saveBox.x + saveBox.width).toBeLessThan(previewBox.x);
+  expect(
+    paneBox.x + paneBox.width - previewBox.x - previewBox.width,
+  ).toBeLessThan(40);
   expect(
     Math.abs(formatBox.x + formatBox.width / 2 - paneBox.x - paneBox.width / 2),
   ).toBeLessThan(40);
@@ -196,7 +200,7 @@ test("a design plan starts from the shared design brief and reopens with the sav
   await expect(markdown).toHaveValue(
     "# Retry design\n\n" + snippet + "\n\nKeep the last checkpoint.",
   );
-  await toolbar.getByRole("button", { name: "Preview Markdown" }).click();
+  await preview.click();
   await expect(article.getByRole("img", { name: detailTitle })).toHaveCount(1);
   await expect(article).toContainText(
     /Retry design\s*Checkpoint replay\s*Keep the last checkpoint/,
@@ -209,6 +213,10 @@ test("a design plan starts from the shared design brief and reopens with the sav
   await expect(
     page.getByRole("heading", { name: "Retry design" }),
   ).toBeVisible();
+  await expect(toolbar.getByRole("button")).toHaveCount(1);
+  const write = toolbar.getByRole("button", { name: "Write Markdown" });
+  expect(await write.boundingBox()).toEqual(previewBox);
+  await write.click();
   await toolbar.getByRole("button", { name: "Save document" }).click();
   await expect(
     toolbar.getByRole("button", { name: "Edit Markdown" }),
@@ -232,6 +240,7 @@ test("a design plan starts from the shared design brief and reopens with the sav
     page.getByRole("heading", { name: "Recovery design" }),
   ).toBeVisible();
   expect(report).toContain("Keep the last checkpoint.");
+  await toolbar.getByRole("button", { name: "Write Markdown" }).click();
   await toolbar.getByRole("button", { name: "Save document" }).click();
   await expect(
     toolbar.getByRole("button", { name: "Edit Markdown" }),
@@ -434,6 +443,7 @@ test("subscription mode links an empty model catalog to this worker and requires
             project_id: "project_one",
             ready: true,
             state: "READY",
+            project_agent: true,
             name: "Design worker",
           },
         ],
@@ -649,18 +659,25 @@ test("two rooms publish, merge separate changes and protect overlapping drafts",
   await ctx.close();
 });
 
-test("the conversation suggests, discusses and creates work before opening its Overview task", async ({
+test("existing proposals remain available after removing task generation", async ({
   page,
 }) => {
   const project = "project_one";
   const path = "/app/projects/" + project + "/design";
   let revision = 1;
-  let tickets: {
+  const tickets: {
     id: string;
     title: string;
     description: string;
     work_id?: string;
-  }[] = [];
+  }[] = [
+    {
+      id: "suggest_one",
+      title: "Resume from a checkpoint",
+      description:
+        "Resume the last saved step. Verify that completed steps run once.",
+    },
+  ];
   const turns: {
     revision: number;
     author: string;
@@ -668,7 +685,15 @@ test("the conversation suggests, discusses and creates work before opening its O
     reply: string;
     suggested_tasks?: string[];
     reply_to_task?: { id: string; title: string };
-  }[] = [];
+  }[] = [
+    {
+      revision,
+      author: "operator",
+      question: "Suggest tasks",
+      reply: tickets[0].description,
+      suggested_tasks: [tickets[0].id],
+    },
+  ];
   let creates = 0;
   let workersAvailable = true;
   let commentKey = "";
@@ -717,28 +742,6 @@ test("the conversation suggests, discusses and creates work before opening its O
         tickets,
         turns,
       });
-    if (url.pathname.endsWith("/suggest-tickets")) {
-      expect(route.request().postDataJSON()).toMatchObject({
-        workspace_id: "ws_Backup",
-        revision,
-      });
-      tickets = [
-        {
-          id: "suggest_one",
-          title: "Resume from a checkpoint",
-          description:
-            "Resume the last saved step. Verify that completed steps run once.",
-        },
-      ];
-      turns.push({
-        revision: ++revision,
-        author: "operator",
-        question: "Suggest tasks",
-        reply: tickets[0].description,
-        suggested_tasks: [tickets[0].id],
-      });
-      return send({ revision, added: 1 });
-    }
     if (url.pathname.endsWith("/ticket-comment")) {
       const { id, comment_id, text } = route.request().postDataJSON();
       expect(id).toBe(tickets[0].id);
@@ -787,9 +790,6 @@ test("the conversation suggests, discusses and creates work before opening its O
   await changeRoomView(page, "Conversation");
   const draft = page.getByLabel("Message the design assistant");
   await draft.fill("Review the recovery diagram next.");
-  await page
-    .getByRole("button", { name: "Suggest tasks", exact: true })
-    .click();
   const card = page.getByRole("region", { name: "Resume from a checkpoint" });
   await expect(card).toContainText("Verify that completed steps run once.");
   await expect(draft).toHaveValue("Review the recovery diagram next.");
@@ -797,9 +797,9 @@ test("the conversation suggests, discusses and creates work before opening its O
   workersAvailable = false;
   await page.reload();
   await expect(card).toHaveCount(1);
-  await expect(
-    page.getByRole("button", { name: "Suggest tasks" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Suggest tasks" })).toHaveCount(
+    0,
+  );
   await draft.fill("Keep this draft.");
   await card.getByRole("button", { name: "Reply", exact: true }).click();
   const response = page.getByRole("textbox", {
