@@ -74,7 +74,7 @@ func TestArtifactTransferHasSeparateResponseBudget(t *testing.T) {
 }
 
 func TestStartPreservesActionableRuntimeErrors(t *testing.T) {
-	for _, code := range []string{protocol.DockerAddressPoolExhausted, "WORKSPACE_UNSCHEDULABLE", "NOT_READY"} {
+	for _, code := range []string{protocol.DockerAddressPoolExhausted, protocol.ProviderInstallFailed, "WORKSPACE_UNSCHEDULABLE", "NOT_READY"} {
 		t.Run(code, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				shared.Error(w, http.StatusServiceUnavailable, code)

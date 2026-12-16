@@ -109,6 +109,10 @@ Post `{id, version, title, description, section}` to `/save-proposal`. Use a cli
 
 Separate Go binary with official pinned Go SDK, Streamable HTTP `/mcp` and health route. Environment `CONTROLPLANE_URL=http://controlplane:8080`, `MCP_EXCHANGE_TOKEN_FILE` (control-plane credential exchange), `MCP_ALLOWED_HOSTS` default localhost,127.0.0.1,mcp. MCP forwards a fixed set of operations and checks the request Host and Origin. It requires authentication in local and hosted deployments. Long-running tools return application task IDs. See the [project MCP guide](../project-workbench.md).
 
+## Docker task templates
+
+`GET /v1/workspaces?project_id=<project>&templates=1` returns the configured `task_templates` for worker creation. For a standalone worker, send `agent_kind: "codex"` (the task worker protocol) with `template_id: "codex-task-v1"` or `template_id: "claude-task-v1"` to `POST /v1/workspaces`. The template selects the provider. The Docker controller starts both templates from the same administrator-configured image and mounts only the selected provider’s cache. The regular development template continues to support both providers and T3. See [worker selection](../operations/_index.md#choose-a-lightweight-worker).
+
 ## Native T3 workspace process
 
 Interactive containers run a pinned native T3 server/client bundle beside the Go workspace supervisor. Readiness includes native session creation and a valid protocol-2 shell snapshot. Activity combines native T3 active/background thread state with process observation. Idle T3, resource-monitor, Codex app-server and local MCP protocol processes are recognized individually; arbitrary terminals/commands still block idle-stop. A native T3 failure reports unknown activity and blocks automatic stopping.

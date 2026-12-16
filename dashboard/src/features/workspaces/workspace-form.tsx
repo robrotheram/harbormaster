@@ -1,6 +1,7 @@
 import { workspacesApi } from "./api";
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { taskTemplate, taskTemplates } from "./task-templates";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import {
@@ -34,7 +35,18 @@ export function WorkspaceForm({
   const [name, setName] = useState(
     parent ? (parent.name || "Project") + " branch" : "",
   );
-  const [agent, setAgent] = useState<string>(parent?.agent_kind || "t3");
+  const templates = useQuery({
+    queryKey: ["worker-templates", project.id],
+    queryFn: ({ signal }) => workspacesApi.templates(project.id, signal),
+    retry: false,
+    enabled: !parent,
+  });
+  const [agent, setAgent] = useState<string>(
+    parent?.template_id && taskTemplate(parent.template_id)
+      ? parent.template_id
+      : parent?.agent_kind || "t3",
+  );
+  const task = taskTemplate(agent);
   const [branch, setBranch] = useState("");
   const key = useRequestKey();
   const mutation = useMutation({
@@ -45,7 +57,8 @@ export function WorkspaceForm({
           ? { connection_profile_id: globalConnectionID }
           : {}),
         name: name.trim(),
-        agent_kind: agent,
+        agent_kind: task ? "codex" : agent,
+        ...(task ? { template_id: agent } : {}),
         ...(parent ? { parent_id: parent.id, branch: branch.trim() } : {}),
       };
       return workspacesApi.create(payload, key(payload));
@@ -106,14 +119,33 @@ export function WorkspaceForm({
             >
               <option value="t3">T3 with Codex</option>
               <option value="codex">Codex task worker</option>
+              {Object.entries(taskTemplates).map(([id, template]) =>
+                (
+                  parent
+                    ? parent.template_id === id
+                    : templates.data?.includes(id)
+                ) ? (
+                  <option key={id} value={id}>
+                    {template.name} (lightweight)
+                  </option>
+                ) : null,
+              )}
               <option value="hermes" disabled>
                 Hermes — start from Hermes setup
               </option>
             </NativeSelect>
+            {task && (
+              <small>
+                {task.name} only. Includes Python, DuckDB, Node.js, mise,
+                desktop apps and web previews. The first start downloads the
+                CLI. Later workers reuse it. Choose a full worker for T3.
+              </small>
+            )}
             <Link
               to="/projects/$projectId/$section"
-              params={{ projectId: project.id, section: "assistant" }}
+              params={{ projectId: project.id, section: "workspaces" }}
               search={{ tab: "hermes" }}
+              onClick={onClose}
               className="text-xs font-normal underline underline-offset-4"
             >
               Configure Hermes for this project

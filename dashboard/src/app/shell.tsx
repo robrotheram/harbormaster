@@ -24,7 +24,6 @@ import {
   Layers3,
   Presentation,
   ListChecks,
-  Bot,
   X,
 } from "lucide-react";
 import {
@@ -99,11 +98,6 @@ const GettingStarted = lazy(() =>
 const Work = lazy(() =>
   import("@/features/work/work").then((m) => ({ default: m.Work })),
 );
-const ProjectCompanion = lazy(() =>
-  import("@/features/project-assistant/companion").then((m) => ({
-    default: m.ProjectCompanion,
-  })),
-);
 const Delivery = lazy(() =>
   import("@/features/delivery/delivery").then((m) => ({ default: m.Delivery })),
 );
@@ -119,7 +113,6 @@ const sections = [
   { id: "files", label: "Project files", icon: Files },
   { id: "workspaces", label: "Agents", icon: BotMessageSquare },
   { id: "settings", label: "Settings", icon: Settings2 },
-  { id: "assistant", label: "Project assistant", icon: Bot },
 ] as const;
 
 export function ProjectShell({
@@ -722,7 +715,6 @@ function ProjectView({
         projectName={project.name || project.id}
       />
     );
-  if (section === "assistant") return <ProjectCompanion project={project} />;
   return <Workspaces project={project} />;
 }
 

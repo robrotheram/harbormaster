@@ -11,6 +11,10 @@ import (
 func (m *Manager) enableConsole(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.cfg.SingleProvider {
+		shared.Error(w, 503, "CONSOLE_UNAVAILABLE")
+		return
+	}
 	if m.console != nil {
 		shared.JSON(w, 200, map[string]bool{"enabled": true})
 		return

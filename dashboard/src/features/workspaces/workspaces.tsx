@@ -1,15 +1,24 @@
 import { accessBlocked } from "@/shared/query-policy";
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   BulkWorkerAction,
   WorkerSelection,
   SelectAllWorkers,
   type WorkerBatch,
 } from "@/features/platform/worker-actions";
+import { Tabs } from "radix-ui";
 import { WorkerRow } from "./worker-row";
 import { WorkspaceForm } from "./workspace-form";
 import { projectAgentStatus, workspaceOptions } from "./api";
-import { Bot, MessageSquarePlus, Plus, Search, RefreshCw } from "lucide-react";
+import {
+  Bot,
+  BotMessageSquare,
+  Server,
+  MessageSquarePlus,
+  Plus,
+  Search,
+  RefreshCw,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -24,7 +33,7 @@ import { cn } from "@/lib/utils";
 
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { Activity, lazy, Suspense, useEffect, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "@/shared/query-keys";
@@ -32,6 +41,12 @@ import { keys } from "@/shared/query-keys";
 import { useConnectionProfiles } from "@/features/connection-profiles/api";
 import { QueryErrorNotice, Observation } from "@/shared/components";
 import type { Project } from "@/shared/types";
+
+const HermesSettings = lazy(() =>
+  import("@/features/project-assistant/hermes").then(({ HermesSettings }) => ({
+    default: HermesSettings,
+  })),
+);
 
 export function Workspaces({ project }: { project: Project }) {
   const client = useQueryClient();
@@ -42,7 +57,14 @@ export function Workspaces({ project }: { project: Project }) {
   );
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [batch, setBatch] = useState<WorkerBatch>();
-  const routeSearch = useSearch({ strict: false });
+  const navigate = useNavigate();
+  const routeSearch = useSearch({ from: "/projects/$projectId/$section" });
+  const tab = routeSearch.tab === "hermes" ? "hermes" : "workers";
+  // Keep drafts after the first visit without polling Hermes on the Workers tab.
+  const [visitedHermes, setVisitedHermes] = useState(false);
+  useEffect(() => {
+    if (tab === "hermes") setVisitedHermes(true);
+  }, [tab]);
   const [search, setSearch] = useState(routeSearch.worker || "");
   const [view, setView] = useState<"all" | "running" | "stopped">("all");
   const [create, setCreate] = useState(false);
@@ -66,15 +88,12 @@ export function Workspaces({ project }: { project: Project }) {
     refresh();
   };
 
-  return (
+  const inventory = (
     <>
-      <div className="page-title">
-        <h1>Agents</h1>
-      </div>
       {query.isSuccess && (
         <section
           aria-label="Project Agent"
-          className="mb-6 flex flex-wrap items-center gap-4 border-b pb-5"
+          className="flex flex-wrap items-center gap-4 border-b pb-5"
         >
           <Bot className="size-6 text-primary" />
           <div className="min-w-0 flex-1 basis-48">
@@ -111,7 +130,7 @@ export function Workspaces({ project }: { project: Project }) {
           </Button>
         </section>
       )}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="my-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Execution environments</h2>
         {!sharedWorkspace && (
           <Button disabled={blocked} onClick={() => setCreate(true)}>
@@ -310,6 +329,58 @@ export function Workspaces({ project }: { project: Project }) {
           onCreated={changed}
         />
       )}
+    </>
+  );
+
+  return (
+    <>
+      <div className="page-title">
+        <h1>Agents</h1>
+      </div>
+      <Tabs.Root
+        value={tab}
+        onValueChange={(value) =>
+          void navigate({
+            to: "/projects/$projectId/$section",
+            params: { projectId: project.id, section: "workspaces" },
+            search: {
+              tab: value === "hermes" ? "hermes" : undefined,
+              worker: routeSearch.worker,
+            },
+          })
+        }
+      >
+        <Tabs.List aria-label="Agents" className="settings-tabs">
+          <Tabs.Trigger value="workers">
+            <Server />
+            Workers
+          </Tabs.Trigger>
+          <Tabs.Trigger value="hermes">
+            <BotMessageSquare />
+            Hermes
+          </Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="workers" className="min-w-0 pt-4">
+          {inventory}
+        </Tabs.Content>
+        <Tabs.Content
+          value="hermes"
+          className="min-w-0 pt-4 data-[state=inactive]:hidden"
+          forceMount={visitedHermes || undefined}
+        >
+          <Activity mode={tab === "hermes" ? "visible" : "hidden"}>
+            <QueryErrorNotice query={query} retrying={query.isFetching} />
+            {!blocked && (
+              <Suspense fallback={<p role="status">Loading Hermes…</p>}>
+                <HermesSettings
+                  project={project}
+                  workers={query.isSuccess ? query.data : []}
+                />
+              </Suspense>
+            )}
+          </Activity>
+        </Tabs.Content>
+      </Tabs.Root>
     </>
   );
 }

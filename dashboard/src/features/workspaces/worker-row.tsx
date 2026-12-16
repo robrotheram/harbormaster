@@ -1,3 +1,4 @@
+import { taskTemplate } from "./task-templates";
 import { WorkerCheckbox } from "@/features/platform/worker-actions";
 import { GitBranch, Globe, Network } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -23,6 +24,7 @@ export function WorkerRow({
   const navigate = useNavigate();
   const console = workspace.console_enabled || workspace.agent_kind === "t3";
   const kind = workspace.agent_kind || "codex";
+  const task = taskTemplate(workspace.template_id);
   const linked = profiles.find((p) => p.id === workspace.connection_profile_id);
   const pending =
     linked && linked.revision > (workspace.connection_profile_revision ?? 0);
@@ -68,11 +70,13 @@ export function WorkerRow({
               )}
             <div className="mt-1.5 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground max-sm:mt-0">
               <span className="shrink-0">
-                {kind === "hermes"
-                  ? "Hermes"
-                  : console
-                    ? "T3 / Codex"
-                    : "Codex"}
+                {task
+                  ? task.name + " (lightweight)"
+                  : kind === "hermes"
+                    ? "Hermes"
+                    : console
+                      ? "T3 / Codex"
+                      : "Codex"}
               </span>
               {!workspace.name && (
                 <span className="truncate" title={workspace.id}>

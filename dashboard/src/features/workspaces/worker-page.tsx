@@ -1,3 +1,4 @@
+import { taskTemplate } from "./task-templates";
 import { WorkerDatasets } from "@/features/analysis/worker-datasets";
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -342,7 +343,8 @@ function WorkerDetail({
               )}
               {worker.ready &&
                 !consoleEnabled &&
-                worker.agent_kind === "codex" && (
+                worker.agent_kind === "codex" &&
+                !taskTemplate(worker.template_id) && (
                   <Button
                     variant="outline"
                     disabled={busy}

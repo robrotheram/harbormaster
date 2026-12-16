@@ -373,3 +373,31 @@ func TestDashboardListenerRequiresScopedReadToken(t *testing.T) {
 		}
 	}
 }
+
+func TestLightweightTaskTemplates(t *testing.T) {
+	t.Parallel()
+	s, base := setup(t)
+	rt := &readinessRuntime{embeddedRuntime: base, caps: protocol.DevelopmentCapability("docker", "1", s.cfg.WorkspaceMemory)}
+	s.Runtime = rt
+	const body = `{"project_id":"default","agent_kind":"codex","template_id":"claude-task-v1","idempotency_key":"slim"}`
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces", body), 400)
+	rt.caps.TaskTemplates = []string{protocol.ClaudeTaskTemplate}
+	list := request(t, s, "GET", "/v1/workspaces?templates=1&project_id=default", "")
+	checkStatus(t, list, 200)
+	if !strings.Contains(list.Body.String(), protocol.ClaudeTaskTemplate) {
+		t.Fatal("installed template missing", list.Body)
+	}
+	res := request(t, s, "POST", "/v1/workspaces", body)
+	checkStatus(t, res, 201)
+	var ws shared.Workspace
+	decodeResponse(t, res, &ws)
+	if ws.TemplateID != protocol.ClaudeTaskTemplate || checkTaskTemplate(ws, "claude") != nil {
+		t.Fatal("wrong task capabilities", ws)
+	}
+	path := "/v1/workspaces/" + ws.ID
+	checkStatus(t, request(t, s, "POST", path+"/enable-t3", `{"idempotency_key":"t3"}`), 409)
+	checkStatus(t, request(t, s, "POST", path+"/tasks", `{"idempotency_key":"wrong","provider":"codex","instruction":"test"}`), 409)
+	if base.starts != 0 {
+		t.Fatal("started incompatible worker")
+	}
+}

@@ -208,21 +208,37 @@ test("project factory filters work and clears project-specific UI when switching
   await expect(
     page.getByRole("button", { name: /^api-pagination\.md / }),
   ).toHaveCount(0);
-  const projectAssistant = page
+  const agentsLink = page
     .getByRole("navigation", { name: "Project navigation" })
-    .getByRole("link", { name: "Project assistant", exact: true });
+    .getByRole("link", { name: "Agents", exact: true });
   await expect(
     page
       .getByRole("complementary", { name: "Threads" })
-      .getByRole("link", { name: "Project assistant", exact: true }),
+      .getByRole("link", { name: "Agents", exact: true }),
   ).toHaveCount(0);
-  await projectAssistant.click();
-  await expect(page).toHaveURL(/projects\/atlas\/assistant$/);
-  await expect(projectAssistant).toHaveAttribute("aria-current", "page");
   await expect(
-    page.getByRole("heading", { name: "Project assistant", level: 1 }),
+    page.getByRole("link", { name: "Project assistant", exact: true }),
+  ).toHaveCount(0);
+  await agentsLink.click();
+  await expect(
+    page.getByRole("region", { name: "Project Agent" }),
+  ).toBeVisible();
+  await expect(page.getByRole("table", { name: "Workers" })).toBeVisible();
+  await expect(page).toHaveURL(/projects\/atlas\/workspaces$/);
+  await expect(agentsLink).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("heading", { name: "Agents", level: 1 }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Workers" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(
+    page.getByRole("button", { name: "Work with Hermes" }),
+  ).toHaveCount(0);
+  await page.getByRole("tab", { name: "Hermes" }).click();
+  await expect(page.getByRole("table", { name: "Workers" })).toHaveCount(0);
   await page
     .getByRole("button", { name: "Work with Hermes", exact: true })
     .click();
@@ -230,6 +246,8 @@ test("project factory filters work and clears project-specific UI when switching
     "Hermes in Atlas platform",
   );
   await page.keyboard.press("Escape");
+  await page.goBack();
+  await expect(page).toHaveURL(/projects\/atlas\/workspaces$/);
   await page.goBack();
   await expect(page).toHaveURL(/projects\/atlas\/work$/);
   await page
@@ -251,23 +269,47 @@ test("project factory filters work and clears project-specific UI when switching
   await expect(
     page.getByText("specs/schema-validation.md", { exact: true }),
   ).toHaveCount(0);
-  await projectAssistant.click();
-  await expect(page).toHaveURL(/projects\/sdk\/assistant$/);
+  await agentsLink.click();
+  await expect(page).toHaveURL(/projects\/sdk\/workspaces$/);
   await page.reload();
-  await page.getByRole("link", { name: "Set up Hermes", exact: true }).click();
-  await expect(page).toHaveURL(/projects\/sdk\/assistant\?tab=hermes$/);
+  await page.getByRole("tab", { name: "Hermes", exact: true }).click();
+  await expect(page).toHaveURL(/projects\/sdk\/workspaces\?tab=hermes$/);
   await expect(
-    page.getByRole("tab", { name: "Hermes setup", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
+    page.getByRole("heading", { name: "Execution environments" }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("tab", { name: "Agent", exact: true }),
   ).toBeVisible();
-  await page.getByRole("tab", { name: "Overview", exact: true }).click();
-  await expect(page).toHaveURL(/projects\/sdk\/assistant$/);
+  await page.getByRole("tab", { name: "Workers", exact: true }).click();
+  await expect(page).toHaveURL(/projects\/sdk\/workspaces$/);
   await expect(
-    page.getByRole("link", { name: "Set up Hermes", exact: true }),
+    page.getByRole("tab", { name: "Hermes", exact: true }),
   ).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("opening Hermes setup from worker creation keeps the worker filter", async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.goto("/app/projects/atlas/workspaces");
+  const filter = page.getByRole("textbox", { name: "Search workers" });
+  await filter.fill("implementation");
+  await page.getByRole("button", { name: "Create worker" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("link", { name: "Configure Hermes for this project" })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Agent connection" }),
+  ).toBeVisible();
+  const model = page.getByRole("textbox", { name: "Model", exact: true });
+  await model.fill("draft-model");
+  await page.getByRole("tab", { name: "Workers" }).click();
+  await expect(filter).toHaveValue("implementation");
+  await page.getByRole("tab", { name: "Hermes" }).click();
+  await expect(model).toHaveValue("draft-model");
 });
 
 test("global infrastructure reports actual runtimes and filters across projects", async ({
@@ -349,7 +391,7 @@ test("factory layout review at desktop and mobile widths", async ({ page }) => {
     ).toBeVisible();
     if (name === "project-work")
       await expect(
-        page.getByRole("link", { name: "Project assistant", exact: true }),
+        page.getByRole("link", { name: "Agents", exact: true }),
       ).toBeVisible();
     if (name === "infrastructure")
       await expect(
@@ -621,13 +663,9 @@ test("project sections stay in the sidebar and threads belong only to Workspace"
     name: "Open navigation",
     exact: true,
   });
-  await openNavigation.click();
-  await drawer
-    .getByRole("link", { name: "Project assistant", exact: true })
-    .click();
-  await expect(page).toHaveURL(/projects\/sdk\/assistant$/);
+  await expect(page.getByRole("tab", { name: "Hermes" })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Project assistant", level: 1 }),
+    page.getByRole("heading", { name: "Agents", level: 1 }),
   ).toBeFocused();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -654,13 +692,13 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
     exact: true,
   });
   await expect(switcher).toBeVisible();
-  const projectAssistant = sidebar.getByRole("link", {
-    name: "Project assistant",
+  const agentsLink = sidebar.getByRole("link", {
+    name: "Agents",
   });
-  await projectAssistant.hover();
+  await agentsLink.hover();
   const tooltip = page.getByRole("tooltip");
   await expect(
-    page.getByRole("tooltip", { name: "Project assistant", exact: true }),
+    page.getByRole("tooltip", { name: "Agents", exact: true }),
   ).toBeVisible();
   await switcher.hover();
   await expect(
@@ -692,7 +730,7 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
   await page
     .getByRole("button", { name: "Expand sidebar", exact: true })
     .click();
-  await projectAssistant.hover();
+  await agentsLink.hover();
   await expect(tooltip).toHaveCount(0);
   for (const collapsed of [false, true]) {
     if (collapsed) {

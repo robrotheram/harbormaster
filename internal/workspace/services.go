@@ -152,6 +152,7 @@ func (m *Manager) createService(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
 		return
 	}
+	m.signalServiceCreated()
 	shared.JSON(w, 201, s)
 }
 func (m *Manager) getService(w http.ResponseWriter, r *http.Request) {
@@ -253,17 +254,37 @@ func (m *Manager) serviceAvailable(w http.ResponseWriter, id string) bool {
 	return true
 }
 
+// A pending wakeup covers all committed services, including an earlier deadline.
+func (m *Manager) signalServiceCreated() {
+	select {
+	case m.serviceCreated <- struct{}{}:
+	default:
+	}
+}
+
 func (m *Manager) expireServices() {
 	defer m.wg.Done()
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
 	for {
+		// Check persisted previews on startup too. Read the next deadline before
+		// reaping so a concurrent lookup that expires an app cannot hide it.
+		_, err := m.db.Exec(`UPDATE retained_services SET state='expired' WHERE state='active' AND expires_at<=?`, time.Now().Unix())
+		var next sql.NullInt64
+		if err == nil {
+			err = m.db.QueryRow(`SELECT min(expires_at) FROM retained_services WHERE state='active'`).Scan(&next)
+		}
+		reaped := m.reapApplications()
+		var wake <-chan time.Time
+		switch {
+		case err != nil || !reaped:
+			wake = time.After(time.Second)
+		case next.Valid:
+			wake = time.After(time.Until(time.Unix(next.Int64, 0)))
+		}
 		select {
 		case <-m.historyStop:
 			return
-		case <-ticker.C:
-			m.reapApplications()
-			m.db.Exec(`UPDATE retained_services SET state='expired' WHERE state='active' AND expires_at<=?`, time.Now().Unix())
+		case <-m.serviceCreated:
+		case <-wake:
 		}
 	}
 }

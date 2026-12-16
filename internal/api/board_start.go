@@ -140,7 +140,7 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 	if err = s.checkProjectAgentAvailable(r.Context(), ws); err != nil {
 		return err
 	}
-	if err = s.prepareWorkSubscription(r, item.WorkspaceID, item.Provider); err != nil {
+	if err = s.prepareTaskSubscription(r, ws, item.Provider); err != nil {
 		return workFailure.wrap(err)
 	}
 	publish := b.Description != nil || item.SpecificationPath == ""

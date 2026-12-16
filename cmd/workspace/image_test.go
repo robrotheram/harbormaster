@@ -1,0 +1,126 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"agent-workbench/internal/runtime/protocol"
+)
+
+// Download into a disposable cache, then exercise the real worker offline.
+func TestTaskImage(t *testing.T) {
+	image := os.Getenv("HARBORMASTER_TASK_TEST_IMAGE")
+	if image == "" {
+		t.Skip("set HARBORMASTER_TASK_TEST_IMAGE for the live Docker check")
+	}
+	size, err := strconv.ParseInt(docker(t, "image", "inspect", "--format", "{{.Size}}", image), 10, 64)
+	if err != nil || size >= 1_000_000_000 {
+		t.Fatalf("expected an image below 1 GB, got %d bytes (%v)", size, err)
+	}
+	for _, provider := range []string{"codex", "claude"} {
+		t.Run(provider, func(t *testing.T) { checkWorker(t, image, provider) })
+	}
+}
+
+func docker(t *testing.T, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	out, err := cmd.Output()
+	if err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			t.Log(string(exit.Stderr))
+		}
+		t.Fatalf("docker %s: %v", args[0], err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func checkWorker(t *testing.T, image, provider string) {
+	volume := docker(t, "volume", "create")
+	t.Cleanup(func() { docker(t, "volume", "rm", volume) })
+	mount := volume + ":/opt/provider-cache"
+	agent := "WORKSPACE_AGENT=" + provider
+	docker(t, "run", "--rm", "--read-only", "--cap-drop", "ALL", "--memory", "512m",
+		"-e", agent, "-v", mount, image, "install-provider")
+
+	secret := rand.Text()
+	t.Setenv("WORKSPACE_TOKEN", protocol.WorkerCredentials(secret, "ws_test", "gen_test"))
+	t.Setenv("WORKBENCH_WORKSPACE_GRANT", protocol.Grant(secret, "ws_test", "gen_test", "workspace"))
+	id := docker(t, "run", "-d", "--rm", "--init", "--network", "none", "--read-only",
+		"--cpus", "1", "--memory", "1g", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m",
+		"--tmpfs", "/data:exec,uid=10001,gid=10001", "-v", mount+":ro", "-e", agent,
+		"-e", "AGENT_HOME_ID=home_test", "-e", "AGENT_KIND=codex", "-e", "WORKSPACE_TOKEN", image)
+	t.Cleanup(func() { docker(t, "rm", "-f", id) })
+	run := func(args ...string) string {
+		t.Helper()
+		return docker(t, append([]string{"exec", "-e", "HOME=/data", "-e", "WORKBENCH_WORKSPACE_GRANT", "-w", "/data", id}, args...)...)
+	}
+	t.Log(run(provider, "--version"))
+	t.Log(run("mise", "--version"))
+	run("mise", "--locked", "ls", "--current", "--json")
+	run("skills", "--version")
+	run("python3", "-c", `
+import os, pathlib, urllib.request
+assert urllib.request.urlopen("http://127.0.0.1:8080/healthz", timeout=5).status == 200
+assert os.statvfs("/opt/provider-cache").f_flag & os.ST_RDONLY
+other = "claude" if os.environ["WORKSPACE_AGENT"] == "codex" else "codex"
+assert not pathlib.Path("/usr/local/bin", other).exists()
+`)
+	run("/opt/workbench-analysis/bin/python", "-I", "-c", `
+import duckdb
+from pathlib import Path
+Path("data.csv").write_text("x,y\n1,2\n3,4\n")
+Path("request.json").write_text('{"limit":2}')
+duckdb.sql("COPY (SELECT * FROM 'data.csv') TO 'data.parquet' (FORMAT PARQUET)")
+`)
+	for _, path := range []string{"data.csv", "data.parquet"} {
+		var dataset struct {
+			ID string `json:"dataset_id"`
+		}
+		if err := json.Unmarshal([]byte(run("workbench-analysis", "ingest", path)), &dataset); err != nil {
+			t.Fatal(err)
+		}
+		var preview struct{ Rows [][]int }
+		raw := run("workbench-analysis", "preview", dataset.ID, "request.json")
+		if json.Unmarshal([]byte(raw), &preview) != nil || !reflect.DeepEqual(preview.Rows, [][]int{{1, 2}, {3, 4}}) {
+			t.Fatal(raw)
+		}
+	}
+	run("node", "-e", `
+const fs = require("fs")
+fs.writeFileSync("package.json", JSON.stringify({scripts:{start:"node /data/web.js"}}))
+fs.writeFileSync("web.js", "require('http').createServer((req,res)=>res.end('ok')).listen(process.env.PORT,'127.0.0.1')")
+`)
+	run("npm", "install", "--offline", "--no-audit")
+	run("workbench-preview", "start", "--port", "4173", "--command", "npm --prefix /data start")
+	if run("wget", "-qO-", "http://127.0.0.1:4173/") != "ok" {
+		t.Fatal("web preview failed")
+	}
+	run("workbench-preview", "desktop")
+	if !strings.Contains(run("wget", "-qO-", "http://127.0.0.1:6080/"), "<html") {
+		t.Fatal("desktop viewer failed")
+	}
+	run("workbench-desktop", "run", "sh", "-c", "test -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY && touch /data/launched")
+	// Xwayland starts on the first connection. Require an X11 setup reply.
+	run("python3", "-c", `
+import os, socket, struct
+from pathlib import Path
+display = Path(f"/tmp/workbench-desktop-{os.getuid()}/wayland-0.x11").read_text().strip()
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(5)
+    client.connect(f"/tmp/.X11-unix/X{int(display[1:])}")
+    client.sendall(struct.pack("<BBHHHHH", ord("l"), 0, 11, 0, 0, 0, 0))
+    assert client.recv(1) == b"\x01"
+assert Path("launched").exists()
+`)
+}

@@ -65,6 +65,7 @@ services:
       WORKSPACE_AGENT: ${WORKSPACE_AGENT:-}
       SHARED_WORKSPACE_ID: ${SHARED_WORKSPACE_ID:-}
       WORKSPACE_MEMORY_BYTES: ${WORKSPACE_MEMORY_BYTES:-1073741824}
+      CPU_QUOTA_MILLICORES: ${CPU_QUOTA_MILLICORES:-4000}
       MEMORY_QUOTA_BYTES: ${MEMORY_QUOTA_BYTES:-4294967296}
       MAX_RUNNING_WORKSPACES: ${MAX_RUNNING_WORKSPACES:-4}
       MAX_RUNNING_WORKSPACES_PER_PROJECT: ${MAX_RUNNING_WORKSPACES_PER_PROJECT:-2}
@@ -116,6 +117,7 @@ services:
       EGRESS_CONTAINER: ${DEPLOYMENT_ID:-awb}-egress-gateway
       BROKER_CONTAINER: ${DEPLOYMENT_ID:-awb}-credential-broker
       WORKSPACE_IMAGE: agent-workbench-workspace:dev
+      WORKSPACE_TASK_IMAGE: agent-workbench-workspace-task:dev
       # Reject retired runtime selections from existing Docker deployments.
       DOCKER_DATA_QUOTA_BYTES: ${DOCKER_DATA_QUOTA_BYTES:-0}
       DOCKER_PROJECT_QUOTA_BYTES: ${DOCKER_PROJECT_QUOTA_BYTES:-0}
@@ -209,6 +211,13 @@ services:
     secrets: [gateway_service_token]
     volumes: [./deploy/config/broker.json:/etc/workbench/broker.json:ro]
     networks: [management, upstream]
+
+  workspace-task:
+    profiles: [build]
+    image: agent-workbench-workspace-task:dev
+    build: {context: ., dockerfile: workspace/Dockerfile, target: workspace-task}
+    entrypoint: [/bin/true]
+    networks: [build-only]
 
   workspace-image:
     profiles: [build]

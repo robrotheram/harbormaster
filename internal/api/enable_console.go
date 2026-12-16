@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 )
 
@@ -20,7 +21,7 @@ func (s *Server) postWorkspaceEnableT3(w http.ResponseWriter, r *http.Request) e
 	if !ok {
 		return nil
 	}
-	if ws.AgentKind != "codex" && ws.AgentKind != "t3" {
+	if protocol.TaskProvider(ws.TemplateID) != "" || (ws.AgentKind != "codex" && ws.AgentKind != "t3") {
 		shared.Error(w, 409, "AGENT_PROTOCOL_UNAVAILABLE")
 		return nil
 	}

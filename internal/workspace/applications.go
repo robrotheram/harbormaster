@@ -68,6 +68,7 @@ func (m *Manager) applicationView(id string) (applicationView, error) {
 		_, v.Ready = forwardTarget(v.Application)
 		if !v.Ready {
 			m.db.Exec(`UPDATE retained_services SET state='stopped' WHERE id=?`, id)
+			m.stopApplication(id)
 			v.State = "stopped"
 		}
 	} else if s.State == "active" {
@@ -227,6 +228,7 @@ func (m *Manager) createApplication(w http.ResponseWriter, r *http.Request, a sh
 		shared.Error(w, 503, "STORAGE_UNAVAILABLE")
 		return
 	}
+	m.signalServiceCreated()
 	if m.applications == nil {
 		m.applications = map[string]*applicationProcess{}
 	}
@@ -253,14 +255,21 @@ func (m *Manager) stopApplication(id string) {
 		syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
-func (m *Manager) reapApplications() {
+func (m *Manager) reapApplications() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for id := range m.applications {
-		if s, e := m.service(id); e == nil && s.State != "active" {
+	ok := true
+	for id, app := range m.applications {
+		if app.cmd == nil && app.rootPID == 0 {
+			continue
+		}
+		if s, err := m.service(id); err != nil {
+			ok = false
+		} else if s.State != "active" {
 			m.stopApplication(id)
 		}
 	}
+	return ok
 }
 
 type applicationFetch struct {
@@ -414,6 +423,7 @@ func (m *Manager) createForwardLocked(w http.ResponseWriter, r *http.Request, a 
 		return
 	}
 	pid, start := listenerOwner(port.Inode)
+	m.signalServiceCreated()
 	if m.applications == nil {
 		m.applications = map[string]*applicationProcess{}
 	}

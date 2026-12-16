@@ -57,18 +57,21 @@ test("renames a project, preserves a failed draft, and redirects older Hermes se
     "Renamed project",
   );
   await expect(
-    page.getByRole("tab", { name: "Hermes setup", exact: true }),
+    page.getByRole("tab", { name: "Hermes", exact: true }),
   ).toHaveCount(0);
   expect(requests).not.toContain("/ui-api/projects/project_one/hermes");
-  for (const path of ["settings?tab=hermes", "hermes"]) {
+  for (const path of [
+    "settings?tab=hermes",
+    "hermes",
+    "assistant?tab=hermes",
+  ]) {
     await page.goto(`/app/projects/project_one/${path}`);
-    await expect(page).toHaveURL(/assistant\?tab=hermes$/);
-    await expect(
-      page.getByRole("tab", { name: "Hermes setup" }),
-    ).toHaveAttribute("aria-selected", "true");
-    await expect(
-      page.getByRole("heading", { name: "Project assistant" }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/workspaces\?tab=hermes$/);
+    await expect(page.getByRole("tab", { name: "Hermes" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
     await expect(page.getByRole("alert")).toBeVisible();
   }
   expect(requests).toContain("/ui-api/projects/project_one/hermes");

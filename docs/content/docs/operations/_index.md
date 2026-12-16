@@ -151,6 +151,42 @@ CPU and memory reservations last until the controller confirms a stop. Retained 
 | `MAX_RUNNING_WORKSPACES_PER_PROJECT` | 2 | Project worker limit |
 | `MAX_WORKSPACES_PER_USER` | 0 | Retained workspaces per creator |
 
+### Choose a lightweight worker
+
+Run `make up` to build the Compose images and update the services. In **Agents → Create worker**, select **Codex (lightweight)** or **Claude (lightweight)**. Each template runs one native provider with Git, Bash, ripgrep, file and Git MCP tools, a terminal, Python, DuckDB, Node.js, npm, mise and skills. Configure the [provider account and model](../subscription-agents.md) before running a task.
+
+Both choices use one image. The first start for each provider launches a short-lived installer from that image. It downloads only the selected native CLI from `registry.npmjs.org`, checks its SHA-512 digest against `workspace/package-lock.json`, and saves it in a Docker volume. The installer uses the Docker bridge and receives no worker credentials or project files. Worker network restrictions remain in effect.
+
+Workers in the same deployment mount the provider cache read-only. Subsequent starts use the local copy, even offline. A new CLI digest needs a fresh download. Budget disk space for each cached version and for a temporary archive during installation. If the first start times out, the installer can continue for up to five minutes. Retry the start to use the completed download.
+
+The worker starts desktop apps and web previews on demand. The desktop supports Wayland and software-rendered X11. Apps that require GLX or GPU acceleration need a different runtime.
+
+The built-in analysis tools can inspect, query and preview CSV and Parquet files offline. For extra libraries, use a project environment with access to the Python package index. For example, run these commands in the worker terminal to keep DuckDB available alongside pandas and Matplotlib.
+
+```sh
+python3 -m venv --system-site-packages .venv
+.venv/bin/python -m pip install pandas matplotlib
+```
+
+Use worker setup to pin other tool versions with mise. Downloading new tools requires network access to their publishers. Choose the full worker for T3 or switching providers. Existing workers keep their template. Branches created from the dashboard inherit the parent's template.
+
+Compose sets `WORKSPACE_TASK_IMAGE` on the Docker runtime controller. For other Docker deployments, load this image on the runtime host and set that variable to offer both templates. The full image remains `WORKSPACE_IMAGE`.
+
+### Fit more workers on a Compose host
+
+Each standard worker reserves one CPU and `WORKSPACE_MEMORY_BYTES` (1 GiB by default). Compose admits up to four of these workers with the default budgets. For six workers on a host with six CPUs and 6 GiB available **after** allowing for the platform and other workloads, set these values in `.env` and run `make up`.
+
+```dotenv
+CPU_QUOTA_MILLICORES=6000
+MEMORY_QUOTA_BYTES=6442450944
+```
+
+Opening an interactive T3 console on a full worker adds a server process that starts again when the worker restarts. Use `docker stats` during representative builds, agent runs and simultaneous starts to check memory and CPU headroom. Workers share image layers on the same Docker host.
+
+Docker allocates a private bridge subnet for each worker. Stopped workers can still hold their networks. If startup returns `DOCKER_ADDRESS_POOL_EXHAUSTED`, inspect `docker network ls` and `docker network inspect <name>` for retained networks. Plan enough non-overlapping subnets in the Docker daemon's address pools for all retained workers and platform networks. Increasing CPU or memory quotas alone cannot resolve subnet exhaustion.
+
+### Kubernetes capacity
+
 Kubernetes resource quotas apply independently. New project worker namespaces omit the pod count cap. Existing namespaces keep their quotas. Check `kubectl -n <worker-namespace> describe resourcequota workspace-quota` before increasing concurrency. Review the existing `pods` entry and allow for runtime overhead in CPU and memory budgets. Changing a dashboard warning leaves these resources unchanged.
 
 Hosted native desktop pairing is disabled. Browser-based worker consoles and

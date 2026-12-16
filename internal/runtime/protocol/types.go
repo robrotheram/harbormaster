@@ -43,6 +43,7 @@ type WorkspaceSpec struct {
 	Branch         string                     `json:"branch,omitempty"`
 }
 type RuntimeCapability struct {
+	TaskTemplates   []string       `json:"task_templates,omitempty"`
 	Resources       ResourceLimits `json:"resources"`
 	SchemaVersion   int            `json:"schema_version"`
 	Backend         string         `json:"backend"`

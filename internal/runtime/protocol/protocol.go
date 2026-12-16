@@ -15,6 +15,7 @@ import (
 	"agent-workbench/internal/shared"
 )
 
+const ProviderInstallFailed = "PROVIDER_INSTALL_FAILED"
 const DockerAddressPoolExhausted = "DOCKER_ADDRESS_POOL_EXHAUSTED"
 
 // The worker is running but the controller cannot reach it on its private network.

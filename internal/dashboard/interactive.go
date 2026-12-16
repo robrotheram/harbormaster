@@ -264,6 +264,9 @@ func newInteractiveHandler(readURL, controlURL, readToken, token, localOperator 
 				if key == "page" && len(values) == 1 && r.Method == "GET" && len(parts) == 3 && parts[0] == "forge-connections" && parts[2] == "issues" {
 					continue
 				}
+				if key == "templates" && len(values) == 1 && values[0] == "1" && r.Method == "GET" && len(parts) == 1 && parts[0] == "workspaces" {
+					continue
+				}
 				if key == "episode" && len(values) == 1 && shared.ValidID(values[0]) && r.Method == "GET" && len(parts) == 3 && parts[0] == "workspaces" && parts[2] == "history" {
 					continue
 				}

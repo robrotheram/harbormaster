@@ -11,6 +11,7 @@ export type WorkspaceCreate = {
   project_id: string;
   name: string;
   agent_kind: string;
+  template_id?: string;
   connection_profile_id?: string;
   parent_id?: string;
   branch?: string;
@@ -34,6 +35,14 @@ export interface StartReadiness {
   }[];
 }
 export const workspacesApi = {
+  templates: async (project: string, signal: AbortSignal) => {
+    const response = await request<{ task_templates?: string[] | null }>(
+      "/workspaces?templates=1&project_id=" + encodeURIComponent(project),
+      undefined,
+      signal,
+    );
+    return response.task_templates ?? [];
+  },
   readiness: async (workspace: Workspace, signal?: AbortSignal) => {
     const result = await request<StartReadiness>(
       `/workspaces/${encodeURIComponent(workspace.id)}/start-readiness`,

@@ -37,7 +37,23 @@ Set `WORKBENCH_PROXY_TARGET` when the dashboard uses another address. Use the bu
 
 ## Build a workspace image
 
-From the repository root, build the standard worker image.
+Run `make workspace-lightweight` to build one image for Codex and Claude without T3. Use `make workspace` to include the full image. To build the shared image directly, run this command from the repository root.
+
+```sh
+docker build -f workspace/Dockerfile --target workspace-task -t agent-workbench-workspace-task:dev .
+```
+
+The [lightweight task templates](../operations/_index.md#choose-a-lightweight-worker) set `WORKSPACE_AGENT` to `codex` or `claude`. The controller runs `service install-provider` to prepare a missing cache before starting the worker. The same Go executable starts the supervisor and launches mise with the Alpine settings. For standalone runs, mount a writable Docker volume at `/opt/provider-cache` on the first start and set `WORKSPACE_AGENT`. Use a separate volume per provider.
+
+The following tests check the image size, download each locked CLI into a disposable volume, then run the worker offline with a read-only root filesystem and provider cache. They exercise CSV and Parquet previews, npm, the web server, Wayland and X11.
+
+```sh
+HARBORMASTER_TASK_TEST_IMAGE=agent-workbench-workspace-task:dev go test -count=1 -v ./cmd/workspace -run TestTaskImage
+```
+
+The Alpine image includes a glibc Python runtime for DuckDB and manylinux wheels. When updating mise, check that worker setup can apply two successive tool changes and restore the resulting lockfile.
+
+Use the full image for T3 or for switching between providers.
 
 ```sh
 docker build -f workspace/Dockerfile --target workspace -t harbormaster-workspace:local .

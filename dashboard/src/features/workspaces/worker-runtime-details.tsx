@@ -1,3 +1,4 @@
+import { taskTemplate } from "./task-templates";
 import { ShieldCheck } from "lucide-react";
 import { bytes, date } from "@/shared/format";
 import type { Project, Workspace } from "@/shared/types";
@@ -24,7 +25,10 @@ export function WorkerRuntimeDetails({
         {[
           ["Project", project?.name || w.project_id],
           ["Worker ID", w.id],
-          ["Agent", w.agent_kind || "Unknown"],
+          [
+            "Agent",
+            taskTemplate(w.template_id)?.name || w.agent_kind || "Unknown",
+          ],
           ["Runtime", runtimeName(w.runtime_type)],
           ["Isolation", w.isolation_status || "Unknown"],
           ["Network", w.network_status || "Unknown"],

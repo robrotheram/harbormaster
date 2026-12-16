@@ -561,64 +561,11 @@
   .work-empty p {
     @apply max-w-[340px] text-xs leading-5 text-muted-foreground;
   }
-  .project-companion {
-    @apply grid min-w-0 gap-4 text-sm;
-  }
-  .companion-primary {
-    @apply min-w-0 overflow-hidden;
-  }
-  .companion-primary > :is(p, .notice, button) {
-    @apply mx-5 mb-5;
-  }
-  .companion-heading {
-    @apply flex items-start gap-3 px-4 pt-5 sm:items-center sm:gap-4 sm:px-6 sm:pt-6;
-  }
-  .hermes-symbol {
-    @apply grid size-11 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary;
-  }
-  .companion-status {
-    @apply inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs text-muted-foreground;
-  }
-  .companion-status::before {
-    content: "";
-    @apply size-1.5 rounded-full bg-current;
-  }
-  .companion-status[data-ready="true"] {
-    @apply text-teal-700 dark:text-teal-300;
-  }
-  .companion-actions {
-    @apply flex flex-wrap gap-2 px-4 py-5 sm:px-6;
-  }
-  .companion-facts {
-    @apply flex flex-wrap gap-x-8 gap-y-2 border-t bg-muted/15 px-4 py-3 sm:px-6;
-  }
-  .companion-facts > div {
-    @apply flex min-w-0 items-center gap-2 text-xs;
-  }
-  .companion-facts svg {
-    @apply size-3.5 shrink-0 text-muted-foreground;
-  }
-  .companion-facts dt {
-    @apply text-muted-foreground;
-  }
-  .companion-facts dd {
-    @apply min-w-0 wrap-anywhere;
-  }
-  .companion-roster > p,
-  .companion-roster > a {
-    @apply block border-t px-4 py-4 sm:px-5;
-  }
   .factory-action-link {
     @apply inline-flex items-center justify-center gap-2 border bg-background px-3 py-2 text-xs hover:bg-muted;
   }
   .section-heading {
     @apply flex flex-wrap items-center justify-between gap-3;
-  }
-  .companion-workers > a {
-    @apply flex items-center gap-3 border-t px-4 py-3 hover:bg-muted/30 sm:px-5;
-  }
-  .worker-mini-icon {
-    @apply grid size-8 shrink-0 place-items-center rounded-md border text-muted-foreground;
   }
   .project-name-form {
     @apply grid items-end gap-2 sm:grid-cols-[minmax(12rem,28rem)_auto] sm:justify-start;
@@ -786,38 +733,6 @@
   }
   .worker-detail-facts dd {
     @apply break-all;
-  }
-}
-@media (min-width: 64rem) {
-  .companion-primary:has(.companion-facts) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(14rem, 30%);
-  }
-  .companion-primary .companion-actions {
-    grid-column: 1;
-    padding-left: 5.25rem;
-  }
-  .companion-primary .companion-facts {
-    grid-area: 1 / 2 / 3;
-    align-content: center;
-    display: grid;
-    gap: 1rem;
-    border-top: 0;
-    border-left: 1px solid var(--border);
-  }
-  .companion-primary .companion-facts > div {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 0.5rem;
-    row-gap: 0.25rem;
-  }
-  .companion-primary .companion-facts dd {
-    grid-column: 2;
-    font-size: 0.875rem;
-  }
-  .companion-primary > .notice {
-    grid-column: 1 / -1;
-    margin-top: 1rem;
   }
 }
 @media (max-width: 47.999rem) {

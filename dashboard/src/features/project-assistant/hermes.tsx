@@ -6,7 +6,7 @@ import {
   type HermesSnapshot,
 } from "./model";
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bot,
@@ -15,6 +15,7 @@ import {
   RefreshCw,
   MessageSquare,
   ArrowUpRight,
+  Terminal,
 } from "lucide-react";
 import { Tabs } from "radix-ui";
 
@@ -30,7 +31,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { Project } from "@/shared/types";
+import { TaskPanel } from "@/features/tasks/task-panel";
+import type { Project, Workspace } from "@/shared/types";
 
 const lines = (value: string) =>
   value
@@ -38,8 +40,16 @@ const lines = (value: string) =>
     .map((v) => v.trim())
     .filter(Boolean);
 
-export function HermesSettings({ project }: { project: Project }) {
+export function HermesSettings({
+  project,
+  workers,
+}: {
+  project: Project;
+  workers: Workspace[];
+}) {
+  const [task, setTask] = useState<Workspace>();
   const query = useQuery(assistantOptions(project.id));
+  const hermes = workers.find((w) => w.id === query.data?.workspace_id);
   return (
     <div className="hermes-setup w-full">
       <QueryErrorNotice query={query} retrying={query.isFetching} />
@@ -50,9 +60,21 @@ export function HermesSettings({ project }: { project: Project }) {
           key={project.id}
           project={project}
           initial={query.data}
+          onWork={
+            query.data.workspace_ready && hermes?.ready && !query.isError
+              ? () => setTask(hermes)
+              : undefined
+          }
           statusUnavailable={query.isError}
         />
       ) : null}
+      {task && (
+        <TaskPanel
+          project={project}
+          workspace={task}
+          onClose={() => setTask(undefined)}
+        />
+      )}
     </div>
   );
 }
@@ -61,15 +83,16 @@ function HermesForm({
   project,
   initial,
   statusUnavailable,
+  onWork,
 }: {
   project: Project;
   initial: HermesSnapshot;
   statusUnavailable: boolean;
+  onWork?: () => void;
 }) {
   const isAdmin = usePlatformAdmin();
   const client = useQueryClient();
-  const navigate = useNavigate(),
-    key = useRequestKey();
+  const key = useRequestKey();
   const [tab, setTab] = useState(
     initial.config.mode === "matrix" ? "matrix" : "agent",
   );
@@ -155,13 +178,8 @@ function HermesForm({
         project.id,
         key({ project_id: project.id, revision: config.revision }),
       ),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["project", project.id] });
-      navigate({
-        to: "/projects/$projectId/$section",
-        params: { projectId: project.id, section: "workspaces" },
-      });
-    },
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: ["project", project.id] }),
   });
   const saveBot = useMutation({
     mutationFn: () =>
@@ -251,15 +269,17 @@ function HermesForm({
   const workspaceAction =
     available &&
     (initial.workspace_ready ? (
-      <Button variant="outline" asChild>
-        <Link
-          to="/projects/$projectId/$section"
-          params={{ projectId: project.id, section: "workspaces" }}
-        >
-          <ArrowUpRight />
-          Open Hermes workspace
-        </Link>
-      </Button>
+      initial.workspace_id && (
+        <Button variant="outline" asChild>
+          <Link
+            to="/projects/$projectId/workspaces/$workerId"
+            params={{ projectId: project.id, workerId: initial.workspace_id }}
+          >
+            <ArrowUpRight />
+            Open Hermes workspace
+          </Link>
+        </Button>
+      )
     ) : (
       <Button
         disabled={!saved || dirty || busy || statusUnavailable}
@@ -272,7 +292,7 @@ function HermesForm({
   return (
     <div className="space-y-4">
       <div
-        className="flex items-start justify-between gap-3 border px-4 py-3"
+        className="flex flex-wrap items-center justify-between gap-3 border px-4 py-3"
         aria-label="Setup status"
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:min-h-7">
@@ -309,6 +329,11 @@ function HermesForm({
             </span>
           )}
         </div>
+        {onWork && (
+          <Button onClick={onWork}>
+            <Terminal /> Work with Hermes
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"

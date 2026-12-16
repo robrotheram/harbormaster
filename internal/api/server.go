@@ -605,7 +605,19 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	if req.AgentKind == "" {
 		req.AgentKind = "t3"
 	}
-	if !shared.ValidAgentKind(req.AgentKind) || (req.TemplateID != "" && req.TemplateID != "development-v1") {
+	if req.TemplateID != "" && req.TemplateID != protocol.DevelopmentTemplate {
+		if req.AgentKind != "codex" || protocol.TaskProvider(req.TemplateID) == "" {
+			return shared.Workspace{}, false, invalidRequest
+		}
+		caps, err := s.Runtime.Capabilities(ctx)
+		if err != nil {
+			return shared.Workspace{}, false, runtimeFailure.wrap(err)
+		}
+		if !caps.SupportsTemplate(req.TemplateID) {
+			return shared.Workspace{}, false, invalidRequest
+		}
+	}
+	if !shared.ValidAgentKind(req.AgentKind) {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
 	if req.AgentKind == "hermes" {
@@ -642,13 +654,21 @@ func (s *Server) postWorkspaces(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) getWorkspaces(w http.ResponseWriter, r *http.Request) error {
-	items, e := s.Store.Workspaces(r.Context())
-	if e != nil {
-		return storageFailure.wrap(e)
-	}
 	project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
 	if !ok {
 		return nil
+	}
+	if r.URL.Query().Get("templates") == "1" {
+		caps, err := s.Runtime.Capabilities(r.Context())
+		if err != nil {
+			return runtimeFailure.wrap(err)
+		}
+		shared.JSON(w, 200, map[string]any{"task_templates": caps.TaskTemplates})
+		return nil
+	}
+	items, e := s.Store.Workspaces(r.Context())
+	if e != nil {
+		return storageFailure.wrap(e)
 	}
 	filtered := []shared.Workspace{}
 	for i := range items {
@@ -738,6 +758,9 @@ func (s *Server) postWorkspaceTasks(w http.ResponseWriter, r *http.Request) erro
 	ws, ok := s.workspace(w, r)
 	if !ok {
 		return nil
+	}
+	if err := checkTaskTemplate(ws, req.Provider); err != nil {
+		return err
 	}
 	if ws.AgentKind == "hermes" {
 		req.Provider = "hermes"

@@ -87,6 +87,5 @@ export type Section =
   | "files"
   | "workspaces"
   | "settings"
-  | "assistant"
   | "overview"
   | "help";

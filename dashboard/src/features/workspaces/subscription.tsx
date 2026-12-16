@@ -1,3 +1,4 @@
+import { taskTemplate } from "./task-templates";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,10 +16,13 @@ import {
 
 export function WorkerSubscriptions({ workspace }: { workspace: Workspace }) {
   const query = useSubscriptions();
+  const task = taskTemplate(workspace.template_id);
   const providers = (
     Object.keys(providerNames) as (keyof typeof providerNames)[]
-  ).filter(
-    (provider) => workspace.agent_kind !== "hermes" || provider === "codex",
+  ).filter((provider) =>
+    task
+      ? provider === task.provider
+      : workspace.agent_kind !== "hermes" || provider === "codex",
   );
   const [provider, setProvider] = useState<keyof typeof providerNames>(
     workspace.agent_kind === "hermes" ? "codex" : providers[0],

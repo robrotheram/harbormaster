@@ -270,6 +270,8 @@ const messages: Record<string, string> = {
   WORKER_UPDATE_REQUIRED:
     "Open the worker and select Update worker to start it on the available image.",
   WORKER_UPDATE_UNAVAILABLE: "This worker does not support image updates.",
+  AGENT_PROTOCOL_UNAVAILABLE:
+    "Choose a worker with the requested provider. T3 requires the full worker image.",
   WORKSPACE_BUSY:
     "This worker has active work or terminal processes. Wait for them to finish before retrying, or choose another worker if available.",
   WORKER_SELECTION_REQUIRED:
@@ -331,6 +333,8 @@ const messages: Record<string, string> = {
     "This runtime cannot apply the requested network policy.",
   RUNTIME_CAPABILITIES_INCOMPATIBLE:
     "The runtime controller uses an incompatible capability format. Update the host controller to match the control plane, then check again.",
+  PROVIDER_INSTALL_FAILED:
+    "The worker could not prepare its agent. Retry the start. If it keeps failing, check the Docker host’s access to registry.npmjs.org and its free disk space.",
   DOCKER_ADDRESS_POOL_EXHAUSTED:
     "Docker has no free bridge subnets for a new worker. Ask an operator to free unused Docker networks or expand the address pools, then retry.",
   RUNTIME_UNAVAILABLE:

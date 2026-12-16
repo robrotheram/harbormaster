@@ -42,7 +42,7 @@ type Config struct {
 	ProjectID, HomeID, AgentKind                       string
 	ID, DataDir, Token, InferenceURL, Model, BrokerURL string
 	DefaultProvider, CodexModel, ClaudeModel           string
-	Console                                            bool
+	Console, SingleProvider                            bool
 	Branch                                             string
 	Name                                               string
 	MonitorProcesses                                   bool
@@ -59,6 +59,7 @@ type Manager struct {
 	historyNotifyMu  sync.Mutex
 	historyChanged   chan struct{}
 	historyStop      chan struct{}
+	serviceCreated   chan struct{}
 	historyT3Seen    map[string]string
 	historyT3Offset  int
 	eventMu          sync.Mutex
@@ -170,7 +171,7 @@ func New(cfg Config) (*Manager, error) {
 		db.Close()
 		return nil, e
 	}
-	m := &Manager{historyStop: make(chan struct{}), cfg: cfg, db: db, tasks: tasks, root: root, ownerLock: lock, cancels: map[string]context.CancelFunc{}, lastActivity: time.Now().UTC()}
+	m := &Manager{serviceCreated: make(chan struct{}, 1), historyStop: make(chan struct{}), cfg: cfg, db: db, tasks: tasks, root: root, ownerLock: lock, cancels: map[string]context.CancelFunc{}, lastActivity: time.Now().UTC()}
 	if err := m.workerSetup().Recover(); err != nil {
 		root.Close()
 		db.Close()
@@ -284,6 +285,9 @@ func (m *Manager) submitLocked(s submit) (shared.Task, int, error) {
 	}
 	if s.Provider != "" && s.Provider != "codex" && s.Provider != "claude" && !(s.Provider == "hermes" && m.cfg.AgentKind == "hermes") {
 		return shared.Task{}, 400, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+	}
+	if m.cfg.SingleProvider && s.Provider != m.cfg.DefaultProvider {
+		return shared.Task{}, 409, shared.CodedError{Status: http.StatusConflict, Code: "AGENT_PROTOCOL_UNAVAILABLE"}
 	}
 	now := time.Now().UTC()
 	accepted, err := m.tasks.Accept(context.Background(), taskstore.Submission{Instruction: s.Instruction, Key: s.Key, Provider: s.Provider, Model: s.Model, ReasoningEffort: s.ReasoningEffort, SourcePath: s.SourcePath, SpecificationDigest: s.SpecificationDigest}, now)

@@ -80,6 +80,9 @@ func (s *Service) StartReadiness(ctx context.Context, w shared.Workspace) StartR
 		add("runtime", "Runtime compatibility", "unknown", "RUNTIME_UNAVAILABLE", "Could not verify runtime capabilities. Check Platform services, then check again.")
 	} else {
 		add("runtime", "Runtime compatibility", "passed", "", "The controller reports a supported capability format.")
+		if !c.SupportsTemplate(w.TemplateID) {
+			add("template", "Worker image", "blocked", "AGENT_PROTOCOL_UNAVAILABLE", "The runtime does not have this task template configured.")
+		}
 		requested := protocol.ResourceLimits{CPUCores: w.CPULimit, MemoryBytes: w.MemoryLimitBytes}
 		if err := protocol.CheckResources(&requested, c.Resources); err != nil {
 			add("resources", "Worker allocation", "blocked", "RESOURCE_LIMIT_UNAVAILABLE", fmt.Sprintf("This worker requests %g CPU and %d MiB. The installed template supports %g CPU and %d MiB. Use a matching worker template or update the runtime configuration.", w.CPULimit, w.MemoryLimitBytes/(1<<20), c.Resources.CPUCores, c.Resources.MemoryBytes/(1<<20)))

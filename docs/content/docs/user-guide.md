@@ -27,7 +27,7 @@ Everything you do with an agent belongs to a project. The project name in the si
 | **Design room** | Sketch with the team, discuss designs, publish project documentation, and review implementation tickets. |
 | **Workspace** | Start a thread, give an agent instructions, and review its reply and files. |
 | **Project files** | Browse project and task checkouts or save a file version for offline review. |
-| **Agents** | Start a thread with the Project Agent, inspect its activity, or manage execution environments. |
+| **Agents** | Use **Workers** to start a thread with the Project Agent or manage execution environments. Open **Hermes** to configure or talk to the project assistant. |
 | **Settings** | Change project settings and, if you have permission, manage members. |
 
 The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
@@ -41,11 +41,11 @@ The bottom of the sidebar has **Projects** and **Connections**. Platform operato
 | Workspace | The project page where you open a thread and review the agent’s work. |
 | Thread | A conversation that keeps your instructions, the agent’s replies, and revisions together. |
 | Task | A unit of work you can plan, assign, and review on the project board. |
-| Project assistant | The project page where you configure Hermes and start a conversation with it. |
+| Hermes | A project assistant you can configure and talk to on the **Agents** page. |
 
 ## Talk to an assistant
 
-Use the microphone in a **Workspace** thread, the **Design room** message field, or **Project assistant → Work with Hermes**. These share your voice settings. In Design room you can ask a question in **Conversation**, request a diagram change in **Whiteboard**, or dictate a document request in **Documentation**.
+Use the microphone in a **Workspace** thread, the **Design room** message field, or **Agents → Hermes → Work with Hermes**. These share your voice settings. In Design room you can ask a question in **Conversation**, request a diagram change in **Whiteboard**, or dictate a document request in **Documentation**.
 
 Tap the microphone once and allow microphone access if your browser asks. When the waveform appears, ask a question such as “Which decisions are still open?” You can begin speaking while the local dictation model loads.
 
@@ -194,9 +194,9 @@ Git browsing reads from the linked forge without starting a worker. Publish work
 
 ## Manage a worker
 
-Every project has a **Project Agent**. Select **Agents → New thread** or start a task from **Overview**. Harbormaster creates the agent’s worker on first use and starts it when you send work or request the model list. **On demand** means the agent can start when needed. Opening the project or planning a task uses no worker capacity.
+Every project has a **Project Agent**. Select **Agents → Workers → New thread** or start a task from **Overview**. Harbormaster creates the agent’s worker on first use and starts it when you send work or request the model list. **On demand** means the agent can start when needed. Opening the project or planning a task uses no worker capacity.
 
-New threads share the Project Agent’s worker, including its private files and settings. Each thread keeps its own conversation. Existing tasks keep their assigned worker. Choose **Advanced options** to use another worker or model. For a separate environment, select **Agents → Create worker**. Installations configured for a single shared workspace continue to use it across projects.
+New threads share the Project Agent’s worker, including its private files and settings. Each thread keeps its own conversation. Existing tasks keep their assigned worker. Choose **Advanced options** to use another worker or model. For a separate environment, select **Agents → Workers → Create worker**. Installations configured for a single shared workspace continue to use it across projects.
 
 1. Open **Agents**. Select a worker row to open its terminal, settings, or activity.
 2. To start a stopped worker, select **Start** in the list or **Check & start** on the worker page. Resolve any failed readiness checks. Select **Start worker**. You can leave the page while the worker starts.

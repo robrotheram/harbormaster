@@ -19,6 +19,12 @@ func KubernetesConfigFromEnv() (KubernetesConfig, error) {
 	}
 	c.ProjectStorageClass = os.Getenv("KUBERNETES_PROJECT_WORKTREE_STORAGE_CLASS")
 	c.CPURequestMillis = request
+	if raw := os.Getenv("KUBERNETES_WORKER_MEMORY_REQUEST_BYTES"); raw != "" {
+		c.MemoryRequestBytes, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || c.MemoryRequestBytes < 1 || c.MemoryRequestBytes > c.MemoryLimit {
+			return c, errors.New("KUBERNETES_WORKER_MEMORY_REQUEST_BYTES must be positive and no greater than WORKSPACE_MEMORY_BYTES")
+		}
+	}
 	c.ProvisionProjectNamespaces = shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true"
 	c.AmbientMTLS = shared.Env("KUBERNETES_AMBIENT_MTLS", "false") == "true"
 	c.ProvisionWorkspaceNamespaces = shared.Env("PROVISION_WORKSPACE_NAMESPACES", "false") == "true"

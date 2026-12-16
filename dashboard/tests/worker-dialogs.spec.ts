@@ -341,3 +341,32 @@ test("worker dialogs remain accessible on narrow screens in both themes", async 
     }
   }
 });
+
+test("worker creation offers only installed lightweight templates", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  await page.route(
+    "**/ui-api/workspaces?templates=1&project_id=audit",
+    (route) => route.fulfill({ json: { task_templates: ["claude-task-v1"] } }),
+  );
+  await page
+    .getByRole("button", { name: "Create worker", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Create worker" });
+  const agent = dialog.getByRole("combobox", { name: "Agent" });
+  await agent.selectOption({ label: "Claude (lightweight)" });
+  await expect(agent.locator('option[value="codex-task-v1"]')).toHaveCount(0);
+  await expect(
+    dialog.getByText(
+      /Claude only.*DuckDB.*mise.*desktop apps and web previews.*first start downloads the CLI/,
+    ),
+  ).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Worker name" }).fill("Quick task");
+  await dialog.getByRole("button", { name: "Create worker" }).click();
+  await expect.poll(() => state.writes.length).toBe(1);
+  expect(state.writes[0].body).toMatchObject({
+    agent_kind: "codex",
+    template_id: "claude-task-v1",
+  });
+});

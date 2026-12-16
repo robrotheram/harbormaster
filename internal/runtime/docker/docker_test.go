@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,13 +18,16 @@ import (
 )
 
 type fakeEngine struct {
-	mu               sync.Mutex
-	created, running bool
-	createCount      int
-	removed          int
-	addressPoolFull  bool
-	spec             map[string]any
-	runtime, network string
+	mu                  sync.Mutex
+	created, running    bool
+	createCount         int
+	removed             int
+	addressPoolFull     bool
+	spec                map[string]any
+	installer           map[string]any
+	installs            int
+	cached, failInstall bool
+	runtime, network    string
 }
 
 func (f *fakeEngine) handler(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +72,19 @@ func (f *fakeEngine) handler(w http.ResponseWriter, r *http.Request) {
 		f.created = false
 		f.removed++
 		w.WriteHeader(204)
+	case r.Method == "HEAD" && path == "/containers/container/archive":
+		if !f.cached {
+			w.WriteHeader(404)
+		}
+	case r.Method == "POST" && path == "/containers/create" && r.URL.RawQuery == "":
+		f.installs++
+		json.NewDecoder(r.Body).Decode(&f.installer)
+		io.WriteString(w, `{"Id":"installer"}`)
+	case r.Method == "POST" && path == "/containers/installer/start":
+		w.WriteHeader(204)
+	case r.Method == "POST" && path == "/containers/installer/wait":
+		f.cached = !f.failInstall
+		io.WriteString(w, `{"StatusCode":0}`)
 	case r.Method == "POST" && path == "/containers/create":
 		f.created = true
 		f.createCount++
@@ -98,7 +115,7 @@ func (f *fakeEngine) handler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "missing", 404)
 			return
 		}
-		shared.JSON(w, 200, map[string]any{"Id": "container", "State": map[string]bool{"Running": f.running}, "Config": map[string]any{"Labels": f.spec["Labels"], "Env": f.spec["Env"]}, "HostConfig": map[string]string{"Runtime": f.runtime}, "NetworkSettings": map[string]any{"Networks": map[string]any{f.network: map[string]string{"IPAddress": "172.30.0.9"}}}})
+		shared.JSON(w, 200, map[string]any{"Id": "container", "Image": "sha256:worker", "State": map[string]bool{"Running": f.running}, "Config": map[string]any{"Labels": f.spec["Labels"], "Env": f.spec["Env"]}, "HostConfig": map[string]string{"Runtime": f.runtime}, "NetworkSettings": map[string]any{"Networks": map[string]any{f.network: map[string]string{"IPAddress": "172.30.0.9"}}}})
 	default:
 		http.Error(w, "unexpected", 500)
 	}
@@ -330,5 +347,98 @@ func TestRetiredToolConfigUpgradeRefreshesOnlyStoppedContainers(t *testing.T) {
 	request("start")
 	if engine.removed != 2 || engine.createCount != 3 || previousGrant == engine.spec["Labels"].(map[string]any)["workbench.generation"] {
 		t.Fatal("stopped workspace reused its previous grant")
+	}
+}
+
+func TestTaskImageSelection(t *testing.T) {
+	for _, tc := range []struct{ template, image, provider string }{
+		{protocol.CodexTaskTemplate, "shared-task", "codex"},
+		{protocol.ClaudeTaskTemplate, "shared-task", "claude"},
+		{protocol.DevelopmentTemplate, "fixed-workspace:dev", ""},
+	} {
+		t.Run(tc.template, func(t *testing.T) {
+			c, engine := controller(t, false)
+			c.cfg.TaskImage = "shared-task"
+			spec := protocol.WorkspaceSpec{HomeID: "home_test", AgentKind: "codex", TemplateID: tc.template}
+			if _, err := c.start(t.Context(), "ws_test", spec); err != nil {
+				t.Fatal(err)
+			}
+			engine.mu.Lock()
+			defer engine.mu.Unlock()
+			if engine.spec["Image"] != tc.image || !slices.Contains(engine.spec["Env"].([]any), any("WORKSPACE_AGENT="+tc.provider)) {
+				t.Fatal("wrong worker image or default provider")
+			}
+			if tc.provider == "" {
+				if engine.installs != 0 {
+					t.Fatal("full image started a download")
+				}
+				return
+			}
+			installer := engine.installer
+			if engine.installs != 1 || installer["Image"] != "sha256:worker" || !slices.Equal(installer["Env"].([]any), []any{"WORKSPACE_AGENT=" + tc.provider}) {
+				t.Fatal("initializer must only receive the selected provider and exact worker image")
+			}
+			if !slices.Equal(installer["Entrypoint"].([]any), []any{"/usr/local/bin/service", "install-provider"}) {
+				t.Fatal("initializer must use the worker executable")
+			}
+			mounts := installer["HostConfig"].(map[string]any)["Mounts"].([]any)
+			if len(mounts) != 1 || mounts[0].(map[string]any)["ReadOnly"] != false {
+				t.Fatal("initializer should only mount its writable cache")
+			}
+			workerMounts := engine.spec["HostConfig"].(map[string]any)["Mounts"].([]any)
+			cache := workerMounts[1].(map[string]any)
+			if cache["ReadOnly"] != true || cache["Source"] != c.providerVolume(tc.provider) || cache["Source"] != mounts[0].(map[string]any)["Source"] {
+				t.Fatal("worker should mount the matching provider cache read-only")
+			}
+		})
+	}
+}
+
+func TestTaskImageCacheAndFailure(t *testing.T) {
+	for _, cached := range []bool{true, false} {
+		c, engine := controller(t, false)
+		c.cfg.TaskImage = "shared-task"
+		engine.cached, engine.failInstall = cached, true
+		spec := protocol.WorkspaceSpec{HomeID: "home_test", TemplateID: protocol.CodexTaskTemplate}
+		_, err := c.start(t.Context(), "ws_test", spec)
+		engine.mu.Lock()
+		if cached && (err != nil || engine.installs != 0 || !engine.running) {
+			t.Error("cached start contacted the installer or did not start", err)
+		}
+		if !cached && (err == nil || err.Code != protocol.ProviderInstallFailed || engine.running) {
+			t.Error("worker started with incomplete cache or lost the error", err)
+		}
+		engine.mu.Unlock()
+	}
+}
+
+func TestTaskImagesRequireConfiguredTemplateAndNoConsole(t *testing.T) {
+	c, engine := controller(t, false)
+	spec := protocol.WorkspaceSpec{HomeID: "home_test", TemplateID: protocol.ClaudeTaskTemplate}
+	if _, err := c.start(t.Context(), "ws_test", spec); err == nil {
+		t.Fatal("accepted a missing task image")
+	}
+	c.cfg.TaskImage = "shared-task"
+	spec.ConsoleEnabled = true
+	if _, err := c.start(t.Context(), "ws_test", spec); err == nil || engine.created {
+		t.Fatal("started an interactive console on a task image")
+	}
+}
+
+func TestUnrelatedWorkerCanStartWhileAnotherIsLocked(t *testing.T) {
+	c, _ := controller(t, false)
+	release := c.operations.Lock("ws_busy")
+	defer release()
+	done := make(chan int, 1)
+	go func() {
+		done <- controllerRequest(c, "POST", "/v1/workspaces/ws_other/start", c.cfg.Token, `{"home_id":"home_other"}`).Code
+	}()
+	select {
+	case status := <-done:
+		if status != 200 {
+			t.Fatal(status)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("unrelated start blocked")
 	}
 }

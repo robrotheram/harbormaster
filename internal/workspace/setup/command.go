@@ -38,6 +38,11 @@ func (s Service) command(ctx context.Context, dir, executable string, args ...st
 		"MISE_YES=1", "MISE_AUTO_INSTALL=0", "MISE_FETCH_REMOTE_VERSIONS_TIMEOUT=30s",
 		"MISE_DISABLE_BACKENDS=asdf,vfox", "MISE_USE_TOML=1", "DISABLE_TELEMETRY=1", "NO_COLOR=1",
 	}
+	// Each plan gets a fresh directory. Let mise read the validated copy
+	// there without trusting the project checkout or any other plan.
+	if executable == s.Mise && filepath.Dir(dir) == state && strings.HasPrefix(filepath.Base(dir), "plan-") {
+		env = append(env, "MISE_TRUSTED_CONFIG_PATHS="+dir)
+	}
 	if s.Proxy {
 		env = egress.Environment(env)
 	}

@@ -77,7 +77,9 @@ func (m *Manager) startConsole() error {
 	if err := repairEmptyConsoleModel(configPath, settingsPath, m.cfg.CodexModel); err != nil {
 		return err
 	}
-	env := []string{"PATH=" + setup.Path(m.homePath()), "HOME=" + home, "LANG=C.UTF-8", "TMPDIR=/tmp", "T3CODE_HOME=" + base, "CODEX_HOME=" + codexHome, "OPENAI_API_KEY=" + m.cfg.Grants.Inference, "WORKBENCH_INFERENCE_GRANT=" + m.cfg.Grants.Inference, "WORKBENCH_WORKSPACE_GRANT=" + m.cfg.Token, "T3CODE_TELEMETRY_ENABLED=false", "T3CODE_OTEL_SDK_DISABLED=true", "DISABLE_AUTOUPDATER=1", "DISABLE_UPDATES=1", "DATA_DIR=" + m.cfg.DataDir}
+	// Bound allocator arenas and the young generation on single-CPU workers.
+	// Leave the old generation available for large active sessions.
+	env := []string{"MALLOC_ARENA_MAX=2", "NODE_OPTIONS=--max-semi-space-size=4", "PATH=" + setup.Path(m.homePath()), "HOME=" + home, "LANG=C.UTF-8", "TMPDIR=/tmp", "T3CODE_HOME=" + base, "CODEX_HOME=" + codexHome, "OPENAI_API_KEY=" + m.cfg.Grants.Inference, "WORKBENCH_INFERENCE_GRANT=" + m.cfg.Grants.Inference, "WORKBENCH_WORKSPACE_GRANT=" + m.cfg.Token, "T3CODE_TELEMETRY_ENABLED=false", "T3CODE_OTEL_SDK_DISABLED=true", "DISABLE_AUTOUPDATER=1", "DISABLE_UPDATES=1", "DATA_DIR=" + m.cfg.DataDir}
 	if m.cfg.ClaudeModel != "" {
 		env = append(env, "CLAUDE_CODE_OAUTH_TOKEN="+m.cfg.Grants.Inference, "ANTHROPIC_BASE_URL="+strings.TrimRight(m.cfg.InferenceURL, "/")+"/claude", "ANTHROPIC_MODEL="+m.cfg.ClaudeModel, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	}

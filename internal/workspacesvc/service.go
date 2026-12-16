@@ -9,8 +9,6 @@ import (
 	"context"
 
 	"log/slog"
-	"sort"
-	"sync"
 	"time"
 )
 
@@ -40,56 +38,9 @@ type Service struct {
 	Coordinator     *Coordinator
 	BeforeStop      func(context.Context, shared.Workspace)
 }
-type lockEntry struct {
-	mu         sync.Mutex
-	references int
-}
-type Coordinator struct {
-	locksMu sync.Mutex
-	locks   map[string]*lockEntry
-}
 
-// Lock acquires workspace locks in stable order, including both ends of handoffs.
-func (c *Coordinator) Lock(ids ...string) func() {
-	ids = append([]string(nil), ids...)
-	sort.Strings(ids)
-	locks := []*lockEntry{}
-	keys := []string{}
-	c.locksMu.Lock()
-	if c.locks == nil {
-		c.locks = map[string]*lockEntry{}
-	}
-	for i, id := range ids {
-		if i > 0 && id == ids[i-1] {
-			continue
-		}
-		m := c.locks[id]
-		if m == nil {
-			m = &lockEntry{}
-			c.locks[id] = m
-		}
-		m.references++
-		keys = append(keys, id)
-		locks = append(locks, m)
-	}
-	c.locksMu.Unlock()
-	for _, m := range locks {
-		m.mu.Lock()
-	}
-	return func() {
-		for i := len(locks) - 1; i >= 0; i-- {
-			locks[i].mu.Unlock()
-		}
-		c.locksMu.Lock()
-		defer c.locksMu.Unlock()
-		for i, m := range locks {
-			m.references--
-			if m.references == 0 {
-				delete(c.locks, keys[i])
-			}
-		}
-	}
-}
+type Coordinator = shared.WorkspaceLocks
+
 func Reserved(w shared.Workspace) bool { return w.State != "STOPPED" }
 func (s *Service) Refresh(ctx context.Context, w *shared.Workspace) error {
 	o, err := s.Runtime.Inspect(ctx, w.ID)
@@ -176,6 +127,9 @@ func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, update
 	}
 	if c.SchemaVersion != 1 {
 		return protocol.ErrCapabilitiesIncompatible
+	}
+	if !c.SupportsTemplate(w.TemplateID) {
+		return shared.CodedError{Status: shared.StatusConflict, Code: "AGENT_PROTOCOL_UNAVAILABLE"}
 	}
 	requested := protocol.ResourceLimits{CPUCores: w.CPULimit, MemoryBytes: w.MemoryLimitBytes}
 	if err := protocol.CheckResources(&requested, c.Resources); err != nil {

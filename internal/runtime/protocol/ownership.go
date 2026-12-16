@@ -2,14 +2,33 @@ package protocol
 
 import (
 	"errors"
+	"slices"
 
 	"agent-workbench/internal/shared"
 )
 
-const DevelopmentTemplate = "development-v1"
+const (
+	DevelopmentTemplate = "development-v1"
+	CodexTaskTemplate   = "codex-task-v1"
+	ClaudeTaskTemplate  = "claude-task-v1"
+)
+
+func TaskProvider(template string) string {
+	switch template {
+	case CodexTaskTemplate:
+		return "codex"
+	case ClaudeTaskTemplate:
+		return "claude"
+	}
+	return ""
+}
+
+func (c RuntimeCapability) SupportsTemplate(template string) bool {
+	return template == "" || template == DevelopmentTemplate || (TaskProvider(template) != "" && slices.Contains(c.TaskTemplates, template))
+}
 
 // Runtime ownership comes from the authenticated control plane, never an agent.
-func NormalizeSpec(spec WorkspaceSpec) (WorkspaceSpec, error) {
+func NormalizeSpec(spec WorkspaceSpec, taskTemplates ...string) (WorkspaceSpec, error) {
 	if spec.ProjectID == "" {
 		spec.ProjectID = "default"
 	}
@@ -22,7 +41,10 @@ func NormalizeSpec(spec WorkspaceSpec) (WorkspaceSpec, error) {
 	if spec.ConnectionMode != "" && spec.ConnectionMode != "blocked" && spec.ConnectionMode != "allowlist" && spec.ConnectionMode != "open" {
 		return spec, errors.New("unsupported connection mode")
 	}
-	if !shared.ValidProjectRepositories(spec.Repositories) || !shared.ValidID(spec.ProjectID) || !shared.ValidID(spec.HomeID) || spec.TemplateID != DevelopmentTemplate || !shared.ValidAgentKind(spec.AgentKind) {
+	if spec.TemplateID != DevelopmentTemplate && (spec.AgentKind != "codex" || spec.ConsoleEnabled || TaskProvider(spec.TemplateID) == "" || !slices.Contains(taskTemplates, spec.TemplateID)) {
+		return spec, errors.New("unsupported task template")
+	}
+	if !shared.ValidProjectRepositories(spec.Repositories) || !shared.ValidID(spec.ProjectID) || !shared.ValidID(spec.HomeID) || !shared.ValidAgentKind(spec.AgentKind) {
 		return spec, errors.New("unsupported workspace specification")
 	}
 	return spec, nil

@@ -312,9 +312,31 @@ func TestKubernetesWorkspaceTransportBoundsIdleConnections(t *testing.T) {
 	}
 }
 
+func TestWorkerMemoryRequest(t *testing.T) {
+	k, _ := kubeProvider(t)
+	if k.cfg.MemoryRequestBytes != k.cfg.MemoryLimit || k.cfg.MemoryLimit == 0 {
+		t.Fatal("default reservation must match the worker limit")
+	}
+	for _, request := range []int64{-1, k.cfg.MemoryLimit + 1} {
+		cfg := k.cfg
+		cfg.MemoryRequestBytes = request
+		if _, err := NewKubernetes(cfg); err == nil {
+			t.Fatalf("accepted request of %d bytes", request)
+		}
+	}
+	for _, raw := range []string{"0", "-1", "512Mi", "1073741825"} {
+		t.Setenv("WORKSPACE_MEMORY_BYTES", "1073741824")
+		t.Setenv("KUBERNETES_WORKER_MEMORY_REQUEST_BYTES", raw)
+		if _, err := KubernetesConfigFromEnv(); err == nil || !strings.Contains(err.Error(), "KUBERNETES_WORKER_MEMORY_REQUEST_BYTES") {
+			t.Fatalf("request %q: %v", raw, err)
+		}
+	}
+}
+
 func TestKubernetesFixedSandboxOwnershipPersistenceAndObservedReadiness(t *testing.T) {
 	k, fake := kubeProvider(t)
 	k.cfg.CPURequestMillis = 500
+	k.cfg.MemoryRequestBytes = 512 << 20
 	k.cfg.CodexModel = "test-codex"
 	k.cfg.ClaudeModel = "test-claude"
 	ctx := context.Background()
@@ -332,6 +354,9 @@ func TestKubernetesFixedSandboxOwnershipPersistenceAndObservedReadiness(t *testi
 	resources := container["resources"].(map[string]any)
 	if resources["requests"].(map[string]any)["cpu"] != "500m" || resources["limits"].(map[string]any)["cpu"] != "1" {
 		t.Fatal("CPU request override changed the limit or was ignored", resources)
+	}
+	if resources["requests"].(map[string]any)["memory"] != "536870912" || resources["limits"].(map[string]any)["memory"] != "1073741824" {
+		t.Fatal("memory request override changed the limit or was ignored", resources)
 	}
 	models := map[string]string{}
 	for _, entry := range container["env"].([]any) {

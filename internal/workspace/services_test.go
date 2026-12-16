@@ -66,23 +66,63 @@ func TestRetainedPreviewBackgroundExpiryReleasesIdleReservation(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer m.Close()
-		_, err = m.db.Exec(`INSERT INTO retained_services VALUES('service_expiring','active',?,'{}')`, time.Now().Unix()+3600)
-		if err != nil {
-			t.Fatal(err)
+		synctest.Wait()
+		payload, _ := json.Marshal(map[string]any{"snapshot": testutil.SiteTar(t, "index.html", "ok"), "ttl_seconds": 1})
+		res := invoke(t, m.Handler(), "POST", "/v1/services", string(payload))
+		if res.Code != 201 {
+			t.Fatal(res.Code, res.Body.String())
 		}
 		if m.Activity().BackgroundJobs != 1 {
 			t.Fatal("service failed to reserve compute")
 		}
-		m.db.Exec(`UPDATE retained_services SET expires_at=?`, time.Now().Unix()-1)
 		synctest.Wait()
 		time.Sleep(time.Second)
 		synctest.Wait()
 		var state string
-		if err := m.db.QueryRow("SELECT state FROM retained_services WHERE id='service_expiring'").Scan(&state); err != nil || state != "expired" {
+		if err := m.db.QueryRow("SELECT state FROM retained_services").Scan(&state); err != nil || state != "expired" {
 			t.Fatalf("background expiry: state %q, error %v", state, err)
 		}
 		if m.Activity().BackgroundJobs != 0 {
 			t.Fatal("expired service retained idle reservation")
+		}
+	})
+}
+
+func TestEarlierServiceExpiryInterruptsWaitAfterRestart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cfg := Config{ID: "ws_expiry", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-workspace-token"}
+		m, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.db.Exec(`INSERT INTO retained_services VALUES('later','active',?,'{}')`, time.Now().Unix()+60); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Close(); err != nil {
+			t.Fatal(err)
+		}
+		m, err = New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer m.Close()
+		synctest.Wait()
+		if _, err := m.db.Exec(`INSERT INTO retained_services VALUES('first','active',?,'{}')`, time.Now().Unix()+2); err != nil {
+			t.Fatal(err)
+		}
+		m.signalServiceCreated()
+		synctest.Wait()
+		for _, step := range []struct {
+			advance time.Duration
+			want    int
+		}{{2 * time.Second, 1}, {58 * time.Second, 2}} {
+			time.Sleep(step.advance)
+			synctest.Wait()
+			var count int
+			if err := m.db.QueryRow(`SELECT count(*) FROM retained_services WHERE state='expired'`).Scan(&count); err != nil || count != step.want {
+				t.Fatalf("expired services = %d, want %d, error %v", count, step.want, err)
+			}
 		}
 	})
 }

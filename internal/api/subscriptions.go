@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"agent-workbench/internal/subscriptions"
@@ -118,6 +119,24 @@ func (s *Server) workerSubscription(ctx context.Context, workspace, provider str
 var subscriptionRequired = shared.CodedError{Status: http.StatusConflict, Code: "PROVIDER_LOGIN_REQUIRED"}
 var agentSelectionRequired = shared.CodedError{Status: http.StatusConflict, Code: "AGENT_SELECTION_REQUIRED"}
 
+func checkTaskTemplate(ws shared.Workspace, provider string) error {
+	want := protocol.TaskProvider(ws.TemplateID)
+	if want != "" && provider != "" && provider != want {
+		return shared.CodedError{Status: http.StatusConflict, Code: "AGENT_PROTOCOL_UNAVAILABLE"}
+	}
+	return nil
+}
+
+func (s *Server) prepareTaskSubscription(r *http.Request, ws shared.Workspace, provider string) error {
+	if err := checkTaskTemplate(ws, provider); err != nil {
+		return err
+	}
+	if provider == "" && !s.cfg.RequireAgentSelection {
+		provider = protocol.TaskProvider(ws.TemplateID)
+	}
+	return s.prepareWorkSubscription(r, ws.ID, provider)
+}
+
 // An explicit worker binding wins. A personal default only fills an empty slot
 // during an authorized human run, so background work never borrows a credential.
 func (s *Server) prepareWorkSubscription(r *http.Request, workspace, provider string) error {
@@ -218,7 +237,7 @@ func (s *Server) subscriptionsAction(action string) http.HandlerFunc {
 			if input.Provider != "" && input.Provider != saved.Provider {
 				return invalidRequest
 			}
-			if ws.AgentKind == "hermes" && saved.Provider != "codex" {
+			if (ws.AgentKind == "hermes" && saved.Provider != "codex") || checkTaskTemplate(ws, saved.Provider) != nil {
 				shared.Error(w, 409, "PROVIDER_NOT_CONFIGURED")
 				return nil
 			}

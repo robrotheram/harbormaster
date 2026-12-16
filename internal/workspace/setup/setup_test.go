@@ -178,3 +178,22 @@ url = "ASSET"
 		}
 	}
 }
+
+func TestMiseTrustIsLimitedToTheStagedPlan(t *testing.T) {
+	s := testService(t)
+	s.Mise = "/bin/sh"
+	stage, err := os.MkdirTemp(Dir(s.Home), "plan-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ dir, executable, want string }{
+		{stage, s.Mise, stage},
+		{s.project(), s.Mise, ""},
+		{stage, "/bin/bash", ""},
+	} {
+		got, err := s.command(t.Context(), test.dir, test.executable, "-c", `printf %s "$MISE_TRUSTED_CONFIG_PATHS"`)
+		if err != nil || got != test.want {
+			t.Fatalf("%s in %s trusted %q, want %q, err %v", test.executable, test.dir, got, test.want, err)
+		}
+	}
+}

@@ -71,19 +71,26 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 	provider := item.Provider
 	if in.Selection != nil {
 		provider = in.Selection.Provider
-	}
-	if err = s.prepareWorkSubscription(r, item.WorkspaceID, provider); err != nil {
-		workFailure.write(w, err)
-		return
-	}
-	if in.Selection != nil {
 		release := s.operations.Lock(item.WorkspaceID)
 		defer release()
-		ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
+	}
+	// Without an explicit selection or account binding, dispatch resolves the worker.
+	var ws shared.Workspace
+	if in.Selection != nil || s.cfg.SubscriptionGatewayToken != "" {
+		ws, err = s.Store.Workspace(r.Context(), item.WorkspaceID)
 		if err != nil || !s.workspaceInProject(ws, in.ProjectID) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			return
 		}
+		err = s.prepareTaskSubscription(r, ws, provider)
+	} else {
+		err = s.prepareWorkSubscription(r, item.WorkspaceID, provider)
+	}
+	if err != nil {
+		workFailure.write(w, err)
+		return
+	}
+	if in.Selection != nil {
 		if err := s.Service.Start(r.Context(), &ws); err != nil {
 			runtimeFailure.write(w, err)
 			return

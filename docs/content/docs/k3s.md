@@ -28,11 +28,14 @@ shown in project settings with normal Helm/Kustomize/CI. Workspace DNS remains
 restricted; the reference uses fixed gateway Service IPs. Platform services use
 normal cluster DNS. See the reference runbook for application network policy.
 
-Set `KUBERNETES_WORKER_CPU_REQUEST_MILLIS` on the runtime controller to size the
-CPU reservation for new worker Pods. The default is 1000 millicores. The
-container limit is one CPU, and Kubernetes adds any Kata runtime overhead to
-the request. Update existing worker templates while their Sandboxes are
-suspended.
+Set resource requests on the runtime controller for new worker Pods. Update existing worker templates while their Sandboxes are suspended.
+
+| Setting | Default request | Container limit |
+| --- | --- | --- |
+| `KUBERNETES_WORKER_CPU_REQUEST_MILLIS` | 1000 millicores | One CPU |
+| `KUBERNETES_WORKER_MEMORY_REQUEST_BYTES` | Same as the memory limit | `WORKSPACE_MEMORY_BYTES` (1 GiB by default) |
+
+For example, `536870912` requests 512 MiB while retaining the default 1 GiB limit. Use a positive byte count up to the limit. Kubernetes adds any Kata overhead to the requests. Lower requests allow more Pods to share a node and increase eviction risk if their memory use peaks together. Measure representative workloads first. The [control plane budgets](operations/_index.md#worker-capacity) still count full worker limits.
 
 Pre-create SERVICE-secrets for each service in its namespace, with lowercase
 keys matching the TOKEN_FILE names in the rendered environment (for example

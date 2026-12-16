@@ -191,6 +191,7 @@ func TestScopedQueries(t *testing.T) {
 		name, method, path, query string
 		invalid                   []string
 	}{
+		{"task templates", "GET", "/workspaces", "project_id=default&templates=1", []string{"/workspaces?templates=2", "/workspaces?templates=1&templates=1", "/workspaces/ws_one?templates=1"}},
 		{"forge pagination", "GET", "/forge-connections/forge_one/issues", "project_id=default&page=2", []string{"/workspaces?project_id=default&page=2", "/forge-connections/forge_one/issues?page=1&page=2"}},
 		{"board presence", "GET", "/projects/default/design-room/live", "presence=1", []string{"/projects/default/design-room?presence=1", "/projects/default/design-room/live?presence=1&presence=2"}},
 		{"history", "GET", "/workspaces/ws_one/history", "episode=task_one&after=20", []string{"/workspaces/ws_one/history?episode=../bad&after=20", "/workspaces/ws_one/history?episode=task_one&episode=task_two", "/workspaces/ws_one/history?episode=task_one&unexpected=1", "/workspaces/ws_one/logs?episode=task_one"}},

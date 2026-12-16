@@ -1,3 +1,4 @@
+import { taskTemplate } from "./task-templates";
 import { useQuery } from "@tanstack/react-query";
 import { eventText } from "@/features/history/workspace-logs";
 import { logsOptions } from "@/features/history/logs-api";
@@ -45,7 +46,9 @@ export function WorkerAgentActivity({
         <div>
           <dt className="text-xs text-muted-foreground">Configured agent</dt>
           <dd className="mt-1 font-medium">
-            {agentNames[worker.agent_kind ?? ""] ?? "Unknown"}
+            {taskTemplate(worker.template_id)?.name ??
+              agentNames[worker.agent_kind ?? ""] ??
+              "Unknown"}
           </dd>
         </div>
         <div>

@@ -83,6 +83,9 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 		if err != nil || !s.workspaceInProject(ws, input.ProjectID) {
 			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
 		}
+		if err := checkTaskTemplate(ws, input.Provider); err != nil {
+			return shared.WorkItem{}, false, err
+		}
 	}
 	if len(input.ArtifactPaths) == 0 {
 		input.ArtifactPaths = nil

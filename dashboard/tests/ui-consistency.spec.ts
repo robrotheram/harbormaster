@@ -123,11 +123,7 @@ const pages = [
     "/app/projects/audit/workspaces/ws_audit?panel=settings",
     workerName,
   ],
-  [
-    "assistant",
-    "/app/projects/audit/assistant?tab=hermes",
-    "Project assistant",
-  ],
+  ["assistant", "/app/projects/audit/workspaces?tab=hermes", "Agents"],
   ...[
     ["board", "Overview"],
     ["work", "Project work"],

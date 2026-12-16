@@ -4,6 +4,8 @@ import (
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/workspace"
 	"agent-workbench/internal/workspace/nativeagent"
+	"agent-workbench/internal/workspace/provider"
+	"agent-workbench/internal/workspacetools"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,7 +13,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // XFS can return EDQUOT or ENOSPC for a project limit. A separate volume
@@ -48,7 +52,53 @@ func probeVolumeQuota() error {
 	return errors.New("quota was not enforced")
 }
 
+func ensureProvider() error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	return provider.Ensure(ctx, os.Getenv("WORKSPACE_AGENT"))
+}
+
+// Alpine's mise gates lockfiles behind experimental mode. Use binary
+// distributions of Node and Python so workers don't need compilers.
+func execMise() error {
+	for key, value := range map[string]string{
+		"MISE_EXPERIMENTAL": "1", "MISE_ALL_COMPILE": "0",
+		"MISE_NODE_COMPILE": "0", "MISE_PYTHON_COMPILE": "0",
+	} {
+		if err := os.Setenv(key, value); err != nil {
+			return err
+		}
+	}
+	return syscall.Exec("/usr/bin/mise", os.Args, os.Environ())
+}
+
 func main() {
+	// The task image shares one executable across the supervisor
+	// and workspace tools. Dispatch before reading supervisor credentials.
+	switch filepath.Base(os.Args[0]) {
+	case "mise":
+		slog.Error("could not launch mise", "error", execMise())
+		os.Exit(1)
+	case "workbench-tools", "workbench-desktop", "workbench-preview", "workbench-analysis":
+		workspacetools.Main()
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "link-providers" {
+		if err := provider.LinkCommands(); err != nil {
+			slog.Error("could not link provider commands", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "install-provider" {
+		if err := ensureProvider(); err != nil {
+			slog.Error("provider installation failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "volume-quota-probe" {
 		if err := probeVolumeQuota(); err != nil {
 			slog.Error("storage probe failed", "error", err)
@@ -98,7 +148,14 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	m, e := workspace.New(workspace.Config{Repositories: repositories, ProjectDir: os.Getenv("PROJECT_FILES_DIR"), HermesMCPTransport: nativeagent.MCPTransport(shared.Env("HERMES_MCP_TRANSPORT", "")), HermesMatrix: matrix, HermesModel: shared.Env("HERMES_MODEL", ""), ConnectionMode: shared.Env("WORKSPACE_CONNECTION_MODE", ""), EgressURL: shared.Env("EGRESS_URL", ""), ProjectID: shared.Env("PROJECT_ID", "default"), HomeID: shared.Env("AGENT_HOME_ID", ""), AgentKind: shared.Env("AGENT_KIND", ""), Name: shared.Env("WORKSPACE_NAME", ""), Console: shared.Env("WORKSPACE_T3", "false") == "true", Branch: shared.Env("WORKSPACE_BRANCH", ""), DefaultProvider: shared.Env("WORKSPACE_AGENT", ""), CodexModel: shared.Env("CODEX_MODEL", ""), ClaudeModel: shared.Env("CLAUDE_MODEL", ""), ID: shared.Env("WORKSPACE_ID", "local"), DataDir: shared.Env("DATA_DIR", "/data"), Token: grants.Workspace, Grants: grants, InferenceURL: shared.Env("INFERENCE_URL", "http://inference-gateway:8080"), BrokerURL: shared.Env("BROKER_URL", "http://credential-broker:8080"), Model: shared.Env("INFERENCE_MODEL", "fixture"), MonitorProcesses: shared.Env("MONITOR_PROCESSES", "true") == "true"})
+	singleProvider := os.Getenv("WORKBENCH_SINGLE_PROVIDER") == "true"
+	if singleProvider {
+		if err := ensureProvider(); err != nil {
+			slog.Error("provider startup failed", "error", err)
+			os.Exit(1)
+		}
+	}
+	m, e := workspace.New(workspace.Config{SingleProvider: singleProvider, Repositories: repositories, ProjectDir: os.Getenv("PROJECT_FILES_DIR"), HermesMCPTransport: nativeagent.MCPTransport(shared.Env("HERMES_MCP_TRANSPORT", "")), HermesMatrix: matrix, HermesModel: shared.Env("HERMES_MODEL", ""), ConnectionMode: shared.Env("WORKSPACE_CONNECTION_MODE", ""), EgressURL: shared.Env("EGRESS_URL", ""), ProjectID: shared.Env("PROJECT_ID", "default"), HomeID: shared.Env("AGENT_HOME_ID", ""), AgentKind: shared.Env("AGENT_KIND", ""), Name: shared.Env("WORKSPACE_NAME", ""), Console: shared.Env("WORKSPACE_T3", "false") == "true", Branch: shared.Env("WORKSPACE_BRANCH", ""), DefaultProvider: shared.Env("WORKSPACE_AGENT", ""), CodexModel: shared.Env("CODEX_MODEL", ""), ClaudeModel: shared.Env("CLAUDE_MODEL", ""), ID: shared.Env("WORKSPACE_ID", "local"), DataDir: shared.Env("DATA_DIR", "/data"), Token: grants.Workspace, Grants: grants, InferenceURL: shared.Env("INFERENCE_URL", "http://inference-gateway:8080"), BrokerURL: shared.Env("BROKER_URL", "http://credential-broker:8080"), Model: shared.Env("INFERENCE_MODEL", "fixture"), MonitorProcesses: shared.Env("MONITOR_PROCESSES", "true") == "true"})
 	if e != nil {
 		if errors.Is(e, workspace.ErrPreReleaseSchema) {
 			slog.Error(workspace.ErrPreReleaseSchema.Error())

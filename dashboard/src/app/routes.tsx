@@ -139,12 +139,13 @@ const projectRoute = createRoute({
         replace: true,
       });
     if (
+      params.section === "assistant" ||
       params.section === "hermes" ||
       (params.section === "settings" && search.tab === "hermes")
     )
       throw redirect({
         to: "/projects/$projectId/$section",
-        params: { projectId: params.projectId, section: "assistant" },
+        params: { projectId: params.projectId, section: "workspaces" },
         search: { tab: "hermes" },
         replace: true,
       });

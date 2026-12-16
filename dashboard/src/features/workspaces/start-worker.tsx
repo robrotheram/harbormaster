@@ -116,7 +116,7 @@ export function StartWorker({
                 to="/projects/$projectId/$section"
                 params={{
                   projectId: workspace.project_id,
-                  section: "assistant",
+                  section: "workspaces",
                 }}
                 search={{ tab: "hermes" }}
               >

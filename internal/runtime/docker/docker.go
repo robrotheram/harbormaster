@@ -70,6 +70,7 @@ func (d *Docker) call(ctx context.Context, method, path string, body any, out an
 }
 
 type containerInfo struct {
+	Image  string
 	Mounts []struct{ Type, Name, Destination string }
 	ID     string `json:"Id"`
 	State  struct {
@@ -89,6 +90,7 @@ type containerInfo struct {
 	} `json:"NetworkSettings"`
 }
 type ControllerConfig struct {
+	TaskImage                                                                                                                          string
 	DataQuota, ProjectQuota                                                                                                            int64
 	ProjectWorktrees                                                                                                                   bool
 	EgressContainer                                                                                                                    string
@@ -99,12 +101,13 @@ type ControllerConfig struct {
 	RequireVerified                                                                                                                    bool
 }
 type Controller struct {
-	policies  sync.Map
-	revoked   sync.Map
-	Docker    *Docker
-	cfg       ControllerConfig
-	mu        sync.Mutex
-	agentHTTP *http.Client
+	policies      sync.Map
+	revoked       sync.Map
+	Docker        *Docker
+	cfg           ControllerConfig
+	operations    shared.WorkspaceLocks
+	providerLocks shared.WorkspaceLocks
+	agentHTTP     *http.Client
 }
 
 func NewController(d *Docker, c ControllerConfig) (*Controller, error) {
@@ -205,7 +208,7 @@ func (c *Controller) ensureOwnedNetwork(ctx context.Context, id string, spec pro
 }
 func (c *Controller) ensure(ctx context.Context, id string, spec protocol.WorkspaceSpec) (containerInfo, error) {
 	var err error
-	spec, err = protocol.NormalizeSpec(spec)
+	spec, err = protocol.NormalizeSpec(spec, c.capabilities().TaskTemplates...)
 	if err != nil {
 		return containerInfo{}, err
 	}
@@ -225,6 +228,9 @@ func (c *Controller) ensure(ctx context.Context, id string, spec protocol.Worksp
 		}
 		if kind := info.Config.Labels["workbench.agent"]; kind != "" && kind != spec.AgentKind {
 			return info, errors.New("agent kind mismatch")
+		}
+		if template := info.Config.Labels["workbench.template"]; template != "" && template != spec.TemplateID {
+			return info, errors.New("workspace template mismatch")
 		}
 		if e = c.ensureOwnedNetwork(ctx, id, spec); e != nil {
 			return info, e
@@ -281,11 +287,24 @@ func (c *Controller) ensure(ctx context.Context, id string, spec protocol.Worksp
 	labels["workbench.agent"], labels["workbench.template"] = spec.AgentKind, spec.TemplateID
 	labels["workbench.generation"] = generation
 	labels["workbench.parent"] = spec.ParentID
+	image, provider := c.cfg.Image, c.cfg.DefaultProvider
+	taskProvider := protocol.TaskProvider(spec.TemplateID)
+	if taskProvider != "" {
+		image, provider = c.cfg.TaskImage, taskProvider
+	}
 	body := map[string]any{
-		"Image": c.cfg.Image, "User": "10001:10001", "Labels": labels,
-		"Env":              []string{"PROJECT_ID=" + spec.ProjectID, "AGENT_HOME_ID=" + spec.HomeID, "AGENT_KIND=" + spec.AgentKind, "WORKSPACE_ID=" + id, "WORKSPACE_TOKEN=" + protocol.WorkerCredentials(c.cfg.GrantSecret, id, generation), "INFERENCE_URL=http://inference-gateway:8080", "BROKER_URL=http://credential-broker:8080", "INFERENCE_MODEL=" + c.cfg.Model, "WORKSPACE_AGENT=" + c.cfg.DefaultProvider, "CODEX_MODEL=" + c.cfg.CodexModel, "CLAUDE_MODEL=" + c.cfg.ClaudeModel, "MONITOR_PROCESSES=true", "WORKSPACE_T3=" + fmt.Sprint(spec.ConsoleEnabled || c.cfg.Console && spec.AgentKind == "t3"), "WORKSPACE_BRANCH=" + spec.Branch, "WORKSPACE_NAME=" + spec.Name},
+		"Image": image, "User": "10001:10001", "Labels": labels,
+		"Env":              []string{"PROJECT_ID=" + spec.ProjectID, "AGENT_HOME_ID=" + spec.HomeID, "AGENT_KIND=" + spec.AgentKind, "WORKSPACE_ID=" + id, "WORKSPACE_TOKEN=" + protocol.WorkerCredentials(c.cfg.GrantSecret, id, generation), "INFERENCE_URL=http://inference-gateway:8080", "BROKER_URL=http://credential-broker:8080", "INFERENCE_MODEL=" + c.cfg.Model, "WORKSPACE_AGENT=" + provider, "CODEX_MODEL=" + c.cfg.CodexModel, "CLAUDE_MODEL=" + c.cfg.ClaudeModel, "MONITOR_PROCESSES=true", "WORKSPACE_T3=" + fmt.Sprint(spec.ConsoleEnabled || c.cfg.Console && spec.AgentKind == "t3"), "WORKSPACE_BRANCH=" + spec.Branch, "WORKSPACE_NAME=" + spec.Name},
 		"HostConfig":       map[string]any{"Init": true, "Runtime": "runc", "NetworkMode": c.name(id), "Dns": []string{"127.0.0.1"}, "ReadonlyRootfs": true, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": c.cfg.MemoryLimit, "MemorySwap": c.cfg.MemoryLimit, "NanoCpus": int64(1e9), "PidsLimit": 128, "Tmpfs": map[string]string{"/tmp": "rw,nosuid,nodev,noexec,size=64m"}, "Mounts": []any{map[string]any{"Type": "volume", "Source": volume, "Target": "/data"}}, "LogConfig": map[string]any{"Type": "none"}},
 		"NetworkingConfig": map[string]any{"EndpointsConfig": map[string]any{c.name(id): map[string]any{"Aliases": []string{"workspace"}}}},
+	}
+	if taskProvider != "" {
+		cache := c.providerVolume(taskProvider)
+		if err := c.ensureVolume(ctx, cache, c.providerLabels(taskProvider), 0, ""); err != nil {
+			return info, err
+		}
+		host := body["HostConfig"].(map[string]any)
+		host["Mounts"] = append(host["Mounts"].([]any), providerMount(cache, true))
 	}
 	if c.cfg.ProjectWorktrees {
 		projectVolume, err := c.projectVolume(ctx, spec.ProjectID)
@@ -432,6 +451,9 @@ func (c *Controller) health(w http.ResponseWriter, r *http.Request) {
 func (c *Controller) capabilities() protocol.RuntimeCapability {
 	caps := RuntimeCapabilities()
 	caps.Resources.MemoryBytes = c.cfg.MemoryLimit
+	if c.cfg.TaskImage != "" {
+		caps.TaskTemplates = []string{protocol.CodexTaskTemplate, protocol.ClaudeTaskTemplate}
+	}
 	return caps
 }
 
@@ -457,8 +479,8 @@ func (c *Controller) reconcileNetwork(ctx context.Context, id string) *protocol.
 	if !shared.ValidID(id) || c.cfg.RequireVerified {
 		return protocol.Failure(403, "NOT_FOUND_OR_FORBIDDEN")
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	unlock := c.operations.Lock(id)
+	defer unlock()
 	info, err := c.inspect(ctx, id)
 	if err != nil || !info.State.Running {
 		return protocol.Failure(409, "NOT_READY")
@@ -473,8 +495,8 @@ func (c *Controller) inspectWorkspace(ctx context.Context, id string) (shared.Ob
 	if !shared.ValidID(id) {
 		return shared.Observation{}, protocol.Failure(400, "INVALID_REQUEST")
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	unlock := c.operations.Lock(id)
+	defer unlock()
 	o, e := c.observe(ctx, id)
 	if e != nil {
 		return shared.Observation{}, protocol.Failure(503, "RUNTIME_UNAVAILABLE")
@@ -486,8 +508,8 @@ func (c *Controller) stop(ctx context.Context, id string) *protocol.ControllerEr
 	if !shared.ValidID(id) {
 		return protocol.Failure(400, "INVALID_REQUEST")
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	unlock := c.operations.Lock(id)
+	defer unlock()
 	info, e := c.inspect(ctx, id)
 	var de protocol.APIError
 	if errors.As(e, &de) && de.Status == 404 {
@@ -513,8 +535,8 @@ func (c *Controller) forceStop(ctx context.Context, id string) *protocol.Control
 	if !shared.ValidID(id) {
 		return protocol.Failure(400, "INVALID_REQUEST")
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	unlock := c.operations.Lock(id)
+	defer unlock()
 	info, err := c.inspect(ctx, id)
 	var status protocol.APIError
 	if errors.As(err, &status) && status.Status == http.StatusNotFound {
@@ -537,7 +559,7 @@ func (c *Controller) forceStop(ctx context.Context, id string) *protocol.Control
 }
 
 func (c *Controller) start(ctx context.Context, id string, spec protocol.WorkspaceSpec) (shared.Observation, *protocol.ControllerError) {
-	if _, err := protocol.NormalizeSpec(spec); err != nil || len(spec.Repositories) > 0 && !c.cfg.ProjectWorktrees {
+	if _, err := protocol.NormalizeSpec(spec, c.capabilities().TaskTemplates...); err != nil || len(spec.Repositories) > 0 && !c.cfg.ProjectWorktrees {
 		return shared.Observation{}, protocol.Failure(400, "UNSUPPORTED_WORKSPACE_SPEC")
 	}
 	if (spec.ParentID != "" && !shared.ValidID(spec.ParentID)) || (spec.Branch != "" && !shared.ValidBranch(spec.Branch)) {
@@ -549,8 +571,12 @@ func (c *Controller) start(ctx context.Context, id string, spec protocol.Workspa
 	if c.cfg.RequireVerified {
 		return shared.Observation{}, protocol.Failure(503, "VERIFIED_ISOLATION_UNAVAILABLE")
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	ids := []string{id}
+	if spec.ParentID != "" {
+		ids = append(ids, spec.ParentID)
+	}
+	unlock := c.operations.Lock(ids...)
+	defer unlock()
 	info, e := c.ensure(ctx, id, spec)
 	if errors.Is(e, errAddressPoolExhausted) {
 		return shared.Observation{}, protocol.Failure(503, protocol.DockerAddressPoolExhausted)
@@ -564,12 +590,19 @@ func (c *Controller) start(ctx context.Context, id string, spec protocol.Workspa
 		}
 	}
 	if !info.State.Running {
+		if provider := protocol.TaskProvider(spec.TemplateID); provider != "" {
+			if err := c.prepareProvider(ctx, info, provider); err != nil {
+				return shared.Observation{}, protocol.Failure(503, protocol.ProviderInstallFailed)
+			}
+		}
 		if e = c.Docker.call(ctx, "POST", "/containers/"+info.ID+"/start", nil, nil); e != nil {
 			return shared.Observation{}, protocol.Failure(503, "RUNTIME_UNAVAILABLE")
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
+	// Probe short-lived startup races promptly, then back off for T3.
+	delay := 10 * time.Millisecond
 	for {
 		info, e = c.inspect(ctx, id)
 		if e == nil {
@@ -581,7 +614,8 @@ func (c *Controller) start(ctx context.Context, id string, spec protocol.Workspa
 		select {
 		case <-ctx.Done():
 			return shared.Observation{}, protocol.Failure(503, "NOT_READY")
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(delay):
+			delay = min(2*delay, 200*time.Millisecond)
 		}
 	}
 	o, e := c.observe(ctx, id)
@@ -624,9 +658,9 @@ func (c *Controller) proxyAgent(ctx context.Context, id, method, path string, bo
 }
 
 func (c *Controller) proxyAgentReader(ctx context.Context, id, method, path string, body io.Reader, client *http.Client) (int, []byte, *protocol.ControllerError) {
-	c.mu.Lock()
+	unlock := c.operations.Lock(id)
 	info, e := c.inspect(ctx, id)
-	c.mu.Unlock()
+	unlock()
 	if e != nil || !info.State.Running {
 		return 0, nil, protocol.Failure(503, "NOT_READY")
 	}

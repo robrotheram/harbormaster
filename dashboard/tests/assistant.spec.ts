@@ -52,6 +52,8 @@ test("starting the project assistant uses one backend workflow", async ({
         runtime_status: "available",
         matrix_available: true,
         matrix_state: "disconnected",
+        workspace_id: workspace.id,
+        workspace_ready: mutations.length > 0,
       },
       "/ui-api/projects/p_a/hermes/assistant": workspace,
     };
@@ -67,6 +69,10 @@ test("starting the project assistant uses one backend workflow", async ({
   await page.getByRole("button", { name: "Start Hermes", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Agents", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/projects\/p_a\/workspaces\?tab=hermes$/);
+  await expect(
+    page.getByRole("button", { name: "Work with Hermes" }),
   ).toBeVisible();
   expect(mutations).toHaveLength(1);
   expect(mutations[0]).toMatchObject({
@@ -102,6 +108,7 @@ test("Hermes voice sends a finished instruction and reads the result of that tas
         config: {
           project_id: "p_a",
           mode: "workspace",
+          model: "approved-model",
           provider: "openai-codex",
         },
         saved: true,
@@ -119,6 +126,7 @@ test("Hermes voice sends a finished instruction and reads the result of that tas
     return send({ items: [] });
   });
   await page.goto("/app/projects/p_a/assistant");
+  await expect(page).toHaveURL(/projects\/p_a\/workspaces\?tab=hermes$/);
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await button("Work with Hermes").click();
