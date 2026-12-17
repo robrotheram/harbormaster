@@ -199,6 +199,8 @@ Each signed-in member gets a separate worker in each project. Your tasks reuse y
 
 Each task has its own checkout on project storage. The project also keeps instructions, screenshots, replies, change summaries and published artifacts. When you continue a saved task after a worker replacement or controller handoff, the Project Agent uses the current controller’s worker and the existing checkout. Live processes, native sessions and files outside the checkout stay with the original worker.
 
+Older threads can still show the name of a deleted worker. Send your next message as usual. The Project Agent uses the saved conversation to continue on your worker. Files kept only on the deleted worker do not transfer. If you retry an older request, Harbormaster checks that its saved text matches the original before running it.
+
 Use **Advanced options** to choose another model or a manually created worker. Single shared workspace installations still use one environment across projects and cannot use personal subscriptions.
 
 1. Open **Agents**. Select a worker row to open its terminal, settings, or activity.

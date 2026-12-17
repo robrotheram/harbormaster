@@ -275,3 +275,86 @@ func TestPersonalAgentRequiresProjectStorage(t *testing.T) {
 		t.Fatal("accepted private-only execution", r.Body, err)
 	}
 }
+
+func TestDeletedLegacyWorkerResumesOnPersonalAgent(t *testing.T) {
+	for _, action := range []string{"continue", "run", "first-message", "board"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			s, rt := setup(t)
+			s.cfg.DashboardLocalOperatorToken = "local-operator-token"
+			s.cfg.ProjectFiles = testProjectBlobs{}
+			project := domainProject(t, s, "old-thread")
+			source := doJSON[shared.Workspace](t, s, "POST", "/v1/workspaces", fmt.Sprintf(`{"project_id":%q,"idempotency_key":"old"}`, project.ID), 201)
+			input := `"instruction":"Original private research request"`
+			if action == "first-message" || action == "board" {
+				input = `"empty_thread":true`
+			}
+			item := createWork(t, s, fmt.Sprintf(`{"project_id":%q,"workspace_id":%q,"kind":"research","idempotency_key":"old-work",%s}`, project.ID, source.ID, input), 201)
+			root := "/v1/work-items/" + item.ID
+			if action != "first-message" && action != "board" {
+				checkStatus(t, request(t, s, "POST", root+"/run", fmt.Sprintf(`{"project_id":%q,"idempotency_key":"original"}`, project.ID)), 202)
+				item = waitWorkReview(t, s, project.ID, item.ID)
+			}
+			if item.AutomaticWorker {
+				t.Fatal("fixture must use a legacy worker")
+			}
+			operator := func(method, path, body string, expected int) *httptest.ResponseRecorder {
+				t.Helper()
+				res := domainRequest(t, s, s.cfg.DashboardLocalOperatorToken, method, path, body)
+				checkStatus(t, res, expected)
+				return res
+			}
+			before := operator("GET", root+"?project_id="+project.ID, "", 200)
+			if strings.Contains(before.Body.String(), `"automatic_worker":true`) {
+				t.Fatal("live manual worker was replaced")
+			}
+			checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+source.ID+"/delete", fmt.Sprintf(`{"confirm_id":%q}`, source.ID)), 200)
+			rt.projectDir = t.TempDir()
+			var view shared.WorkItem
+			decodeResponse(t, operator("GET", root+"?project_id="+project.ID, "", 200), &view)
+			if !view.AutomaticWorker || view.WorkspaceID != source.ID {
+				t.Fatal("missing logical worker or changed historical provenance")
+			}
+			payload := fmt.Sprintf(`{"project_id":%q,"expected_attempt_id":%q,"instruction":"Next request","idempotency_key":"next"}`, project.ID, item.LatestAttemptID)
+			path := root + "/continue"
+			retryStatus := 200
+			if action == "run" {
+				path = root + "/run"
+				payload = fmt.Sprintf(`{"project_id":%q,"idempotency_key":"next"}`, project.ID)
+				retryStatus = 202
+			}
+			if action == "board" {
+				b, err := s.Store.BoardItem(t.Context(), project.ID, item.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path = "/v1/board/" + item.ID + "/start"
+				payload = fmt.Sprintf(`{"project_id":%q,"revision":%d}`, project.ID, b.Revision)
+			}
+			if action == "continue" {
+				explicit := fmt.Sprintf(`{"project_id":%q,"workspace_id":%q,"expected_attempt_id":%q,"instruction":"Pinned request","idempotency_key":"pinned"}`, project.ID, source.ID, item.LatestAttemptID)
+				operator("POST", path, explicit, 404)
+			}
+			var next, repeat shared.WorkAttempt
+			decodeResponse(t, operator("POST", path, payload, 202), &next)
+			decodeResponse(t, operator("POST", path, payload, retryStatus), &repeat)
+			if next.WorkspaceID == source.ID || repeat.ID != next.ID {
+				t.Fatal("worker was not replaced exactly once")
+			}
+			updated := waitWorkReview(t, s, project.ID, item.ID)
+			if !updated.AutomaticWorker || updated.WorkspaceID != next.WorkspaceID || updated.FileSpace != "worktree" {
+				t.Fatal("work was not moved to project storage", updated)
+			}
+			if action == "continue" {
+				files, err := filepath.Glob(filepath.Join(rt.base, next.WorkspaceID, "files/work-requests/context-*.md"))
+				if err != nil || len(files) != 1 {
+					t.Fatal("missing recovered context", files, err)
+				}
+				data, err := os.ReadFile(files[0])
+				if err != nil || !strings.Contains(string(data), "Original private research request") {
+					t.Fatal("original request was lost", err)
+				}
+			}
+		})
+	}
+}

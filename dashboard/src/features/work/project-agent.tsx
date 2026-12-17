@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot } from "lucide-react";
@@ -11,7 +11,7 @@ import type { Workspace } from "@/shared/types";
 import { workspaceOptions, workspacesApi } from "@/features/workspaces/api";
 import { capabilityOptions } from "@/features/delivery/capabilities";
 import type { AgentModel } from "./api";
-import { AgentSelection } from "./agent-selection";
+import { AgentModelPicker, useAgentModels } from "./agent-selection";
 
 export function usePrepareAgent(project: string) {
   const client = useQueryClient();
@@ -35,11 +35,28 @@ export function usePrepareAgent(project: string) {
   });
 }
 
-export function useAgentTarget(project: string, assigned = "") {
+export function useAutomaticAgent(
+  project: string,
+  target: Workspace | undefined,
+  needed: boolean,
+) {
+  const prepare = usePrepareAgent(project);
+  const { mutate, reset, isIdle, isSuccess } = prepare;
+  useEffect(() => {
+    if (needed && !target?.ready && isIdle) mutate(target);
+    if (isSuccess && target?.ready) reset();
+  }, [needed, target, isIdle, isSuccess, mutate, reset]);
+  return prepare;
+}
+
+export function useAgentTarget(
+  project: string,
+  assigned = "",
+  automatic = false,
+) {
   const workers = useQuery(workspaceOptions(project));
   const capabilities = useQuery(capabilityOptions(project));
   const requireModel = !!capabilities.data?.requires_agent_selection;
-  const prepare = usePrepareAgent(project);
   const [choice, setChoice] = useState("");
   const [model, setModel] = useState<{ id: string; selection: AgentModel }>();
   const eligible = (workers.data ?? []).filter(
@@ -47,12 +64,35 @@ export function useAgentTarget(project: string, assigned = "") {
       (!w.agent_kind || w.agent_kind === "t3" || w.agent_kind === "codex") &&
       !w.retained_preview,
   );
-  const id = assigned || choice;
+  const id = automatic ? "" : assigned || choice;
   const worker = id
     ? eligible.find((w) => w.id === id)
     : eligible.find((w) => w.project_agent || w.shared);
-  const selection =
+  const prepare = useAutomaticAgent(
+    project,
+    worker,
+    requireModel && workers.isSuccess && !id && !worker?.shared,
+  );
+  const models = useAgentModels(worker?.ready ? worker.id : undefined);
+  const catalog = models.data;
+  const configured = catalog?.items.find(
+    (option) =>
+      option.provider === catalog.default_provider &&
+      option.model === catalog.default_model,
+  );
+  // Only infer a model when all choices use the same subscription provider.
+  const fallback =
+    configured ??
+    (catalog?.items.every(
+      (item) => item.provider === catalog.items[0]?.provider,
+    )
+      ? catalog.items[0]
+      : undefined);
+  const preferred =
     model && model.id === worker?.id ? model.selection : undefined;
+  const selection =
+    preferred ??
+    (requireModel && !id && !worker?.shared ? fallback : undefined);
   const available =
     workers.isSuccess && capabilities.isSuccess && (!id || !!worker);
   return {
@@ -65,10 +105,19 @@ export function useAgentTarget(project: string, assigned = "") {
     choice,
     eligible,
     worker,
+    models,
     selection,
     workspace: id,
     canSubmit:
-      available && !prepare.isPending && (!requireModel || !!selection?.model),
+      available &&
+      !prepare.isPending &&
+      (!requireModel ||
+        (models.isSuccess &&
+          !!selection?.model &&
+          models.data.items.some(
+            (m) =>
+              m.provider === selection.provider && m.model === selection.model,
+          ))),
     choose: (id: string) => {
       setChoice(id);
       setModel(undefined);
@@ -104,7 +153,8 @@ export function AgentOptions({
   const name =
     assigned || choice ? worker?.name || worker?.id : "Project Agent";
   const models = worker?.ready ? (
-    <AgentSelection
+    <AgentModelPicker
+      query={target.models}
       key={worker.id}
       workspace={worker.id}
       selection={target.selection}
@@ -175,7 +225,7 @@ export function AgentOptions({
         {!requireModel && models}
         {children}
       </details>
-      {requireModel && worker && (
+      {requireModel && worker && !worker.project_agent && (
         <Link
           className="text-xs underline"
           to="/projects/$projectId/workspaces/$workerId"

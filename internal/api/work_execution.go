@@ -74,7 +74,12 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 	if in.Selection != nil {
 		provider = in.Selection.Provider
 	}
-	if item.AutomaticWorker {
+	automatic, err := s.usesProjectAgent(r, item)
+	if err != nil {
+		storageFailure.write(w, err)
+		return
+	}
+	if automatic {
 		item.WorkspaceID, err = s.personalWorkTarget(r, item)
 		if err != nil {
 			requestFailure.write(w, err)

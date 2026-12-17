@@ -103,6 +103,18 @@ func (s *Server) postBoardByIDStart(w http.ResponseWriter, r *http.Request) erro
 	if in.WorkspaceID != "" {
 		item.WorkspaceID = in.WorkspaceID
 	}
+	if in.WorkspaceID == "" && item.WorkspaceID != "" {
+		automatic, err := s.usesProjectAgent(r, item)
+		if err != nil {
+			return storageFailure.wrap(err)
+		}
+		if automatic {
+			item.WorkspaceID, err = s.personalWorkTarget(r, item)
+			if err != nil {
+				return requestFailure.wrap(err)
+			}
+		}
+	}
 	if item.WorkspaceID == "" {
 		if s.cfg.SharedWorkspaceID != "" && !p.admin {
 			shared.Error(w, http.StatusConflict, "WORKER_SELECTION_REQUIRED")

@@ -110,8 +110,20 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 	}
 	// Rebind only with the new attempt so rejection never moves existing work.
 	if target != "" && target != item.WorkspaceID {
-		if !item.AutomaticWorker || !shared.ValidID(target) {
+		if !shared.ValidID(target) {
 			return a, ErrConflict
+		}
+		if !item.AutomaticWorker {
+			// The API authorized the replacement. Recheck deletion against the
+			// current binding in this transaction before committing the new attempt.
+			var deleted bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM deleted_resources WHERE kind='workspace' AND id=$1)`, item.WorkspaceID).Scan(&deleted); err != nil {
+				return a, err
+			}
+			if !deleted {
+				return a, ErrConflict
+			}
+			item.AutomaticWorker = true
 		}
 		item.WorkspaceID = target
 	}

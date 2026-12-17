@@ -45,7 +45,7 @@ import {
   useRequestKey,
 } from "@/shared/components";
 import { APIError, request } from "@/shared/http";
-import { usePrepareAgent } from "@/features/work/project-agent";
+import { useAutomaticAgent } from "@/features/work/project-agent";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { capabilityOptions } from "@/features/delivery/capabilities";
 import {
@@ -525,7 +525,6 @@ function Editor({
   }
   const count = selectedIDs.length;
   const workers = useQuery(workspaceOptions(project));
-  const prepare = usePrepareAgent(project);
   const capabilities = useQuery(capabilityOptions(project));
   // Worker IDs from older tabs may point to a shared or retired worker.
   // Only retain the model preference. The server assigns the caller's agent.
@@ -561,16 +560,7 @@ function Editor({
     workers.isSuccess &&
     !shared &&
     !target?.ready;
-  const {
-    mutate: prepareAgent,
-    reset: resetPreparation,
-    isIdle,
-    isSuccess: prepared,
-  } = prepare;
-  useEffect(() => {
-    if (needsAgent && isIdle) prepareAgent(target);
-    if (prepared && target?.ready) resetPreparation();
-  }, [needsAgent, isIdle, prepared, target, prepareAgent, resetPreparation]);
+  const prepare = useAutomaticAgent(project, target, needsAgent);
 
   const options = models.data?.items ?? [];
   const preferredAvailable =

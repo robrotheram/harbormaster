@@ -6,6 +6,19 @@ import (
 	"net/http"
 )
 
+// DeletedWorkspaceInProject distinguishes an actual deletion from an invisible
+// worker. The same viewer and project checks apply even after deletion.
+func (s *Store) DeletedWorkspaceInProject(ctx context.Context, project, id string) (bool, error) {
+	ws, err := s.workspaceMetadata(ctx, `SELECT w.metadata FROM workspaces w JOIN deleted_resources d ON d.kind='workspace' AND d.id=w.id WHERE w.id=$1`, id)
+	if err == ErrNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return ws.ProjectID == project, nil
+}
+
 // Tombstones preserve ownership and delivery keys. Physical private disks are
 // retained: the runtime contract has no portable purge operation.
 func (s *Store) DeleteStopped(ctx context.Context, workspaces []shared.Workspace, project string) error {

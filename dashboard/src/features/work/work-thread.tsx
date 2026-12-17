@@ -37,7 +37,7 @@ import { useUserSession } from "@/features/auth/session";
 import { WorkspaceSettings } from "@/features/workspaces/settings";
 import { Responsibility, memberOptions } from "./responsibility";
 import { usePersonalWork, useLayoutPreference } from "./personal-work";
-import { usePrepareAgent } from "./project-agent";
+import { useAutomaticAgent } from "./project-agent";
 import { AgentSelection } from "./agent-selection";
 import { Link, useSearch, useNavigate } from "@tanstack/react-router";
 import { useCompletedReports } from "./completed-report";
@@ -92,6 +92,7 @@ import {
   useRequestKey,
 } from "@/shared/components";
 import { APIError } from "@/shared/http";
+import { accessBlocked } from "@/shared/query-policy";
 import { privateContentOptions } from "@/shared/private-content";
 import { date, label } from "@/shared/format";
 import type { Project } from "@/shared/types";
@@ -164,7 +165,13 @@ export function WorkConversation({
   const [renaming, setRenaming] = useState(false);
   const [discardAttempt, setDiscardAttempt] = useState<string>();
   const key = useRequestKey();
-  const [earlier, setEarlier] = useState(false);
+  // Open on the latest turn. Keep subsequent sends in view until collapsed.
+  const [visibleFrom, setVisibleFrom] = useState<{ id: string } | "all">();
+  const [sent, setSent] = useState<{
+    attempt: Attempt;
+    text: string;
+    previous?: string;
+  }>();
   const [previewView, setPreviewView] = useState<PreviewView>();
   const personal = usePersonalWork();
   const revision = personal.editRevisions[id];
@@ -309,7 +316,8 @@ export function WorkConversation({
         : 3000,
   });
   const workers = useQuery(workspaceOptions(project.id));
-  const item = itemQuery.isError ? undefined : itemQuery.data;
+  // A failed background refresh must not tear down a readable thread.
+  const item = accessBlocked(itemQuery.error) ? undefined : itemQuery.data;
   const archive = useMutation({
     mutationFn: (archived: boolean) =>
       workApi.setArchived(project.id, id, archived),
@@ -348,12 +356,34 @@ export function WorkConversation({
       composer.current?.focus();
     }
   }, [datasetsOpen, focusComposer, id, item?.id, reportOpen]);
-  const attempts = attemptQuery.isError
+  const attempts = accessBlocked(attemptQuery.error)
     ? []
     : [...(attemptQuery.data || [])].sort((a, b) =>
         a.created_at.localeCompare(b.created_at),
       );
-  const latest = attempts.find((a) => a.id === item?.latest_attempt_id);
+  // Detail and attempt polls can land in either order after a send. Only
+  // bridge the transition from the submitted parent to its accepted child.
+  const accepted =
+    sent &&
+    item &&
+    !accessBlocked(attemptQuery.error) &&
+    (item.latest_attempt_id === sent.previous ||
+      item.latest_attempt_id === sent.attempt.id)
+      ? sent
+      : undefined;
+  if (accepted && !attempts.some((a) => a.id === accepted.attempt.id))
+    attempts.push(accepted.attempt);
+  const latest = attempts.find(
+    (a) => a.id === (accepted?.attempt.id ?? item?.latest_attempt_id),
+  );
+  const firstVisible =
+    visibleFrom === "all"
+      ? 0
+      : attempts.findIndex((a) => a.id === visibleFrom?.id);
+  const visibleAttempts = route.attempt
+    ? attempts.filter((a) => a.id === route.attempt)
+    : attempts.slice(firstVisible);
+  const allVisible = firstVisible === 0;
   const fileAttempt = route.attempt
     ? attempts.find((a) => a.id === route.attempt)
     : latest;
@@ -424,9 +454,8 @@ export function WorkConversation({
   const running =
     !!item && (actions?.cancel || (!!latest && activeAttempt(latest.state)));
   const worker = workers.data?.find((w) => w.id === item?.workspace_id);
-  const prepareAgent = usePrepareAgent(project.id);
   const personalAgent = item?.automatic_worker
-    ? workers.data?.find((w) => w.project_agent)
+    ? workers.data?.find((w) => w.project_agent && !w.retained_preview)
     : undefined;
   const [datasetSelection, setDatasetSelection] = useState<{
     worker: string;
@@ -454,14 +483,14 @@ export function WorkConversation({
     workers.data?.filter(
       (candidate) =>
         candidate.id !== item?.workspace_id &&
+        candidate.id !== personalAgent?.id &&
         candidate.project_id === project.id &&
         !candidate.shared &&
         !["STOPPING", "UNKNOWN"].includes(candidate.state),
     ) || [];
   const executionWorker =
     alternateWorkers.find((candidate) => candidate.id === destination) ||
-    worker ||
-    personalAgent;
+    (item?.automatic_worker ? personalAgent : worker);
   const subscriptionAction = (error: unknown) => {
     if (
       !executionWorker ||
@@ -486,10 +515,21 @@ export function WorkConversation({
   const local = session.status === "local";
   const user = roster.data?.user_id;
   const controlsAgent = local || (!!user && item?.controller_id === user);
+  const prepareAgent = useAutomaticAgent(
+    project.id,
+    personalAgent,
+    !!item?.automatic_worker &&
+      controlsAgent &&
+      workers.isSuccess &&
+      !destination &&
+      !running &&
+      !!message.trim(),
+  );
   const canDecide =
     local || (!!user && (!item?.reviewer_id || item.reviewer_id === user));
   const canReview =
     !!actions?.review &&
+    !running &&
     !!latest &&
     fileAttempt?.id === latest.id &&
     !latest.review_state &&
@@ -637,7 +677,7 @@ export function WorkConversation({
           note: reviewImageNote,
         });
       }
-      return workApi.continue(
+      const attempt = await workApi.continue(
         project.id,
         id,
         instructionText,
@@ -647,8 +687,19 @@ export function WorkConversation({
         screenshots,
         destination,
       );
+      if (!attempt.id || attempt.work_item_id !== id || !attempt.workspace_id)
+        throw new APIError("NOT_FOUND_OR_FORBIDDEN", 403);
+      setSent({ attempt, text: message, previous: item!.latest_attempt_id });
+      setVisibleFrom((first) => first ?? { id: attempt.id });
+      return attempt;
     },
-    onMutate: () => ({ submittedDraft: draftID, text: message }),
+    onMutate: (action) => {
+      const previous = item?.latest_attempt_id;
+      // A poll can see the next attempt before the POST response arrives.
+      if (action === "continue" && previous)
+        setVisibleFrom((first) => first ?? { id: previous });
+      return { submittedDraft: draftID, text: message };
+    },
     onSuccess: async (_, action, { submittedDraft, text }) => {
       setActionSequence((v) => v + 1);
       if (action === "continue") {
@@ -658,6 +709,7 @@ export function WorkConversation({
         personal.setReviewAreas(submittedDraft, undefined);
         personal.setReviewScreenshots(submittedDraft, undefined);
         compiledImage.current = null;
+        stopRestoringScroll();
         follow.current = true;
         if (route.attempt) {
           await navigateThread({ view: route.view }, true);
@@ -667,6 +719,9 @@ export function WorkConversation({
       await Promise.all([
         client.invalidateQueries({ queryKey: workKeys.list(project.id) }),
         client.invalidateQueries({ queryKey: boardKey(project.id) }),
+        client.invalidateQueries({
+          queryKey: workspaceOptions(project.id).queryKey,
+        }),
       ]);
       if (action === "wake")
         await client.invalidateQueries({ queryKey: ["project", project.id] });
@@ -843,7 +898,7 @@ export function WorkConversation({
   const ArchiveIcon = item.archived ? ArchiveRestore : Archive;
   const retry = latest && !["planned", "in_progress"].includes(item.state);
   const runAction =
-    actions?.run && !emptyThread ? (
+    actions?.run && !emptyThread && !running ? (
       <div className="conversation-message-actions">
         <Button
           variant="outline"
@@ -1178,7 +1233,11 @@ export function WorkConversation({
                       setSelection(undefined);
                     }}
                   >
-                    <option value="">{worker?.name || "Current worker"}</option>
+                    <option value="">
+                      {item.automatic_worker
+                        ? "Project Agent"
+                        : worker?.name || "Current worker"}
+                    </option>
                     {alternateWorkers.map((candidate) => (
                       <option value={candidate.id} key={candidate.id}>
                         {candidate.name || candidate.id}
@@ -1351,6 +1410,7 @@ export function WorkConversation({
           tabIndex={0}
         >
           <div className="conversation-timeline">
+            {itemQuery.isError && <ErrorNotice error={itemQuery.error} />}
             {attemptQuery.isError && <ErrorNotice error={attemptQuery.error} />}
             {route.attempt && (
               <p className="review-context">
@@ -1365,6 +1425,7 @@ export function WorkConversation({
               </p>
             )}
             {!emptyThread &&
+              !item.latest_attempt_id &&
               !attempts.length &&
               !attemptQuery.isPending &&
               !attemptQuery.isError && (
@@ -1379,28 +1440,26 @@ export function WorkConversation({
                   }
                 />
               )}
-            {(earlier || attempts.length > 1) && (
+            {!route.attempt && attempts.length > 1 && (
               <Button
                 variant="ghost"
-                size={earlier ? "sm" : "default"}
+                size={allVisible ? "sm" : "default"}
                 onClick={() => {
-                  if (!earlier) follow.current = false;
-                  setEarlier(!earlier);
+                  if (!allVisible) follow.current = false;
+                  setVisibleFrom(allVisible ? undefined : "all");
                 }}
               >
-                {earlier ? "Hide" : "Show"} earlier conversation
+                {allVisible ? "Hide" : "Show"} earlier conversation
               </Button>
             )}
-            {(route.attempt
-              ? attempts.filter((a) => a.id === route.attempt)
-              : earlier
-                ? attempts
-                : attempts.slice(-1)
-            ).map((a) => (
+            {visibleAttempts.map((a) => (
               <RunConversation
                 key={a.id}
                 project={project.id}
                 attempt={a}
+                submittedText={
+                  accepted?.attempt.id === a.id ? accepted.text : undefined
+                }
                 onLoad={
                   worker?.state === "STOPPED" && a.workspace_id === worker.id
                     ? () => mutation.mutate("wake")
@@ -1806,13 +1865,14 @@ export function WorkConversation({
               }
               controls={
                 item.automatic_worker &&
-                !executionWorker &&
+                !destination &&
+                !executionWorker?.ready &&
                 workers.isSuccess ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => prepareAgent.mutate(undefined)}
+                    onClick={() => prepareAgent.mutate(personalAgent)}
                     disabled={
                       running || mutation.isPending || prepareAgent.isPending
                     }
@@ -1825,7 +1885,9 @@ export function WorkConversation({
                   <AgentSelection
                     compact
                     workspace={
-                      executionWorker?.id || destination || item.workspace_id
+                      executionWorker?.id ||
+                      destination ||
+                      (item.automatic_worker ? undefined : item.workspace_id)
                     }
                     selection={selection ?? item}
                     onChange={setSelection}
@@ -1925,6 +1987,7 @@ function HistoryReadError({
 const RunConversation = memo(function RunConversation({
   project,
   attempt,
+  submittedText,
   onOlder,
   onAsk,
   onActivity,
@@ -1936,6 +1999,7 @@ const RunConversation = memo(function RunConversation({
 }: {
   project: string;
   attempt: Attempt;
+  submittedText?: string;
   action?: ReactNode;
   onLoad?: () => void;
   playback: ThreadVoice["playback"];
@@ -1956,8 +2020,16 @@ const RunConversation = memo(function RunConversation({
   );
   const client = useQueryClient();
   const historyKey = useMemo(
-    () => ["project", project, "work-conversation", workspace_id, id, state],
-    [project, workspace_id, id, state],
+    () => [
+      "project",
+      project,
+      "work-conversation",
+      work_item_id,
+      workspace_id,
+      id,
+      task_id,
+    ],
+    [project, work_item_id, workspace_id, id, task_id],
   );
   const active = activeAttempt(state);
   const history = useQuery({
@@ -1979,6 +2051,14 @@ const RunConversation = memo(function RunConversation({
         ? activeRunPollInterval
         : false,
   });
+  // The transcript belongs to the task across state changes. Catch up once
+  // when streaming ends without replacing the query or unmounting its rows.
+  const [needsFinalRead, setNeedsFinalRead] = useState(active);
+  const { refetch } = history;
+  useEffect(() => {
+    if (active || !task_id || !needsFinalRead) return;
+    void refetch().then(() => setNeedsFinalRead(false));
+  }, [active, task_id, needsFinalRead, refetch]);
   const canStream =
     active && !!task_id && history.isSuccess && !history.data?.cache;
   useEffect(() => {
@@ -2019,20 +2099,28 @@ const RunConversation = memo(function RunConversation({
       [...older, ...(history.data?.page.records || [])].map((r) => [r.id, r]),
     ).values(),
   ].sort((a, b) => a.seq - b.seq);
-  const replyTexts = new Set(
+  // Native agents can publish the same answer as progress and then as a
+  // completed message. Keep the rendered row while adopting the final metadata.
+  const replies = new Map(
     combinedRecords
       .filter((record) => record.kind === "assistant.message")
-      .map((record) => record.content?.trim()),
+      .map((record) => [record.content?.trim(), record.id]),
   );
-  const records = combinedRecords.filter(
-    (record) =>
-      record.kind !== "assistant.progress" ||
-      !replyTexts.has(record.content?.trim()),
-  );
+  const progressKeys = new Map<string, string>();
+  const records = combinedRecords.filter((record) => {
+    if (record.kind !== "assistant.progress") return true;
+    const reply = replies.get(record.content?.trim());
+    if (!reply) return true;
+    progressKeys.set(reply, record.id);
+    return false;
+  });
+  const hasReply = replies.size > 0;
   const loadResult =
     !!attempt.task_id &&
     !active &&
-    !records.some((r) => r.kind === "assistant.message") &&
+    !needsFinalRead &&
+    !accessBlocked(history.error) &&
+    !hasReply &&
     (!!attempt.project_saved || (history.isSuccess && !history.data?.cache));
   const result = useQuery(
     resultOptions(
@@ -2044,15 +2132,20 @@ const RunConversation = memo(function RunConversation({
       attempt,
     ),
   );
+  // A result fetched during catch-up may still be cached after its history
+  // record arrives. Render one authoritative copy of the reply.
+  const fallbackResult = loadResult ? result.data : undefined;
   const replyContent =
     records
       .filter((r) => r.kind === "assistant.message" && !r.redacted)
       .map((r) => r.content || "")
       .join("\n\n") ||
-    result.data?.content ||
+    fallbackResult?.content ||
     "";
   const replyLoading =
-    (!!task_id && history.isPending) || (loadResult && result.isPending);
+    (!!task_id &&
+      (history.isPending || (!active && needsFinalRead && !hasReply))) ||
+    (loadResult && result.isPending);
   useEffect(() => {
     onReply?.(attempt.id, replyContent, replyLoading);
   }, [onReply, attempt.id, replyContent, replyLoading]);
@@ -2063,6 +2156,14 @@ const RunConversation = memo(function RunConversation({
     (r) => r.kind === "user.message" || r.kind === "assistant.message",
   );
   const next = cursor ?? history.data?.page.next_before;
+  const showSubmitted =
+    submittedText &&
+    !history.isError &&
+    !next &&
+    !records.some((r) => r.kind === "user.message") &&
+    (active || needsFinalRead || history.isPending);
+  if (accessBlocked(history.error))
+    return <HistoryReadError error={history.error} />;
   return (
     <section className="conversation-run" aria-label="Task activity">
       <div className="conversation-run-heading">
@@ -2099,9 +2200,13 @@ const RunConversation = memo(function RunConversation({
           Recording storage is full. Some activity may be missing.
         </p>
       )}
-      {history.isPending && attempt.task_id && (
+      {showSubmitted ? (
+        <ThreadMessage user speaker="You">
+          {submittedText}
+        </ThreadMessage>
+      ) : history.isPending && attempt.task_id ? (
         <p className="conversation-muted">Loading recorded activity…</p>
-      )}
+      ) : null}
       {groupActivity(records).map((group) => {
         const actionCount =
           group.filter((record) => record.kind === "tool.call").length ||
@@ -2118,7 +2223,7 @@ const RunConversation = memo(function RunConversation({
           )
             return (
               <ThreadMessage
-                key={record.id}
+                key={progressKeys.get(record.id) ?? record.id}
                 user={record.kind === "user.message"}
                 speaker={
                   <>
@@ -2137,7 +2242,7 @@ const RunConversation = memo(function RunConversation({
                 footer={
                   <>
                     {!attempt.error_code &&
-                      !result.data?.content &&
+                      !fallbackResult?.content &&
                       record.id === lastMessage?.id &&
                       action}
                     {record.truncated && (
@@ -2219,14 +2324,14 @@ const RunConversation = memo(function RunConversation({
           renderRecord(group[0])
         );
       })}
-      {result.data?.content && (
+      {fallbackResult?.content && (
         <article className="conversation-message is-agent">
           <div className="conversation-speaker">
-            Agent reply {playback(attempt.id, result.data.content)}
+            Agent reply {playback(attempt.id, fallbackResult.content)}
           </div>
           <div className="conversation-message-body">
             <MessageContent
-              content={result.data.content}
+              content={fallbackResult.content}
               project={project}
               attempt={attempt}
               onAsk={onAsk}
@@ -2234,7 +2339,7 @@ const RunConversation = memo(function RunConversation({
             />
           </div>
           {!attempt.error_code && action}
-          {result.data.next_offset !== -1 && (
+          {fallbackResult.next_offset !== -1 && (
             <p className="conversation-muted">
               This view shows the first 64 KiB of the reply.
             </p>
@@ -2254,10 +2359,10 @@ const RunConversation = memo(function RunConversation({
           {action}
         </article>
       )}
-      {result.isError && <ErrorNotice error={result.error} />}
+      {loadResult && result.isError && <ErrorNotice error={result.error} />}
       {!attempt.error_code &&
         !lastMessage &&
-        !result.data?.content &&
+        !fallbackResult?.content &&
         action && (
           <article className="conversation-message is-agent">{action}</article>
         )}

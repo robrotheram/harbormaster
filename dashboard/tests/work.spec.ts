@@ -471,7 +471,7 @@ test("work voice sends finished instructions and reads the completed run once", 
     "yes",
   );
   await selectThreadView(page, "Conversation");
-  await button("Read reply aloud").click();
+  await button("Read reply aloud").last().click();
   await expect(button("Stop reply audio")).toBeVisible();
   await expect(page.locator(".voice-replay")).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -512,11 +512,14 @@ test("voice mute and playback controls leave the task running, Stop task cancels
   expect(wave!.y).toBeGreaterThanOrEqual(mic!.y);
   expect(wave!.y + wave!.height).toBeLessThanOrEqual(mic!.y + mic!.height);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(button("Read reply aloud")).toBeVisible();
+  await expect(button("Read reply aloud")).toHaveCount(2);
   expect(await page.evaluate(() => localStorage.getItem("spoken"))).toBeNull();
+  await button("Hide earlier conversation").click();
+  await expect(button("Read reply aloud")).toHaveCount(1);
   await ask();
   await expect(button("Mute reply")).toBeVisible();
   await button("Show earlier conversation").click();
+  await expect(button("Read reply aloud")).toHaveCount(2);
   await button("Read reply aloud").first().click();
   await expect(button("Stop reply audio")).toBeVisible();
   await expect(page.locator(".voice-replay")).toHaveCount(0);
@@ -1992,6 +1995,107 @@ test("threads keep the first prompt as their title until renamed", async ({
   expect(f.errors).toEqual([]);
 });
 
+test("finishing a run keeps messages and expanded tools mounted during the last history read", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  const attempt = f.addRun();
+  let waiting = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/attempts/attempt_1/history?*", async (route) => {
+    if (attempt.state === "awaiting_review") {
+      waiting = true;
+      await gate;
+    }
+    await route.fallback();
+  });
+  await page.goto("/app/projects/A/work?work=work_one");
+  const feed = page.locator(".conversation-feed");
+  const message = feed.getByText(f.state.request, { exact: true });
+  await expect(message).toBeVisible();
+  await message.evaluate((el) => el.setAttribute("data-retained", "yes"));
+  const tools = feed.locator(".conversation-activity");
+  await tools.locator("summary").first().click();
+  await expect(tools).toHaveAttribute("open", "");
+  f.finish();
+  try {
+    await expect.poll(() => waiting).toBe(true);
+    await expect(feed.locator(".conversation-live")).toHaveCount(0);
+    await expect(message).toHaveAttribute("data-retained", "yes", {
+      timeout: 1000,
+    });
+    await expect(feed.getByText("Loading recorded activity…")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(feed.getByText(f.state.reply, { exact: true })).toHaveCount(1);
+  await expect(tools).toHaveAttribute("open", "");
+  await expect(message).toHaveAttribute("data-retained", "yes");
+  expect(f.errors).toEqual([]);
+});
+
+test("a sent follow-up stays visible from its receipt through delayed worker history", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  f.addRun();
+  f.finish();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let waiting = false;
+  await page.route("**/attempts/attempt_2/history?*", async (route) => {
+    waiting = true;
+    await gate;
+    await route.fallback();
+  });
+  let accepted = false;
+  await page.route("**/work-items/work_one/continue", async (route) => {
+    const body = route.request().postDataJSON();
+    const a = f.addRun(body.expected_attempt_id, body.instruction);
+    a.task_id = "";
+    a.state = "queued";
+    f.item.state = "queued";
+    accepted = true;
+    await route.fulfill({ status: 202, json: a });
+  });
+  await page.goto("/app/projects/A/work?work=work_one");
+  const feed = page.locator(".conversation-feed");
+  const previous = feed.getByText(f.state.reply, { exact: true });
+  await expect(previous).toBeVisible();
+  await previous.evaluate((el) => el.setAttribute("data-retained", "yes"));
+  const question = "Compare the results with yesterday.";
+  const message = feed.getByText(question, { exact: true });
+  const input = page.getByLabel("Message to your agent");
+  await input.fill(question);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  try {
+    await expect.poll(() => accepted).toBe(true);
+    await expect(input).toHaveValue("");
+    await expect(message).toBeVisible({ timeout: 1500 });
+    await expect(previous).toHaveAttribute("data-retained", "yes");
+    await input.fill("Save this unsent draft.");
+    Object.assign(f.attempts[1], { state: "running", task_id: "task_2" });
+    f.item.state = "running";
+    await expect.poll(() => waiting).toBe(true);
+    await expect(message).toHaveCount(1);
+    await expect(feed.getByText("Loading recorded activity…")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(feed.locator(".conversation-activity")).toHaveCount(2);
+  await expect(message).toHaveCount(1);
+  await expect(previous).toHaveAttribute("data-retained", "yes");
+  await expect(input).toHaveValue("Save this unsent draft.");
+  expect(f.errors).toEqual([]);
+});
+
 test("shows streamed progress before work ends and falls back to recorded history", async ({
   page,
 }) => {
@@ -2629,14 +2733,10 @@ test("required model selection can wake the Project Agent from a new thread", as
     name: "Create thread",
     exact: true,
   });
-  await expect(create).toBeDisabled();
-  await page
-    .getByRole("button", { name: "Start agent to choose a model" })
-    .click();
-  await expect(create).toBeDisabled();
-  await page
-    .getByLabel("Model", { exact: true })
-    .selectOption({ label: "worker-model · Codex" });
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue(
+    JSON.stringify(["codex", "worker-model"]),
+  );
+  await expect(create).toBeEnabled();
   await create.click();
   await expect(page).toHaveURL(/work=work_one/);
   expect(f.posts[0].body).toMatchObject({
@@ -3450,6 +3550,68 @@ test("Workspace and Conversation keep the same layout across viewports", async (
   await conversation.click();
   await expect(rail).toBeHidden();
   await expect(switchThread).toBeVisible();
+});
+
+test("a historical thread uses the current Project Agent without pinning its next message to a worker", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  Object.assign(f.item, {
+    automatic_worker: true,
+    latest_attempt_id: "attempt_1",
+    provider: "codex",
+    model: "worker-model",
+  });
+  f.attempts.push({
+    id: "attempt_1",
+    task_id: "task_1",
+    workspace_id: "ws_one",
+    work_item_id: f.item.id,
+    created_at: f.item.created_at,
+  });
+  f.finish();
+  const catalogs: string[] = [];
+  await page.route("**/ui-api/workspaces?**", (r) =>
+    r.fulfill({
+      json: {
+        items: [
+          {
+            id: "ws_new",
+            project_id: "A",
+            project_agent: true,
+            ready: true,
+            state: "READY",
+            name: "Project Agent",
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/ui-api/workspaces/*/models", (r) => {
+    const id = r.request().url().split("/").at(-2)!;
+    catalogs.push(id);
+    return r.fulfill({
+      json: {
+        workspace_id: id,
+        items: [{ provider: "codex", model: "worker-model" }],
+      },
+    });
+  });
+  await page.goto("/app/projects/A/work?work=work_one");
+  await expect(
+    page.getByText("All four tests passed. The report is ready."),
+  ).toBeVisible();
+  await expect.poll(() => catalogs).toContain("ws_new");
+  expect(catalogs).not.toContain("ws_one");
+  await page.getByLabel("Message to your agent").fill("Continue the task");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect
+    .poll(() => f.posts.some((p) => p.path.endsWith("/continue")))
+    .toBe(true);
+  const body = f.posts.find((p) => p.path.endsWith("/continue"))!.body;
+  expect(body.expected_attempt_id).toBe("attempt_1");
+  expect(body.workspace_id).toBeUndefined();
 });
 
 test("reads a stopped worker's cached conversation and sends the next message to another worker", async ({
@@ -5500,4 +5662,92 @@ test("approves uncommitted work in one action and keeps a failed review open", a
   await approve.click();
   await expect(page.getByText("Task complete.", { exact: true })).toBeVisible();
   expect(finished).toBe(true);
+});
+
+test("a streamed answer stays mounted when the same text becomes the final reply", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  const attempt = f.addRun();
+  await page.route("**/history/events?*", (route) => {
+    const data = {
+      project_id: "A",
+      workspace_id: attempt.workspace_id,
+      page: {
+        schema_version: 1,
+        high_watermark: 3,
+        next_before: 0,
+        records: [
+          {
+            id: "progress",
+            seq: 3,
+            episode_id: attempt.task_id,
+            at: attempt.created_at,
+            source: "codex",
+            kind: "assistant.progress",
+            content: f.state.reply,
+          },
+        ],
+      },
+    };
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: `id: 3\nevent: history\ndata: ${JSON.stringify(data)}\n\nevent: done\ndata: {}\n\n`,
+    });
+  });
+  await page.goto("/app/projects/A/work?work=work_one");
+  const answer = page
+    .locator(".conversation-feed")
+    .getByText(f.state.reply, { exact: true });
+  await expect(answer).toBeVisible();
+  await answer.evaluate((el) => el.setAttribute("data-retained", "yes"));
+  f.finish();
+  await expect(
+    page.getByRole("button", { name: "Read reply aloud", exact: true }),
+  ).toBeVisible();
+  await expect(answer).toHaveCount(1);
+  await expect(answer).toHaveAttribute("data-retained", "yes");
+  expect(f.errors).toEqual([]);
+});
+
+test("a temporary poll error keeps the thread in place but access loss hides it", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  f.addRun();
+  let status = 200;
+  await page.route("**/ui-api/work-items/work_one?*", (route) =>
+    status === 200
+      ? route.fallback()
+      : route.fulfill({
+          status,
+          json: {
+            code:
+              status === 503 ? "STORAGE_UNAVAILABLE" : "NOT_FOUND_OR_FORBIDDEN",
+          },
+        }),
+  );
+  await page.goto("/app/projects/A/work?work=work_one");
+  const message = page
+    .locator(".conversation-feed")
+    .getByText(f.state.request, { exact: true });
+  await expect(message).toBeVisible();
+  await message.evaluate((el) => el.setAttribute("data-retained", "yes"));
+  status = 503;
+  await expect(
+    page.locator(".conversation-feed").getByRole("alert").first(),
+  ).toBeVisible({ timeout: 8000 });
+  await expect(message).toHaveAttribute("data-retained", "yes");
+  status = 200;
+  await expect(
+    page.locator(".conversation-feed").getByRole("alert"),
+  ).toHaveCount(0);
+  await expect(message).toHaveAttribute("data-retained", "yes");
+  status = 404;
+  await expect(page.locator(".conversation-feed")).toHaveCount(0, {
+    timeout: 8000,
+  });
+  await expect(message).toHaveCount(0);
 });

@@ -56,3 +56,29 @@ func TestDefaultProjectProvisioningPreservesNormalProjectMetadata(t *testing.T) 
 		t.Fatal("reopen replaced the default project", persisted, err)
 	}
 }
+
+func TestDeletedWorkspaceRequiresVisibleOwnerAndProject(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, filepath.Join(t.TempDir(), "deleted.db"))
+	ctx := t.Context()
+	ws := shared.Workspace{ID: "ws_a", HomeID: "home_a", ProjectID: "default", AgentOwner: "alice", AgentKind: "codex", State: "STOPPED"}
+	if err := s.Create(ctx, ws, "test-delete"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(viewer, project, id string, want bool) {
+		t.Helper()
+		got, err := s.DeletedWorkspaceInProject(WithWorkspaceViewer(ctx, viewer), project, id)
+		if err != nil || got != want {
+			t.Fatalf("viewer %q project %q id %q: deleted=%v err=%v", viewer, project, id, got, err)
+		}
+	}
+	check("alice", "default", ws.ID, false)
+	if err := s.DeleteStopped(ctx, []shared.Workspace{ws}, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("alice", "default", ws.ID, true)
+	check("alice", "other", ws.ID, false)
+	check("alice", "default", "ws_unknown", false)
+	check("bob", "default", ws.ID, false)
+	check("", "default", ws.ID, false)
+}

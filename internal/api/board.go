@@ -109,7 +109,7 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) error {
 		shared.Error(w, 400, "PROJECT_REQUIRED")
 		return nil
 	}
-	work, err := repo.WorkItems(r.Context(), project)
+	work, err := s.workItemsForViewer(r, repo, project)
 	if err != nil {
 		return workFailure.wrap(err)
 	}

@@ -166,6 +166,12 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	// A replacement or new controller resumes the project checkout on
 	// their own agent. Keep the original request fingerprint for retries.
 	target := in.WorkspaceID
+	if target == "" {
+		initial.AutomaticWorker, err = s.usesProjectAgent(r, initial)
+		if err != nil {
+			return storageFailure.wrap(err)
+		}
+	}
 	if target == "" && initial.AutomaticWorker {
 		if !s.checkWorkController(w, r, initial) {
 			return nil
@@ -217,6 +223,7 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 		return nil
 	}
 	in.WorkspaceID = target
+	item.AutomaticWorker = initial.AutomaticWorker
 	run := continuation{item: item, attempts: attempts, key: key, path: path}
 	return s.prepareWorkContinuation(w, r, in, run)
 }

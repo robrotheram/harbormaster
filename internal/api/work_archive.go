@@ -114,6 +114,15 @@ func (s *Server) ensureWorkInput(ctx context.Context, ws *shared.Workspace, item
 	key := inputKey(item.ProjectID, item.SpecificationPath)
 	data, archiveErr := projectfiles.ReadArchive(ctx, s.cfg.ProjectFiles, key)
 	if archiveErr != nil {
+		if item.LatestAttemptID != "" {
+			a, err := s.workRepository().Attempt(ctx, item.ProjectID, item.ID, item.LatestAttemptID)
+			if err != nil {
+				return storageUnavailable
+			}
+			if a.WorkspaceID != ws.ID {
+				return s.restoreWorkInput(ctx, *ws, item, a)
+			}
+		}
 		body, _ := json.Marshal(shared.FileHandoff{Path: item.SpecificationPath})
 		status, raw, e := s.Runtime.Agent(ctx, ws.ID, "POST", "/v1/files/read", body)
 		var file shared.FileHandoff
@@ -129,4 +138,22 @@ func (s *Server) ensureWorkInput(ctx context.Context, ws *shared.Workspace, item
 		return s.saveWorkInput(ctx, *ws, item.SpecificationPath, data)
 	}
 	return s.stageWorkFile(ctx, ws.ID, item.SpecificationPath, data)
+}
+
+// Pre-archive threads can still have a complete, project-scoped copy
+// in the history cache. Never execute redacted or partial text.
+func (s *Server) restoreWorkInput(ctx context.Context, ws shared.Workspace, item shared.WorkItem, a shared.WorkAttempt) error {
+	if a.TaskID == "" {
+		return handoffHistoryUnavailable
+	}
+	records, err := s.Store.CachedMessages(ctx, a.WorkspaceID, a.TaskID, 16)
+	if err != nil {
+		return storageUnavailable
+	}
+	for _, v := range records {
+		if v.Kind == "user.message" && !v.Truncated && fmt.Sprintf("%x", sha256.Sum256([]byte(v.Content))) == item.SpecificationDigest {
+			return s.publishConversationFile(ctx, ws, item.SpecificationPath, []byte(v.Content))
+		}
+	}
+	return handoffHistoryUnavailable
 }

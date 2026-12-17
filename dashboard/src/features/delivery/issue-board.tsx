@@ -753,7 +753,11 @@ function StartWorkDialog({
   onCreateWorker: () => void;
   onStart: (workspace: string, selection?: AgentModel) => void;
 }) {
-  const target = useAgentTarget(project, card.work.workspace_id);
+  const target = useAgentTarget(
+    project,
+    card.work.workspace_id,
+    card.work.automatic_worker,
+  );
   return (
     <Modal
       title="Start work"

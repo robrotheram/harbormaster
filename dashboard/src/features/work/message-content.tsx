@@ -2,7 +2,9 @@ import { visualizationReference } from "@/features/analysis/api";
 import { Visualization } from "@/features/analysis/visualization";
 import {
   useEffect,
-  useMemo,
+  createContext,
+  useContext,
+  memo,
   useState,
   isValidElement,
   type ReactElement,
@@ -140,101 +142,99 @@ export function WorkspaceImage({
   );
 }
 
-export function MessageContent({
-  content,
-  project,
-  attempt,
-  onAsk,
-  embedData = false,
-  editVisualizations = false,
-}: {
+type MessageProps = {
   content: string;
   project: string;
   attempt: Attempt;
   onAsk?: (message: string) => void;
   embedData?: boolean;
   editVisualizations?: boolean;
-}) {
-  const components = useMemo<Components>(
-    () => ({
-      p: ({ children }) => <div className="message-paragraph">{children}</div>,
-      pre: ({ children }) => {
-        const code = isValidElement(children)
-          ? (children as ReactElement<{
-              className?: string;
-              children?: string;
-            }>)
-          : undefined;
-        if (code?.props.className === "language-harbormaster-visualization") {
-          const reference = visualizationReference(
-            String(code.props.children || ""),
-            attempt.workspace_id,
-          );
-          return reference ? (
-            <Visualization
-              project={project}
-              worker={reference.worker_id}
-              id={reference.artifact_id}
-              canEditDetails={editVisualizations}
-            />
-          ) : (
-            <p role="status">Invalid visualization reference.</p>
-          );
-        }
-        return code?.props.className === "language-workbench-chart" ? (
-          <ChartContent
-            source={String(code.props.children || "")}
-            running={activeAttempt(attempt.state)}
-            onAsk={onAsk}
-          />
-        ) : (
-          <pre>{children}</pre>
-        );
-      },
-      img: ({ src, alt }) => (
-        <WorkspaceImage
-          src={typeof src === "string" ? src : ""}
-          alt={alt || ""}
+};
+
+// Keep renderer identities stable when a poll updates the attempt. Recreating
+// these components resets selection, image URLs and interactive chart state.
+const MessageContext = createContext<Omit<MessageProps, "content"> | null>(
+  null,
+);
+const components: Components = {
+  p: ({ children }) => <div className="message-paragraph">{children}</div>,
+  pre: function MessageCode({ children }) {
+    const { project, attempt, onAsk, editVisualizations } =
+      useContext(MessageContext)!;
+    const code = isValidElement(children)
+      ? (children as ReactElement<{
+          className?: string;
+          children?: string;
+        }>)
+      : undefined;
+    if (code?.props.className === "language-harbormaster-visualization") {
+      const reference = visualizationReference(
+        String(code.props.children || ""),
+        attempt.workspace_id,
+      );
+      return reference ? (
+        <Visualization
           project={project}
-          attempt={attempt}
+          worker={reference.worker_id}
+          id={reference.artifact_id}
+          canEditDetails={editVisualizations}
         />
-      ),
-      a: ({ href, children }) =>
-        href && /^https?:\/\//i.test(href) ? (
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            {children}
-          </a>
-        ) : (embedData ? dataPath(href || "") : chartPath(href || "")) ? (
-          <WorkspaceChart
-            src={href!}
-            title={typeof children === "string" ? children : "Explore data"}
-            project={project}
-            attempt={attempt}
-            onAsk={onAsk}
-          />
-        ) : imagePath(href || "") ? (
-          <WorkspaceImage
-            src={href!}
-            alt={typeof children === "string" ? children : "Generated image"}
-            project={project}
-            attempt={attempt}
-          />
-        ) : (
-          <span>{children}</span>
-        ),
-    }),
-    [
-      project,
-      onAsk,
-      embedData,
-      editVisualizations,
-      attempt.id,
-      attempt.state,
-      attempt.artifacts,
-      attempt.work_item_id,
-      attempt.workspace_id,
-    ],
-  );
+      ) : (
+        <p role="status">Invalid visualization reference.</p>
+      );
+    }
+    return code?.props.className === "language-workbench-chart" ? (
+      <ChartContent
+        source={String(code.props.children || "")}
+        running={activeAttempt(attempt.state)}
+        onAsk={onAsk}
+      />
+    ) : (
+      <pre>{children}</pre>
+    );
+  },
+  img: function MessageImage({ src, alt }) {
+    const { project, attempt } = useContext(MessageContext)!;
+    return (
+      <WorkspaceImage
+        src={typeof src === "string" ? src : ""}
+        alt={alt || ""}
+        project={project}
+        attempt={attempt}
+      />
+    );
+  },
+  a: function MessageLink({ href, children }) {
+    const { project, attempt, onAsk, embedData } = useContext(MessageContext)!;
+    return href && /^https?:\/\//i.test(href) ? (
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    ) : (embedData ? dataPath(href || "") : chartPath(href || "")) ? (
+      <WorkspaceChart
+        src={href!}
+        title={typeof children === "string" ? children : "Explore data"}
+        project={project}
+        attempt={attempt}
+        onAsk={onAsk}
+      />
+    ) : imagePath(href || "") ? (
+      <WorkspaceImage
+        src={href!}
+        alt={typeof children === "string" ? children : "Generated image"}
+        project={project}
+        attempt={attempt}
+      />
+    ) : (
+      <span>{children}</span>
+    );
+  },
+};
+
+export const MessageContent = memo(function MessageContent({
+  content,
+  ...context
+}: MessageProps) {
   if (
     /^\[SYNTHETIC FIXTURE\] messages_sha256=[a-f0-9]{64}$/.test(content.trim())
   ) {
@@ -251,9 +251,11 @@ export function MessageContent({
   }
   return (
     <div className="message-markdown">
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
-        {content}
-      </Markdown>
+      <MessageContext.Provider value={context}>
+        <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
+          {content}
+        </Markdown>
+      </MessageContext.Provider>
     </div>
   );
-}
+});

@@ -109,7 +109,7 @@ func (s *Server) getWorkItems(w http.ResponseWriter, r *http.Request) error {
 		shared.Error(w, 400, "PROJECT_REQUIRED")
 		return nil
 	}
-	items, err := repo.WorkItems(r.Context(), project)
+	items, err := s.workItemsForViewer(r, repo, project)
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
@@ -135,6 +135,11 @@ func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request) error {
 			storageFailure.write(w, err)
 		}
 		return nil
+	}
+	// Keep the historical ID for attempts, files and history. The flag describes the next execution.
+	item.AutomaticWorker, err = s.usesProjectAgent(r, item)
+	if err != nil {
+		return storageFailure.wrap(err)
 	}
 	shared.JSON(w, 200, item)
 	return nil
@@ -293,6 +298,44 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
 	}
 	return item, created, nil
+}
+
+// Work and board lists show the same next target as the thread detail.
+// Many legacy threads can share one physical worker.
+func (s *Server) workItemsForViewer(r *http.Request, repo orchestration.Repository, project string) ([]shared.WorkItem, error) {
+	items, err := repo.WorkItems(r.Context(), project)
+	if err != nil {
+		return nil, err
+	}
+	deleted := make(map[string]bool)
+	for i, item := range items {
+		if item.AutomaticWorker || item.WorkspaceID == "" {
+			continue
+		}
+		automatic, seen := deleted[item.WorkspaceID]
+		if !seen {
+			automatic, err = s.usesProjectAgent(r, item)
+			if err != nil {
+				return nil, err
+			}
+			deleted[item.WorkspaceID] = automatic
+		}
+		items[i].AutomaticWorker = automatic
+	}
+	return items, nil
+}
+
+// Older threads kept a physical worker ID even after that worker was deleted.
+// Resolve only an implicit target. A missing, inaccessible or cross-project
+// worker is never sufficient evidence to move the thread.
+func (s *Server) usesProjectAgent(r *http.Request, item shared.WorkItem) (bool, error) {
+	if item.AutomaticWorker {
+		return true, nil
+	}
+	if item.WorkspaceID == "" || s.cfg.SharedWorkspaceID != "" || principalFrom(r).subscriptionOwner() == "" {
+		return false, nil
+	}
+	return s.Store.DeletedWorkspaceInProject(r.Context(), item.ProjectID, item.WorkspaceID)
 }
 
 // Resolve a logical agent again for each new run. A stopped worker keeps its
