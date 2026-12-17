@@ -42,7 +42,7 @@ export interface Workspace {
   project_id: string;
   name?: string;
   template_id?: string;
-  agent_kind?: "t3" | "codex" | "hermes";
+  agent_kind?: "t3" | "codex";
   home_id?: string;
   parent_id?: string;
   branch?: string;

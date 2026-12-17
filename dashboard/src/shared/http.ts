@@ -201,8 +201,6 @@ const messages: Record<string, string> = {
     "Four preview sessions are already active. Disconnect or stop one before opening another.",
   RESOURCE_LIMIT_UNAVAILABLE:
     "This worker requires resources unavailable in the current runtime template. Check the deployment configuration.",
-  ASSISTANT_WORKSPACE_AMBIGUOUS:
-    "This project has multiple Hermes workers. Open the worker you want from Agents.",
   HISTORY_UNAVAILABLE:
     "Recorded activity is unavailable. Try again. If this continues, check the worker’s status under Agents and share the support details with your administrator.",
   HANDOFF_HISTORY_UNAVAILABLE:
@@ -211,44 +209,8 @@ const messages: Record<string, string> = {
     "The task’s final response could not be loaded. Check its recorded activity in the conversation and try again. If it remains unavailable, share the support details with your administrator.",
   HISTORY_WORKSPACE_STOPPED:
     "No cached history is available for this worker. Start the worker to load its saved history.",
-  MATRIX_HOMESERVER_INVALID:
-    "This address does not provide a valid Matrix homeserver. Enter your Element or Matrix HTTPS address and save the configuration to discover it.",
-  MATRIX_TOKEN_INVALID:
-    "The bot token was rejected. Paste just the token value from a valid bot session.",
-  MATRIX_BOT_ID_MISMATCH:
-    "This token belongs to a different Matrix user. Check the bot user ID and token.",
-  MATRIX_BOT_OUTSIDE_ROOMS:
-    "This bot has joined rooms outside this project. Use a dedicated bot account joined only to the configured rooms.",
-  MATRIX_INVITE_REQUIRED:
-    "Invite the bot to every configured room from your Matrix account, then retry saving the token. In Element: People → Invite. Invitations to a space alone are insufficient.",
-  MATRIX_ACCEPT_INVITATIONS_REQUIRED:
-    "The bot has pending invitations. Select Accept invitations to the configured rooms, then save the token again.",
-  MATRIX_ROOM_ENCRYPTION_REQUIRED:
-    "Every configured room must have end-to-end encryption enabled. Enable encryption in the room settings, then retry.",
   OPEN_NETWORK_FORBIDDEN_IN_SANDBOX:
-    "Fully open networking is unavailable in this sandbox. Choose Blocked or an approved allowlist in Hermes setup or worker settings.",
-  MATRIX_SETTINGS_REQUIRED:
-    "Save the Matrix homeserver, bot identity, rooms and senders in Hermes setup first.",
-  MATRIX_WORKSPACE_REQUIRED:
-    "Start a Hermes worker for this project before connecting Matrix.",
-  HERMES_WORKSPACE_REQUIRED:
-    "Start a Hermes worker for this project before connecting Matrix.",
-  MATRIX_CREDENTIAL_REJECTED:
-    "Check the bot token and user ID. Use a dedicated bot joined only to the configured encrypted rooms.",
-  MATRIX_RESTART_REQUIRED:
-    "Stop and start the Hermes worker to apply the saved Matrix settings, then connect again.",
-  MATRIX_ALREADY_CONNECTED:
-    "This project's bot is already connected to another worker. Disconnect it there first.",
-  MATRIX_UNAVAILABLE:
-    "Matrix could not connect. Check the homeserver, bot device and encryption verification.",
-  HERMES_SETUP_REQUIRED:
-    "Open Hermes setup for this project, save a model, and check that its runtime is available before starting.",
-  INVALID_HERMES_SETUP:
-    "Check the model and Matrix settings. Use HTTPS for the homeserver and exact room and sender IDs.",
-  INVALID_HERMES_CONNECTION_PROFILE:
-    "Choose an existing blocked or allowlist connection profile. Fully open networking cannot be used for Hermes.",
-  HERMES_REVISION_CONFLICT:
-    "Hermes settings changed in another session. Reload this page before saving again.",
+    "Fully open networking is unavailable in this sandbox. Choose Blocked or an approved allowlist in worker settings.",
   SETUP_UNAVAILABLE:
     "Setup is unavailable on this worker. Ask an operator to update the worker image and runtime.",
   SETUP_BUSY: "This worker is preparing another setup change.",
@@ -270,6 +232,8 @@ const messages: Record<string, string> = {
   WORKER_UPDATE_REQUIRED:
     "Open the worker and select Update worker to start it on the available image.",
   WORKER_UPDATE_UNAVAILABLE: "This worker does not support image updates.",
+  UNSUPPORTED_AGENT_KIND:
+    "This agent type is unavailable. Choose a supported worker.",
   AGENT_PROTOCOL_UNAVAILABLE:
     "Choose a worker with the requested provider. T3 requires the full worker image.",
   WORKSPACE_BUSY:
@@ -320,7 +284,7 @@ const messages: Record<string, string> = {
   CONSOLE_UNAVAILABLE:
     "The worker connection is unavailable. Refresh its state and retry.",
   CONNECTION_PROFILE_IN_USE:
-    "This profile is still used by a worker or Hermes setup. Choose another profile in those settings before deleting it.",
+    "This profile is still used by a worker. Choose another profile in those settings before deleting it.",
   PROFILE_REVISION_CONFLICT:
     "This profile changed in another window. Refresh the list and reopen it before trying again.",
   INVALID_CONNECTION_PROFILE:

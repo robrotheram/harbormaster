@@ -96,13 +96,11 @@ export function WorkspaceLogs({
           onChange={(e) => setSource(e.target.value)}
         >
           <option value="">All sources</option>
-          {["workspace", "codex", "claude", "hermes", "matrix", "t3"].map(
-            (s) => (
-              <option key={s} value={s}>
-                {sourceLabel(s)}
-              </option>
-            ),
-          )}
+          {["workspace", "codex", "claude", "t3"].map((s) => (
+            <option key={s} value={s}>
+              {sourceLabel(s)}
+            </option>
+          ))}
         </NativeSelect>
         <Button variant="outline" onClick={() => setLive((v) => !v)}>
           {live ? "Pause updates" : "Resume updates"}

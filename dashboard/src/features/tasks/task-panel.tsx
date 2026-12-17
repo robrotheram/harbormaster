@@ -40,7 +40,7 @@ export function TaskPanel({
     mutationFn: () => {
       const payload = {
         instruction,
-        provider: workspace.agent_kind === "hermes" ? "hermes" : "codex",
+        provider: "codex",
       };
       return tasksApi.submit(
         workspace.id,
@@ -95,10 +95,9 @@ export function TaskPanel({
   return (
     <Modal title="Run a development task" onClose={onClose} wide>
       <p className="form-note">
-        {workspace.name || "Workspace"} in {project.name}. The native{" "}
-        {workspace.agent_kind === "hermes" ? "Hermes" : "Codex"} agent runs
-        inside this workspace using the configured subscription. Closing this
-        dialog does not cancel an accepted task.
+        {workspace.name || "Workspace"} in {project.name}. The native Codex
+        agent runs inside this workspace using the configured subscription.
+        Closing this dialog does not cancel an accepted task.
       </p>
       {voice.panel}
       {!task ? (

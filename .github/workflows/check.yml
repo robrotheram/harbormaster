@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Find a successful main run with all nine image digests
+      - name: Find a successful main run with all eight image digests
         id: source
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -55,7 +55,6 @@ jobs:
       go: ${{ steps.changes.outputs.go }}
       dashboard: ${{ steps.changes.outputs.dashboard }}
       browser: ${{ github.event_name == 'pull_request' && steps.changes.outputs.dashboard == 'true' }}
-      hermes: ${{ steps.changes.outputs.hermes }}
       deploy: ${{ steps.changes.outputs.deploy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -213,24 +212,9 @@ jobs:
           path: dashboard/artifacts/test-results
           retention-days: 7
 
-  hermes:
-    needs: inputs
-    if: ${{ !cancelled() && needs.inputs.outputs.hermes == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: make hermes-check
-
   check-complete:
     if: always()
-    needs: [release-source, inputs, go, lint, frontend, browser, hermes]
+    needs: [release-source, inputs, go, lint, frontend, browser]
     runs-on: ubuntu-latest
     outputs:
       images: ${{ needs.inputs.outputs.images }}
@@ -246,7 +230,7 @@ jobs:
             else
               .inputs.outputs as $paths |
               .inputs.result == "success" and .lint.result == "success" and
-              all(["go", "go"], ["frontend", "dashboard"], ["browser", "browser"], ["hermes", "hermes"];
+              all(["go", "go"], ["frontend", "dashboard"], ["browser", "browser"];
                 . as $job | $jobs[$job[0]].result == (if $paths[$job[1]] == "true" then "success" else "skipped" end))
             end
           ' <<< "$RESULTS"
@@ -276,7 +260,6 @@ jobs:
           - {image: egress-gateway, target: platform, service: egress-gateway}
           - {image: credential-broker, target: platform, service: credential-broker}
           - {image: workspace, target: workspace, dockerfile: workspace/Dockerfile}
-          - {image: workspace-hermes, target: workspace-hermes, dockerfile: workspace/Dockerfile}
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
       IMAGE: ${{ matrix.image }}
@@ -302,16 +285,6 @@ jobs:
             [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
           fi
-      - name: Read pinned Hermes source
-        id: hermes
-        if: matrix.image == 'workspace-hermes' && steps.image.outputs.digest == ''
-        run: |
-          commit=$(jq -er '.commit | select(test("^[0-9a-f]{40}$"))' workspace/hermes-runtime.json)
-          digest=$(jq -er '.source_sha256 | select(test("^[0-9a-f]{64}$"))' workspace/hermes-runtime.json)
-          {
-            echo "commit=$commit"
-            echo "digest=$digest"
-          } >> "$GITHUB_OUTPUT"
       - name: Build image
         id: build
         if: steps.image.outputs.digest == ''
@@ -323,8 +296,6 @@ jobs:
           platforms: linux/amd64
           build-args: |
             SERVICE=${{ matrix.service }}
-            HERMES_COMMIT=${{ steps.hermes.outputs.commit }}
-            HERMES_SOURCE_SHA256=${{ steps.hermes.outputs.digest }}
           tags: ${{ steps.image.outputs.ref }}:ci-${{ github.run_id }}-${{ github.run_attempt }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -471,9 +442,6 @@ jobs:
         run: |
           namespace="ghcr.io/${GITHUB_REPOSITORY,,}"
           bash .github/scripts/tag-images.sh "$namespace" "$GITHUB_REF_NAME" digests
-          digest=$(jq -er .digest digests/workspace-hermes.json)
-          # Preserve the existing Hermes tag on the workspace image.
-          docker buildx imagetools create --tag "$namespace/workspace:hermes-$GITHUB_REF_NAME" "$namespace/workspace-hermes@$digest"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" release/* --clobber
           else

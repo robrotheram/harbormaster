@@ -9,8 +9,6 @@ const agentNames: Record<string, string> = {
   t3: "T3 / Codex",
   codex: "Codex",
   claude: "Claude",
-  hermes: "Hermes",
-  matrix: "Hermes via Matrix",
 };
 
 export function WorkerAgentActivity({

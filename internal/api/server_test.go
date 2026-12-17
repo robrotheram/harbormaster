@@ -185,13 +185,6 @@ func (rt *embeddedRuntime) Reconcile(context.Context, string) error { return nil
 func (rt *embeddedRuntime) ConfigureConnections(context.Context, string, shared.ConnectionPolicy) error {
 	return nil
 }
-func (rt *embeddedRuntime) MatrixCredentialPresent(context.Context, string) bool { return false }
-func (rt *embeddedRuntime) MatrixCredential(context.Context, string, shared.HermesMatrix, string) error {
-	return fmt.Errorf("MATRIX_CREDENTIAL_REJECTED")
-}
-func (rt *embeddedRuntime) MatrixAction(context.Context, string, string, *shared.HermesMatrix) error {
-	return fmt.Errorf("HERMES_SETUP_REQUIRED")
-}
 func (rt *embeddedRuntime) EnsureProjectNamespace(context.Context, string) (string, error) {
 	return "", fmt.Errorf("PROJECT_NAMESPACE_UNAVAILABLE")
 }

@@ -24,22 +24,16 @@ The writable disk has a fixed size; guest console output is root-only and capped
 at 64 MiB per generation. Its limit is independent of block-device writes. No root
 login shell or serial input is provided.
 
-The controller binds three gateway channels for every guest. Hermes workers can also use the project MCP broker and, after operator activation, the Matrix broker.
+The controller binds three gateway channels for every guest.
 
 | Port | Fixed host destination | Authorization |
 | --- | --- | --- |
 | 18081 | Inference gateway on host loopback | Generation-bound inference grant |
 | 18082 | Credential broker on host loopback | Generation-bound broker grant |
 | 18083 | Egress gateway on host loopback | Generation-bound grant and current destination policy |
-| 18084 (Hermes Matrix only) | Host Matrix broker, fixed approved homeserver | Workspace grant, operator activation, exact room/sender policy; bot token held on host |
-| 18085 (Hermes only) | Host project MCP broker | Generation-bound grant scoped to the worker project |
 
 These are fixed connections, not caller-selected addresses or a general SOCKS
 proxy. Other guest-to-host vsock ports have no listening Unix socket in the jail.
-The Matrix broker accepts restricted client operations for encrypted text chat.
-It strips foreign room and sender events before guest processing, blocks
-joins/invites and plaintext sends, and does not expose the bot token. See
-[Hermes setup](operations/hermes.md).
 The host initiates workspace API/console connections on guest vsock port 8080;
 8081 accepts only a fixed storage-sync operation for quiesced shutdown.
 
@@ -77,8 +71,6 @@ configuration management with these inputs:
 
    ```sh
    docker build -f workspace/Dockerfile --target firecracker-guest \
-     --build-arg HERMES_COMMIT="$(jq -r .commit workspace/hermes-runtime.json)" \
-     --build-arg HERMES_SOURCE_SHA256="$(jq -r .source_sha256 workspace/hermes-runtime.json)" \
      -t harbormaster-firecracker-guest:local .
    ```
 2. Obtain matching Firecracker/jailer releases and a supported guest kernel from
@@ -86,15 +78,13 @@ configuration management with these inputs:
 3. Export the trusted guest image, extract it into an empty staging directory and
    create a 6 GiB ext4 image using `mkfs.ext4 -d`. Never use a guest-modified data
    disk as the source. Install `firecracker`, `jailer`, `controller`, `vmlinux`,
-   `rootfs.ext4` and `hermes-runtime.json` beneath `/opt/agent-workbench/firecracker`.
-   Binaries are root-owned mode 0755; image, kernel and runtime marker are mode 0444.
+   and `rootfs.ext4` beneath `/opt/agent-workbench/firecracker`.
+   Use mode 0755 for root-owned binaries and 0444 for the image and kernel.
 4. Create root-owned mode 0444 `manifest.json`, mapping each of `firecracker`,
-   `jailer`, `vmlinux`, `rootfs.ext4` and `hermes-runtime.json` to its SHA256 hex digest.
+   `jailer`, `vmlinux` and `rootfs.ext4` to its SHA256 hex digest.
 5. Install the existing `controller_token`, `gateway_service_token` and
    `grant_secret` as root-owned mode 0600 files in mode 0700
-   `/etc/agent-workbench/firecracker`. Copy the existing control-plane authority
-   (`.local/secrets/project_signing_key`) there as `project_mcp_signing_key`; do not
-   generate a different signing key.
+   `/etc/agent-workbench/firecracker`.
 6. Install `deploy/firecracker/agent-workbench-firecracker.service` into systemd
    and reload units. Run `controller --prepare-host`, then `controller --self-test`
    with the three `*_FILE` environment variables shown in the unit. Start the unit
@@ -129,15 +119,13 @@ backend always verifies its mandatory controls and cannot disable them via that 
 The host controller is a separate installed binary: `docker compose build` does
 not update it. If startup reports `RUNTIME_CAPABILITIES_INCOMPATIBLE`, build the
 matching controller with `CGO_ENABLED=0 go build -trimpath -o
-.local/firecracker/controller ./cmd/firecracker-controller`. Pause Matrix
-listeners, wait for active work to finish, and stop workers through the API so
+.local/firecracker/controller ./cmd/firecracker-controller`. Wait for active work to finish, and stop workers through the API so
 their storage is synchronized. Only then stop the host service and run
-the provisioning procedure above for the controller and signing authority only.
+the provisioning procedure above for the controller only.
 Retain the installed guest image, run real KVM acceptance, and start the host service.
 Recreate the Compose `runtime-controller` bridge with the Firecracker overlay
 and `--no-deps --force-recreate` to refresh its bind mount of the recreated
-systemd runtime directory. Then restart the previously running workers and
-reconnect their Matrix listeners.
+systemd runtime directory. Then restart the previously running workers.
 Never restart the host service over active guests to resolve a version mismatch.
 
 If a work attempt fails with `SPECIFICATION_ACCEPTANCE_FAILED` before a task ID
@@ -145,7 +133,7 @@ appears, check that the installed **guest image**, not just the host controller,
 matches the control plane. An older guest can report ready and accept file
 uploads while rejecting the `specification_digest` field used by work dispatch.
 Rebuilding Compose services or doing a controller-only installation does not
-update that guest. Stage the current image, quiesce workers and Matrix listeners,
+update that guest. Stage the current image, quiesce workers,
 and perform the full installation above. The VM acceptance check verifies
 digest-aware task submission without executing a task or contacting a provider.
 After restoring the workers, use **Retry with new attempt** on the existing work

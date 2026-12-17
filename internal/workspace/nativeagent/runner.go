@@ -17,25 +17,19 @@ import (
 	"time"
 )
 
-type MCPTransport string
-
-const KubernetesGeneration MCPTransport = "kubernetes-generation"
-const KubernetesMCPURL = "http://hermes-mcp.harbormaster.svc:8080/hermes-mcp"
-
 // OutputLimit is the byte cap for native command responses.
 const OutputLimit = 1 << 20
 
 type Config struct {
-	InferenceGrant, HermesGrant string
-	HermesMCPTransport          MCPTransport
-	DesktopEnv                  []string
-	ReasoningEffort             string
-	ToolPath                    string
-	WorkDir, WorkItemID         string
+	InferenceGrant      string
+	DesktopEnv          []string
+	ReasoningEffort     string
+	ToolPath            string
+	WorkDir, WorkItemID string
 
-	DataDir, HomeDir, AgentKind, Token, InferenceURL, ProjectID, WorkspaceID, TaskID string
-	CodexModel, ClaudeModel, HermesModel                                             string
-	EgressURL, ConnectionMode                                                        string
+	DataDir, HomeDir, Token, InferenceURL, TaskID string
+	CodexModel, ClaudeModel                       string
+	EgressURL, ConnectionMode                     string
 }
 type invocation struct {
 	executable string

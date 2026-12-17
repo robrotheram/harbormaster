@@ -17,7 +17,7 @@ import (
 func TestSignedProjectCredentialNeverBecomesOperatorAuthority(t *testing.T) {
 	credential, _ := shared.IssueProjectAccess("control-secret", "project_a", time.Now().Add(time.Hour))
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", "control-secret", "test-static-token-at-least-32-bytes", nil, time.Now))
+	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", "control-secret", "test-static-token-at-least-32-bytes", time.Now))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		project, err := shared.VerifyProjectAccess("control-secret", strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), time.Now())
 		if err != nil || project != "project_a" || r.Header.Get("Authorization") != "Bearer "+credential {

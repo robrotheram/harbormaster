@@ -29,7 +29,6 @@ type Config struct {
 	ForgeConfigPath             string
 	ForgeHTTP                   *http.Client
 	MCPToken, MCPExchangeToken  string
-	VerifyHermesGrant           func(context.Context, string) (string, error)
 	ProjectFiles                projectfiles.Blobs
 	RequireScopedCredentials    bool
 	Version                     string
@@ -58,7 +57,6 @@ type Server struct {
 	schedulerCursor orchestration.Cursor
 	workReady       chan struct{}
 	eventCache      map[string]*workspaceEventCache
-	matrixSetup     matrixOnboarding
 	Store           *store.Store
 	*workspacesvc.Service
 	cfg        Config
@@ -100,7 +98,7 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	maps.Copy(tokens, c.ProjectTokens)
 	c.ProjectTokens = tokens
 	server := &Server{refreshCodex: subscriptions.RefreshCodex, Store: s, cfg: c, now: func() time.Time { return time.Now().UTC() }, health: map[string]map[string]any{}, workReady: make(chan struct{}, 1)}
-	server.Service = &workspacesvc.Service{Store: s, Runtime: rt, Config: &server.cfg.Config, Now: func() time.Time { return server.now() }, HermesAvailable: server.hermesAvailable, Coordinator: &server.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
+	server.Service = &workspacesvc.Service{Store: s, Runtime: rt, Config: &server.cfg.Config, Now: func() time.Time { return server.now() }, Coordinator: &server.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
 		server.syncHistory(ctx, ws, 16, 4*time.Second)
 	}}
 	server.coordination = &coordination.Service{DB: s.DB, Blobs: server.projectBlobStore}
@@ -177,7 +175,7 @@ func (s *Server) Handler() http.Handler {
 		shared.JSON(w, 200, map[string]string{"status": "ok"})
 	})
 	if len(s.cfg.MCPExchangeToken) >= 32 {
-		mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler(s.cfg.MCPExchangeToken, s.cfg.ProjectSigningKey, s.cfg.MCPToken, s.cfg.VerifyHermesGrant, s.now))
+		mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler(s.cfg.MCPExchangeToken, s.cfg.ProjectSigningKey, s.cfg.MCPToken, s.now))
 	}
 	secured := &shared.ManagementMux{}
 	s.registerConnectionProfiles(secured)
@@ -189,7 +187,6 @@ func (s *Server) Handler() http.Handler {
 	s.registerDesignRoom(secured)
 	s.registerProjectRepositories(secured)
 	s.registerProjectNamespaces(secured)
-	s.registerHermes(secured)
 	s.registerEvents(secured)
 	s.registerHistory(secured)
 	s.registerOrchestration(secured)
@@ -622,15 +619,6 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	if !shared.ValidAgentKind(req.AgentKind) {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
-	if req.AgentKind == "hermes" {
-		c, err := s.Store.HermesSetup(ctx, req.Project)
-		if err != nil || !s.hermesAvailable(ctx) {
-			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "HERMES_SETUP_REQUIRED"}
-		}
-		if req.ConnectionProfileID == "" {
-			req.ConnectionProfileID = c.ConnectionProfileID
-		}
-	}
 	if !shared.ValidKey(req.Key) {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
@@ -755,7 +743,7 @@ func (s *Server) postWorkspaceTasks(w http.ResponseWriter, r *http.Request) erro
 	if !decodeRouteBody(w, r, &req) {
 		return nil
 	}
-	if !shared.ValidKey(req.Key) || req.Instruction == "" || len(req.Instruction) > 64<<10 || (req.Provider != "" && req.Provider != "codex" && req.Provider != "claude" && req.Provider != "hermes") {
+	if !shared.ValidKey(req.Key) || req.Instruction == "" || len(req.Instruction) > 64<<10 || (req.Provider != "" && req.Provider != "codex" && req.Provider != "claude") {
 		return invalidRequest
 	}
 	unlock := s.operations.Lock(r.PathValue("id"))
@@ -769,11 +757,6 @@ func (s *Server) postWorkspaceTasks(w http.ResponseWriter, r *http.Request) erro
 	}
 	if err := checkTaskTemplate(ws, req.Provider); err != nil {
 		return err
-	}
-	if ws.AgentKind == "hermes" {
-		req.Provider = "hermes"
-	} else if req.Provider == "hermes" {
-		return invalidRequest
 	}
 	b, _ := json.Marshal(req)
 	if e := s.Service.Start(r.Context(), &ws); e != nil {

@@ -102,7 +102,7 @@ func (m *Manager) history(v shared.HistoryRecord) {
 		return
 	}
 	switch v.Source {
-	case "workspace", "codex", "claude", "hermes", "matrix", "t3":
+	case "workspace", "codex", "claude", "t3":
 	default:
 		return
 	}
@@ -138,10 +138,6 @@ func (m *Manager) history(v shared.HistoryRecord) {
 	v.Seq = 0
 	if v.Model == "" && !v.Backfilled {
 		switch v.Source {
-		case "hermes", "matrix":
-			v.Model = m.cfg.HermesModel
-			v.Provider = "openai-codex"
-			v.EngineVersion = "v0.23.0"
 		case "codex":
 			v.Model = m.cfg.CodexModel
 			v.Provider = "openai-codex"

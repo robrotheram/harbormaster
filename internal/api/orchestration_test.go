@@ -261,28 +261,3 @@ func TestLostScheduleAcknowledgementRetriesSameAcceptanceAfterControlRestart(t *
 	}
 	assertNoInstructionInMetadata(t, s, marker)
 }
-
-func TestHermesScheduleProviderRequiresHermesWorkspace(t *testing.T) {
-	t.Parallel()
-	s, base := setup(t)
-	project := domainProject(t, s, "hermes-schedules")
-	s.Runtime = &hermesRuntime{embeddedRuntime: base}
-	config := shared.HermesSetup{ProjectID: project.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model"}
-	configBody, _ := json.Marshal(config)
-	checkStatus(t, request(t, s, "POST", "/v1/projects/"+project.ID+"/hermes", string(configBody)), 200)
-	created := request(t, s, "POST", "/v1/workspaces", `{"project_id":"`+project.ID+`","agent_kind":"hermes","idempotency_key":"hermes-schedule-home"}`)
-	checkStatus(t, created, 201)
-	var hermes shared.Workspace
-	decodeResponse(t, created, &hermes)
-	other := domainWorkspace(t, s, "control-token", project.ID, "other-home")
-	for _, check := range []struct {
-		workspace string
-		status    int
-	}{{hermes.ID, 201}, {other.ID, 400}} {
-		body, _ := json.Marshal(map[string]any{"project_id": project.ID, "workspace_id": check.workspace, "name": "Daily digest", "instruction_path": "jobs/digest-task.md", "provider": "hermes", "run_at": time.Now().Add(time.Hour), "interval_seconds": 86400, "idempotency_key": "schedule-" + check.workspace})
-		got := request(t, s, "POST", "/v1/schedules", string(body))
-		if got.Code != check.status {
-			t.Fatal(got.Code, got.Body.String())
-		}
-	}
-}

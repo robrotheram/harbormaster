@@ -20,7 +20,6 @@ type Repository interface {
 	CheckWorkspaceCapacity(context.Context, shared.Workspace, shared.WorkspaceLimits) error
 	ReserveWorkspace(context.Context, *shared.Workspace, shared.WorkspaceLimits) error
 	ConnectionProfile(context.Context, string) (shared.ConnectionProfile, error)
-	HermesSetup(context.Context, string) (shared.HermesSetup, error)
 }
 type Config struct {
 	SharedWorkspaceID string
@@ -30,13 +29,12 @@ type Config struct {
 }
 
 type Service struct {
-	Store           Repository
-	Runtime         protocol.Runtime
-	Config          *Config
-	Now             func() time.Time
-	HermesAvailable func(context.Context) bool
-	Coordinator     *Coordinator
-	BeforeStop      func(context.Context, shared.Workspace)
+	Store       Repository
+	Runtime     protocol.Runtime
+	Config      *Config
+	Now         func() time.Time
+	Coordinator *Coordinator
+	BeforeStop  func(context.Context, shared.Workspace)
 }
 
 type Coordinator = shared.WorkspaceLocks
@@ -79,15 +77,8 @@ func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, update
 	if s.Config.SharedWorkspaceID != "" && w.ID != s.Config.SharedWorkspaceID {
 		return shared.CodedError{Status: shared.StatusConflict, Code: "SHARED_WORKSPACE_ONLY"}
 	}
-	var hermesModel string
-	var hermesMatrix *shared.HermesMatrix
-	if w.AgentKind == "hermes" {
-		c, err := s.Store.HermesSetup(ctx, w.ProjectID)
-		if err != nil || !s.HermesAvailable(ctx) {
-			return shared.CodedError{Status: shared.StatusConflict, Code: "HERMES_SETUP_REQUIRED"}
-		}
-		hermesModel = c.Model
-		hermesMatrix = c.Matrix
+	if w.AgentKind != "" && !shared.ValidAgentKind(w.AgentKind) {
+		return shared.CodedError{Status: shared.StatusConflict, Code: "UNSUPPORTED_AGENT_KIND"}
 	}
 	if w.ConnectionProfileID != "" {
 		if err := s.Refresh(ctx, w); err != nil {
@@ -145,7 +136,7 @@ func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, update
 	if e != nil {
 		return e
 	}
-	return s.startReserved(ctx, w, hermesModel, hermesMatrix, updateImage || (w.AutoUpdateImage && w.WorkerImage != nil))
+	return s.startReserved(ctx, w, updateImage || (w.AutoUpdateImage && w.WorkerImage != nil))
 }
 
 // Update starts a retained worker on the controller-approved image. The caller
@@ -168,7 +159,7 @@ func (s *Service) Update(ctx context.Context, w *shared.Workspace) error {
 	return s.start(ctx, w, true, true)
 }
 
-func (s *Service) startReserved(ctx context.Context, w *shared.Workspace, hermesModel string, hermesMatrix *shared.HermesMatrix, updateImage bool) error {
+func (s *Service) startReserved(ctx context.Context, w *shared.Workspace, updateImage bool) error {
 	project, err := s.Store.Project(ctx, w.ProjectID)
 	if err != nil {
 		w.State = "ERROR"
@@ -180,8 +171,6 @@ func (s *Service) startReserved(ctx context.Context, w *shared.Workspace, hermes
 		Repositories:   project.Repositories,
 		UpdateImage:    updateImage,
 		Resources:      &protocol.ResourceLimits{CPUCores: w.CPULimit, MemoryBytes: w.MemoryLimitBytes},
-		HermesMatrix:   hermesMatrix,
-		HermesModel:    hermesModel,
 		ConnectionMode: w.EffectiveConnections().Mode,
 		ProjectID:      w.ProjectID,
 		HomeID:         w.HomeID,

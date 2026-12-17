@@ -24,7 +24,6 @@ npm --prefix dashboard ci
 | Dashboard interactions | [Frontend development](frontend.md) and the feature folder in `dashboard/src/features/` |
 | Worker previews or agent-generated outputs | [Preview and output behaviour](preview.md) |
 | Datasets, charts, or reports | [Extend data analysis](analysis.md) and the [worker analysis API](../architecture/analysis-api.md) |
-| Hermes integration | [Hermes package](hermes.md) |
 | Documentation or diagrams | [Build and serve the docs](#build-and-serve-the-docs) |
 
 ## Run the frontend against a local backend
@@ -59,7 +58,7 @@ Use the full image for T3 or for switching between providers.
 docker build -f workspace/Dockerfile --target workspace -t harbormaster-workspace:local .
 ```
 
-The [workspace Dockerfile](../../../../workspace/Dockerfile) uses the repository root as its build context for shared Go code. The `workspace/` directory holds the Dockerfile, pinned tool dependencies, viewer patch, and Hermes adapter. See the [Hermes image build](../k3s-hermes.md) and [Firecracker guest build](../firecracker.md#installation) for their additional build arguments.
+The [worker Dockerfile](../../../../workspace/Dockerfile) uses the repository root as its build context for shared Go code. The `workspace/` directory also holds pinned tool dependencies and the viewer patch. See the [Firecracker guest build](../firecracker.md#installation) for the guest image target.
 
 ## Check your changes
 
@@ -67,12 +66,11 @@ Run checks that exercise the changed behavior, then run `make check` from the re
 
 | Check | Command |
 | --- | --- |
-| Go formatting, build, race tests, vet, plus frontend, Hermes, and Kubernetes checks | `make check` |
+| Go formatting, build, race tests, vet, plus frontend and Kubernetes checks | `make check` |
 | Slowest Go tests and packages in a fresh race-enabled run | `make test-timings` |
 | Workspace HTTP and lifecycle tests | `go test -race ./internal/api ./internal/workspacesvc` |
 | Frontend unit tests | `npm --prefix dashboard test` |
 | TypeScript checks | `npm --prefix dashboard run typecheck` |
-| Hermes adapter tests | `make hermes-check` |
 | Kubernetes manifest and deployment contracts | `make kubernetes-check` |
 | Compose configuration | `docker compose config --quiet` |
 | Go dependency review | `make go-vuln-check` |

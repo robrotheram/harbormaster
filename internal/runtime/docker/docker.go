@@ -212,9 +212,6 @@ func (c *Controller) ensure(ctx context.Context, id string, spec protocol.Worksp
 	if err != nil {
 		return containerInfo{}, err
 	}
-	if spec.AgentKind == "hermes" {
-		return containerInfo{}, errors.New("unsupported agent kind")
-	}
 	if err := protocol.CheckResources(spec.Resources, protocol.ResourceLimits{CPUCores: 1, MemoryBytes: c.cfg.MemoryLimit}); err != nil {
 		return containerInfo{}, err
 	}

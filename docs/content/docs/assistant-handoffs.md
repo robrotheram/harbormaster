@@ -9,7 +9,7 @@ memory, vault or filesystem. Human grant administration is absent from MCP.
 
 ## Setup
 
-Start the control plane and create the source and destination projects. Configure a Hermes worker in each project. Use the project IDs returned by the API. Follow [Hermes installation](operations/hermes.md) for the guest image and host broker. The current image includes `hermes-consume`.
+Create the source and destination projects. Use the project IDs returned by the API and a separate project credential for each MCP client.
 
 With an administrator token, create and independently approve a request grant:
 
@@ -32,29 +32,8 @@ optional artifact_paths as a selected work-request JSON body. This reference is
 not permission to read source project files, and normal factory workspace
 authorization still applies at the destination.
 
-Personal can publish through exchange_publish under personal-request with a
-stable occurrence. Alternatively put that selected JSON object in the digest
-source fixture's request field, then run:
+Use `exchange_publish` with the source project credential, the `personal-request` grant and a stable occurrence ID. In the destination project, use `exchange_inbox` to find the export and `exchange_submit` to create the work item. Call `work_run` with the returned work ID and a stable delivery key such as `exchange-{export ID}`.
 
-```sh
-/usr/local/bin/hermes-digest --source jobs/digest-source.json \
-  --occurrence selected-day --request-grant personal-request
-```
-
-The digest publishes an outward request; it never consumes an incoming request.
-
-Copy `workspace/hermes/examples/consumer-task.md` to `jobs/consumer-task.md` in the
-destination Hermes workspace. Replace project/workspace IDs and run_at in
-consumer-schedule.json, and POST it to /v1/schedules with the destination
-credential. This uses the existing Harbormaster schedule owner; no Hermes cron.
-For a direct fixture run inside the provisioned guest:
-
-```sh
-/usr/local/bin/hermes-consume
-```
-
-The command prints selected_status (export/work/attempt IDs and state) and any
-failures as task output. Retain that output through normal task history.
 A separate explicit summary/result grant is required to export selected status.
 
 See the [exchange transport contract](architecture/assistant-exchanges.md) for paging, authorization, and retry behavior.

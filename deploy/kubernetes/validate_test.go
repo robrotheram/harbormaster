@@ -231,42 +231,6 @@ func TestDeploymentContainsNoScripts(t *testing.T) {
 	}
 }
 
-func TestHermesIsAnOptInComponent(t *testing.T) {
-	directory := t.TempDir()
-	base, err := filepath.Abs("base")
-	if err != nil {
-		t.Fatal(err)
-	}
-	component, err := filepath.Abs("components/hermes")
-	if err != nil {
-		t.Fatal(err)
-	}
-	base, err = filepath.Rel(directory, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	component, err = filepath.Rel(directory, component)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := map[string]any{"apiVersion": "kustomize.config.k8s.io/v1beta1", "kind": "Kustomization", "resources": []string{base}, "components": []string{component}}
-	data, err := json.Marshal(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(directory, "kustomization.yaml"), data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	objects := build(t, directory)
-	hermes := find(t, objects, "Deployment", "hermes-mcp")
-	if field(map[string]any(hermes), "spec", "template", "spec", "automountServiceAccountToken") != false {
-		t.Fatal("Hermes MCP must not receive a Kubernetes token")
-	}
-	if env(find(t, objects, "Deployment", "runtime-controller"))["REQUIRE_VERIFIED_ISOLATION"] != "true" {
-		t.Fatal("optional component must not open workspace execution")
-	}
-}
-
 func TestConsolidatedCoreRetainsWorkspaceBoundary(t *testing.T) {
 	for _, path := range []string{"base", "overlays/example"} {
 		t.Run(path, func(t *testing.T) {

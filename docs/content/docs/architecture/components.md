@@ -16,7 +16,7 @@ See [startup readiness](contracts.md#startup-readiness) and [scheduled delivery]
 
 ![The workspace supervisor accepts tasks through a durable task store and launches a native agent. Worker tools and optional T3 sessions use private persistent storage.](diagrams/worker-components.svg)
 
-Each worker runs a supervisor with task, history, file, analysis, and managed application endpoints. The supervisor uses private SQLite for task acceptance and results. Native Codex, Claude, or Hermes execution takes place inside the worker. Optional T3 access uses a separate session path with workspace-scoped authorization.
+Each worker runs a supervisor with task, history, file, analysis, and managed application endpoints. The supervisor uses private SQLite for task acceptance and results. Native Codex or Claude execution takes place inside the worker. Optional T3 access uses a separate session path with workspace-scoped authorization.
 
 Tool calls can read and write the worker’s files. Dataset previews and visualization queries run against worker storage. The control plane records references and serves bounded results through the runtime controller. [Guest execution and artifacts](guest-execution.md) · [Worker analysis API](analysis-api.md)
 

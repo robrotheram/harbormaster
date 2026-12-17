@@ -208,27 +208,10 @@ func main() {
 		slog.Error("project file storage configuration failed")
 		os.Exit(1)
 	}
-	var verifyHermesGrant func(context.Context, string) (string, error)
 	if keys["MCP_EXCHANGE_TOKEN"] != "" {
 		if keys["PROJECT_SIGNING_KEY"] == "" || keys["MCP_TOKEN"] == "" {
 			slog.Error("MCP exchange requires project signing and default project credentials")
 			os.Exit(1)
-		}
-		serviceToken, err := shared.Secret("GATEWAY_SERVICE_TOKEN")
-		if err != nil {
-			slog.Error("invalid grant verifier credential")
-			os.Exit(1)
-		}
-		if serviceToken != "" {
-			verify, err := gateway.NewVerifier(controller, serviceToken)
-			if err != nil {
-				slog.Error("invalid MCP grant verifier")
-				os.Exit(1)
-			}
-			verifyHermesGrant = func(ctx context.Context, grant string) (string, error) {
-				id, err := verify(ctx, grant, "hermes-mcp")
-				return id.ProjectID, err
-			}
 		}
 	}
 	workspaceConfig := workspacesvc.Config{
@@ -245,7 +228,7 @@ func main() {
 		},
 		SharedWorkspaceID: os.Getenv("SHARED_WORKSPACE_ID"),
 	}
-	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{Config: workspaceConfig, MCPExchangeToken: keys["MCP_EXCHANGE_TOKEN"], MCPToken: keys["MCP_TOKEN"], VerifyHermesGrant: verifyHermesGrant, ForgeConfigPath: os.Getenv("WORKBENCH_FORGE_CONFIG"), ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], PlatformAdminEmails: shared.PlatformAdminEmails(), ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
+	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{Config: workspaceConfig, MCPExchangeToken: keys["MCP_EXCHANGE_TOKEN"], MCPToken: keys["MCP_TOKEN"], ForgeConfigPath: os.Getenv("WORKBENCH_FORGE_CONFIG"), ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], PlatformAdminEmails: shared.PlatformAdminEmails(), ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
 	if os.Getenv("SHARED_WORKSPACE_ID") != "" {
 		if _, err := server.EnsureSharedWorkspace(ctx); err != nil {
 			slog.Error("shared workspace provisioning failed")

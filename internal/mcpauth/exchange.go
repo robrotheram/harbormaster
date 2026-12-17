@@ -2,7 +2,6 @@
 package mcpauth
 
 import (
-	"context"
 	"crypto/subtle"
 	"net/http"
 	"time"
@@ -11,7 +10,7 @@ import (
 )
 
 // The control plane derives project identity exclusively from the credential.
-func Handler(exchangeKey, signingKey, defaultToken string, verifyGrant func(context.Context, string) (string, error), now func() time.Time) http.Handler {
+func Handler(exchangeKey, signingKey, defaultToken string, now func() time.Time) http.Handler {
 	return shared.RequireToken(exchangeKey, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Kind, Credential string }
 		if !shared.Decode(w, r, &in, 16<<10) {
@@ -23,8 +22,7 @@ func Handler(exchangeKey, signingKey, defaultToken string, verifyGrant func(cont
 			return
 		}
 		project, token := "", ""
-		switch in.Kind {
-		case "client":
+		if in.Kind == "client" {
 			if subtle.ConstantTimeCompare([]byte(in.Credential), []byte(defaultToken)) == 1 {
 				project = "default"
 			} else {
@@ -32,13 +30,6 @@ func Handler(exchangeKey, signingKey, defaultToken string, verifyGrant func(cont
 				project, err = shared.VerifyProjectAccess(signingKey, in.Credential, now())
 				if err == nil {
 					token = in.Credential
-				}
-			}
-		case "hermes":
-			if len(in.Credential) == 64 && verifyGrant != nil {
-				verified, err := verifyGrant(r.Context(), in.Credential)
-				if err == nil {
-					project = verified
 				}
 			}
 		}

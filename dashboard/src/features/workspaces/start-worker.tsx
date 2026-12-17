@@ -36,7 +36,6 @@ export function StartWorker({
   );
   const warning = checks.some((c) => c.status === "warning");
   const capacity = checks.some((c) => c.code === "QUOTA_EXCEEDED");
-  const hermes = checks.some((c) => c.code === "HERMES_SETUP_REQUIRED");
   return (
     <Modal title="Start worker" onClose={onClose}>
       <div className="min-w-0">
@@ -108,20 +107,6 @@ export function StartWorker({
           {settings && (
             <Button variant="outline" size="sm" onClick={onSettings}>
               Worker settings
-            </Button>
-          )}
-          {hermes && (
-            <Button variant="outline" size="sm" asChild>
-              <Link
-                to="/projects/$projectId/$section"
-                params={{
-                  projectId: workspace.project_id,
-                  section: "workspaces",
-                }}
-                search={{ tab: "hermes" }}
-              >
-                Hermes setup
-              </Link>
             </Button>
           )}
           {isAdmin && (

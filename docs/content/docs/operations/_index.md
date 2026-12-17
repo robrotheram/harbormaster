@@ -10,7 +10,6 @@ linkTitle = "Operations"
 | Kubernetes Agent Sandbox with Kata | Single team or trusted pilot | Verify Kata, CNI policy, separate project namespaces, and retained storage on your cluster. Complete the [deployment checks](../k3s.md#verify-the-cluster). |
 | Docker Compose | Local development | Bind published ports to loopback. Use synthetic workloads. |
 | Firecracker | Experimental | Use a dedicated KVM host and pinned artifacts. Validate the jail and host channels before running work. |
-| Hermes and Matrix | Experimental | Approve the Hermes image on each runtime. Matrix requires the Firecracker room and token broker. |
 | Multi-tenant hosting | Unsupported | The control plane keeps locks and quota reservations in process. Tenant capacity controls and recovery require further work. |
 
 ## Deployment limits
@@ -131,7 +130,7 @@ Run `make bootstrap` before restarting Compose. Bootstrap creates the local dash
 
 If the database contains credentials encrypted with the former control token, rotate `CONTROL_TOKEN`. Supply the previous value to the control plane as `CREDENTIAL_LEGACY_DECRYPTION_KEY_FILE`. Keep the active encryption key configured. Re-save the affected integration credentials before removing the legacy key.
 
-Configure scoped credentials before restarting a hosted dashboard. `MAX_PROJECTS_PER_USER` defaults to five. Reissue project credentials after rotating the project signing key. [Hosted sign-in](../authkit.md) · [Firecracker Hermes signing key](hermes.md#fixed-project-mcp-channel)
+Configure scoped credentials before restarting a hosted dashboard. `MAX_PROJECTS_PER_USER` defaults to five. Reissue project credentials after rotating the project signing key. [Hosted sign-in](../authkit.md)
 
 ## Worker capacity
 

@@ -18,7 +18,7 @@ spec:
   podSelector:
     matchExpressions:
     - {key: workbench.workspace, operator: DoesNotExist}
-    - {key: app, operator: In, values: [mcp, hermes-mcp, dashboard, runtime-controller]}
+    - {key: app, operator: In, values: [mcp, dashboard, runtime-controller]}
   policyTypes: [Egress]
   egress:
   - to: [{podSelector: {matchLabels: {app: controlplane}}}]
@@ -31,7 +31,7 @@ spec:
   podSelector:
     matchExpressions:
     - {key: workbench.workspace, operator: DoesNotExist}
-    - {key: app, operator: In, values: [controlplane, inference-gateway, credential-broker, egress-gateway, hermes-mcp]}
+    - {key: app, operator: In, values: [controlplane, inference-gateway, credential-broker, egress-gateway]}
   policyTypes: [Egress]
   egress:
   - to: [{podSelector: {matchLabels: {app: runtime-controller}}}]

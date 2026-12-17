@@ -1,6 +1,6 @@
 HUGO ?= $(or $(wildcard .local/tools/hugo),hugo)
 
-.PHONY: bootstrap build test source-test test-timings check fmt-check frontend-check browser-check hermes-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace workspace-lightweight up down logs smoke
+.PHONY: bootstrap build test source-test test-timings check fmt-check frontend-check browser-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace workspace-lightweight up down logs smoke
 bootstrap:
 	go run ./cmd/workbench bootstrap
 build:
@@ -19,8 +19,6 @@ frontend-check:
 	cd dashboard && npm ci && npm run format:check && npm test && npm run build
 browser-check:
 	cd dashboard && npm run test:browser
-hermes-check:
-	PYTHONPATH=workspace/hermes/src:workspace/hermes/tests python3 -m unittest discover -s workspace/hermes/tests -v
 kubernetes-check:
 	@mkdir -p .local/tools
 	GOBIN="$(CURDIR)/.local/tools" go install sigs.k8s.io/kustomize/kustomize/v5@v5.8.1
@@ -30,7 +28,7 @@ go-vuln-check:
 postgres-check:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'Set TEST_DATABASE_URL to a test PostgreSQL URL'; exit 1)
 	go test -race -tags integration ./internal/store -run TestPostgresMetadataContract -count=1
-check: fmt-check build source-test frontend-check hermes-check kubernetes-check
+check: fmt-check build source-test frontend-check kubernetes-check
 	go vet ./...
 docs-build:
 	$(HUGO) --source docs --destination "$(CURDIR)/public" --cleanDestinationDir --panicOnWarning

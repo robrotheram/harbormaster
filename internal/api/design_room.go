@@ -364,7 +364,7 @@ func (s *Server) prepareDesignQuestion(w http.ResponseWriter, r *http.Request, i
 	unlock := s.operations.Lock(in.Workspace)
 	defer unlock()
 	ws, err := s.Store.Workspace(r.Context(), in.Workspace)
-	if err != nil || ws.ProjectID != r.PathValue("id") || s.cfg.SharedWorkspaceID != "" || ws.AgentKind == "hermes" || ws.RetainedPreview != nil {
+	if err != nil || ws.ProjectID != r.PathValue("id") || s.cfg.SharedWorkspaceID != "" || (ws.AgentKind != "" && !shared.ValidAgentKind(ws.AgentKind)) || ws.RetainedPreview != nil {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return shared.DesignQuestion{}, false
 	}

@@ -7,7 +7,7 @@ import (
 )
 
 func prepare(cfg Config, provider string) (invocation, string) {
-	if provider != "codex" && provider != "claude" && provider != "hermes" {
+	if provider != "codex" && provider != "claude" {
 		return invocation{}, "PROVIDER_NOT_CONFIGURED"
 	}
 	home := filepath.Join(cfg.HomeDir, "agents", provider)
@@ -28,9 +28,6 @@ func prepare(cfg Config, provider string) (invocation, string) {
 	if cfg.TaskID != "" {
 		env = append(env, "WORKBENCH_TASK_ID="+cfg.TaskID)
 	}
-	if cfg.AgentKind == "hermes" {
-		env = append(env, "WORKSPACE_TOKEN="+cfg.HermesGrant, "PROJECT_ID="+cfg.ProjectID, "WORKSPACE_ID="+cfg.WorkspaceID)
-	}
 	if cfg.EgressURL != "" && cfg.ConnectionMode != "open" {
 		env = egress.Environment(env, cfg.InferenceURL)
 	}
@@ -39,8 +36,6 @@ func prepare(cfg Config, provider string) (invocation, string) {
 		return prepareCodex(cfg, home, env)
 	case "claude":
 		return prepareClaude(cfg, home, env)
-	case "hermes":
-		return prepareHermes(cfg, home, env)
 	default:
 		return invocation{}, "PROVIDER_NOT_CONFIGURED"
 	}

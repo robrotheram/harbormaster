@@ -65,7 +65,7 @@ Keep `.env` and `.local/secrets` private. Back up the credential encryption keys
    ```
 6. Sign in over HTTPS and check access with an account that has project membership. For hosted previews, configure wildcard DNS, wildcard TLS, and ingress to the dashboard. Run the [live runtime, network, and restore checks](k3s.md) on a disposable installation.
 
-Use the [release inventory](container-publishing.md) for image names and digests. Keep the control plane at one replica. Keep MCP and the control plane private. Use the [Kubernetes Hermes guide](k3s-hermes.md) if your environment needs Hermes.
+Use the [release inventory](container-publishing.md) for image names and digests. Keep the control plane at one replica. Keep MCP and the control plane private.
 
 ## Enable shared task checkouts
 

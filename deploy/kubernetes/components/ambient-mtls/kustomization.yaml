@@ -7,7 +7,7 @@ resources:
 patches:
 - target:
     kind: Deployment
-    name: controlplane|runtime-controller|dashboard|mcp|inference-gateway|credential-broker|egress-gateway|hermes-mcp
+    name: controlplane|runtime-controller|dashboard|mcp|inference-gateway|credential-broker|egress-gateway
   patch: |
     - op: add
       path: /spec/template/metadata/labels/harbormaster.io~1transport
@@ -66,24 +66,6 @@ patches:
       value: egress-gateway
 - target:
     kind: Deployment
-    name: hermes-mcp
-  patch: |
-    - op: add
-      path: /spec/template/spec/serviceAccountName
-      value: hermes-mcp
-- target:
-    kind: Deployment
-    name: hermes-mcp
-  patch: |
-    - op: add
-      path: /spec/template/spec/containers/0/readinessProbe
-      value:
-        exec:
-          command:
-          - /usr/local/bin/healthcheck
-        timeoutSeconds: 3
-- target:
-    kind: Deployment
     name: runtime-controller
   patch: |
     - op: add
@@ -100,7 +82,7 @@ patches:
       value: ambient
 - target:
     kind: NetworkPolicy
-    name: core-runtime-controller-ingress|core-gateway-ingress|core-mcp-health-ingress|hermes-mcp-ingress|workspace-controller-ingress|dashboard-ingress-controller
+    name: core-runtime-controller-ingress|core-gateway-ingress|core-mcp-health-ingress|workspace-controller-ingress|dashboard-ingress-controller
   patch: |
     - op: add
       path: /spec/ingress/0/ports

@@ -64,10 +64,10 @@ func TestUIRouteBoundary(t *testing.T) {
 		{"POST", "/projects/p_one/namespace", true},
 		{"GET", "/projects/p_one/namespace", false},
 		{"POST", "/projects/p_one/namespace/extra", false},
-		{"POST", "/projects/p_one/hermes/assistant", true},
+		{"POST", "/projects/p_one/hermes/assistant", false},
 		{"GET", "/projects/p_one/hermes/assistant", false},
 		{"POST", "/projects/p_one/hermes/assistant/extra", false},
-		{"POST", "/projects/p_one/hermes/matrix/start", true},
+		{"POST", "/projects/p_one/hermes/matrix/start", false},
 		{"GET", "/workspaces/ws_one/history/export", true},
 		{"GET", "/work-items", true}, {"POST", "/work-items", true},
 		{"GET", "/work-items/work_1", true}, {"POST", "/work-items/work_1", false},
@@ -119,28 +119,6 @@ func TestUIRouteBoundary(t *testing.T) {
 	}
 }
 
-func TestAssistantIngressKeepsOperatorAuthority(t *testing.T) {
-	calls := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.URL.Path != "/v1/projects/p_one/hermes/assistant" || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer private-operator" {
-			t.Error("assistant request lost its bounded route or authority")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"id":"ws_one","project_id":"p_one","state":"READY"}`))
-	}))
-	defer upstream.Close()
-	handler := interactiveFixture(t, upstream.URL, "private-operator")
-	r := browserRequest("POST", "http://127.0.0.1:8080/ui-api/projects/p_one/hermes/assistant", "http://127.0.0.1:8080", `{"idempotency_key":"assistant-open"}`, nil)
-	if w := serveRequest(handler, r); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
-
-	if calls != 1 {
-		t.Fatalf("untrusted request reached control plane: %d calls", calls)
-	}
-}
-
 func TestUIRouteBodyBoundaries(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
@@ -164,7 +142,6 @@ func TestUIRouteBodyBoundaries(t *testing.T) {
 		{"POST", "/workspaces/ws_one/subscription/load", 4096},
 		{"POST", "/work-items", 400000},
 		{"POST", "/work-items/work_one/continue", 6 << 20},
-		{"POST", "/projects/project_one/hermes/matrix/start", 32768},
 		{"POST", "/connection-profiles/github/delete", 32768},
 		{"POST", "/workspaces/ws_one/tasks/task_one/cancel", 70 << 10},
 		{"POST", "/workspaces/ws_one/terminals/term_one/close", 70 << 10},

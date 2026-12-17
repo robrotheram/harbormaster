@@ -93,6 +93,9 @@ func TestWorkerCredentialsAreBoundToAudienceAndGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(grants.Values()) != 4 {
+		t.Fatal("unexpected worker credential audience")
+	}
 	if grants.Inference != Grant("secret", "ws_test", "gen_one", "inference") || grants.Inference == Grant("secret", "ws_test", "gen_two", "inference") {
 		t.Fatal("inference grant has the wrong generation")
 	}

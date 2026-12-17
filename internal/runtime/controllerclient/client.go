@@ -49,40 +49,6 @@ func (c *Client) capabilities(ctx context.Context) (protocol.RuntimeCapability, 
 	return out, e
 }
 
-func (c *Client) MatrixCredential(ctx context.Context, project string, config shared.HermesMatrix, token string) error {
-	b, _ := json.Marshal(map[string]any{"config": config, "access_token": token})
-	status, _, err := c.do(ctx, "POST", "/v1/projects/"+project+"/matrix-credential", b)
-	if err != nil {
-		return err
-	}
-	if status != 200 {
-		return fmt.Errorf("Matrix credential validation refused: %d", status)
-	}
-	return nil
-}
-
-func (c *Client) MatrixAction(ctx context.Context, id, action string, config *shared.HermesMatrix) error {
-	b, _ := json.Marshal(config)
-	status, body, err := c.do(ctx, "POST", "/v1/workspaces/"+id+"/matrix-"+action, b)
-	if err != nil {
-		return err
-	}
-	if status != 200 {
-		var e shared.APIError
-		if json.Unmarshal(body, &e) == nil && e.Code != "" {
-			return shared.CodedError{Status: status, Code: e.Code}
-		}
-		return fmt.Errorf("Matrix operation refused: %d", status)
-	}
-	return nil
-}
-func (c *Client) MatrixCredentialPresent(ctx context.Context, id string) bool {
-	status, b, err := c.do(ctx, "GET", "/v1/projects/"+id+"/matrix-credential", nil)
-	var out struct {
-		Configured bool `json:"configured"`
-	}
-	return err == nil && status == 200 && json.Unmarshal(b, &out) == nil && out.Configured
-}
 func (c *Client) do(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
 	return c.doReader(ctx, method, path, bytes.NewReader(body), c.HTTP)
 }

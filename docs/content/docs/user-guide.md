@@ -27,7 +27,7 @@ Everything you do with an agent belongs to a project. The project name in the si
 | **Design room** | Sketch with the team, discuss designs, publish project documentation, and review implementation tickets. |
 | **Workspace** | Start a thread, give an agent instructions, and review its reply and files. |
 | **Project files** | Browse project and task checkouts or save a file version for offline review. |
-| **Agents** | Use **Workers** to start a thread with the Project Agent or manage execution environments. Open **Hermes** to configure or talk to the project assistant. |
+| **Agents** | Start a thread with the Project Agent or manage execution environments. |
 | **Settings** | Change project settings and, if you have permission, manage members. |
 
 The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
@@ -41,15 +41,14 @@ The bottom of the sidebar has **Projects** and **Connections**. Platform operato
 | Workspace | The project page where you open a thread and review the agent’s work. |
 | Thread | A conversation that keeps your instructions, the agent’s replies, and revisions together. |
 | Task | A unit of work you can plan, assign, and review on the project board. |
-| Hermes | A project assistant you can configure and talk to on the **Agents** page. |
 
 ## Talk to an assistant
 
-Use the microphone in a **Workspace** thread, the **Design room** message field, or **Agents → Hermes → Work with Hermes**. These share your voice settings. In Design room you can ask a question in **Conversation**, request a diagram change in **Whiteboard**, or dictate a document request in **Documentation**.
+Use the microphone in a **Workspace** thread or the **Design room** message field. These share your voice settings. In Design room you can ask a question in **Conversation**, request a diagram change in **Whiteboard**, or dictate a document request in **Documentation**.
 
 Tap the microphone once and allow microphone access if your browser asks. When the waveform appears, ask a question such as “Which decisions are still open?” You can begin speaking while the local dictation model loads.
 
-Your words appear as you speak. When you pause at the end of a phrase, the assistant sends the message, including any text already in the field. In Hermes this starts the task. Select the up arrow to send early or the crossed-out microphone to discard just the current dictation.
+Your words appear as you speak. When you pause at the end of a phrase, the assistant sends the message, including any text already in the field. Select the up arrow to send early or the crossed-out microphone to discard just the current dictation.
 
 To review each message first, select the crossed-out microphone to stop listening, then turn off **Send after speaking** in **Voice settings**. Tap the microphone, then pause or select the check mark. Edit the text and select the up arrow or **Run task**.
 

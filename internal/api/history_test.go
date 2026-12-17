@@ -40,7 +40,7 @@ func (rt *historyFixtureRuntime) Agent(ctx context.Context, id, method, path str
 	}
 	page := shared.HistoryPage{SchemaVersion: 1, HighWatermark: 25, Records: []shared.HistoryRecord{}}
 	for i := after + 1; i <= until && len(page.Records) < 20; i++ {
-		page.Records = append(page.Records, shared.HistoryRecord{ID: fmt.Sprintf("hist_%d", i), Seq: int64(i), EpisodeID: "ep_review", Source: "hermes", Kind: "assistant.message", Content: "PRIVATE_HISTORY_CONTENT", Purpose: "test", SchemaVersion: 1})
+		page.Records = append(page.Records, shared.HistoryRecord{ID: fmt.Sprintf("hist_%d", i), Seq: int64(i), EpisodeID: "ep_review", Source: "codex", Kind: "assistant.message", Content: "PRIVATE_HISTORY_CONTENT", Purpose: "test", SchemaVersion: 1})
 	}
 	if len(page.Records) == 20 {
 		page.NextAfter = page.Records[19].Seq

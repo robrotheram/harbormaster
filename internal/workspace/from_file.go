@@ -28,7 +28,7 @@ func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 	if !shared.Decode(w, r, &input, 2048) {
 		return
 	}
-	if input.WorkKind != "" && !shared.ValidWorkKind(input.WorkKind) || !shared.ValidReasoningEffort(input.Provider, input.ReasoningEffort) || (input.Model != "" && !shared.ValidWorkSelection(input.Provider, input.Model)) || !shared.ValidProjectFile(input.Path) || !shared.ValidKey(input.Key) || (input.Provider != "" && input.Provider != "codex" && input.Provider != "claude" && !(input.Provider == "hermes" && m.cfg.AgentKind == "hermes")) {
+	if input.WorkKind != "" && !shared.ValidWorkKind(input.WorkKind) || !shared.ValidReasoningEffort(input.Provider, input.ReasoningEffort) || (input.Model != "" && !shared.ValidWorkSelection(input.Provider, input.Model)) || !shared.ValidProjectFile(input.Path) || !shared.ValidKey(input.Key) || (input.Provider != "" && input.Provider != "codex" && input.Provider != "claude") {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}

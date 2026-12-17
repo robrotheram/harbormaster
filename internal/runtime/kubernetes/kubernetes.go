@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -45,7 +44,6 @@ type KubernetesConfig struct {
 	MemoryLimit, MemoryRequestBytes                     int64
 	CPURequestMillis                                    int
 	RequireVerified                                     bool
-	HermesApprovedImage, HermesModel, HermesMCPIP       string
 	DiscoverGateways                                    bool
 }
 
@@ -79,12 +77,6 @@ func NewKubernetes(c KubernetesConfig) (*Kubernetes, error) {
 	}
 	if c.SharedGatewayProject != "" && !shared.ValidID(c.SharedGatewayProject) {
 		return nil, errors.New("invalid shared gateway project")
-	}
-	if c.HermesMCPIP != "" {
-		addr, err := netip.ParseAddr(c.HermesMCPIP)
-		if err != nil || !addr.IsGlobalUnicast() || addr.Zone() != "" {
-			return nil, errors.New("invalid Hermes MCP service IP")
-		}
 	}
 	for service, origin := range map[string]*string{
 		"inference-gateway": &c.InferenceURL,
@@ -328,7 +320,7 @@ func (k *Kubernetes) workerImage(r kubeResource) *shared.WorkerImageVersion {
 	if k.cfg.RequireVerified || labels["workbench.template"] != protocol.DevelopmentTemplate || labels["workbench.generation"] == "" || pod.RuntimeClassName != k.cfg.RuntimeClass {
 		return nil
 	}
-	if len(pod.Containers) != 1 || pod.Containers[0].Name != "workspace" || (labels["workbench.agent"] == "hermes" && !k.hermesEnabled()) {
+	if len(pod.Containers) != 1 || pod.Containers[0].Name != "workspace" || (labels["workbench.agent"] != "" && !shared.ValidAgentKind(labels["workbench.agent"])) {
 		return nil
 	}
 	return &shared.WorkerImageVersion{Current: pod.Containers[0].Image, Target: k.cfg.Image}
@@ -350,13 +342,6 @@ func (k *Kubernetes) observe(ctx context.Context, r kubeResource) (shared.Observ
 	if err == nil && status == 200 && json.Unmarshal(b, &o.Activity) == nil {
 		o.Activity.ProjectWorktrees = o.Activity.ProjectWorktrees && r.Metadata.Labels["workbench.project-claim"] != ""
 		o.Ready = true
-		if r.Metadata.Labels["workbench.agent"] == "hermes" {
-			status, body, e := k.agent(ctx, r, "GET", "/v1/runtime-capabilities", nil)
-			var caps struct {
-				Hermes bool `json:"hermes"`
-			}
-			o.Ready = k.hermesEnabled() && e == nil && status == 200 && json.Unmarshal(body, &caps) == nil && caps.Hermes
-		}
 	}
 	return o, nil
 }
@@ -367,9 +352,6 @@ func (k *Kubernetes) StartConfigured(ctx context.Context, id string, spec protoc
 	spec, err := protocol.NormalizeSpec(spec)
 	if err != nil {
 		return shared.Observation{}, err
-	}
-	if spec.AgentKind == "hermes" && (!k.hermesEnabled() || spec.HermesMatrix != nil) {
-		return shared.Observation{}, shared.CodedError{Code: "HERMES_RUNTIME_NOT_APPROVED_OR_MATRIX_UNSUPPORTED"}
 	}
 	if k.cfg.RequireVerified {
 		return shared.Observation{}, shared.CodedError{Code: "VERIFIED_ISOLATION_UNAVAILABLE"}
@@ -492,15 +474,8 @@ func (k *Kubernetes) StartConfigured(ctx context.Context, id string, spec protoc
 }
 func (k *Kubernetes) sandbox(id string, spec protocol.WorkspaceSpec, namespace string, labels map[string]string, secretName string) map[string]any {
 	env := []map[string]any{}
-	provider := "codex"
-	if spec.AgentKind == "hermes" {
-		provider = "hermes"
-	}
-	for name, value := range map[string]string{"WORKSPACE_ID": id, "PROJECT_ID": spec.ProjectID, "AGENT_HOME_ID": spec.HomeID, "AGENT_KIND": spec.AgentKind, "WORKSPACE_NAME": spec.Name, "DATA_DIR": "/data", "MONITOR_PROCESSES": "true", "WORKSPACE_T3": fmt.Sprint(spec.AgentKind == "t3" || spec.ConsoleEnabled), "WORKSPACE_AGENT": provider, "CODEX_MODEL": k.cfg.CodexModel, "CLAUDE_MODEL": k.cfg.ClaudeModel, "INFERENCE_URL": k.cfg.InferenceURL, "BROKER_URL": k.cfg.BrokerURL, "EGRESS_URL": k.cfg.EgressURL} {
+	for name, value := range map[string]string{"WORKSPACE_ID": id, "PROJECT_ID": spec.ProjectID, "AGENT_HOME_ID": spec.HomeID, "AGENT_KIND": spec.AgentKind, "WORKSPACE_NAME": spec.Name, "DATA_DIR": "/data", "MONITOR_PROCESSES": "true", "WORKSPACE_T3": fmt.Sprint(spec.AgentKind == "t3" || spec.ConsoleEnabled), "WORKSPACE_AGENT": "codex", "CODEX_MODEL": k.cfg.CodexModel, "CLAUDE_MODEL": k.cfg.ClaudeModel, "INFERENCE_URL": k.cfg.InferenceURL, "BROKER_URL": k.cfg.BrokerURL, "EGRESS_URL": k.cfg.EgressURL} {
 		env = append(env, map[string]any{"name": name, "value": value})
-	}
-	if spec.AgentKind == "hermes" {
-		env = append(env, map[string]any{"name": "HERMES_MODEL", "value": k.cfg.HermesModel}, map[string]any{"name": "HERMES_MCP_TRANSPORT", "value": "kubernetes-generation"})
 	}
 	env = append(env, map[string]any{"name": "WORKSPACE_TOKEN", "valueFrom": map[string]any{"secretKeyRef": map[string]string{"name": secretName, "key": "token"}}})
 	container := map[string]any{"name": "workspace", "image": k.cfg.Image, "imagePullPolicy": "IfNotPresent", "env": env, "ports": []any{map[string]any{"containerPort": 8080, "name": "workspace"}}, "securityContext": map[string]any{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": map[string]any{"drop": []string{"ALL"}}}, "resources": map[string]any{"requests": map[string]string{"cpu": fmt.Sprintf("%dm", k.cfg.CPURequestMillis), "memory": fmt.Sprint(k.cfg.MemoryRequestBytes)}, "limits": map[string]string{"cpu": "1", "memory": fmt.Sprint(k.cfg.MemoryLimit)}}, "volumeMounts": []any{map[string]string{"name": "data", "mountPath": "/data"}, map[string]string{"name": "tmp", "mountPath": "/tmp"}}, "readinessProbe": map[string]any{"httpGet": map[string]any{"path": "/healthz", "port": 8080}, "periodSeconds": 2}}
@@ -513,9 +488,6 @@ func (k *Kubernetes) sandbox(id string, spec protocol.WorkspaceSpec, namespace s
 			repos, _ := json.Marshal(spec.Repositories)
 			container["env"] = append(container["env"].([]map[string]any), map[string]any{"name": "PROJECT_REPOSITORIES", "value": string(repos)})
 		}
-	}
-	if spec.AgentKind == "hermes" && k.cfg.HermesMCPIP != "" {
-		pod["hostAliases"] = []map[string]any{{"ip": k.cfg.HermesMCPIP, "hostnames": []string{"hermes-mcp.harbormaster.svc"}}}
 	}
 	if k.cfg.AmbientMTLS {
 		container["readinessProbe"] = map[string]any{"exec": map[string]any{"command": []string{"/usr/local/bin/healthcheck"}}, "periodSeconds": 2}
@@ -626,9 +598,4 @@ func (k *Kubernetes) proxy(w http.ResponseWriter, r *http.Request, id, path, rou
 		return
 	}
 	shared.Proxy(w, r, k.endpoint(resource), route+strings.TrimPrefix(path, "/"), k.token(id, grantGeneration(resource)))
-}
-
-// Approval binds the exact digest to the pinned v0.23 runtime contract.
-func (k *Kubernetes) hermesEnabled() bool {
-	return pinnedImage.MatchString(k.cfg.Image) && k.cfg.HermesApprovedImage == k.cfg.Image && k.cfg.HermesModel != ""
 }

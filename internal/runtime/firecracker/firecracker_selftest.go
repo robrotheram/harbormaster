@@ -3,7 +3,6 @@ package firecracker
 import (
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,15 +47,6 @@ func FirecrackerSelfTest(f *Firecracker, token, service string) error {
 		return errors.New("guest bypass checks did not complete")
 	}
 	generation := v.Generation
-	if f.hermes && projectMCPEnabled() {
-		status, b, err := f.agent(context.Background(), v, "GET", "/v1/runtime-capabilities", nil)
-		var c struct {
-			Hermes bool `json:"hermes"`
-		}
-		if err != nil || status != 200 || json.Unmarshal(b, &c) != nil || !c.Hermes {
-			return fmt.Errorf("Hermes engine import failed inside the VM: status %d, response %s, transport %v", status, b, err)
-		}
-	}
 	// A healthy guest may still be an older image that rejects the work
 	// dispatch protocol. Probe digest validation without accepting a task or
 	// contacting a provider, before admitting this image for live work.

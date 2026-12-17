@@ -36,7 +36,7 @@ func Grant(secret, workspace, generation, audience string) string {
 // WorkerCredentials serializes the fixed audience set for the supervisor.
 func WorkerCredentials(secret, workspace, generation string) string {
 	grant := func(audience string) string { return Grant(secret, workspace, generation, audience) }
-	b, _ := json.Marshal(shared.WorkerGrants{Workspace: grant("workspace"), Inference: grant("inference"), Broker: grant("broker"), Egress: grant("egress"), HermesMCP: grant("hermes-mcp"), Matrix: grant("matrix")})
+	b, _ := json.Marshal(shared.WorkerGrants{Workspace: grant("workspace"), Inference: grant("inference"), Broker: grant("broker"), Egress: grant("egress")})
 	return string(b)
 }
 
@@ -83,12 +83,6 @@ func AllowedAgentPath(method, path string) bool {
 			}
 			return len(partsFactory) == 4 && shared.ValidID(partsFactory[2]) && partsFactory[3] == "content" && method == "GET"
 		}
-	}
-	if (method == "POST" && (path == "/v1/matrix/start" || path == "/v1/matrix/stop")) || (method == "GET" && path == "/v1/matrix/status") {
-		return true
-	}
-	if method == "GET" && path == "/v1/runtime-capabilities" {
-		return true
 	}
 	if path == "/v1/files" {
 		return method == "GET"

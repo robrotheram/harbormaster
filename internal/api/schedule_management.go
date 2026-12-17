@@ -25,7 +25,7 @@ func (i *scheduleInput) valid() bool {
 	if i.Provider == "" {
 		i.Provider = "codex"
 	}
-	return shared.ValidID(i.WorkspaceID) && shared.ValidKey(i.Key) && i.Name != "" && len(i.Name) <= 80 && shared.ValidProjectFile(i.InstructionPath) && (i.Provider == "codex" || i.Provider == "hermes") && !i.RunAt.IsZero() && i.Interval >= 0 && (i.Interval == 0 || i.Interval >= 60) && i.Interval <= 31536000 && i.Revision >= 0
+	return shared.ValidID(i.WorkspaceID) && shared.ValidKey(i.Key) && i.Name != "" && len(i.Name) <= 80 && shared.ValidProjectFile(i.InstructionPath) && i.Provider == "codex" && !i.RunAt.IsZero() && i.Interval >= 0 && (i.Interval == 0 || i.Interval >= 60) && i.Interval <= 31536000 && i.Revision >= 0
 }
 
 func (s *Server) registerScheduleManagement(mux *shared.ManagementMux) {
@@ -62,10 +62,7 @@ func (s *Server) postScheduleUpdate(w http.ResponseWriter, r *http.Request) erro
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
-	if ws.PersonalAgent() {
-		return invalidRequest
-	}
-	if input.Provider == "hermes" && ws.AgentKind != "hermes" {
+	if ws.PersonalAgent() || (ws.AgentKind != "" && !shared.ValidAgentKind(ws.AgentKind)) {
 		return invalidRequest
 	}
 	// Identical retries must not rewind a trigger already advanced by the scheduler.

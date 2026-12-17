@@ -41,7 +41,7 @@ const workers = [
     "BUSY",
   ),
   worker("ws_review", "atlas", "atlas / review", "kata"),
-  worker("ws_hermes", "atlas", "Hermes", "firecracker", "hermes"),
+  worker("ws_build", "atlas", "Build", "firecracker", "codex"),
   worker("ws_sdk", "sdk", "sdk / implementation", "kata", "codex", "BUSY"),
   worker("ws_docs", "docs", "docs / maintenance", "docker", "codex", "STOPPED"),
 ];
@@ -152,27 +152,6 @@ async function fixture(page: Page, failedProject?: string) {
     }
     if (path === "/ui-api/work-items")
       value = { items: project === "atlas" ? work : [] };
-    if (path.endsWith("/hermes")) {
-      const id = path.split("/")[3];
-      value = {
-        config: {
-          project_id: id,
-          provider: "openai-codex",
-          model: "project-model",
-          mode: "workspace",
-          revision: 1,
-          matrix: null,
-          connection_profile_id: "",
-          updated_at: null,
-        },
-        saved: id === "atlas",
-        runtime_available: true,
-        runtime_status: "available",
-        matrix_available: false,
-        workspace_id: id === "atlas" ? "ws_hermes" : undefined,
-        workspace_ready: id === "atlas",
-      };
-    }
     await route.fulfill({ json: value });
   });
   return errors;
@@ -230,24 +209,7 @@ test("project factory filters work and clears project-specific UI when switching
     page.getByRole("heading", { name: "Agents", level: 1 }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Workers" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(
-    page.getByRole("button", { name: "Work with Hermes" }),
-  ).toHaveCount(0);
-  await page.getByRole("tab", { name: "Hermes" }).click();
-  await expect(page.getByRole("table", { name: "Workers" })).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Work with Hermes", exact: true })
-    .click();
-  await expect(page.getByRole("dialog")).toContainText(
-    "Hermes in Atlas platform",
-  );
-  await page.keyboard.press("Escape");
-  await page.goBack();
-  await expect(page).toHaveURL(/projects\/atlas\/workspaces$/);
+  await expect(page.getByRole("tab", { name: "Hermes" })).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/projects\/atlas\/work$/);
   await page
@@ -264,52 +226,13 @@ test("project factory filters work and clears project-specific UI when switching
     "",
   );
   await expect(
-    page.getByRole("button", { name: "Work with Hermes", exact: true }),
-  ).toHaveCount(0);
-  await expect(
     page.getByText("specs/schema-validation.md", { exact: true }),
   ).toHaveCount(0);
   await agentsLink.click();
   await expect(page).toHaveURL(/projects\/sdk\/workspaces$/);
   await page.reload();
-  await page.getByRole("tab", { name: "Hermes", exact: true }).click();
-  await expect(page).toHaveURL(/projects\/sdk\/workspaces\?tab=hermes$/);
-  await expect(
-    page.getByRole("heading", { name: "Execution environments" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("tab", { name: "Agent", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("tab", { name: "Workers", exact: true }).click();
   await expect(page).toHaveURL(/projects\/sdk\/workspaces$/);
-  await expect(
-    page.getByRole("tab", { name: "Hermes", exact: true }),
-  ).toBeVisible();
   expect(errors).toEqual([]);
-});
-
-test("opening Hermes setup from worker creation keeps the worker filter", async ({
-  page,
-}) => {
-  await fixture(page);
-  await page.goto("/app/projects/atlas/workspaces");
-  const filter = page.getByRole("textbox", { name: "Search workers" });
-  await filter.fill("implementation");
-  await page.getByRole("button", { name: "Create worker" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("link", { name: "Configure Hermes for this project" })
-    .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(
-    page.getByRole("heading", { name: "Agent connection" }),
-  ).toBeVisible();
-  const model = page.getByRole("textbox", { name: "Model", exact: true });
-  await model.fill("draft-model");
-  await page.getByRole("tab", { name: "Workers" }).click();
-  await expect(filter).toHaveValue("implementation");
-  await page.getByRole("tab", { name: "Hermes" }).click();
-  await expect(model).toHaveValue("draft-model");
 });
 
 test("global infrastructure reports actual runtimes and filters across projects", async ({
@@ -663,7 +586,9 @@ test("project sections stay in the sidebar and threads belong only to Workspace"
     name: "Open navigation",
     exact: true,
   });
-  await expect(page.getByRole("tab", { name: "Hermes" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Project Agent" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Agents", level: 1 }),
   ).toBeFocused();

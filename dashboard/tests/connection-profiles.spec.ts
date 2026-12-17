@@ -61,7 +61,7 @@ test("connection profile deletion confirms, displays errors, and refreshes the l
     .getByRole("button", { name: "Delete profile", exact: true })
     .click();
   await expect(dialog.getByRole("alert")).toContainText(
-    "still used by a worker or Hermes setup",
+    "still used by a worker",
   );
   expect(mutations).toEqual([{ revision: 3 }]);
   inUse = false;

@@ -90,7 +90,6 @@ func TestStartReadinessBlockers(t *testing.T) {
 			s.cfg.Limits.Memory = w.MemoryLimitBytes / 2
 		}},
 		{"profile", "INVALID_CONNECTION_PROFILE", func(s *Server, rt *readinessRuntime, w *shared.Workspace) { w.ConnectionProfileID = "missing-profile" }},
-		{"hermes", "HERMES_SETUP_REQUIRED", func(s *Server, rt *readinessRuntime, w *shared.Workspace) { w.AgentKind = "hermes" }},
 		{"branch", "BRANCH_SEED_UNAVAILABLE", func(s *Server, rt *readinessRuntime, w *shared.Workspace) { w.ParentID = "ws_parent" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

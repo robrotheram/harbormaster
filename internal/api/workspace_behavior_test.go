@@ -6,6 +6,7 @@ import (
 	"agent-workbench/internal/shared"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -263,63 +264,6 @@ func TestStartingWorkspaceReservesQuotaBeforeRuntimeCall(t *testing.T) {
 	<-done
 }
 
-func TestProjectAssistantWorkflowCreatesOnceAndFencesProjects(t *testing.T) {
-	t.Parallel()
-	s, base := setup(t)
-	project := domainProject(t, s, "assistant-project")
-	other := domainProject(t, s, "other-project")
-	s.Runtime = &hermesRuntime{embeddedRuntime: base}
-	config := shared.HermesSetup{ProjectID: project.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model", ConnectionProfileID: "blocked"}
-	raw, _ := json.Marshal(config)
-	path := "/v1/projects/" + project.ID + "/hermes"
-	checkStatus(t, request(t, s, "POST", path, string(raw)), 200)
-	var first shared.Workspace
-	for i := 0; i < 2; i++ {
-		w := request(t, s, "POST", path+"/assistant", `{"idempotency_key":"assistant-once"}`)
-		want := 200
-		if i == 0 {
-			want = 201
-		}
-		var ws shared.Workspace
-		if w.Code != want || json.Unmarshal(w.Body.Bytes(), &ws) != nil {
-			t.Fatal(w.Code, w.Body.String())
-		}
-		if i == 0 {
-			first = ws
-		} else if ws.ID != first.ID {
-			t.Fatal("assistant duplicated")
-		}
-	}
-	if first.ProjectID != project.ID || first.AgentKind != "hermes" || first.ConnectionProfileID != "blocked" || !first.Ready {
-		t.Fatalf("incomplete assistant: %+v", first)
-	}
-	s.cfg.ProjectTokens = map[string]string{"other-project-credential": other.ID}
-	denied := domainRequest(t, s, "other-project-credential", "POST", path+"/assistant", `{"idempotency_key":"denied"}`)
-	checkStatus(t, denied, 404)
-}
-
-func TestProjectAssistantRefusesAmbiguousExistingWorkspaces(t *testing.T) {
-	t.Parallel()
-	s, base := setup(t)
-	project := domainProject(t, s, "ambiguous-assistant")
-	s.Runtime = &hermesRuntime{embeddedRuntime: base}
-	config := shared.HermesSetup{ProjectID: project.ID, Provider: "openai-codex", Mode: "workspace", Model: "approved-model"}
-	raw, _ := json.Marshal(config)
-	path := "/v1/projects/" + project.ID + "/hermes"
-	checkStatus(t, request(t, s, "POST", path, string(raw)), 200)
-	for i := 0; i < 2; i++ {
-		payload := fmt.Sprintf(`{"project_id":%q,"agent_kind":"hermes","idempotency_key":"candidate-%d"}`, project.ID, i)
-		checkStatus(t, request(t, s, "POST", "/v1/workspaces", payload), 201)
-	}
-	w := request(t, s, "POST", path+"/assistant", `{"idempotency_key":"ambiguous"}`)
-	if w.Code != 409 || !strings.Contains(w.Body.String(), "ASSISTANT_WORKSPACE_AMBIGUOUS") {
-		t.Fatal("ambiguous selection accepted", w.Code, w.Body.String())
-	}
-	if base.starts != 0 {
-		t.Fatal("ambiguous selection started a workspace")
-	}
-}
-
 func snapshotRequest(s *Server) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "/dashboard-api/v1/snapshot", nil)
 	r.Header.Set("Authorization", "Bearer "+shared.DashboardReadToken(s.cfg.Token))
@@ -399,5 +343,26 @@ func TestLightweightTaskTemplates(t *testing.T) {
 	checkStatus(t, request(t, s, "POST", path+"/tasks", `{"idempotency_key":"wrong","provider":"codex","instruction":"test"}`), 409)
 	if base.starts != 0 {
 		t.Fatal("started incompatible worker")
+	}
+}
+
+func TestRetiredAgentCannotStartOrAcceptWork(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces", `{"project_id":"default","agent_kind":"hermes","idempotency_key":"retired"}`), 400)
+	ws := create(t, s, "supported")
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+ws.ID+"/tasks", `{"idempotency_key":"retired","provider":"hermes","instruction":"test"}`), 400)
+	// Older installations may still have a saved worker of this kind.
+	ws.AgentKind = "hermes"
+	ctx := context.Background()
+	if s.Service.StartReadiness(ctx, ws).CanStart {
+		t.Fatal("retired worker passed readiness")
+	}
+	var coded shared.CodedError
+	if err := s.Service.Start(ctx, &ws); !errors.As(err, &coded) || coded.Code != "UNSUPPORTED_AGENT_KIND" {
+		t.Fatalf("start returned %v", err)
+	}
+	if rt.starts != 0 {
+		t.Fatal("retired agent started compute")
 	}
 }

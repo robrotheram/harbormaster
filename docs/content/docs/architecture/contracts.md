@@ -23,7 +23,7 @@ The local CLI uses the control token as an Authorization bearer. Project credent
 | `POST /v1/workspaces/{id}/tasks/{task_id}/cancel` | Accepts `idempotency_key`. Requests cancellation and returns task metadata. |
 | `GET /v1/usage` | Returns allocation totals, resource quotas and `running_worker_soft_limit` for the request's scope. |
 
-Task instructions are limited to 64 KiB. Codex and Claude workers accept the corresponding provider choice or use their configured default. Hermes workers run Hermes. Changing the provider on an already accepted task key returns a conflict.
+Task instructions are limited to 64 KiB. Codex and Claude workers accept the corresponding provider choice or use their configured default. Changing the provider on an already accepted task key returns a conflict.
 
 The [Workspace and Task types](../../../../internal/shared/model.go) define the full JSON fields. Nullable resource measurements represent unknown values. `runtime_type` can be `docker`, `kata`, or `firecracker`. Kubernetes can report `WORKSPACE_UNSCHEDULABLE` in `startup_reason` while waiting for capacity. Workers store task instructions and results. The control plane mirrors task metadata and caches recorded history as described in the [history guide](../workspace-history.md).
 
@@ -39,7 +39,7 @@ Platform administrators use `/v1/worker-limit`. Project administrators use `/v1/
 
 `GET /v1/workspaces/{id}/start-readiness` has a five-second deadline and returns `Cache-Control: no-store`. The response contains `workspace_id`, `project_id`, `checked_at`, `can_start`, and `checks`. Every check has `id`, `label`, `status`, and `message`, plus an optional `code`. Status is `passed`, `warning`, `blocked`, or `unknown`. A `warning` leaves `can_start` unchanged.
 
-The endpoint checks the worker state, runtime capabilities, resources, network policy, branch support, quota, and Hermes setup when applicable. The check creates no reservation or compute. The start request repeats admission under the quota lock. An incompatible capability contract returns `RUNTIME_CAPABILITIES_INCOMPATIBLE` on start.
+The endpoint checks the worker state, runtime capabilities, resources, network policy, branch support, and quota. The check creates no reservation or compute. The start request repeats admission under the quota lock. An incompatible capability contract returns `RUNTIME_CAPABILITIES_INCOMPATIBLE` on start.
 
 ## Dashboard
 
@@ -154,8 +154,8 @@ revision,updated_at}]}`. The authenticated local operator can create profiles vi
 `PROFILE_REVISION_CONFLICT`; project credentials cannot mutate global profiles.
 `POST /v1/connection-profiles/{id}/delete` removes a profile with an expected
 `revision` in the JSON body. A stale or missing profile returns
-`PROFILE_REVISION_CONFLICT` (409). Profiles referenced by workspace settings or
-Hermes setups return `CONNECTION_PROFILE_IN_USE` (409); select another profile in
+`PROFILE_REVISION_CONFLICT` (409). Profiles referenced by workspace settings
+return `CONNECTION_PROFILE_IN_USE` (409). Select another profile in
 those settings first. Deleted built-in profiles are not seeded again on restart.
 Names are bounded to 80 bytes, descriptions to 500, policies use existing rules.
 
@@ -170,13 +170,6 @@ connections detach the global reference. Profile configuration contains no
 workspace data, conversation content or credential material.
 
 ## Application and runtime compatibility
-
-`POST /v1/projects/{id}/hermes/assistant` accepts `{idempotency_key}` and owns
-project assistant selection, creation, connection-profile application and startup.
-It returns the started workspace (201 when created, 200 when reused). Multiple
-candidate Hermes workspaces return 409 `ASSISTANT_WORKSPACE_AMBIGUOUS`; callers
-can choose a workspace explicitly through the normal inventory/lifecycle routes.
-The local operator ingress exposes this exact operation under `/ui-api`.
 
 Task status and result polling do not renew `last_opened_at`. For compatibility,
 a cold task read can wake stopped compute to access its private task database;
@@ -193,8 +186,6 @@ the reserved resource limits; an incompatible template returns
 `network_modes` means no network policy is currently supported, not implicit
 permission to bypass policy. The control plane rejects unsupported startup
 policies before allocating compute. The Kubernetes adapter checks installed network policy. Verified isolation still requires live deployment acceptance.
-
-Hermes installation status uses the same schema-version-1 capability response.
 
 Controller workspace forwarding validates queries by endpoint. History requests
 on `GET /v1/tasks` accept the bounded history selector, paging cursors, ordering,

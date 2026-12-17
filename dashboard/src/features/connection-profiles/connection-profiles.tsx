@@ -274,7 +274,7 @@ function ProfileEditor({
       >
         <p className="text-sm leading-6">
           Delete “{profile.name}”? This cannot be undone. Profiles used by a
-          worker or Hermes setup must be replaced in those settings first.
+          worker must be replaced in its settings first.
         </p>
         {deletion.isError && <ErrorNotice error={deletion.error} />}
         <div className="form-actions">

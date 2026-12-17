@@ -33,7 +33,7 @@ func TestHistoryPrivatePersistenceRedactionPaginationAndBudget(t *testing.T) {
 		t.Fatal(e)
 	}
 	appendRecord := func(id, content string) {
-		m.history(shared.HistoryRecord{ID: id, EpisodeID: "ep_test", Source: "hermes", Kind: "tool.result", Content: content})
+		m.history(shared.HistoryRecord{ID: id, EpisodeID: "ep_test", Source: "codex", Kind: "tool.result", Content: content})
 	}
 	appendRecord("hist_first", `{"access_token":"sensitive-token","nested":{"output":"Bearer bearercredential workspace-exact-secret sk-verylongcredentialhere"},"ok":1}`)
 	first := readHistoryTest(t, m, "")
@@ -87,11 +87,10 @@ func TestHistoryPrivatePersistenceRedactionPaginationAndBudget(t *testing.T) {
 		t.Fatal("budget not enforced", page)
 	}
 }
-func TestNativeHistoryOmitsReasoningAndUnauthorisedMatrix(t *testing.T) {
+func TestNativeHistoryOmitsReasoningAndInheritedMessages(t *testing.T) {
 	t.Parallel()
 	m := newTestManager(t, Config{ID: "ws_history", HomeID: "home_test", DataDir: t.TempDir(), Token: "test-token"})
 	m.captureHistoryLine("codex", "ep_test", []byte(`{"type":"item.completed","item":{"id":"reason_1","type":"reasoning","text":"PRIVATE_REASONING"}}`))
-	m.captureHistoryLine("matrix", "", []byte(`AWB_HISTORY {"episode":"ep_bad","kind":"user.message","content":"FOREIGN_MESSAGE","room_id":"!bad","sender_id":"@bad"}`))
 	m.captureHistoryLine("codex", "ep_test", []byte(`{"type":"item.completed","item":{"id":"cmd_1","type":"command_execution","command":"printf proof","aggregated_output":"proof","status":"completed"}}`))
 	var transcript t3HistoryTranscript
 	if json.Unmarshal([]byte(`{"items":[

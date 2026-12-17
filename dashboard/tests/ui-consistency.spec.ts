@@ -83,28 +83,6 @@ async function fixture(page: Page) {
           },
         ],
       },
-      "/ui-api/projects/audit/hermes": {
-        config: {
-          project_id: project.id,
-          provider: "openai-codex",
-          model: "approved-model",
-          mode: "both",
-          connection_profile_id: "approved",
-          matrix: {
-            homeserver: "https://matrix.example.com",
-            bot_user_id: "@hermes:example.com",
-            room_ids: ["!project:example.com"],
-            sender_ids: ["@operator:example.com"],
-          },
-          revision: 1,
-          updated_at: timestamp,
-        },
-        saved: true,
-        runtime_available: true,
-        runtime_status: "available",
-        matrix_available: true,
-        matrix_state: "disconnected",
-      },
     };
     await route.fulfill({ json: responses[path] || { items: [] } });
   });
@@ -123,7 +101,6 @@ const pages = [
     "/app/projects/audit/workspaces/ws_audit?panel=settings",
     workerName,
   ],
-  ["assistant", "/app/projects/audit/workspaces?tab=hermes", "Agents"],
   ...[
     ["board", "Overview"],
     ["work", "Project work"],
@@ -253,18 +230,13 @@ for (const [key, path, title] of pages) {
           .boundingBox();
         expect(name!.x - table!.x).toBeGreaterThanOrEqual(20);
       }
-      await checkReflow(page, key, title, width);
+      await checkReflow(page, title, width);
     }
     expect(errors).toEqual([]);
   });
 }
 
-async function checkReflow(
-  page: Page,
-  key: string,
-  title: string,
-  width: number,
-) {
+async function checkReflow(page: Page, title: string, width: number) {
   const spacing = await page.addStyleTag({
     content:
       "* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }",
@@ -282,21 +254,6 @@ async function checkReflow(
     document.documentElement.style.fontSize = "200%";
   });
   await page.evaluate(() => document.fonts.ready);
-  if (key === "assistant") {
-    for (const tab of ["Agent", "Matrix"]) {
-      await page.getByRole("tab", { name: tab, exact: true }).click();
-      for (const button of await page.locator("main button:visible").all()) {
-        const box = await button.evaluate((el) => ({
-          text: el.textContent,
-          width: el.clientWidth,
-          scroll: el.scrollWidth,
-        }));
-        expect
-          .soft(box.scroll, `${tab}: ${box.text} at ${width}px`)
-          .toBeLessThanOrEqual(box.width + 1);
-      }
-    }
-  }
   expect
     .soft(
       await page.evaluate(() => document.documentElement.scrollWidth),

@@ -14,10 +14,6 @@ updates:
       - /workspace
     schedule:
       interval: weekly
-  - package-ecosystem: pip
-    directory: /workspace/hermes
-    schedule:
-      interval: weekly
   - package-ecosystem: docker
     directories:
       - /

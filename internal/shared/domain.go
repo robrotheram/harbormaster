@@ -12,4 +12,4 @@ type Project struct {
 	CreatedAt           time.Time           `json:"created_at"`
 }
 
-func ValidAgentKind(kind string) bool { return kind == "t3" || kind == "codex" || kind == "hermes" }
+func ValidAgentKind(kind string) bool { return kind == "t3" || kind == "codex" }

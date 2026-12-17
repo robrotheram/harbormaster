@@ -16,7 +16,7 @@ APP_IMAGES = {
     "egress-gateway",
     "credential-broker",
 }
-WORKSPACE_IMAGES = {"workspace", "workspace-hermes"}
+WORKSPACE_IMAGES = {"workspace"}
 BASE_IMAGE_NAMESPACE = "ghcr.io/robrotheram/harbormaster"
 
 
@@ -34,8 +34,8 @@ def image_inventory(digest_dir, namespace):
     return images
 
 
-def render(kubernetes_dir, kustomize, images, version, output, hermes=False):
-    workspace = images["workspace-hermes" if hermes else "workspace"]
+def render(kubernetes_dir, kustomize, images, version, output):
+    workspace = images["workspace"]
     def env_patch(service, name, value):
         return {
             "apiVersion": "apps/v1",
@@ -69,8 +69,6 @@ def render(kubernetes_dir, kustomize, images, version, output, hermes=False):
             {"patch": json.dumps(env_patch("controlplane", "HARBORMASTER_VERSION", version))},
         ],
     }
-    if hermes:
-        kustomization["components"] = ["../components/hermes"]
     with TemporaryDirectory(prefix=".release-", dir=kubernetes_dir) as temp_dir:
         wrapper = Path(temp_dir)
         (wrapper / "kustomization.yaml").write_text(json.dumps(kustomization))
@@ -100,14 +98,6 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     kubernetes_dir = Path("deploy/kubernetes")
     render(kubernetes_dir, args.kustomize, images, args.version, args.output / "kubernetes-base.yaml")
-    render(
-        kubernetes_dir,
-        args.kustomize,
-        images,
-        args.version,
-        args.output / "kubernetes-hermes.yaml",
-        hermes=True,
-    )
     inventory = {"revision": args.revision, "images": images}
     (args.output / "images.json").write_text(json.dumps(inventory, indent=2) + "\n")
 

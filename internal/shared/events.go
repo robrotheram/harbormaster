@@ -18,7 +18,7 @@ func SafeActivityEvent(e ActivityEvent) bool {
 		return false
 	}
 	switch e.Source {
-	case "workspace", "codex", "claude", "hermes", "matrix", "t3":
+	case "workspace", "codex", "claude", "t3":
 	default:
 		return false
 	}

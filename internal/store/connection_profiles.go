@@ -49,8 +49,7 @@ func (s *Store) DeleteConnectionProfile(ctx context.Context, id string, expected
 		return err
 	}
 	defer tx.Rollback()
-	// Both kinds of references must be moved before removing their profile.
-	rows, err := tx.QueryContext(ctx, `SELECT metadata FROM workspaces UNION ALL SELECT metadata FROM hermes_setups`)
+	rows, err := tx.QueryContext(ctx, `SELECT metadata FROM workspaces`)
 	if err != nil {
 		return err
 	}

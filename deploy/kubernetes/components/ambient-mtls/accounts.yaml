@@ -51,12 +51,3 @@ metadata:
 automountServiceAccountToken: false
 imagePullSecrets:
 - name: harbormaster-registry
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: hermes-mcp
-  namespace: harbormaster
-automountServiceAccountToken: false
-imagePullSecrets:
-- name: harbormaster-registry

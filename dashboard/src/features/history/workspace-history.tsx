@@ -11,7 +11,6 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { Project, Workspace } from "@/shared/types";
 
 function replyName(source: string) {
-  if (source === "hermes" || source === "matrix") return "Hermes";
   if (source === "codex") return "Codex";
   if (source === "claude") return "Claude";
   return "Agent";

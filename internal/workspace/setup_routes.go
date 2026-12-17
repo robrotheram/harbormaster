@@ -24,7 +24,7 @@ func (m *Manager) workerSetup() setup.Service {
 	return setup.Service{
 		Data: m.cfg.DataDir, Home: m.homePath(), Proxy: m.cfg.EgressURL != "" && m.cfg.ConnectionMode != "open",
 		Blocked: m.cfg.ConnectionMode == "blocked",
-		Skills:  m.cfg.AgentKind != "hermes",
+		Skills:  true,
 		Mise:    "/usr/local/bin/mise", CLI: "/usr/local/bin/skills",
 	}
 }

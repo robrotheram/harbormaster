@@ -8,7 +8,7 @@ The `overlays/ambient-mtls` overlay applies Istio ambient mutual TLS to the core
 Deployments and the default workspace namespace. The runtime controller enrolls
 new worker namespaces and verifies their transport NetworkPolicies. This overlay
 requires the network separation and database certificate settings in the base.
-Apply any optional Hermes or ingress components **before** the ambient component
+Apply any optional ingress components **before** the ambient component
 so their Deployments and NetworkPolicies receive its patches.
 
 Install the Istio ambient profile with Istiod, CNI and ztunnel on every worker

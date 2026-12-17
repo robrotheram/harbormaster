@@ -123,10 +123,7 @@ func (s *Server) postSchedules(w http.ResponseWriter, r *http.Request) error {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
-	if ws.PersonalAgent() {
-		return invalidRequest
-	}
-	if input.Provider == "hermes" && ws.AgentKind != "hermes" {
+	if ws.PersonalAgent() || (ws.AgentKind != "" && !shared.ValidAgentKind(ws.AgentKind)) {
 		return invalidRequest
 	}
 	now := s.now()

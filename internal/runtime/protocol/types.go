@@ -17,9 +17,6 @@ type Runtime interface {
 	Reconcile(context.Context, string) error
 	ConfigureConnections(context.Context, string, shared.ConnectionPolicy) error
 	Capabilities(context.Context) (RuntimeCapability, error)
-	MatrixCredentialPresent(context.Context, string) bool
-	MatrixCredential(context.Context, string, shared.HermesMatrix, string) error
-	MatrixAction(context.Context, string, string, *shared.HermesMatrix) error
 	EnsureProjectNamespace(context.Context, string) (string, error)
 	Desktop(http.ResponseWriter, *http.Request, string, string)
 	Console(http.ResponseWriter, *http.Request, string, string)
@@ -31,8 +28,6 @@ type WorkspaceSpec struct {
 	UpdateImage    bool                       `json:"update_image,omitempty"`
 	ConsoleEnabled bool                       `json:"console_enabled,omitempty"`
 	Resources      *ResourceLimits            `json:"resources,omitempty"`
-	HermesMatrix   *shared.HermesMatrix       `json:"hermes_matrix,omitempty"`
-	HermesModel    string                     `json:"hermes_model,omitempty"`
 	ConnectionMode string                     `json:"connection_mode,omitempty"`
 	ProjectID      string                     `json:"project_id,omitempty"`
 	HomeID         string                     `json:"home_id,omitempty"`

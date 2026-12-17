@@ -43,7 +43,9 @@ export function useAgentTarget(project: string, assigned = "") {
   const [choice, setChoice] = useState("");
   const [model, setModel] = useState<{ id: string; selection: AgentModel }>();
   const eligible = (workers.data ?? []).filter(
-    (w) => w.agent_kind !== "hermes" && !w.retained_preview,
+    (w) =>
+      (!w.agent_kind || w.agent_kind === "t3" || w.agent_kind === "codex") &&
+      !w.retained_preview,
   );
   const id = assigned || choice;
   const worker = id

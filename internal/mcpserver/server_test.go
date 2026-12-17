@@ -27,7 +27,7 @@ func (a authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func setup(t *testing.T, up http.Handler) (*mcp.ClientSession, *httptest.Server) {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", "control-test", "test-static-token-at-least-32-bytes", nil, time.Now))
+	mux.Handle("POST /v1/mcp/exchange", mcpauth.Handler("test-exchange-key-at-least-32-bytes", "control-test", "test-static-token-at-least-32-bytes", time.Now))
 	mux.Handle("/", up)
 	cp := httptest.NewServer(mux)
 	t.Cleanup(cp.Close)

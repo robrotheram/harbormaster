@@ -1,8 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("renames a project, preserves a failed draft, and redirects older Hermes settings links", async ({
-  page,
-}) => {
+test("renames a project and preserves a failed draft", async ({ page }) => {
   let name = "Original";
   let fail = true;
   const requests: string[] = [];
@@ -23,8 +21,6 @@ test("renames a project, preserves a failed draft, and redirects older Hermes se
       name = r.request().postDataJSON().name;
       return r.fulfill({ json: { id: "project_one", name } });
     }
-    if (path.endsWith("/hermes"))
-      return r.fulfill({ status: 503, json: { code: "STORAGE_UNAVAILABLE" } });
     return r.fulfill({ json: { items: [] } });
   });
   await page.goto("/app/projects/project_one/settings");
@@ -60,21 +56,6 @@ test("renames a project, preserves a failed draft, and redirects older Hermes se
     page.getByRole("tab", { name: "Hermes", exact: true }),
   ).toHaveCount(0);
   expect(requests).not.toContain("/ui-api/projects/project_one/hermes");
-  for (const path of [
-    "settings?tab=hermes",
-    "hermes",
-    "assistant?tab=hermes",
-  ]) {
-    await page.goto(`/app/projects/project_one/${path}`);
-    await expect(page).toHaveURL(/workspaces\?tab=hermes$/);
-    await expect(page.getByRole("tab", { name: "Hermes" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
-    await expect(page.getByRole("alert")).toBeVisible();
-  }
-  expect(requests).toContain("/ui-api/projects/project_one/hermes");
 });
 
 test("keeps namespace details together on desktop and mobile", async ({

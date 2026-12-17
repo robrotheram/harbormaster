@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"agent-workbench/internal/workspace/nativeagent"
 	"bytes"
 	"context"
 	"database/sql"
@@ -29,14 +28,10 @@ import (
 )
 
 type Config struct {
-	Grants                shared.WorkerGrants
-	terminalSweepInterval time.Duration
-	Repositories          []shared.ProjectRepository
-	ProjectDir            string
-	HermesMCPTransport    nativeagent.MCPTransport
-
-	HermesMatrix                                       *shared.HermesMatrix
-	HermesModel                                        string
+	Grants                                             shared.WorkerGrants
+	terminalSweepInterval                              time.Duration
+	Repositories                                       []shared.ProjectRepository
+	ProjectDir                                         string
 	ConnectionMode                                     string
 	EgressURL                                          string
 	ProjectID, HomeID, AgentKind                       string
@@ -66,7 +61,6 @@ type Manager struct {
 	eventWindow      time.Time
 	eventCount       int
 	observedT3       map[string]string
-	matrix           *matrixProcess
 	egressProxy      *http.Server
 	ownerLock        *os.File
 	cfg              Config
@@ -114,6 +108,9 @@ type ToolCall struct {
 }
 
 func New(cfg Config) (*Manager, error) {
+	if cfg.AgentKind != "" && !shared.ValidAgentKind(cfg.AgentKind) {
+		return nil, fmt.Errorf("unsupported agent kind")
+	}
 	if cfg.listListeningPorts == nil {
 		cfg.listListeningPorts = listeningPorts
 	}
@@ -224,7 +221,6 @@ func New(cfg Config) (*Manager, error) {
 	return m, nil
 }
 func (m *Manager) Close() error {
-	m.stopMatrix()
 	if m.egressProxy != nil {
 		m.egressProxy.Close()
 	}
@@ -283,7 +279,7 @@ func (m *Manager) submitLocked(s submit) (shared.Task, int, error) {
 	if s.Provider == "" {
 		s.Provider = m.cfg.DefaultProvider
 	}
-	if s.Provider != "" && s.Provider != "codex" && s.Provider != "claude" && !(s.Provider == "hermes" && m.cfg.AgentKind == "hermes") {
+	if s.Provider != "" && s.Provider != "codex" && s.Provider != "claude" {
 		return shared.Task{}, 400, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
 	if m.cfg.SingleProvider && s.Provider != m.cfg.DefaultProvider {
@@ -622,13 +618,6 @@ func (m *Manager) Handler() http.Handler {
 	api.HandleFunc("POST /v1/setup", m.setupRoute)
 	api.HandleFunc("POST /v1/terminals", m.createTerminal)
 	api.HandleFunc("POST /v1/terminals/{terminal}/{action}", m.terminalRoute)
-	api.HandleFunc("GET /v1/runtime-capabilities", m.runtimeCapabilities)
-	api.HandleFunc("POST /v1/matrix/start", m.startMatrix)
-	api.HandleFunc("POST /v1/matrix/stop", func(w http.ResponseWriter, r *http.Request) {
-		m.stopMatrix()
-		shared.JSON(w, 200, map[string]string{"state": "disconnected"})
-	})
-	api.HandleFunc("GET /v1/matrix/status", m.matrixStatus)
 	api.HandleFunc("POST /v1/console/enable", m.enableConsole)
 	api.HandleFunc("GET /v1/models", m.models)
 	api.HandleFunc("POST /v1/design-question", m.analysisActivity(m.designQuestion))

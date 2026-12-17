@@ -13,11 +13,11 @@ func TestActivityEventsPersistWithoutRawSecrets(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	w := &nativeEvents{m: m, source: "hermes"}
+	w := &nativeEvents{m: m, source: "codex"}
 	secret := "DO_NOT_LOG_THIS_CREDENTIAL"
-	w.Write([]byte("raw secret " + secret + "\nAWB_EVENT {\"kind\":\"tool.started\",\"tool\":\"terminal\",\"arguments\":\""))
-	w.Write([]byte(secret + "\"}\nAWB_EVENT {\"kind\":\"tool.completed\",\"tool\":\"" + secret + "\"}\n"))
-	w.Write([]byte(strings.Repeat(secret, 5000) + "\nAWB_EVENT {\"kind\":\"tool.started\",\"tool\":\"memory\"}\n"))
+	w.Write([]byte("raw secret " + secret + "\n" + `{"type":"item.started","item":{"type":"command_execution","command":"`))
+	w.Write([]byte(secret + `"}}` + "\n" + `{"type":"item.completed","item":{"type":"command_execution"}}` + "\n"))
+	w.Write([]byte(strings.Repeat(secret, 60000) + "\n" + `{"type":"item.started","item":{"type":"file_change"}}` + "\n"))
 	events := m.events()
 	b, _ := json.Marshal(events)
 	if len(events) != 3 || strings.Contains(string(b), secret) {
@@ -33,7 +33,7 @@ func TestActivityEventsPersistWithoutRawSecrets(t *testing.T) {
 		t.Fatal("events lost on reopen")
 	}
 	for i := 0; i < 250; i++ {
-		m.event("matrix", "message.received", "", "", "")
+		m.event("codex", "tool.started", "", "", "")
 	}
 	var count int
 	m.db.QueryRow(`SELECT count(*) FROM activity_events`).Scan(&count)
@@ -43,5 +43,5 @@ func TestActivityEventsPersistWithoutRawSecrets(t *testing.T) {
 	m.eventMu.Lock()
 	m.eventWindow = time.Now().Add(-2 * time.Minute)
 	m.eventMu.Unlock()
-	m.event("matrix", "response.started", "", "", "")
+	m.event("codex", "tool.completed", "", "", "")
 }

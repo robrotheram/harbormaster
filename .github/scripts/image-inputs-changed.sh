@@ -22,5 +22,4 @@ common=(Makefile .github/workflows/ .github/scripts/)
 changed images .dockerignore Dockerfile go.mod go.sum cmd/ internal/ workspace/ dashboard/ .github/workflows/check.yml .github/scripts/ ':(exclude,glob)**/*.md'
 changed go "${common[@]}" go.mod go.sum cmd/ internal/ deploy/ workspace/ dashboard/public/
 changed dashboard "${common[@]}" dashboard/ internal/dashboard/
-changed hermes "${common[@]}" workspace/
 changed deploy "${common[@]}" deploy/ compose.yaml compose.override.yaml Dockerfile workspace/Dockerfile

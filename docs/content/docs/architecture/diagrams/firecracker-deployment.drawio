@@ -52,15 +52,6 @@
         <mxCell id="item-13" value="Host-installed lifecycle and forwarding" style="text;strokeColor=none;fillColor=none;whiteSpace=none;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#b4c2d8;fontStyle=0;html=0;fontFamily=Arial;" vertex="1" parent="controller">
           <mxGeometry x="12" y="34" width="240" height="42" as="geometry" />
         </mxCell>
-        <mxCell id="hermes" value="" style="rounded=1;arcSize=10;fillColor=#202e45;strokeColor=#617ea8;strokeWidth=1.2;html=0;fontFamily=Arial;" vertex="1" parent="1">
-          <mxGeometry x="622" y="239" width="241" height="81" as="geometry" />
-        </mxCell>
-        <mxCell id="item-14" value="Optional Hermes brokers" style="text;strokeColor=none;fillColor=none;whiteSpace=none;align=left;verticalAlign=middle;spacing=0;fontSize=16;fontColor=#f0f3f9;fontStyle=1;html=0;fontFamily=Arial;" vertex="1" parent="hermes">
-          <mxGeometry x="12" y="8" width="217" height="24" as="geometry" />
-        </mxCell>
-        <mxCell id="item-15" value="Project MCP and Matrix on host" style="text;strokeColor=none;fillColor=none;whiteSpace=none;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#b4c2d8;fontStyle=0;html=0;fontFamily=Arial;" vertex="1" parent="hermes">
-          <mxGeometry x="12" y="34" width="217" height="42" as="geometry" />
-        </mxCell>
         <mxCell id="worker" value="" style="rounded=1;arcSize=10;fillColor=#312740;strokeColor=#997cb3;strokeWidth=1.2;html=0;fontFamily=Arial;" vertex="1" parent="1">
           <mxGeometry x="323" y="432" width="264" height="72" as="geometry" />
         </mxCell>
@@ -89,14 +80,6 @@
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="190" y="468" />
-            </Array>
-            <mxPoint x="0" y="-8" as="offset" />
-          </mxGeometry>
-        </mxCell>
-        <mxCell id="item-23" value="Fixed channels when enabled" style="edgeStyle=segmentEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=0;endArrow=block;endFill=1;endSize=7;strokeWidth=1.5;strokeColor=#8497b6;fontSize=12;fontFamily=Arial;fontColor=#b4c2d8;labelBackgroundColor=#14171d;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="worker" target="hermes">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="742" y="468" />
             </Array>
             <mxPoint x="0" y="-8" as="offset" />
           </mxGeometry>

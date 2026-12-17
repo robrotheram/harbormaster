@@ -2,7 +2,6 @@ import { workspacesApi } from "./api";
 import { useState } from "react";
 import { taskTemplate, taskTemplates } from "./task-templates";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 
 import {
   ErrorNotice,
@@ -130,9 +129,6 @@ export function WorkspaceForm({
                   </option>
                 ) : null,
               )}
-              <option value="hermes" disabled>
-                Hermes — start from Hermes setup
-              </option>
             </NativeSelect>
             {task && (
               <small>
@@ -141,15 +137,6 @@ export function WorkspaceForm({
                 CLI. Later workers reuse it. Choose a full worker for T3.
               </small>
             )}
-            <Link
-              to="/projects/$projectId/$section"
-              params={{ projectId: project.id, section: "workspaces" }}
-              search={{ tab: "hermes" }}
-              onClick={onClose}
-              className="text-xs font-normal underline underline-offset-4"
-            >
-              Configure Hermes for this project
-            </Link>
           </label>
           <label>
             Global connection profile

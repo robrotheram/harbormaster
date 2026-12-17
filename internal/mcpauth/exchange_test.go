@@ -1,9 +1,7 @@
 package mcpauth
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -21,19 +19,13 @@ func TestExchangeScopesAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Handler(key, sign, static, func(_ context.Context, value string) (string, error) {
-		if value == grant {
-			return "project_two", nil
-		}
-		return "project_two", errors.New("expired")
-	}, func() time.Time { return now })
+	h := Handler(key, sign, static, func() time.Time { return now })
 	for _, tc := range []struct {
 		name, exchange, kind, credential, project string
 		status                                    int
 	}{
 		{"default", key, "client", static, "default", 200},
 		{"project", key, "client", issued, "project_one", 200},
-		{"hermes", key, "hermes", grant, "project_two", 200},
 		{"revoked", key, "hermes", strings.Repeat("r", 64), "", 401},
 		{"service credential required", static, "client", static, "", 401},
 		{"static token on worker route", key, "hermes", static, "", 401},

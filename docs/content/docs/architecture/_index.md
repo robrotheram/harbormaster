@@ -10,9 +10,9 @@ Harbormaster coordinates software and research work across projects. The control
 
 Project members plan work and review results in the dashboard. Operators configure the service, credentials, and runtimes. External agents can use scoped tools through the Model Context Protocol (MCP).
 
-![Context view. Project members use the browser, operators use the dashboard or CLI, and external agents use MCP. Optional integrations provide hosted identity, model inference, source control, approved data operations, and Matrix messaging.](diagrams/system-context.svg)
+![Context view. Project members use the browser, operators use the dashboard or CLI, and external agents use MCP. Optional integrations provide hosted identity, model inference, source control, and approved data operations.](diagrams/system-context.svg)
 
-Hosted deployments can use WorkOS AuthKit or an identity-aware proxy. Model and source control integrations depend on deployment policy. Matrix is an optional Hermes integration. [Hosted identity](../authkit.md) · [Repository providers](../repository-connections.md) · [Hermes setup](../operations/hermes.md)
+Hosted deployments can use WorkOS AuthKit or an identity-aware proxy. Model and source control integrations depend on deployment policy. [Hosted identity](../authkit.md) · [Repository providers](../repository-connections.md)
 
 ## Service topology
 

@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"agent-workbench/internal/shared"
-	"bytes"
 	"encoding/json"
 	"sync"
 	"time"
@@ -82,11 +81,8 @@ func (w *nativeEvents) Write(p []byte) (int, error) {
 func (w *nativeEvents) line(b []byte) {
 	w.m.captureHistoryLine(w.source, w.task, b)
 	var v struct {
-		SchemaVersion int    `json:"schema_version"`
-		Kind          string `json:"kind"`
-		Tool          string `json:"tool"`
-		Type          string `json:"type"`
-		Item          struct {
+		Type string `json:"type"`
+		Item struct {
 			Type string `json:"type"`
 		} `json:"item"`
 		Message struct {
@@ -95,20 +91,6 @@ func (w *nativeEvents) line(b []byte) {
 				Name string `json:"name"`
 			} `json:"content"`
 		} `json:"message"`
-	}
-	if bytes.HasPrefix(b, []byte("AWB_EVENT ")) {
-		if json.Unmarshal(b[len("AWB_EVENT "):], &v) != nil || (v.SchemaVersion != 0 && v.SchemaVersion != 1) {
-			return
-		}
-		switch v.Kind {
-		case "tool.started", "tool.completed":
-			w.m.event(w.source, v.Kind, w.task, shared.ActivityTool(v.Tool), "")
-		case "service.connected", "message.received", "response.started", "response.completed", "response.failed":
-			if w.source == "matrix" {
-				w.m.event(w.source, v.Kind, "", "", "")
-			}
-		}
-		return
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return

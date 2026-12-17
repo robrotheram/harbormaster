@@ -115,7 +115,7 @@ func (s *Server) postBoardByIDStart(w http.ResponseWriter, r *http.Request) erro
 		item.WorkspaceID = agent.ID
 	}
 	ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
-	if err != nil || !s.workspaceInProject(ws, in.ProjectID) || (in.WorkspaceID != "" && ws.AgentKind == "hermes") {
+	if err != nil || !s.workspaceInProject(ws, in.ProjectID) || (ws.AgentKind != "" && !shared.ValidAgentKind(ws.AgentKind)) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}

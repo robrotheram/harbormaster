@@ -172,9 +172,6 @@ func (s *Server) prepareWorkSubscription(r *http.Request, workspace, provider st
 	if provider == "" || s.cfg.SubscriptionGatewayToken == "" || workspace == "" {
 		return nil
 	}
-	if provider == "hermes" {
-		provider = "codex"
-	}
 	ctx := r.Context()
 	owner := principalFrom(r).subscriptionOwner()
 	ws, err := s.Store.Workspace(ctx, workspace)
@@ -240,10 +237,6 @@ func (s *Server) subscriptionsAction(action string) http.HandlerFunc {
 			if input.Provider == "" {
 				input.Provider = "codex"
 			}
-			if ws.AgentKind == "hermes" && input.Provider != "codex" {
-				shared.Error(w, 409, "PROVIDER_NOT_CONFIGURED")
-				return nil
-			}
 			if err := s.Store.UnloadAgentSubscription(r.Context(), owner, input.Provider, ws.ID); err != nil {
 				return storageFailure.wrap(err)
 			}
@@ -260,7 +253,7 @@ func (s *Server) subscriptionsAction(action string) http.HandlerFunc {
 			if input.Provider != "" && input.Provider != saved.Provider {
 				return invalidRequest
 			}
-			if (ws.AgentKind == "hermes" && saved.Provider != "codex") || checkTaskTemplate(ws, saved.Provider) != nil {
+			if checkTaskTemplate(ws, saved.Provider) != nil {
 				shared.Error(w, 409, "PROVIDER_NOT_CONFIGURED")
 				return nil
 			}

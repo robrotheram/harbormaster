@@ -55,8 +55,6 @@ type Firecracker struct {
 	vms                    map[string]*fcVM
 	slots                  chan struct{}
 	artifacts              map[string]os.FileInfo
-	hermes                 bool
-	matrixOwners           map[string]string
 	terminateCgroup        func(string) error
 	jailParent             string
 }
@@ -120,9 +118,6 @@ func firecrackerPreflight() error {
 		return err
 	}
 	names := []string{"firecracker", "jailer", "vmlinux", "rootfs.ext4"}
-	if manifest["hermes-runtime.json"] != "" {
-		names = append(names, "hermes-runtime.json")
-	}
 	for _, name := range names {
 		p := fcBase + "/" + name
 		if err := trustedFile(p); err != nil {
@@ -171,14 +166,7 @@ func NewFirecracker(token, service, secret string) (*Firecracker, error) {
 		return nil, err
 	}
 	artifacts := map[string]os.FileInfo{}
-	var manifest map[string]string
-	b, _ := os.ReadFile(fcBase + "/manifest.json")
-	_ = json.Unmarshal(b, &manifest)
-	hermes := manifest["hermes-runtime.json"] != ""
 	names := []string{"manifest.json", "firecracker", "jailer", "vmlinux", "rootfs.ext4"}
-	if hermes {
-		names = append(names, "hermes-runtime.json")
-	}
 	for _, name := range names {
 		p := fcBase + "/" + name
 		i, err := os.Stat(p)
@@ -187,15 +175,11 @@ func NewFirecracker(token, service, secret string) (*Firecracker, error) {
 		}
 		artifacts[p] = i
 	}
-	return &Firecracker{token: token, service: service, secret: secret, vms: map[string]*fcVM{}, slots: make(chan struct{}, 128), artifacts: artifacts, hermes: hermes, jailParent: fcJailParent}, nil
+	return &Firecracker{token: token, service: service, secret: secret, vms: map[string]*fcVM{}, slots: make(chan struct{}, 128), artifacts: artifacts, jailParent: fcJailParent}, nil
 }
 
 func (f *Firecracker) checkArtifacts() error {
-	expected := 5
-	if f.hermes {
-		expected++
-	}
-	if len(f.artifacts) != expected {
+	if len(f.artifacts) != 5 {
 		return errors.New("artifact verification missing")
 	}
 	// Hash the complete read-only image at daemon admission. Before each VM,
@@ -238,12 +222,6 @@ func fcConfig(memory int) map[string]any {
 func (f *Firecracker) launch(ctx context.Context, id string, spec protocol.WorkspaceSpec) (v *fcVM, err error) {
 	if err := protocol.CheckResources(spec.Resources, protocol.ResourceLimits{CPUCores: 1, MemoryBytes: 1 << 30}); err != nil {
 		return nil, err
-	}
-	isHermes := spec.AgentKind == "hermes"
-	if isHermes {
-		if !f.hermes || !projectMCPEnabled() || spec.HermesModel == "" || len(spec.HermesModel) > 128 || strings.ContainsAny(spec.HermesModel, " \r\n\t\x00") {
-			return nil, errors.New("Hermes runtime or configured model unavailable")
-		}
 	}
 	spec, err = protocol.NormalizeSpec(spec)
 	if err != nil {
@@ -370,14 +348,6 @@ func (f *Firecracker) launch(ctx context.Context, id string, spec protocol.Works
 	}
 	defer os.RemoveAll(configDir)
 	env := map[string]string{"WORKSPACE_ID": id, "PROJECT_ID": spec.ProjectID, "AGENT_HOME_ID": spec.HomeID, "AGENT_KIND": spec.AgentKind, "WORKSPACE_NAME": spec.Name, "WORKSPACE_BRANCH": spec.Branch, "WORKSPACE_TOKEN": protocol.WorkerCredentials(f.secret, v.ID, v.Generation), "WORKSPACE_CONNECTION_MODE": "blocked", "DATA_DIR": "/data", "INFERENCE_URL": "http://127.0.0.1:18081", "BROKER_URL": "http://127.0.0.1:18082", "EGRESS_URL": "http://127.0.0.1:18083", "WORKSPACE_AGENT": "codex", "CODEX_MODEL": "gpt-6.1-sol", "INFERENCE_MODEL": "fixture", "MONITOR_PROCESSES": "true", "WORKSPACE_T3": strconv.FormatBool(spec.AgentKind == "t3" || spec.ConsoleEnabled)}
-	if isHermes {
-		env["WORKSPACE_AGENT"] = "hermes"
-		env["HERMES_MODEL"] = spec.HermesModel
-		if spec.HermesMatrix != nil {
-			b, _ := json.Marshal(spec.HermesMatrix)
-			env["HERMES_MATRIX_CONFIG"] = string(b)
-		}
-	}
 	b, _ := json.Marshal(env)
 	if err = os.WriteFile(configDir+"/env.json", b, 0400); err != nil {
 		return nil, err
@@ -446,15 +416,6 @@ func (f *Firecracker) launch(ctx context.Context, id string, spec protocol.Works
 	})
 	if err != nil {
 		return nil, err
-	}
-	if isHermes {
-		status, b, probeErr := f.agent(ctx, v, "GET", "/v1/runtime-capabilities", nil)
-		var c struct {
-			Hermes bool `json:"hermes"`
-		}
-		if probeErr != nil || status != http.StatusOK || json.Unmarshal(b, &c) != nil || !c.Hermes {
-			return nil, errors.New("Hermes guest runtime validation failed")
-		}
 	}
 	return v, nil
 }
@@ -529,9 +490,6 @@ func (f *Firecracker) kill(v *fcVM) error {
 	if f.vms[v.ID] == v {
 		delete(f.vms, v.ID)
 	}
-	if f.matrixOwners[v.Spec.ProjectID] == v.Generation {
-		delete(f.matrixOwners, v.Spec.ProjectID)
-	}
 	f.mu.Unlock()
 	return nil
 }
@@ -603,36 +561,6 @@ func (f *Firecracker) verifyVM(v *fcVM) error {
 }
 func (f *Firecracker) relays(v *fcVM) error {
 	v.slots = make(chan struct{}, 32)
-	if v.Spec.AgentKind == "hermes" {
-		secret := projectMCPSecret()
-		if secret == "" {
-			return errors.New("project MCP signing authority unavailable")
-		}
-		l, err := net.Listen("unix", v.Jail+"/v.sock_18085")
-		if err != nil {
-			return err
-		}
-		v.listeners = append(v.listeners, l)
-		if err = os.Chown(v.Jail+"/v.sock_18085", v.UID, v.UID); err != nil {
-			return err
-		}
-		client := &http.Client{Timeout: 40 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		server := &http.Server{Handler: f.projectMCP(v, secret, client), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16384}
-		go server.Serve(&budgetListener{Listener: l, local: v.slots, global: f.slots})
-	}
-
-	if v.Spec.AgentKind == "hermes" && v.Spec.HermesMatrix != nil {
-		l, err := net.Listen("unix", v.Jail+"/v.sock_18084")
-		if err != nil {
-			return err
-		}
-		v.listeners = append(v.listeners, l)
-		if err = os.Chown(v.Jail+"/v.sock_18084", v.UID, v.UID); err != nil {
-			return err
-		}
-		server := &http.Server{Handler: f.matrixProxy(v), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16384}
-		go server.Serve(&budgetListener{Listener: l, local: v.slots, global: f.slots})
-	}
 	for _, port := range []int{18081, 18082, 18083} {
 		l, err := net.Listen("unix", fmt.Sprintf("%s/v.sock_%d", v.Jail, port))
 		if err != nil {
@@ -784,37 +712,13 @@ func (f *Firecracker) Close() {
 func (f *Firecracker) Handler() http.Handler {
 	return protocol.NewControllerHandler(protocol.Backend{
 		Token: f.token, GatewayServiceToken: f.service, Health: f.health, VerifyGrant: f.verify,
-		RegisterManagement: f.registerManagement,
-		Start:              f.start, Stop: f.stop, ForceStop: f.forceStop, Inspect: f.inspectWorkspace,
+		Start: f.start, Stop: f.stop, ForceStop: f.forceStop, Inspect: f.inspectWorkspace,
 		BindNetworkPolicy: f.bindNetworkPolicy, Reconcile: f.reconcileNetwork, Capabilities: f.capabilities,
 		Proxy: f.proxy, Agent: f.proxyAgent,
 		UploadDataset: func(ctx context.Context, id, path string, body io.Reader) (int, []byte, *protocol.ControllerError) {
 			return f.proxyAgent(ctx, id, http.MethodPost, path, body)
 		},
 		StartBodyLimit: 32768, AllowEmptyStart: true, WorkspaceActionFallback: true,
-	})
-}
-
-func (f *Firecracker) registerManagement(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/projects/{id}/matrix-credential", f.storeMatrixCredential)
-	mux.HandleFunc("GET /v1/projects/{id}/matrix-credential", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		if !shared.ValidID(id) {
-			shared.Error(w, 400, "INVALID_REQUEST")
-			return
-		}
-		_, err := os.Stat(filepath.Join(matrixSecrets, id+".json"))
-		shared.JSON(w, 200, map[string]bool{"configured": err == nil})
-	})
-	mux.HandleFunc("POST /v1/workspaces/{id}/matrix-enable", f.enableMatrixRoute)
-	mux.HandleFunc("POST /v1/workspaces/{id}/matrix-disable", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		v := f.vms[r.PathValue("id")]
-		if v != nil && f.matrixOwners[v.Spec.ProjectID] == v.Generation {
-			delete(f.matrixOwners, v.Spec.ProjectID)
-		}
-		f.mu.Unlock()
-		shared.JSON(w, 200, map[string]bool{"disabled": true})
 	})
 }
 
@@ -855,9 +759,6 @@ func (f *Firecracker) capabilities() protocol.RuntimeCapability {
 	caps := protocol.DevelopmentCapability("firecracker", "firecracker-2", 1<<30)
 	caps.IsolationStatus = "jailed-vm"
 	caps.NetworkStatus = "no-nic-vsock"
-	if f.hermes && projectMCPEnabled() && projectMCPSecret() != "" {
-		caps.AgentKinds = append(caps.AgentKinds, "hermes")
-	}
 	return caps
 }
 

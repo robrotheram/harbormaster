@@ -29,7 +29,6 @@ pages = [
   ['/docs/development/frontend', 'Dashboard development'],
   ['/docs/development/preview', 'Preview and output behaviour'],
   ['/docs/development/analysis', 'Extend data analysis'],
-  ['/docs/development/hermes', 'Hermes package'],
   ['/docs/development/contributing', 'Contributing'],
 ]
 
@@ -47,13 +46,6 @@ pages = [
   ['/docs/authkit', 'WorkOS AuthKit operator sign-in'],
   ['/docs/operations/gateway-configuration', 'Gateway configuration'],
   ['/docs/container-publishing', 'Container publishing'],
-]
-
-[[groups]]
-title = 'Hermes (experimental)'
-pages = [
-  ['/docs/k3s-hermes', 'Run Hermes on Kubernetes'],
-  ['/docs/operations/hermes', 'Hermes setup'],
 ]
 
 [[groups]]

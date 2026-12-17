@@ -143,18 +143,6 @@ func TestDeleteConnectionProfile(t *testing.T) {
 		t.Fatal(got.Code, got.Body)
 	}
 	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+w.ID+"/settings", `{"idle_timeout_minutes":60,"connection_profile_id":"blocked"}`), 200)
-	setup := shared.HermesSetup{ProjectID: project.ID, ConnectionProfileID: "github", Revision: 1}
-	if err := s.Store.SaveHermesSetup(context.Background(), setup, 0); err != nil {
-		t.Fatal(err)
-	}
-	if got := request(t, s, "POST", path, `{"revision":1}`); got.Code != 409 || !strings.Contains(got.Body.String(), "CONNECTION_PROFILE_IN_USE") {
-		t.Fatal(got.Code, got.Body)
-	}
-	setup.ConnectionProfileID = "blocked"
-	setup.Revision++
-	if err := s.Store.SaveHermesSetup(context.Background(), setup, 1); err != nil {
-		t.Fatal(err)
-	}
 	checkStatus(t, request(t, s, "POST", path, `{"revision":1}`), 200)
 	profiles, err := s.Store.ConnectionProfiles(context.Background())
 	if err != nil {

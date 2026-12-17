@@ -36,12 +36,5 @@ func (k *Kubernetes) discoverGateways(ctx context.Context) error {
 		}
 		*target = "http://" + net.JoinHostPort(ip, "8080")
 	}
-	if k.hermesEnabled() {
-		ip, err := k.serviceIP(ctx, "hermes-mcp")
-		if err != nil {
-			return err
-		}
-		k.cfg.HermesMCPIP = ip
-	}
 	return nil
 }

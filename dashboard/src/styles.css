@@ -2555,17 +2555,6 @@
   overflow: auto;
 }
 
-/* Allow long setup actions to grow beyond one line, including enlarged text.
-   This must follow utility layers so fixed button utilities cannot clip labels. */
-.hermes-setup [data-slot="button"]:not([data-size^="icon"]) {
-  height: auto;
-  min-height: 2rem;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  padding-block: 0.25em;
-  line-height: 1.4;
-}
 .standalone [data-slot="button"] {
   height: auto;
   min-height: 2rem;

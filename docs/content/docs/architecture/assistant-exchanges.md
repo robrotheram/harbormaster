@@ -18,6 +18,6 @@ The inbox lists exports with current, approved grants for the destination. The s
 
 `exchange_submit` rechecks the grant and body, then creates work under the destination project. It records a receipt after the work API succeeds. If that write fails, retrying resolves the existing work item through the stable `exchange-{export ID}` key.
 
-The consumer scans every page even if an earlier request fails. It submits granted requests and calls `work_run` with `exchange-{export ID}` as the delivery key. Retries return the original attempt, including for completed work. Historical receipts remain discoverable, so scan cost grows with history.
+A consumer should scan every page even if an earlier request fails. It submits granted requests and calls `work_run` with `exchange-{export ID}` as the delivery key. Retries return the original attempt, including for completed work. Historical receipts remain discoverable, so scan cost grows with history.
 
-The Firecracker broker and generation-authenticated MCP endpoint use the [shared project tools manifest](../../../../internal/shared/project-tools.json). An exchange grant authorizes each exchange operation. Human review and grant administration use separate routes. See [configure assistant handoffs](../assistant-handoffs.md) for the setup procedure.
+The project MCP endpoint uses the [shared project tools manifest](../../../../internal/shared/project-tools.json). An exchange grant authorizes each exchange operation. Human review and grant administration use separate routes. See [configure assistant handoffs](../assistant-handoffs.md) for the setup procedure.

@@ -39,13 +39,9 @@ function ManualWorkerSubscriptions({ workspace }: { workspace: Workspace }) {
   const task = taskTemplate(workspace.template_id);
   const providers = (
     Object.keys(providerNames) as (keyof typeof providerNames)[]
-  ).filter((provider) =>
-    task
-      ? provider === task.provider
-      : workspace.agent_kind !== "hermes" || provider === "codex",
-  );
+  ).filter((provider) => !task || provider === task.provider);
   const [provider, setProvider] = useState<keyof typeof providerNames>(
-    workspace.agent_kind === "hermes" ? "codex" : providers[0],
+    providers[0],
   );
   return (
     <div className="space-y-4">

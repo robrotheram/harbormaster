@@ -11,7 +11,6 @@ Start with the [deployment guide](../deployment.md#install-the-kubernetes-refere
 | [`base/`](../../../../deploy/kubernetes/base) | Platform services, the Agent Sandbox controller, admission policies, default workspace bindings and core NetworkPolicies. |
 | [`overlays/example/`](../../../../deploy/kubernetes/overlays/example) | A portable starting point with a placeholder HTTPS host, WorkOS sign-in and isolated workspace namespaces. |
 | [`components/isolated-workers/`](../../../../deploy/kubernetes/components/isolated-workers) | Scoped provisioning for dynamically created `hm-wrk-*` worker namespaces. |
-| [`components/hermes/`](../../../../deploy/kubernetes/components/hermes) | Optional dedicated Hermes MCP service. See [Hermes](../k3s-hermes.md). |
 | [`infrastructure/`](../../../../deploy/kubernetes/infrastructure) | The bundled Sandbox controller and prerequisites for the separately managed Kata runtime. |
 
 The live k3s reference overlay, host-specific Kata values, Argo CD application
@@ -32,8 +31,6 @@ Deployment patch. Project members can apply the approved image to each retained
 worker from **Agents**. A worker with automatic image updates enabled applies
 the image on its next start. The update keeps the Sandbox and its private volume.
 Changes to other pod settings still require the environment’s maintenance procedure.
-For Hermes, use the Hermes workspace digest for both `WORKSPACE_IMAGE` and
-`KUBERNETES_HERMES_V023_APPROVED_IMAGE`, set a model, and include the MCP component.
 
 The runtime controller reads named gateway Service ClusterIPs from the API at
 startup. Restart it if a gateway Service is recreated with a new address. Existing
@@ -100,7 +97,7 @@ Platform administrators can manage projects, workers, connection profiles and fo
    ```
 
    The base already mounts the dashboard read token. The base control-plane Deployment reads both scoped values from its own Secret.
-3. Provision `project_signing_key` and `mcp_token` on the control plane. The static MCP token grants access to project `default`. Generate a distinct `mcp_exchange_token` of at least 32 characters and provision it on the control plane, MCP, and optional Hermes MCP service. The control plane validates incoming credentials and signs short-lived project access tokens. Rotate the old project signing key when upgrading. Provision `credential_encryption_key` for the control plane if you store integration credentials.
+3. Provision `project_signing_key` and `mcp_token` on the control plane. The static MCP token grants access to project `default`. Generate a distinct `mcp_exchange_token` of at least 32 characters and provision it on the control plane and MCP. The control plane validates incoming credentials and signs short-lived project access tokens. Rotate the old project signing key when upgrading. Provision `credential_encryption_key` for the control plane if you store integration credentials.
 4. Configure [WorkOS](../authkit.md) or replace the WorkOS settings with the OAuth2 Proxy settings in that guide. Set `PROJECT_CREATOR_EMAILS` on the control plane if approved users need to create projects. Grant users access through project membership.
 5. Check the rendered dashboard Deployment for the scoped credentials. Confirm its Secret excludes `control_token`. Test access with an invited user and with an approved user who has no membership in the project.
 

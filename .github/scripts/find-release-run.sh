@@ -20,7 +20,7 @@ if ! complete=$(gh api "$artifacts?per_page=100" --jq '
     | sort == [
         "digest-controlplane", "digest-credential-broker", "digest-dashboard",
         "digest-egress-gateway", "digest-inference-gateway", "digest-mcp",
-        "digest-runtime-controller", "digest-workspace", "digest-workspace-hermes"
+        "digest-runtime-controller", "digest-workspace"
       ]
   '); then
   echo 'Could not look up the main workflow artifacts.' >&2

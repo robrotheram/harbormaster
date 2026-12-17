@@ -22,7 +22,7 @@ func TestLogsPersistAndStayProjectScoped(t *testing.T) {
 		return ws
 	}
 	wa, wb := makeWS(a.ID, "logs-a"), makeWS(b.ID, "logs-b")
-	good := shared.ActivityEvent{ID: shared.NewID("evt_"), At: time.Now().UTC(), Source: "hermes", Kind: "tool.started", Tool: "terminal"}
+	good := shared.ActivityEvent{ID: shared.NewID("evt_"), At: time.Now().UTC(), Source: "codex", Kind: "tool.started", Tool: "terminal"}
 	bad := good
 	bad.ID = shared.NewID("evt_")
 	bad.Tool = "PRIVATE_CREDENTIAL_SENTINEL"

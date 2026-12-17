@@ -41,11 +41,7 @@ func (k *Kubernetes) registerManagement(mux *http.ServeMux) {
 }
 
 func (k *Kubernetes) capabilities() protocol.RuntimeCapability {
-	caps := protocol.DevelopmentCapability("kubernetes-agent-sandbox", AgentSandboxRelease, k.cfg.MemoryLimit)
-	if k.hermesEnabled() {
-		caps.AgentKinds = append(caps.AgentKinds, "hermes")
-	}
-	return caps
+	return protocol.DevelopmentCapability("kubernetes-agent-sandbox", AgentSandboxRelease, k.cfg.MemoryLimit)
 }
 
 func (k *Kubernetes) startWorkspace(ctx context.Context, id string, spec protocol.WorkspaceSpec) (shared.Observation, *protocol.ControllerError) {
@@ -127,7 +123,7 @@ func (k *Kubernetes) verify(w http.ResponseWriter, r *http.Request) {
 	if !shared.Decode(w, r, &request, 2048) {
 		return
 	}
-	if len(request.Token) != 64 || (request.Audience != "inference" && request.Audience != "broker" && request.Audience != "egress" && request.Audience != "hermes-mcp") {
+	if len(request.Token) != 64 || (request.Audience != "inference" && request.Audience != "broker" && request.Audience != "egress") {
 		shared.Error(w, 403, "GRANT_REJECTED")
 		return
 	}
@@ -143,10 +139,6 @@ func (k *Kubernetes) verify(w http.ResponseWriter, r *http.Request) {
 	labels := item.Metadata.Labels
 	if k.networkEvidence(r.Context(), item.Metadata.Namespace, labels["workbench.project"]) != nil {
 		shared.Error(w, 503, "NETWORK_POLICY_DRIFT")
-		return
-	}
-	if request.Audience == "hermes-mcp" && (labels["workbench.agent"] != "hermes" || !k.hermesEnabled() || item.Spec.OperatingMode == "Suspended" || len(item.Spec.PodTemplate.Spec.Containers) != 1 || item.Spec.PodTemplate.Spec.Containers[0].Image != k.cfg.Image) {
-		shared.Error(w, 403, "GRANT_REJECTED")
 		return
 	}
 	identity := map[string]any{"workspace_id": labels["workbench.workspace"], "project_id": labels["workbench.project"], "principal_id": "local-operator"}

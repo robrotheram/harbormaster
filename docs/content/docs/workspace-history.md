@@ -25,18 +25,12 @@ is separate from the `synthetic` fixture flag. The original transcript is retain
 
 History records user messages, visible final assistant replies, tool calls and
 results, task outcomes, timestamps, episode/session/message/tool IDs, provider
-and model where known, elapsed time, and available token usage. Hermes token
-counts are reported as session-cumulative; Codex reports turn usage. Missing
+and model where known, elapsed time, and available token usage. Codex reports turn usage. Missing
 counts mean unavailable, not zero. Do not sum session-cumulative samples as
 independent per-turn counts. Historical task imports do not infer their model
 from today's workspace settings. `at` is source event time where available;
 `captured_at` is the recorder time.
 
-- Native Hermes workspace tasks and Matrix replies include tool arguments and
-  outputs. Matrix associates the approved room, requester and bot identity with
-  each episode. `assistant.message` means a prepared response; a separate
-  `message.delivery` records a successful/failed send and the returned event ID.
-  A send acknowledgement does not prove the recipient read the message.
 - Native Codex tasks include terminal/MCP/file-change interactions, final reply
   and available turn usage. Claude task workers currently include input, final
   reply and lifecycle, without intermediate tool detail.
@@ -51,7 +45,7 @@ from today's workspace settings. `at` is source event time where available;
 - Existing durable task prompts/results/tool messages are imported with
   `backfilled: true` and `capture_scope: backfill_task`. T3 records use
   `capture_scope: t3_projection`. These imports cannot recover data their
-  original runtime never stored. Matrix records come from the running adapter. Earlier Matrix conversations and delivery receipts are unavailable.
+  original runtime never stored.
 
 The control plane copies redacted history from ready workers in batches during
 reconciliation and attempts a final sync before a normal stop. Reads use the

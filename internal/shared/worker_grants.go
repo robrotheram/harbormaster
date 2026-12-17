@@ -12,12 +12,10 @@ type WorkerGrants struct {
 	Inference string `json:"inference"`
 	Broker    string `json:"broker"`
 	Egress    string `json:"egress"`
-	HermesMCP string `json:"hermes_mcp"`
-	Matrix    string `json:"matrix"`
 }
 
 func (g WorkerGrants) Values() []string {
-	return []string{g.Workspace, g.Inference, g.Broker, g.Egress, g.HermesMCP, g.Matrix}
+	return []string{g.Workspace, g.Inference, g.Broker, g.Egress}
 }
 
 func ParseWorkerGrants(raw string) (WorkerGrants, error) {

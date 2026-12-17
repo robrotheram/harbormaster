@@ -100,18 +100,6 @@ func (s *Server) getWorkspaceLogs(w http.ResponseWriter, r *http.Request) error 
 		return storageFailure.wrap(e)
 	}
 	services := []map[string]string{}
-	if ws.Ready && ws.AgentKind == "hermes" {
-		status, b, e := s.Runtime.Agent(r.Context(), ws.ID, "GET", "/v1/matrix/status", nil)
-		var state struct {
-			State string `json:"state"`
-		}
-		if e == nil && status == 200 && json.Unmarshal(b, &state) == nil {
-			switch state.State {
-			case "connected", "starting", "failed", "disconnected":
-				services = append(services, map[string]string{"name": "Matrix listener", "state": state.State})
-			}
-		}
-	}
 	shared.JSON(w, 200, map[string]any{"items": events, "services": services, "workspace_id": ws.ID, "project_id": ws.ProjectID, "state": ws.State, "active_runs": ws.ActiveRuns, "background_jobs": ws.BackgroundJobs})
 	return nil
 }

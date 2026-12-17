@@ -31,9 +31,6 @@ func KubernetesConfigFromEnv() (KubernetesConfig, error) {
 	c.SharedGatewayProject = os.Getenv("KUBERNETES_SHARED_GATEWAY_PROJECT")
 	c.CoreNamespace = shared.Env("KUBERNETES_CORE_NAMESPACE", "harbormaster")
 	c.DiscoverGateways = shared.Env("KUBERNETES_DISCOVER_GATEWAYS", "false") == "true"
-	c.HermesApprovedImage = os.Getenv("KUBERNETES_HERMES_V023_APPROVED_IMAGE")
-	c.HermesModel = os.Getenv("HERMES_MODEL")
-	c.HermesMCPIP = os.Getenv("KUBERNETES_HERMES_MCP_IP")
 	c.EgressURL = shared.Env("KUBERNETES_EGRESS_URL", "")
 	if path := os.Getenv("KUBERNETES_ALLOWLISTS_FILE"); path != "" {
 		b, e := os.ReadFile(path)

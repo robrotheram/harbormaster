@@ -14,8 +14,8 @@ import (
 )
 
 func TestCapabilitiesRequireSchemaOne(t *testing.T) {
-	legacy := `{"id":"development-v1","version":"firecracker-2","agent_kinds":["t3","codex","hermes"],"isolation_status":"jailed-vm","network_status":"no-nic-vsock","private_homes":true}`
-	modern, _ := json.Marshal(protocol.RuntimeCapability{SchemaVersion: 1, ID: protocol.DevelopmentTemplate, Version: "firecracker-2", AgentKinds: []string{"t3", "codex", "hermes"}, NetworkModes: []string{"blocked", "allowlist"}, Resources: protocol.ResourceLimits{CPUCores: 1, MemoryBytes: 1 << 30}})
+	legacy := `{"id":"development-v1","version":"firecracker-2","agent_kinds":["t3","codex"],"isolation_status":"jailed-vm","network_status":"no-nic-vsock","private_homes":true}`
+	modern, _ := json.Marshal(protocol.RuntimeCapability{SchemaVersion: 1, ID: protocol.DevelopmentTemplate, Version: "firecracker-2", AgentKinds: []string{"t3", "codex"}, NetworkModes: []string{"blocked", "allowlist"}, Resources: protocol.ResourceLimits{CPUCores: 1, MemoryBytes: 1 << 30}})
 	for _, tt := range []struct {
 		name, body string
 		status     int
@@ -27,11 +27,11 @@ func TestCapabilitiesRequireSchemaOne(t *testing.T) {
 		{"unauthorized", legacy, 401, false},
 		{"unavailable", legacy, 503, false},
 		{"malformed", `{`, 200, false},
-		{"unknown schema", `{"schema_version":2,"id":"development-v1","version":"firecracker-2","agent_kinds":["hermes"]}`, 200, false},
-		{"unknown legacy", `{"id":"development-v1","version":"unknown","agent_kinds":["hermes"]}`, 200, false},
-		{"missing identity", `{"version":"firecracker-2","agent_kinds":["hermes"]}`, 200, false},
+		{"unknown schema", `{"schema_version":2,"id":"development-v1","version":"firecracker-2","agent_kinds":["codex"]}`, 200, false},
+		{"unknown legacy", `{"id":"development-v1","version":"unknown","agent_kinds":["codex"]}`, 200, false},
+		{"missing identity", `{"version":"firecracker-2","agent_kinds":["codex"]}`, 200, false},
 		{"missing kinds", `{"id":"development-v1","version":"firecracker-2"}`, 200, false},
-		{"incomplete modern", `{"schema_version":1,"id":"development-v1","version":"firecracker-2","agent_kinds":["hermes"]}`, 200, false},
+		{"incomplete modern", `{"schema_version":1,"id":"development-v1","version":"firecracker-2","agent_kinds":["codex"]}`, 200, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +44,7 @@ func TestCapabilitiesRequireSchemaOne(t *testing.T) {
 			defer server.Close()
 			client := NewClient(server.URL, "management-token")
 			caps, err := client.Capabilities(context.Background())
-			if (err == nil) != tt.validCaps || tt.validCaps && !slices.Equal(caps.AgentKinds, []string{"t3", "codex", "hermes"}) {
+			if (err == nil) != tt.validCaps || tt.validCaps && !slices.Equal(caps.AgentKinds, []string{"t3", "codex"}) {
 				t.Fatalf("capabilities: %v, %v", caps, err)
 			}
 			if tt.status == 200 && json.Valid([]byte(tt.body)) && !tt.validCaps && !errors.Is(err, protocol.ErrCapabilitiesIncompatible) {

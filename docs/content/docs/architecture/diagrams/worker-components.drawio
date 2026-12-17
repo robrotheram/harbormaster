@@ -52,7 +52,7 @@
         <mxCell id="item-12" value="Native agent adapters" style="text;strokeColor=none;fillColor=none;whiteSpace=none;align=left;verticalAlign=middle;spacing=0;fontSize=16;fontColor=#f0f3f9;fontStyle=1;html=0;fontFamily=Arial;" vertex="1" parent="agent">
           <mxGeometry x="12" y="8" width="206" height="24" as="geometry" />
         </mxCell>
-        <mxCell id="item-13" value="Codex, Claude and Hermes" style="text;strokeColor=none;fillColor=none;whiteSpace=none;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#b4c2d8;fontStyle=0;html=0;fontFamily=Arial;" vertex="1" parent="agent">
+        <mxCell id="item-13" value="Codex and Claude" style="text;strokeColor=none;fillColor=none;whiteSpace=none;align=left;verticalAlign=middle;spacing=0;fontSize=13;fontColor=#b4c2d8;fontStyle=0;html=0;fontFamily=Arial;" vertex="1" parent="agent">
           <mxGeometry x="12" y="34" width="206" height="36" as="geometry" />
         </mxCell>
         <mxCell id="t3" value="" style="rounded=1;arcSize=10;fillColor=#312740;strokeColor=#997cb3;strokeWidth=1.2;html=0;fontFamily=Arial;" vertex="1" parent="1">

@@ -17,7 +17,6 @@ import (
 )
 
 type Config struct {
-	HermesEnabled   bool
 	ControlplaneURL string
 	ExchangeToken   string
 	AllowedHosts    []string
@@ -26,7 +25,7 @@ type Config struct {
 // ConfigFromEnv only accepts file-provisioned credentials. It never falls back
 // to inline environment tokens or caller-supplied control-plane identities.
 func ConfigFromEnv() (Config, error) {
-	c := Config{ControlplaneURL: os.Getenv("CONTROLPLANE_URL"), HermesEnabled: os.Getenv("HERMES_MCP_ENABLED") == "true"}
+	c := Config{ControlplaneURL: os.Getenv("CONTROLPLANE_URL")}
 	if c.ControlplaneURL == "" {
 		c.ControlplaneURL = "http://controlplane:8080"
 	}
@@ -137,15 +136,11 @@ func newServer(c Config, retryDelay time.Duration) (http.Handler, error) {
 			http.Error(w, "unauthorized", 401)
 			return
 		}
-		kind := "client"
-		if r.URL.Path == "/hermes-mcp" {
-			kind = "hermes"
-		}
 		var access struct {
 			Project string `json:"project_id"`
 			Token   string `json:"access_token"`
 		}
-		err := exchange.do(r.Context(), "POST", "/v1/mcp/exchange", map[string]string{"kind": kind, "credential": credential}, &access)
+		err := exchange.do(r.Context(), "POST", "/v1/mcp/exchange", map[string]string{"kind": "client", "credential": credential}, &access)
 		if err != nil {
 			var code shared.CodedError
 			if errors.As(err, &code) && code.Code == "UNAUTHORIZED" {
@@ -159,18 +154,12 @@ func newServer(c Config, retryDelay time.Duration) (http.Handler, error) {
 			http.Error(w, "invalid verifier response", 503)
 			return
 		}
-		if kind == "hermes" {
-			r.URL.Path = "/project-mcp"
-		}
 		r = r.WithContext(context.WithValue(r.Context(), accessContextKey{}, projectAccess{token: access.Token, project: access.Project}))
 		r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
 		stream.ServeHTTP(w, r)
 	})
 	mux.Handle("/mcp", authenticated)
 	mux.Handle("/project-mcp", authenticated)
-	if c.HermesEnabled {
-		mux.Handle("/hermes-mcp", generationMCP(c, authenticated))
-	}
 	return mux, nil
 }
 

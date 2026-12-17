@@ -76,7 +76,7 @@ Admission and RBAC must prevent other principals adding policies between reads.
 Resume checks retained PVC project/home/deployment/generation ownership, CSI class
 and RWOP fence. Stop quiesces the agent and waits for the current Sandbox generation's
 Suspended condition. Do not delete a retained Sandbox/PVC to recover capacity.
-Branch seeding is unsupported. For the approved image, model, and MCP setup required to enable Hermes, see [Kubernetes Hermes](k3s-hermes.md).
+Branch seeding is unsupported.
 
 ### Repair a stale network policy label after resume
 

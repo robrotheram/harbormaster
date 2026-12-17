@@ -96,7 +96,7 @@ func TestMembersCannotExecuteInCrossProjectSharedWorkerMode(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
 	s.cfg.SharedWorkspaceID = "ws_shared"
-	for _, path := range []string{"/v1/workspaces/ws_shared/start", "/v1/work-items/work_one/continue", "/v1/board/work_one/start", "/v1/projects/default/hermes/assistant"} {
+	for _, path := range []string{"/v1/workspaces/ws_shared/start", "/v1/work-items/work_one/continue", "/v1/board/work_one/start"} {
 		got := humanRequest(t, s, "alice@example.com", "POST", path, `{}`)
 		if got.Code != 409 || !strings.Contains(got.Body.String(), "PROJECT_ISOLATED_WORKERS_REQUIRED") {
 			t.Fatal(path, got.Code, got.Body)

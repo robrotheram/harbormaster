@@ -60,18 +60,13 @@ func (s *Service) StartReadiness(ctx context.Context, w shared.Workspace) StartR
 	if w.State == "STOPPED" && w.WorkerImage != nil && w.WorkerImage.Current != w.WorkerImage.Target && !w.AutoUpdateImage {
 		add("image", "Worker image", "blocked", "WORKER_UPDATE_REQUIRED", "Open this worker and select Update worker to start it on the available image.")
 	}
+	if w.AgentKind != "" && !shared.ValidAgentKind(w.AgentKind) {
+		add("agent", "Agent type", "blocked", "UNSUPPORTED_AGENT_KIND", "This agent type is unavailable. Choose a supported worker.")
+	}
 	profileOK := true
 	if err := s.ResolveConnectionProfile(ctx, &w); err != nil {
 		profileOK = false
 		add("profile", "Connection profile", "blocked", "INVALID_CONNECTION_PROFILE", "The connection profile is unavailable. Choose an existing profile in worker settings.")
-	}
-	if w.AgentKind == "hermes" {
-		_, err := s.Store.HermesSetup(ctx, w.ProjectID)
-		if err != nil || s.HermesAvailable == nil || !s.HermesAvailable(ctx) {
-			add("hermes", "Hermes setup", "blocked", "HERMES_SETUP_REQUIRED", "Save a model in Hermes setup and check that the Hermes runtime is installed.")
-		} else {
-			add("hermes", "Hermes setup", "passed", "", "Model configuration is saved and the Hermes engine is installed.")
-		}
 	}
 	c, err := s.Runtime.Capabilities(ctx)
 	if errors.Is(err, protocol.ErrCapabilitiesIncompatible) || (err == nil && c.SchemaVersion != 1) {
