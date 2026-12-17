@@ -62,6 +62,9 @@ func (s *Server) postScheduleUpdate(w http.ResponseWriter, r *http.Request) erro
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
+	if ws.PersonalAgent() {
+		return invalidRequest
+	}
 	if input.Provider == "hermes" && ws.AgentKind != "hermes" {
 		return invalidRequest
 	}

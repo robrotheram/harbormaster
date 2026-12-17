@@ -2,8 +2,6 @@ package shared
 
 import "time"
 
-// WorkItem contains operational references only. Specifications remain private
-// in the owning workspace; Digest identifies the immutable specification bytes.
 type ControlHandoff struct {
 	From  string    `json:"from"`
 	To    string    `json:"to"`
@@ -25,7 +23,9 @@ func ValidWorkKind(kind string) bool {
 	}
 }
 
+// WorkItem contains operational references only. The digest identifies the immutable specification.
 type WorkItem struct {
+	AutomaticWorker     bool             `json:"automatic_worker,omitempty"`
 	FileSpace           string           `json:"file_space,omitempty"`
 	Archived            bool             `json:"archived,omitempty"`
 	ControllerID        string           `json:"controller_id,omitempty"`
@@ -49,6 +49,7 @@ type WorkItem struct {
 
 // WorkAttempt stores execution and review metadata; artifact bytes remain in the workspace.
 type WorkAttempt struct {
+	ProjectSaved        bool           `json:"project_saved,omitempty"`
 	FileSpace           string         `json:"file_space,omitempty"`
 	ReviewFeedback      string         `json:"review_feedback,omitempty"`
 	ReviewedBy          string         `json:"reviewed_by,omitempty"`

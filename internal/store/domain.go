@@ -95,7 +95,7 @@ func (s *Store) CreateLimited(ctx context.Context, w shared.Workspace, key strin
 	if err = tx.QueryRowContext(ctx, `SELECT id FROM projects WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM deleted_resources WHERE kind='project' AND deleted_resources.id=projects.id)`, w.ProjectID).Scan(&exists); err != nil {
 		return err
 	}
-	b, err := json.Marshal(workspaceRecord{Workspace: w, QuotaUser: w.QuotaUserID})
+	b, err := json.Marshal(workspaceRecord{Owner: w.AgentOwner, Workspace: w, QuotaUser: w.QuotaUserID})
 	if err != nil {
 		return err
 	}
@@ -148,14 +148,14 @@ func (s *Store) saveWorkspace(ctx context.Context, w shared.Workspace) error {
 	return tx.Commit()
 }
 func writeWorkspace(ctx context.Context, tx *sql.Tx, w shared.Workspace) error {
-	old, err := jsonmetadata.Get[shared.Workspace](ctx, tx, `SELECT metadata FROM workspaces WHERE id=$1`, w.ID)
+	old, err := jsonmetadata.Get[workspaceRecord](ctx, tx, `SELECT metadata FROM workspaces WHERE id=$1`, w.ID)
 	if err != nil {
 		return err
 	}
-	if old.ProjectID != w.ProjectID || old.HomeID != w.HomeID || old.AgentKind != w.AgentKind || old.ParentID != w.ParentID || old.TemplateID != w.TemplateID || old.Branch != w.Branch {
+	if old.Owner != w.AgentOwner || old.ProjectAgent != w.ProjectAgent || old.ProjectID != w.ProjectID || old.HomeID != w.HomeID || old.AgentKind != w.AgentKind || old.ParentID != w.ParentID || old.TemplateID != w.TemplateID || old.Branch != w.Branch {
 		return ErrOwnership
 	}
-	data, err := json.Marshal(workspaceRecord{Workspace: w, QuotaUser: w.QuotaUserID, Operation: w.QuotaOperation})
+	data, err := json.Marshal(workspaceRecord{Owner: w.AgentOwner, Workspace: w, QuotaUser: w.QuotaUserID, Operation: w.QuotaOperation})
 	if err != nil {
 		return err
 	}

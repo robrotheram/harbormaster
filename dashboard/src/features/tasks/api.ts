@@ -44,14 +44,22 @@ export const resultOptions = (
   task: string | undefined,
   enabled: boolean,
   noStart = false,
+  attempt?: { project_saved?: boolean; work_item_id: string; id: string },
 ) => ({
   ...privateContentOptions,
-  queryKey: [...taskKey(project, workspace, task), "result", noStart],
+  queryKey: [
+    ...taskKey(project, workspace, task),
+    "result",
+    noStart,
+    attempt?.project_saved ? attempt.id : null,
+  ],
   queryFn: ({ signal }: { signal: AbortSignal }) =>
     request<{ content: string; next_offset: number }>(
-      path(workspace, task) +
-        "/result?limit=65536" +
-        (noStart ? "&no_start=1" : ""),
+      attempt?.project_saved
+        ? `/work-items/${encodeURIComponent(attempt.work_item_id)}/attempts/${encodeURIComponent(attempt.id)}/result?project_id=${encodeURIComponent(project)}`
+        : path(workspace, task) +
+            "/result?limit=65536" +
+            (noStart ? "&no_start=1" : ""),
       undefined,
       signal,
     ),

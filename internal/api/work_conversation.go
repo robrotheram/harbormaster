@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"agent-workbench/internal/orchestration"
+	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/shared"
 )
 
@@ -23,7 +24,13 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux) {
 	shared.PostWorkItemContinue.Register(mux, handleRequest(s.postWorkItemContinue))
 }
 
-func (s *Server) publishConversationFile(ctx context.Context, workspace, path string, content []byte) error {
+func (s *Server) publishConversationFile(ctx context.Context, ws shared.Workspace, path string, content []byte) error {
+	if err := s.saveWorkInput(ctx, ws, path, content); err != nil {
+		return err
+	}
+	return s.stageWorkFile(ctx, ws.ID, path, content)
+}
+func (s *Server) stageWorkFile(ctx context.Context, workspace, path string, content []byte) error {
 	body, _ := json.Marshal(shared.FileHandoff{Path: path, Content: content})
 	status, reply, err := s.Runtime.Agent(ctx, workspace, "POST", "/v1/files/write-new", body)
 	if err != nil {
@@ -88,6 +95,16 @@ func (s *Server) getWorkItemInstruction(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
+	if s.cfg.ProjectFiles != nil && path != "" {
+		if data, err := projectfiles.ReadArchive(ctx, s.cfg.ProjectFiles, inputKey(project, path)); err == nil {
+			digest := sha256.Sum256(data)
+			if hex.EncodeToString(digest[:]) == digestHex {
+				w.Header().Set("Cache-Control", "private, no-store")
+				shared.JSON(w, 200, map[string]string{"project_id": project, "work_item_id": item.ID, "instruction": string(data)})
+				return nil
+			}
+		}
+	}
 	ws, workerErr := s.Store.Workspace(ctx, workspaceID)
 	if workerErr != nil || !s.workspaceInProject(ws, project) || ws.State == "STOPPED" || s.Service.Refresh(ctx, &ws) != nil || !ws.Ready {
 		if attemptID != "" {
@@ -146,9 +163,21 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return workFailure.wrap(err)
 	}
+	// A replacement or new controller resumes the project checkout on
+	// their own agent. Keep the original request fingerprint for retries.
+	target := in.WorkspaceID
+	if target == "" && initial.AutomaticWorker {
+		if !s.checkWorkController(w, r, initial) {
+			return nil
+		}
+		target, err = s.personalWorkTarget(r, initial)
+		if err != nil {
+			return requestFailure.wrap(err)
+		}
+	}
 	lockIDs := []string{"work:" + id, initial.WorkspaceID}
-	if in.WorkspaceID != "" {
-		lockIDs = append(lockIDs, in.WorkspaceID)
+	if target != "" {
+		lockIDs = append(lockIDs, target)
 	}
 	unlock := s.operations.Lock(lockIDs...)
 	defer unlock()
@@ -187,6 +216,7 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 		shared.Error(w, 409, "WORK_STATE_CONFLICT")
 		return nil
 	}
+	in.WorkspaceID = target
 	run := continuation{item: item, attempts: attempts, key: key, path: path}
 	return s.prepareWorkContinuation(w, r, in, run)
 }
@@ -209,7 +239,7 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 	firstMessage := item.State == "draft" && item.LatestAttemptID == "" && item.SpecificationPath == "" && item.SpecificationDigest == "" && item.WorkspaceID != ""
 	switch item.State {
 	case "draft":
-		if !firstMessage || (in.WorkspaceID != "" && in.WorkspaceID != item.WorkspaceID) {
+		if !firstMessage || (in.WorkspaceID != "" && in.WorkspaceID != item.WorkspaceID && !item.AutomaticWorker) {
 			shared.Error(w, 409, "WORK_STATE_CONFLICT")
 			return nil
 		}
@@ -238,7 +268,10 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
-	moving := targetID != item.WorkspaceID
+	if firstMessage && targetID != item.WorkspaceID && !ws.PersonalAgent() {
+		return invalidRequest
+	}
+	moving := !firstMessage && targetID != item.WorkspaceID
 	var handoff []byte
 	if moving {
 		if !s.allowHandoffDestination(w, r, ws) {
@@ -248,7 +281,7 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 		if source, err := s.Store.Workspace(ctx, item.WorkspaceID); err == nil && s.workspaceInProject(source, in.ProjectID) && s.Service.Refresh(ctx, &source) == nil && source.Ready {
 			s.syncHistory(ctx, source, 16, 4*time.Second)
 		}
-		handoff, err = s.workHandoffContext(ctx, run.attempts, in.ExpectedAttemptID)
+		handoff, err = s.workHandoffContext(ctx, run.attempts, in.ExpectedAttemptID, in.ProjectID)
 		if err != nil {
 			return requestFailure.wrap(err)
 		}
@@ -288,7 +321,7 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		}
 		digest := sha256.Sum256(handoff)
 		contextPath = "work-requests/context-" + hex.EncodeToString(digest[:]) + ".md"
-		if err := s.publishConversationFile(r.Context(), ws.ID, contextPath, handoff); err != nil {
+		if err := s.publishConversationFile(r.Context(), ws, contextPath, handoff); err != nil {
 			return requestFailure.wrap(err)
 		}
 	} else {
@@ -302,6 +335,14 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 				Path   string `json:"path"`
 			}
 			if err != nil || status != 200 || json.Unmarshal(raw, &snapshot) != nil || snapshot.TaskID != previous.TaskID || !shared.ValidProjectFile(snapshot.Path) {
+				if previous.ProjectSaved && ws.PersonalAgent() {
+					// A replacement runtime can have the same logical ID and an empty private disk.
+					transcript, err := s.workHandoffContext(r.Context(), run.attempts, previous.ID, in.ProjectID)
+					if err != nil {
+						return requestFailure.wrap(err)
+					}
+					return s.publishWorkContinuation(w, r, in, run, ws, transcript, true, false)
+				}
 				shared.Error(w, 503, "CONVERSATION_CONTEXT_UNAVAILABLE")
 				return nil
 			}
@@ -309,7 +350,7 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	screenshotContext, ok := s.publishReviewScreenshots(w, r, ws.ID, run.key, in.Screenshots)
+	screenshotContext, ok := s.publishReviewScreenshots(w, r, ws, run.key, in.Screenshots)
 	if !ok {
 		return nil
 	}
@@ -337,11 +378,11 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 	}
 	digest := sha256.Sum256([]byte(instruction))
 	hexDigest := hex.EncodeToString(digest[:])
-	if err := s.publishConversationFile(r.Context(), ws.ID, run.path, []byte(instruction)); err != nil {
+	if err := s.publishConversationFile(r.Context(), ws, run.path, []byte(instruction)); err != nil {
 		return requestFailure.wrap(err)
 	}
 	repo := s.workRepository()
-	a, err := repo.ContinueWork(r.Context(), in.ProjectID, item.ID, run.key, orchestration.WorkRevision{ExpectedAttemptID: in.ExpectedAttemptID, Path: run.path, Digest: hexDigest, WorkspaceID: ws.ID, Selection: in.Selection}, s.now())
+	a, err := repo.ContinueWork(r.Context(), in.ProjectID, item.ID, run.key, orchestration.WorkRevision{AutomaticWorker: ws.PersonalAgent(), ExpectedAttemptID: in.ExpectedAttemptID, Path: run.path, Digest: hexDigest, WorkspaceID: ws.ID, Selection: in.Selection}, s.now())
 	if err != nil {
 		return workFailure.wrap(err)
 	}

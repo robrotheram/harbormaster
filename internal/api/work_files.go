@@ -221,6 +221,12 @@ func (s *Server) browseWorkFiles(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return workFailure.wrap(err)
 	}
+	if item.FileSpace == "worktree" && principalFrom(r).subscriptionOwner() != "" {
+		r.SetPathValue("checkout", item.ID)
+		r.SetPathValue("id", project)
+		s.browseProjectWorkFiles(w, r)
+		return nil
+	}
 	ws, err := s.Store.Workspace(ctx, item.WorkspaceID)
 	if err != nil || !s.workspaceInProject(ws, project) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")

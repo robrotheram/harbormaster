@@ -4,7 +4,7 @@ linkTitle = "Architecture"
 description = "System context, service topology, deployment boundaries, and platform constraints for solution architects."
 +++
 
-Harbormaster coordinates software and research work across projects. The control plane authorizes requests and tracks work. Project-owned workers run agents and keep their private files. Compute can stop or be replaced while a worker’s identity and storage persist.
+Harbormaster coordinates software and research work across projects. The control plane authorizes requests and tracks work. The Project Agent assigns each signed-in member a separate worker per project. Task checkouts and archived results live in project storage. Compute can stop or be replaced while a worker’s identity and storage persist.
 
 ## System context
 
@@ -39,7 +39,8 @@ The diagram shows platform roles. Transports and the components present vary by 
 | --- | --- |
 | Project | Membership, worker ownership, work items, approved integrations, and exchange grants. |
 | Platform PostgreSQL | Project configuration, lifecycle and task metadata, references, and a [private recorded history cache](../workspace-history.md). |
-| Worker storage | Files, native agent state, task instructions and results, analysis datasets, and published artifacts. |
+| Project storage | Task checkouts on the project volume, plus personal agent inputs, replies, change summaries and published artifacts in the project object store. |
+| Worker storage | Native agent state, task receipts, private files, analysis datasets and local copies of results. |
 | Mounted secrets | Upstream API keys and client certificates used by the gateways. |
 
 Project-access checks apply before worker dispatch. The dashboard’s operational snapshot has its own credential and field allowlist. Same-project [file handoffs](contracts.md#dashboard) are explicit copies. Cross-project [assistant exchanges](assistant-exchanges.md) use approved operation grants and selected export bodies.

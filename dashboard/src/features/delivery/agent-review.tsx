@@ -79,7 +79,14 @@ export function AgentReview({
       "cancel_requested",
     ].includes(latest.state);
   const result = useQuery(
-    resultOptions(project, attempt.workspace_id, latest?.task_id, !!finished),
+    resultOptions(
+      project,
+      attempt.workspace_id,
+      latest?.task_id,
+      !!finished,
+      false,
+      latest,
+    ),
   );
   return (
     <section

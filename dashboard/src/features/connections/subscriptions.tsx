@@ -107,9 +107,9 @@ export function AgentSubscriptions() {
         </Button>
       </div>
       <p className="form-note">
-        Choose a default for each provider to load it automatically when you
-        send work to an unconfigured worker. Use Worker settings to load a
-        different account.
+        Choose a default for each provider. Your Project Agent uses it
+        automatically when you send work. You can select a different account on
+        a manually created worker.
       </p>
       {!!error && !deleting && <ErrorNotice error={error} />}
       {query.isPending && <p role="status">Loading subscriptions…</p>}

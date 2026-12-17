@@ -26,7 +26,11 @@ type WorkerImageVersion struct {
 	Target  string `json:"target"`
 }
 
+func (w Workspace) PersonalAgent() bool { return w.ProjectAgent && w.AgentOwner != "" }
+
 type Workspace struct {
+	// AgentOwner is immutable and never sent to workers or browsers.
+	AgentOwner                string              `json:"-"`
 	ProjectAgent              bool                `json:"project_agent,omitempty"`
 	ProjectWorktrees          bool                `json:"project_worktrees,omitempty"`
 	AutoUpdateImage           bool                `json:"auto_update_image,omitempty"`

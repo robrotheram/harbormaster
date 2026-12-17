@@ -104,7 +104,7 @@ export function Workspaces({ project }: { project: Project }) {
             <p className="mt-1 text-sm text-muted-foreground">
               {sharedWorkspace
                 ? "All projects share this worker, its files, history and connection settings."
-                : "Handles new threads and unassigned tasks. Its worker starts automatically when needed."}
+                : "Your worker starts on demand and stays warm between tasks until it goes idle. Task files stay in project storage."}
             </p>
           </div>
           {agent && (

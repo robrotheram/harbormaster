@@ -144,7 +144,11 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 		return workFailure.wrap(err)
 	}
 	publish := b.Description != nil || item.SpecificationPath == ""
-	if publish || in.Selection != nil {
+	if !publish && ws.PersonalAgent() {
+		if err := s.ensureWorkInput(r.Context(), &ws, item); err != nil {
+			return requestFailure.wrap(err)
+		}
+	} else if publish || in.Selection != nil {
 		if err = s.Service.Start(r.Context(), &ws); err != nil {
 			return runtimeFailure.wrap(err)
 		}
@@ -168,6 +172,9 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 		digest := sha256.Sum256([]byte(content))
 		item.SpecificationDigest = hex.EncodeToString(digest[:])
 		item.SpecificationPath = fmt.Sprintf("work-requests/%s-%d.md", item.ID, b.Revision)
+		if err := s.saveWorkInput(r.Context(), ws, item.SpecificationPath, []byte(content)); err != nil {
+			return requestFailure.wrap(err)
+		}
 		body, _ := json.Marshal(shared.FileHandoff{Path: item.SpecificationPath, Content: []byte(content)})
 		status, _, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/files/write-new", body)
 		if err != nil {
@@ -190,6 +197,7 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 	if item.ControllerID == "" {
 		item.ControllerID = principalFrom(r).human.ID
 	}
+	item.AutomaticWorker = ws.PersonalAgent()
 	item.UpdatedAt = s.now()
 	repo := s.workRepository()
 	if err = repo.ReplaceWork(r.Context(), previous, item); err != nil {

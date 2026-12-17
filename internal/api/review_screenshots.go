@@ -36,11 +36,16 @@ func validReviewScreenshots(shots []reviewScreenshot) bool {
 }
 
 // Publish immutable private files before dispatch. Retries verify existing bytes.
-func (s *Server) publishReviewScreenshots(w http.ResponseWriter, r *http.Request, workspace, key string, shots []reviewScreenshot) (string, bool) {
+func (s *Server) publishReviewScreenshots(w http.ResponseWriter, r *http.Request, ws shared.Workspace, key string, shots []reviewScreenshot) (string, bool) {
+	workspace := ws.ID
 	context := ""
 	for i, shot := range shots {
 		_, format, _ := image.DecodeConfig(bytes.NewReader(shot.Content))
 		path := fmt.Sprintf("work-requests/%s-screenshot-%d.%s", key, i+1, format)
+		if err := s.saveWorkInput(r.Context(), ws, path, shot.Content); err != nil {
+			requestFailure.write(w, err)
+			return "", false
+		}
 		body, _ := json.Marshal(shared.FileHandoff{Path: path, Content: shot.Content})
 		status, reply, err := s.Runtime.Agent(r.Context(), workspace, "POST", "/v1/files/write-new", body)
 		if err == nil && status == 409 {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"agent-workbench/internal/orchestration"
+	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"context"
@@ -228,7 +229,7 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
 	}
 
-	if input.EmptyThread {
+	if input.EmptyThread || actor.subscriptionOwner() != "" {
 		item, err := repo.WorkByCreateKey(ctx, input.ProjectID, input.Key)
 		if err == nil {
 			return item, false, nil
@@ -239,7 +240,7 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 	}
 	if input.WorkspaceID == "" {
 		req := workspaceCreate{Project: input.ProjectID, ProjectAgent: true}
-		if !input.EmptyThread {
+		if !input.EmptyThread && actor.subscriptionOwner() == "" {
 			// Keep the dedicated environment contract for standalone API jobs.
 			hash := sha256.Sum256([]byte(input.ProjectID + "\x00" + input.Key))
 			req = workspaceCreate{Project: input.ProjectID, Key: "work-" + hex.EncodeToString(hash[:]), AgentKind: "codex", TemplateID: "development-v1"}
@@ -266,16 +267,22 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 		}
 		digest := sha256.Sum256([]byte(instruction))
 		input.Digest = hex.EncodeToString(digest[:])
-		release := s.operations.Lock(ws.ID)
-		defer release()
-		if err := s.Service.Start(ctx, &ws); err != nil {
-			return shared.WorkItem{}, false, runtimeFailure.wrap(err)
-		}
-		if err := s.publishConversationFile(ctx, ws.ID, input.Path, []byte(instruction)); err != nil {
-			return shared.WorkItem{}, false, err
+		if ws.PersonalAgent() {
+			if err := projectfiles.SaveArchive(ctx, s.cfg.ProjectFiles, inputKey(ws.ProjectID, input.Path), []byte(instruction)); err != nil {
+				return shared.WorkItem{}, false, storageUnavailable
+			}
+		} else {
+			release := s.operations.Lock(ws.ID)
+			defer release()
+			if err := s.Service.Start(ctx, &ws); err != nil {
+				return shared.WorkItem{}, false, runtimeFailure.wrap(err)
+			}
+			if err := s.publishConversationFile(ctx, ws, input.Path, []byte(instruction)); err != nil {
+				return shared.WorkItem{}, false, err
+			}
 		}
 	}
-	item, created, err := repo.CreateWork(ctx, shared.WorkItem{ControllerID: actor.human.ID, Provider: input.Provider, Model: input.Model, ReasoningEffort: input.ReasoningEffort, ArtifactPaths: input.ArtifactPaths, ProjectID: input.ProjectID, WorkspaceID: input.WorkspaceID, SpecificationPath: input.Path, SpecificationDigest: input.Digest, Kind: input.Kind, CreatedAt: s.now()}, input.Key)
+	item, created, err := repo.CreateWork(ctx, shared.WorkItem{AutomaticWorker: ws.PersonalAgent(), ControllerID: actor.human.ID, Provider: input.Provider, Model: input.Model, ReasoningEffort: input.ReasoningEffort, ArtifactPaths: input.ArtifactPaths, ProjectID: input.ProjectID, WorkspaceID: input.WorkspaceID, SpecificationPath: input.Path, SpecificationDigest: input.Digest, Kind: input.Kind, CreatedAt: s.now()}, input.Key)
 	if errors.Is(err, orchestration.ErrConflict) {
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}
 	}
@@ -286,6 +293,17 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
 	}
 	return item, created, nil
+}
+
+// Resolve a logical agent again for each new run. A stopped worker keeps its
+// identity. Deletion or a controller handoff selects a fresh personal home.
+func (s *Server) personalWorkTarget(r *http.Request, item shared.WorkItem) (string, error) {
+	actor := principalFrom(r)
+	if actor.subscriptionOwner() == "" || s.cfg.SharedWorkspaceID != "" {
+		return "", notFound
+	}
+	ws, _, err := s.createWorkspace(r.Context(), actor, workspaceCreate{Project: item.ProjectID, ProjectAgent: true})
+	return ws.ID, err
 }
 
 func (s *Server) workRepository() orchestration.Repository {

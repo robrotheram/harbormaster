@@ -32,7 +32,6 @@ import {
 } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { TooltipButton } from "@/shared/tooltip-button";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Settings2, SlidersHorizontal } from "lucide-react";
 import {
   ThreadPanelLayout,
@@ -528,45 +527,76 @@ function Editor({
   const workers = useQuery(workspaceOptions(project));
   const prepare = usePrepareAgent(project);
   const capabilities = useQuery(capabilityOptions(project));
-  const available =
-    workers.data?.filter(
-      (w) => !w.retained_preview && !w.shared && w.agent_kind !== "hermes",
-    ) ?? [];
+  // Worker IDs from older tabs may point to a shared or retired worker.
+  // Only retain the model preference. The server assigns the caller's agent.
   const storageKey = "design-room.worker." + project;
-  const [choice, setChoice] = useState<{
-    worker: string;
-    selection?: AgentModel;
-  }>(() => {
+  const [preferred, setPreferred] = useState<AgentModel | undefined>(() => {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
-      if (typeof saved?.worker === "string") return saved;
+      return JSON.parse(sessionStorage.getItem(storageKey) ?? "null")
+        ?.selection;
     } catch {
-      /* Browser storage may be disabled. */
+      return undefined;
     }
-    return { worker: "" };
   });
   useEffect(() => {
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(choice));
+      sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({ selection: preferred }),
+      );
     } catch {
       /* Optional tab preference. */
     }
-  }, [choice, storageKey]);
-  const target = available.find((w) =>
-    choice.worker ? w.id === choice.worker : w.project_agent,
+  }, [preferred, storageKey]);
+  const target = workers.data?.find(
+    (w) => w.project_agent && !w.retained_preview,
   );
-  const worker = target?.id ?? "";
-  const models = useAgentModels(target?.ready ? worker : undefined);
+  const models = useAgentModels(target?.ready ? target.id : undefined);
   const requireModel = capabilities.data?.requires_agent_selection === true;
-  const selection = choice.selection;
   const shared = workers.data?.some((w) => w.shared);
-  const modelAvailable =
-    !!selection &&
-    models.isSuccess &&
-    models.data.items.some(
+  const needsAgent =
+    requireModel &&
+    !reply &&
+    !!composerText.trim() &&
+    workers.isSuccess &&
+    !shared &&
+    !target?.ready;
+  const {
+    mutate: prepareAgent,
+    reset: resetPreparation,
+    isIdle,
+    isSuccess: prepared,
+  } = prepare;
+  useEffect(() => {
+    if (needsAgent && isIdle) prepareAgent(target);
+    if (prepared && target?.ready) resetPreparation();
+  }, [needsAgent, isIdle, prepared, target, prepareAgent, resetPreparation]);
+
+  const options = models.data?.items ?? [];
+  const preferredAvailable =
+    preferred &&
+    options.some(
       (item) =>
-        item.provider === selection.provider && item.model === selection.model,
+        item.provider === preferred.provider && item.model === preferred.model,
     );
+  const configured = options.find(
+    (item) =>
+      item.provider === models.data?.default_provider &&
+      item.model === models.data?.default_model,
+  );
+  // Do not switch to a different subscription when a saved model disappears.
+  const fallback = preferred
+    ? options.find((item) => item.provider === preferred.provider)
+    : (configured ??
+      (options.every((item) => item.provider === options[0]?.provider)
+        ? options[0]
+        : undefined));
+  const selection = preferredAvailable
+    ? preferred
+    : requireModel
+      ? fallback
+      : undefined;
+  const modelAvailable = models.isSuccess && !!selection;
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -590,16 +620,6 @@ function Editor({
     if (workers.isError || capabilities.isError)
       return "Project settings could not load.";
     if (shared) return "Design requests require a project-isolated worker.";
-    if (choice.worker && !target)
-      return "Choose an available worker in Design room settings.";
-    if (prepare.isPending) return "Loading models…";
-    if (requireModel && !target?.ready && !selection)
-      return "Choose a model to ask the assistant.";
-    if (target?.ready && (requireModel || selection) && !modelAvailable) {
-      if (models.isPending) return "Loading worker models…";
-      if (models.isError) return "Retry loading the worker’s models.";
-      return "Choose an available model to ask the assistant.";
-    }
     if (dirty) return "Finish your current whiteboard edit before sending.";
     if (reportOpen && reportEditing)
       return "Save or cancel your plan edit first.";
@@ -607,12 +627,17 @@ function Editor({
       return "Waiting for the shared revision…";
     return "";
   }
-  const blocked = sendBlocker();
+  const composerStatus = sendBlocker();
+  const blocked =
+    composerStatus ||
+    (prepare.isPending || (requireModel && !modelAvailable)
+      ? "Choose a model"
+      : "");
   const composerBlocker = reply
     ? replyTooLong
       ? "Shorten the reply to 4,000 bytes."
       : ""
-    : blocked;
+    : composerStatus;
   const ready = !busy && !blocked && !voice.listening;
   const canSend =
     !!composerText.trim() && (reply ? !pending && !replyTooLong : ready);
@@ -665,7 +690,6 @@ function Editor({
     board_format: "mermaid",
     diagram_id: diagramID || undefined,
     revision: room.revision,
-    workspace_id: worker,
     selection,
   };
   async function send(action: MessageAction, perform: () => Promise<void>) {
@@ -758,7 +782,7 @@ function Editor({
   }
   const prepareLabel = prepare.isPending
     ? "Loading models…"
-    : selection?.model || "Start agent to choose a model";
+    : preferred?.model || "Choose model";
   const agentPicker =
     !target?.ready && !shared ? (
       <TooltipButton
@@ -767,46 +791,28 @@ function Editor({
         type="button"
         variant="ghost"
         size="sm"
-        disabled={
-          !!pending ||
-          prepare.isPending ||
-          !workers.isSuccess ||
-          (!!choice.worker && !target)
-        }
+        disabled={!!pending || prepare.isPending || !workers.isSuccess}
         onClick={() => prepare.mutate(target)}
       >
         <SlidersHorizontal />
         <span>{prepareLabel}</span>
       </TooltipButton>
+    ) : requireModel && models.isSuccess && !options.length ? (
+      <Button asChild size="sm" variant="ghost">
+        <Link to="/connections" search={{ tab: "agents" }}>
+          Check subscriptions
+        </Link>
+      </Button>
     ) : (
       <AgentModelPicker
         compact
         query={models}
-        workspace={worker}
+        workspace={target?.id}
         selection={selection}
         disabled={!!pending}
         requireModel={requireModel}
-        onChange={(selection) =>
-          setChoice({ worker: choice.worker, selection })
-        }
+        onChange={setPreferred}
       />
-    );
-  const subscriptionHint = worker &&
-    requireModel &&
-    models.isSuccess &&
-    !models.data.items.length && (
-      <p className="thread-composer-hint">
-        To choose a model, load a subscription in{" "}
-        <Link
-          className="underline"
-          to="/projects/$projectId/workspaces/$workerId"
-          params={{ projectId: project, workerId: worker }}
-          search={{ panel: "settings", tab: "subscriptions" }}
-        >
-          worker settings
-        </Link>
-        .
-      </p>
     );
   const messageLabel =
     count && !reportOpen
@@ -861,29 +867,11 @@ function Editor({
               <SheetContent className="thread-settings-sheet">
                 <SheetHeader>
                   <SheetTitle>Design room settings</SheetTitle>
-                  <SheetDescription>
-                    Choose the worker for your design requests.
+                  <SheetDescription className="sr-only">
+                    Connection and revision
                   </SheetDescription>
                 </SheetHeader>
                 <div className="thread-settings-body">
-                  <section className="thread-environment space-y-2">
-                    <label htmlFor="design-worker">Project worker</label>
-                    <NativeSelect
-                      id="design-worker"
-                      value={choice.worker}
-                      disabled={!!pending || shared}
-                      onChange={(e) => setChoice({ worker: e.target.value })}
-                    >
-                      <option value="">Project Agent</option>
-                      {available
-                        .filter((w) => !w.project_agent)
-                        .map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.name || w.id}
-                          </option>
-                        ))}
-                    </NativeSelect>
-                  </section>
                   <section>
                     <h3>Room status</h3>
                     <p role="status">
@@ -1049,7 +1037,6 @@ function Editor({
             {!reply && <QueryErrorNotice query={workers} />}
             {!reply && <QueryErrorNotice query={capabilities} />}
             {!reply && prepare.isError && <ErrorNotice error={prepare.error} />}
-            {!reply && subscriptionHint}
             {voice.open &&
               (requireModel || selection) &&
               !modelAvailable &&

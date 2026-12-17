@@ -2,6 +2,7 @@ package api
 
 import (
 	"agent-workbench/internal/orchestration"
+	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
 	"crypto/sha256"
@@ -16,6 +17,7 @@ func (s *Server) registerWorkExecution(mux *shared.ManagementMux, repo orchestra
 	s.registerWorkImages(mux, repo)
 	s.registerWorkFiles(mux)
 	s.registerWorkReports(mux)
+	shared.GetWorkItemAttemptResult.Register(mux, handleRequest(s.getWorkItemAttemptResult))
 	shared.PostWorkItemRun.Register(mux, s.postWorkItemRun)
 	shared.GetWorkItemAttempts.Register(mux, handleRequest(s.getWorkItemAttempts))
 	shared.GetWorkItemAttemptChanges.Register(mux, handleRequest(s.getWorkItemAttemptChanges))
@@ -71,15 +73,25 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 	provider := item.Provider
 	if in.Selection != nil {
 		provider = in.Selection.Provider
+	}
+	if item.AutomaticWorker {
+		item.WorkspaceID, err = s.personalWorkTarget(r, item)
+		if err != nil {
+			requestFailure.write(w, err)
+			return
+		}
+	}
+	var ws shared.Workspace
+	if in.Selection != nil || s.cfg.SubscriptionGatewayToken != "" || principalFrom(r).subscriptionOwner() != "" {
 		release := s.operations.Lock(item.WorkspaceID)
 		defer release()
-	}
-	// Without an explicit selection or account binding, dispatch resolves the worker.
-	var ws shared.Workspace
-	if in.Selection != nil || s.cfg.SubscriptionGatewayToken != "" {
 		ws, err = s.Store.Workspace(r.Context(), item.WorkspaceID)
 		if err != nil || !s.workspaceInProject(ws, in.ProjectID) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+			return
+		}
+		if err = s.checkProjectAgentAvailable(r.Context(), ws); err != nil {
+			requestFailure.write(w, err)
 			return
 		}
 		err = s.prepareTaskSubscription(r, ws, provider)
@@ -90,17 +102,25 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 		workFailure.write(w, err)
 		return
 	}
-	if in.Selection != nil {
-		if err := s.Service.Start(r.Context(), &ws); err != nil {
-			runtimeFailure.write(w, err)
+	if ws.PersonalAgent() {
+		if err := s.ensureWorkInput(r.Context(), &ws, item); err != nil {
+			requestFailure.write(w, err)
 			return
+		}
+	}
+	if in.Selection != nil {
+		if !ws.PersonalAgent() {
+			if err := s.Service.Start(r.Context(), &ws); err != nil {
+				runtimeFailure.write(w, err)
+				return
+			}
 		}
 		if err := s.checkAgentSelection(r.Context(), ws.ID, in.Selection); err != nil {
 			runtimeFailure.write(w, err)
 			return
 		}
 	}
-	a, err := repo.RunWorkWithSelection(r.Context(), in.ProjectID, id, in.Key, in.Selection, s.now())
+	a, err := repo.RunWorkWithSelection(r.Context(), in.ProjectID, id, in.Key, item.WorkspaceID, in.Selection, s.now())
 	if err != nil {
 		workFailure.write(w, err)
 		return
@@ -156,6 +176,14 @@ func (s *Server) getWorkItemAttemptChanges(w http.ResponseWriter, r *http.Reques
 	}
 	var changes *shared.TaskChanges
 	if attempt.TaskID == "" || shared.Active(attempt.State) {
+		shared.JSON(w, 200, changes)
+		return nil
+	}
+	if attempt.ProjectSaved {
+		data, err := projectfiles.ReadArchive(ctx, s.cfg.ProjectFiles, attemptKey(project, attempt)+"changes")
+		if err != nil || json.Unmarshal(data, &changes) != nil {
+			return storageUnavailable
+		}
 		shared.JSON(w, 200, changes)
 		return nil
 	}
@@ -264,25 +292,34 @@ func (s *Server) getWorkItemArtifactContent(w http.ResponseWriter, r *http.Reque
 			if artifact.ID != r.PathValue("artifact") || !shared.ValidID(artifact.ID) {
 				continue
 			}
-			ws, err := s.Store.Workspace(r.Context(), a.WorkspaceID)
-			if err != nil || !s.workspaceInProject(ws, project) {
-				shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-				return nil
-			}
-			unlock := s.operations.Lock(ws.ID)
-			defer unlock()
-			if err := s.Service.ObserveTask(r.Context(), &ws); err != nil {
-				shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-				return nil
-			}
-			status, b, err := s.Runtime.Agent(r.Context(), ws.ID, "GET", "/v1/artifacts/"+artifact.ID+"/content", nil)
-			if err != nil {
-				shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
-				return nil
-			}
-			if status != 200 {
-				shared.Error(w, 503, "ARTIFACT_UNAVAILABLE")
-				return nil
+			var b []byte
+			if a.ProjectSaved {
+				b, err = projectfiles.ReadArchive(r.Context(), s.cfg.ProjectFiles, attemptKey(project, a)+artifact.ID)
+				if err != nil {
+					return storageUnavailable
+				}
+			} else {
+				ws, err := s.Store.Workspace(r.Context(), a.WorkspaceID)
+				if err != nil || !s.workspaceInProject(ws, project) {
+					shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+					return nil
+				}
+				unlock := s.operations.Lock(ws.ID)
+				defer unlock()
+				if err := s.Service.ObserveTask(r.Context(), &ws); err != nil {
+					shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
+					return nil
+				}
+				var status int
+				status, b, err = s.Runtime.Agent(r.Context(), ws.ID, "GET", "/v1/artifacts/"+artifact.ID+"/content", nil)
+				if err != nil {
+					shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
+					return nil
+				}
+				if status != 200 {
+					shared.Error(w, 503, "ARTIFACT_UNAVAILABLE")
+					return nil
+				}
 			}
 			digest := sha256.Sum256(b)
 			if artifact.SHA256 != hex.EncodeToString(digest[:]) {

@@ -34,8 +34,9 @@ PostgreSQL and the runtime controller use private Compose networks. Keep the def
 
 ## Configure inference and credentials
 
+- Personal Project Agent tasks require project worktrees and the project file object store. Compose enables both by default. Keep `PROJECT_WORKTREES=true` and configure `PROJECT_FILES_ENDPOINT`, the bucket and the storage credentials. Include the checkout volume and the entire bucket in project backups. The control plane stores immutable task records under each project’s `work/` prefix outside the editable file index.
 - Keep `GATEWAY_MODE=fixture` and `INFERENCE_MODEL=fixture` for synthetic tests.
-- For Codex or Claude with a subscription, configure the provider and model, then follow [subscription setup](subscription-agents.md). A saved personal subscription needs a worker binding. The default Compose policy does not enable personal subscriptions.
+- For Codex or Claude with a subscription, configure the provider and model, then follow [subscription setup](subscription-agents.md). Choose a personal default for each provider. The default Compose policy does not enable personal subscriptions.
 - For API-key inference or certificate-backed data requests, configure each gateway, mount its scoped credentials, and verify its allowed destinations. Follow [gateway configuration](operations/gateway-configuration.md).
 - For hosted sign-in, configure WorkOS AuthKit or OAuth2 Proxy with a human signing key. If you use Compose, remove the dashboard's local operator credential and mount. [Configure hosted sign-in](authkit.md)
 

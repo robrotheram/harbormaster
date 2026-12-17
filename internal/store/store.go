@@ -81,6 +81,26 @@ func (s *Store) Create(ctx context.Context, w shared.Workspace, key string) erro
 func (s *Store) ByKey(ctx context.Context, key string) (shared.Workspace, error) {
 	return s.workspaceMetadata(ctx, `SELECT metadata FROM workspaces WHERE create_key=$1 AND id NOT IN (SELECT id FROM deleted_resources WHERE kind='workspace')`, key)
 }
+
+type workspaceViewerKey struct{}
+
+// WithWorkspaceViewer restricts request-scoped lookups, including indirect
+// references in work, file transfers and interactive routes. System lifecycle
+// operations run outside a viewer scope.
+func WithWorkspaceViewer(ctx context.Context, owner string) context.Context {
+	return context.WithValue(ctx, workspaceViewerKey{}, owner)
+}
+
+// AllWorkspaceOwners is for project-wide lifecycle operations after admin authorization.
+func AllWorkspaceOwners(ctx context.Context) context.Context {
+	return context.WithValue(ctx, workspaceViewerKey{}, struct{}{})
+}
+
+func (r workspaceRecord) visible(ctx context.Context) bool {
+	viewer, scoped := ctx.Value(workspaceViewerKey{}).(string)
+	return !scoped || r.Owner == "" || r.Owner == viewer
+}
+
 func (s *Store) Workspaces(ctx context.Context) ([]shared.Workspace, error) {
 	records, err := jsonmetadata.Query[workspaceRecord](ctx, s.DB, `SELECT metadata FROM workspaces WHERE id NOT IN (SELECT id FROM deleted_resources WHERE kind='workspace') ORDER BY id`)
 	if err != nil {
@@ -88,7 +108,9 @@ func (s *Store) Workspaces(ctx context.Context) ([]shared.Workspace, error) {
 	}
 	workspaces := make([]shared.Workspace, 0, len(records))
 	for _, record := range records {
-		workspaces = append(workspaces, record.workspace())
+		if record.visible(ctx) {
+			workspaces = append(workspaces, record.workspace())
+		}
 	}
 	return workspaces, nil
 }
@@ -104,16 +126,21 @@ func (s *Store) workspaceMetadata(ctx context.Context, query string, args ...any
 	}
 	var record workspaceRecord
 	err := json.Unmarshal([]byte(metadata), &record)
+	if err == nil && !record.visible(ctx) {
+		return shared.Workspace{}, ErrNotFound
+	}
 	return record.workspace(), err
 }
 
 type workspaceRecord struct {
+	Owner string `json:"agent_owner,omitempty"`
 	shared.Workspace
 	Operation string `json:"quota_operation,omitempty"`
 	QuotaUser string `json:"quota_user_id,omitempty"`
 }
 
 func (r workspaceRecord) workspace() shared.Workspace {
+	r.Workspace.AgentOwner = r.Owner
 	r.Workspace.QuotaOperation = r.Operation
 	r.Workspace.QuotaUserID = r.QuotaUser
 	return r.Workspace

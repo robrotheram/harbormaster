@@ -353,8 +353,10 @@ const messages: Record<string, string> = {
     "The provider could not renew this login. Retry in 30 seconds.",
   PROXY_NOT_CONFIGURED:
     "The inference gateway has not approved this proxy origin for the selected provider.",
+  PERSONAL_WORKER_REQUIRED:
+    "Use your Project Agent or create a private worker to use a personal subscription.",
   PROVIDER_LOGIN_REQUIRED:
-    "This worker needs a valid subscription for the selected provider. Load an account in Worker settings → Subscriptions. If the login expired, replace it in Connections, then retry.",
+    "Choose a valid default subscription for this provider in Connections. If the login expired, replace it and retry.",
   AGENT_SELECTION_REQUIRED:
     "Choose a model in the message composer before sending. If the model list is empty, check Worker settings → Subscriptions.",
   INFERENCE_REJECTED:

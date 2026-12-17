@@ -144,6 +144,17 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 
 					}
 				}
+				if ws.PersonalAgent() && !shared.Active(task.State) {
+					if s.ArchiveAttempt == nil {
+						failures = errors.Join(failures, errors.New("work archive unavailable"))
+						return
+					}
+					if err := s.ArchiveAttempt(ctx, p.project, a); err != nil {
+						failures = errors.Join(failures, err)
+						return
+					}
+					a.ProjectSaved = true
+				}
 				save()
 				return
 			}
@@ -164,6 +175,10 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 			}
 			cancelling := a.State == "cancel_requested"
 			projectMounted := !s.SharedWorkspace && ws.ProjectWorktrees && ws.ProjectID == p.project
+			if ws.PersonalAgent() && !a.DispatchStarted {
+				// Never silently place personal agent output on the worker disk.
+				a.FileSpace = "worktree"
+			}
 			if a.FileSpace == "auto" {
 				a.FileSpace = "worker"
 				if !a.DispatchStarted && projectMounted {
@@ -216,6 +231,11 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 			if (status == 200 || status == 202) && json.Unmarshal(reply, &task) == nil && shared.ValidTask(task, ws.ID) {
 				a.TaskID = task.ID
 				a.State = task.State
+				// A replay may return a terminal receipt. Observe it through the
+				// normal completion path before releasing the worker.
+				if ws.PersonalAgent() && !shared.Active(task.State) {
+					a.State = "running"
+				}
 				if cancelling {
 					a.State = "cancel_requested"
 				}

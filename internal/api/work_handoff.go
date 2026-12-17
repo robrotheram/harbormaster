@@ -8,12 +8,13 @@ import (
 	"slices"
 	"strings"
 
+	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/shared"
 )
 
 var handoffHistoryUnavailable = shared.CodedError{Status: http.StatusConflict, Code: "HANDOFF_HISTORY_UNAVAILABLE"}
 
-func (s *Server) workHandoffContext(ctx context.Context, attempts []shared.WorkAttempt, expected string) ([]byte, error) {
+func (s *Server) workHandoffContext(ctx context.Context, attempts []shared.WorkAttempt, expected, project string) ([]byte, error) {
 	const maxContext = 512 << 10
 	const maxAttempts = 32
 	const maxMessages = 32
@@ -42,6 +43,31 @@ func (s *Server) workHandoffContext(ctx context.Context, attempts []shared.WorkA
 			if attempt.ID == expected {
 				return nil, handoffHistoryUnavailable
 			}
+			continue
+		}
+		if attempt.ProjectSaved {
+			request, e := projectfiles.ReadArchive(ctx, s.cfg.ProjectFiles, inputKey(project, attempt.SpecificationPath))
+			reply, err := projectfiles.ReadArchive(ctx, s.cfg.ProjectFiles, attemptKey(project, attempt)+"result")
+			if e != nil || err != nil {
+				return nil, handoffHistoryUnavailable
+			}
+			var section bytes.Buffer
+			for _, v := range []turn{{Role: "user", Text: string(request)}, {Role: "assistant", Text: string(reply)}} {
+				if len(v.Text) > 65536 {
+					v.Text = v.Text[:65536]
+					v.Truncated = true
+					missing = true
+				}
+				if err := json.NewEncoder(&section).Encode(v); err != nil {
+					return nil, err
+				}
+			}
+			if size+section.Len() > maxContext-1024 {
+				missing = true
+				break
+			}
+			sections = append(sections, section.Bytes())
+			size += section.Len()
 			continue
 		}
 		records, err := s.Store.CachedMessages(ctx, attempt.WorkspaceID, attempt.TaskID, maxMessages+1)

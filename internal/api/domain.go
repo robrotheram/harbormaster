@@ -77,6 +77,9 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			}
 			ctx = orchestration.WithWorkActor(ctx, actor)
 		}
+		if !p.admin || p.subscriptionOwner() != "" {
+			ctx = store.WithWorkspaceViewer(ctx, p.subscriptionOwner())
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

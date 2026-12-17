@@ -15,6 +15,26 @@ import {
 } from "@/features/connections/subscriptions";
 
 export function WorkerSubscriptions({ workspace }: { workspace: Workspace }) {
+  if (workspace.project_agent) {
+    return (
+      <div className="space-y-3">
+        <h2 className="settings-panel-title">Your subscriptions</h2>
+        <p className="form-note">
+          The Project Agent uses your default account for the selected provider.
+          Your teammates use their own workers and accounts.
+        </p>
+        <Button asChild variant="outline">
+          <Link to="/connections" search={{ tab: "agents" }}>
+            Manage default accounts
+          </Link>
+        </Button>
+      </div>
+    );
+  }
+  return <ManualWorkerSubscriptions workspace={workspace} />;
+}
+
+function ManualWorkerSubscriptions({ workspace }: { workspace: Workspace }) {
   const query = useSubscriptions();
   const task = taskTemplate(workspace.template_id);
   const providers = (

@@ -38,6 +38,7 @@ type Cursor struct {
 	after string
 }
 type Scheduler struct {
+	ArchiveAttempt   func(context.Context, string, shared.WorkAttempt) error
 	SharedWorkspace  bool
 	CanUseWorkspace  func(shared.Workspace, string) bool
 	ProjectAvailable func(context.Context, string) (bool, error)

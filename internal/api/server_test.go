@@ -61,6 +61,7 @@ type embeddedRuntime struct {
 	onStart        func(context.Context, string, protocol.WorkspaceSpec) (shared.Observation, error)
 	mu             sync.Mutex
 	base, upstream string
+	projectDir     string
 	managers       map[string]*workspace.Manager
 	servers        map[string]*httptest.Server
 	starts         int
@@ -79,7 +80,7 @@ func (rt *embeddedRuntime) startConfigured(ctx context.Context, id string, spec 
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.managers[id] == nil {
-		m, e := workspace.New(workspace.Config{ID: id, HomeID: "home_" + id, DataDir: filepath.Join(rt.base, id), Token: "workspace-token", Grants: shared.WorkerGrants{Inference: "test-inference-grant"}, InferenceURL: rt.upstream, Model: "fixture"})
+		m, e := workspace.New(workspace.Config{ProjectDir: rt.projectDir, ID: id, HomeID: "home_" + id, DataDir: filepath.Join(rt.base, id), Token: "workspace-token", Grants: shared.WorkerGrants{Inference: "test-inference-grant"}, InferenceURL: rt.upstream, Model: "fixture"})
 		if e != nil {
 			return shared.Observation{}, e
 		}

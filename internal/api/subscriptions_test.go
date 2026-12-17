@@ -5,7 +5,6 @@ import (
 	"agent-workbench/internal/subscriptions"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -26,10 +25,10 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 	}
 	s.cfg.SubscriptionGatewayToken = "gateway-only"
 	s.cfg.VerifySubscriptionGrant = func(_ context.Context, grant, _, _ string) bool { return grant == "live" }
-	var worker struct {
-		ID string `json:"id"`
+	worker, _, err := s.createWorkspace(t.Context(), principal{admin: true, human: shared.HumanIdentity{ID: "user_alice"}}, workspaceCreate{Project: "default", Key: "multi-sub"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	json.Unmarshal(request(t, s, "POST", "/v1/workspaces", `{"idempotency_key":"multi-sub"}`).Body.Bytes(), &worker)
 	call := func(method, path, user, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+s.cfg.Token)
@@ -79,6 +78,12 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 	}
 	if err := s.prepareWorkSubscription(probe, worker.ID, "codex"); err != nil {
 		t.Fatal("default was not loaded", err)
+	}
+	for _, actor := range []principal{{human: shared.HumanIdentity{ID: "user_bob"}}, {projectID: "default"}} {
+		foreign := probe.WithContext(context.WithValue(probe.Context(), principalKey{}, actor))
+		if err := s.prepareWorkSubscription(foreign, worker.ID, "codex"); err != subscriptionRequired {
+			t.Fatal("borrowed another user's binding", err)
+		}
 	}
 	owner, account, err := s.Store.WorkerAgentSubscription(probe.Context(), worker.ID, "codex")
 	if err != nil || owner != "user_alice" || account != a {
@@ -167,8 +172,8 @@ func TestMultipleSubscriptionsArePrivateAndProviderScoped(t *testing.T) {
 	if res := call("POST", "/v1/subscriptions/"+b+"/delete", "user_alice", "{}"); res.Code != 200 || resolve("codex", "live").Code != 503 {
 		t.Fatal("delete did not revoke")
 	}
-	if load("user_bob", other) != 200 {
-		t.Fatal("binding not released")
+	if load("user_bob", other) != 409 {
+		t.Fatal("deleting a login must not transfer the worker")
 	}
 }
 

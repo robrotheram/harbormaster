@@ -36,15 +36,16 @@ func (r Repository) Attempt(ctx context.Context, project, work, id string) (shar
 }
 
 func (r Repository) RunWork(ctx context.Context, project, id, key string, now time.Time) (shared.WorkAttempt, error) {
-	return r.runWork(ctx, project, id, key, nil, nil, now)
+	return r.runWork(ctx, project, id, key, "", nil, nil, now)
 }
 
-func (r Repository) RunWorkWithSelection(ctx context.Context, project, id, key string, selection *shared.AgentModel, now time.Time) (shared.WorkAttempt, error) {
-	return r.runWork(ctx, project, id, key, nil, selection, now)
+func (r Repository) RunWorkWithSelection(ctx context.Context, project, id, key, target string, selection *shared.AgentModel, now time.Time) (shared.WorkAttempt, error) {
+	return r.runWork(ctx, project, id, key, target, nil, selection, now)
 }
 
 // WorkRevision contains private file references, never conversational content.
 type WorkRevision struct {
+	AutomaticWorker                 bool
 	ExpectedAttemptID, Path, Digest string
 	WorkspaceID                     string
 	Selection                       *shared.AgentModel
@@ -54,10 +55,10 @@ func (r Repository) ContinueWork(ctx context.Context, project, id, key string, r
 	if (revision.ExpectedAttemptID != "" && !shared.ValidID(revision.ExpectedAttemptID)) || !shared.ValidProjectFile(revision.Path) || len(revision.Digest) != 64 || (revision.WorkspaceID != "" && !shared.ValidID(revision.WorkspaceID)) {
 		return shared.WorkAttempt{}, ErrInvalidWork
 	}
-	return r.runWork(ctx, project, id, key, &revision, revision.Selection, now)
+	return r.runWork(ctx, project, id, key, "", &revision, revision.Selection, now)
 }
 
-func (r Repository) runWork(ctx context.Context, project, id, key string, revision *WorkRevision, selection *shared.AgentModel, now time.Time) (shared.WorkAttempt, error) {
+func (r Repository) runWork(ctx context.Context, project, id, key, target string, revision *WorkRevision, selection *shared.AgentModel, now time.Time) (shared.WorkAttempt, error) {
 	if !shared.ValidKey(key) || (selection != nil && (!shared.ValidWorkSelection(selection.Provider, selection.Model) || !shared.ValidReasoningEffort(selection.Provider, selection.ReasoningEffort))) {
 		return shared.WorkAttempt{}, ErrInvalidWork
 	}
@@ -107,6 +108,13 @@ func (r Repository) runWork(ctx context.Context, project, id, key string, revisi
 	default:
 		return a, ErrConflict
 	}
+	// Rebind only with the new attempt so rejection never moves existing work.
+	if target != "" && target != item.WorkspaceID {
+		if !item.AutomaticWorker || !shared.ValidID(target) {
+			return a, ErrConflict
+		}
+		item.WorkspaceID = target
+	}
 	if revision != nil && !firstMessage {
 		// Older attempts predate specification snapshots. Retain their original
 		// references before advancing the parent to its next instruction.
@@ -134,6 +142,7 @@ func (r Repository) runWork(ctx context.Context, project, id, key string, revisi
 		item.SpecificationPath, item.SpecificationDigest = revision.Path, revision.Digest
 		if revision.WorkspaceID != "" {
 			item.WorkspaceID = revision.WorkspaceID
+			item.AutomaticWorker = revision.AutomaticWorker
 		}
 	}
 	if selection != nil {

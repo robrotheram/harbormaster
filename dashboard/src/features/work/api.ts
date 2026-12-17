@@ -15,6 +15,7 @@ export type AgentModel = {
   reasoning_effort?: string;
 };
 export type WorkItem = Partial<AgentModel> & {
+  automatic_worker?: boolean;
   file_space?: "worker" | "worktree";
   archived?: boolean;
   controller_id?: string;
@@ -34,6 +35,7 @@ export type WorkItem = Partial<AgentModel> & {
   updated_at: string;
 };
 export type Attempt = {
+  project_saved?: boolean;
   reviewed_by?: string;
   id: string;
   work_item_id: string;

@@ -51,23 +51,24 @@ Keep the credential encryption key or keyring with database backups.
 For Claude, use an Anthropic API key or proxy token for ongoing gateway access.
 Snapshot imports require a fresh login file when the access token expires.
 
-In **Agents**, open the worker's **Settings**, then **Subscriptions**. Select an account for Codex, Claude, or both. A worker can load one account per provider. The same saved subscription
-can be used across multiple workers. Saving alone does not bind a worker.
-Switching accounts changes only that provider's binding. Deleting a subscription
-removes only that saved account and its bindings; unloading removes only the chosen
-provider's binding on that worker. The gateway rechecks bindings during inference,
-so switching, replacing, unloading, or deleting ends requests using the old login
-at the next check (normally within five seconds; resolver timeouts can delay this).
+### Choose the account for your work
 
-Loading authorizes **all work on that worker** to use your account. This matters
-especially for the shared reference workspace: projects and other operators can
-use the loaded subscription. Another user cannot replace or unload your binding;
-you must unload it first. This is not per-user isolation of work on a shared worker.
+In **Connections → Agent subscriptions**, set a default for each provider you use.
+The Project Agent uses your default automatically. The gateway checks the account
+again during inference. Changing or removing the default can interrupt an active run.
+Your teammates have their own workers and defaults, even in the same project.
 
-Hosted ownership comes from the verified OAuth2 Proxy or WorkOS session, never a
-browser-supplied user ID. Local loopback mode uses one local-operator identity.
-User-subscription endpoints are unavailable to project/MCP credentials.
-After an upgrade, previously saved Codex credentials appear as the default account and keep their worker bindings.
+For a manually created private worker, open **Agents → Workers**, choose the worker
+and open **Settings → Subscriptions**. You can select one account per provider.
+An explicit selection takes precedence over your default on that worker.
+Removing the account does not transfer ownership of the worker.
+
+Hosted ownership comes from the verified OAuth2 Proxy or WorkOS session.
+Local loopback mode uses one local-operator identity. Project and MCP credentials
+cannot use a member’s personal agent. Shared workspaces and workers created before
+owner tracking cannot resolve personal logins. After upgrading, select your default
+in **Connections** and start a new thread with the Project Agent. Keep older workers
+available for any work stored only on their private disks.
 
 Add a `subscriptions.providers` policy to the inference gateway config. Set the
 runtime controller's `CODEX_MODEL` and `CLAUDE_MODEL` to the approved model names
@@ -148,7 +149,7 @@ the policy path. Set `INFERENCE_GATEWAY_MODE=subscription` if every task must
 select a native agent.
 
 Run `make up` to provision the resolver token and apply the configuration.
-Then import your login in **Connections** and bind it in the worker's settings.
+Then import your login in **Connections** and set it as your default.
 After a gateway is recreated, open each running worker in the dashboard to
 reconcile its network attachment.
 

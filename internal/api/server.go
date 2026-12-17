@@ -574,13 +574,15 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 		return shared.Workspace{}, false, err
 	}
 	if req.ProjectAgent {
-		// This binding belongs to the project. No caller-supplied creation
-		// key, profile, or display name can claim it.
+		// Only the verified identity may select the internal allocation key.
 		if req != (workspaceCreate{Project: req.Project, ProjectAgent: true}) {
 			return shared.Workspace{}, false, invalidRequest
 		}
 		if s.cfg.SharedWorkspaceID == "" {
 			req.Key = ":project-agent"
+			if owner := actor.subscriptionOwner(); owner != "" {
+				req.Key += ":" + owner
+			}
 			req.Name, req.AgentKind, req.TemplateID = "Project Agent", "codex", "development-v1"
 			return s.createWorkspaceLocked(ctx, actor, req)
 		}
@@ -672,6 +674,9 @@ func (s *Server) getWorkspaces(w http.ResponseWriter, r *http.Request) error {
 	}
 	filtered := []shared.Workspace{}
 	for i := range items {
+		if items[i].ProjectAgent && items[i].AgentOwner != principalFrom(r).subscriptionOwner() {
+			continue
+		}
 		if (s.cfg.SharedWorkspaceID != "" && !s.sharedWorkspace(items[i])) || (project != "" && !s.workspaceInProject(items[i], project)) {
 			continue
 		}
@@ -759,6 +764,9 @@ func (s *Server) postWorkspaceTasks(w http.ResponseWriter, r *http.Request) erro
 	if !ok {
 		return nil
 	}
+	if ws.PersonalAgent() {
+		return shared.CodedError{Status: 409, Code: "WORK_ITEM_REQUIRED"}
+	}
 	if err := checkTaskTemplate(ws, req.Provider); err != nil {
 		return err
 	}
@@ -841,6 +849,9 @@ func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req
 		}
 	}
 	ws.ProjectAgent = req.ProjectAgent
+	if req.ProjectAgent || s.cfg.SubscriptionGatewayToken != "" {
+		ws.AgentOwner = actor.subscriptionOwner()
+	}
 	ws.Name, ws.ParentID, ws.Branch = req.Name, req.ParentID, req.Branch
 	if err := s.Store.CreateLimited(ctx, ws, req.Key, s.cfg.Limits); err != nil {
 		if old, readErr := s.Store.ByProjectKey(ctx, req.Project, req.Key); readErr == nil {

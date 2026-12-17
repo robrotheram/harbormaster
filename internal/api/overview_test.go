@@ -101,7 +101,9 @@ func TestSubscriptionTaskStartsOnSelectedWorkerAndModel(t *testing.T) {
 
 func TestStartPlannedTaskRetainsIdentityAndRetriesOneAttempt(t *testing.T) {
 	t.Parallel()
-	s, _ := setup(t)
+	s, rt := setup(t)
+	rt.projectDir = t.TempDir()
+	s.cfg.ProjectFiles = testProjectBlobs{}
 	p, cards := sampleForOverview(t, s)
 	c := cards[0]
 	path := "/v1/board/" + c.ID + "/start"

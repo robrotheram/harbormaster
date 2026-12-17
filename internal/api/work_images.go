@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"agent-workbench/internal/orchestration"
+	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/shared"
 )
 
@@ -55,7 +56,7 @@ func (s *Server) workImagesAction(kind string, repo orchestration.Repository) ht
 		}
 		workspace := item.WorkspaceID
 		historical := item.LatestAttemptID != in.AttemptID
-		if historical {
+		if historical || reviewImagePath.MatchString(in.Path) {
 			// An earlier reply can only read the write-once review images
 			// named for its own follow-up specification.
 			if kind != "image" || !reviewImagePath.MatchString(in.Path) {
@@ -66,6 +67,19 @@ func (s *Server) workImagesAction(kind string, repo orchestration.Repository) ht
 			specification, isFollowup := strings.CutSuffix(attempt.SpecificationPath, ".md")
 			if err != nil || !isFollowup || !strings.HasPrefix(in.Path, specification+"-screenshot-") {
 				shared.Error(w, 404, "OUTPUT_NOT_RETAINED")
+				return nil
+			}
+			if attempt.ProjectSaved {
+				data, err := projectfiles.ReadArchive(r.Context(), s.cfg.ProjectFiles, inputKey(in.ProjectID, in.Path))
+				if err != nil || len(data) > limit {
+					return notFound
+				}
+				_, format, err := image.DecodeConfig(bytes.NewReader(data))
+				if err != nil || "."+format != ext {
+					return notFound
+				}
+				w.Header().Set("Cache-Control", "private, no-store")
+				shared.JSON(w, 200, shared.FileHandoff{Path: in.Path, Content: data})
 				return nil
 			}
 			workspace = attempt.WorkspaceID

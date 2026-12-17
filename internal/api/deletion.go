@@ -2,6 +2,7 @@ package api
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 	"net/http"
 )
 
@@ -44,6 +45,7 @@ func (s *Server) deletionAction(kind string) http.HandlerFunc {
 				return nil
 			}
 			project = id
+			r = r.WithContext(store.AllWorkspaceOwners(r.Context()))
 			unlockFiles := s.operations.Lock("project-files:" + project)
 			defer unlockFiles()
 			all, err := s.Store.Workspaces(r.Context())
@@ -100,6 +102,11 @@ func (s *Server) deleteStoppedWorkspaces(targets []shared.Workspace, project str
 		if err != nil {
 			shared.Error(w, 409, "WORKSPACE_CHANGED")
 			return nil
+		}
+		if project == "" && ws.PersonalAgent() {
+			if err := s.checkProjectAgentAvailable(r.Context(), ws); err != nil {
+				return err
+			}
 		}
 		if err = stop(r.Context(), &ws); err != nil {
 			return runtimeFailure.wrap(err)

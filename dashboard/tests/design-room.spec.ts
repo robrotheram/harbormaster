@@ -424,7 +424,7 @@ test("reading earlier turns preserves the scroll position when a teammate posts"
   ).toBeInViewport();
 });
 
-test("subscription mode links an empty model catalog to this worker and requires a current model", async ({
+test("an empty catalog links to personal accounts and recovers without worker setup", async ({
   page,
 }) => {
   const model = { provider: "codex", model: "design-model" };
@@ -468,15 +468,12 @@ test("subscription mode links an empty model catalog to this worker and requires
     .getByLabel("Message the design assistant")
     .fill("What should we test?");
   await expect(ask).toBeDisabled();
-  const settings = page.getByRole("link", { name: "worker settings" });
-  await expect(settings).toHaveAttribute(
-    "href",
-    /\/workspaces\/ws_one\?panel=settings&tab=subscriptions$/,
-  );
-  await settings.click();
   await expect(
-    page.getByRole("heading", { name: "Subscription account" }),
-  ).toBeVisible();
+    page.getByRole("link", { name: "Check subscriptions" }),
+  ).toHaveAttribute("href", /connections.*agents/);
+  await expect(
+    page.locator(".conversation-composer .thread-composer-hint"),
+  ).toHaveCount(0);
   connected = true;
   await page.goto("/app/projects/project_one/design");
   await page
@@ -488,6 +485,101 @@ test("subscription mode links an empty model catalog to this worker and requires
     .selectOption({ label: "design-model · Codex" });
   await expect(ask).toBeEnabled();
   expect(actions).toEqual([]);
+});
+
+test("a saved legacy worker is ignored and typing prepares the personal agent", async ({
+  page,
+}) => {
+  const project = "project_one";
+  const model = { provider: "codex", model: "gpt-6.1-terra" };
+  await page.addInitScript(
+    ({ project, model }) =>
+      sessionStorage.setItem(
+        "design-room.worker." + project,
+        JSON.stringify({ worker: "ws_old", selection: model }),
+      ),
+    { project, model },
+  );
+  let created = false,
+    ready = false;
+  const calls: string[] = [];
+  const personal = () => ({
+    id: "ws_personal",
+    project_id: project,
+    project_agent: true,
+    ready,
+    state: ready ? "READY" : "STOPPED",
+  });
+  await page.route("**/ui-api/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const send = (json: unknown) => route.fulfill({ json });
+    if (path === "/ui-api/projects")
+      return send({ items: [{ id: project, name: "Sample project" }] });
+    if (path.endsWith("/capabilities"))
+      return send({ requires_agent_selection: true });
+    if (path.endsWith("/design-room"))
+      return send({ project_id: project, elements: [], revision: 1 });
+    if (path === "/ui-api/workspaces") {
+      if (req.method() === "POST") {
+        expect(req.postDataJSON()).toEqual({
+          project_id: project,
+          project_agent: true,
+        });
+        calls.push("create");
+        created = true;
+        return send(personal());
+      }
+      return send({
+        items: [
+          { id: "ws_old", ready: true, project_id: project },
+          { id: "ws_other", ready: false, project_id: project },
+          ...(created ? [personal()] : []),
+        ],
+      });
+    }
+    if (path.endsWith("/ws_personal/start")) {
+      calls.push("start");
+      ready = true;
+      return send(personal());
+    }
+    if (path.endsWith("/models")) {
+      calls.push(path);
+      return send({
+        workspace_id: "ws_personal",
+        items: [{ provider: "codex", model: "other" }, model],
+      });
+    }
+    if (path.endsWith("/ask")) {
+      expect(req.postDataJSON()).not.toHaveProperty("workspace_id");
+      expect(req.postDataJSON().selection).toEqual(model);
+      calls.push("ask");
+      return send({ revision: 2 });
+    }
+    return send({ items: [] });
+  });
+  await page.goto("/app/projects/project_one/design");
+  const draft = page.getByLabel("Message the design assistant");
+  await expect(draft).toBeVisible();
+  expect(calls).toEqual([]);
+  await draft.fill("What is the best approach to this plan?");
+  const ask = page.getByRole("button", { name: "Update whiteboard" });
+  await expect(ask).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Choose model: gpt-6.1-terra" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".conversation-composer .thread-composer-hint"),
+  ).toHaveCount(0);
+  await ask.click();
+  await expect
+    .poll(() => calls)
+    .toEqual([
+      "create",
+      "start",
+      "/ui-api/workspaces/ws_personal/models",
+      "ask",
+    ]);
 });
 
 test("two rooms publish, merge separate changes and protect overlapping drafts", async ({
@@ -781,7 +873,7 @@ test("existing proposals remain available after removing task generation", async
   );
   await page.getByRole("button", { name: "Design room settings" }).click();
   const sheet = page.getByRole("dialog", { name: "Design room settings" });
-  await sheet.getByLabel("Project worker").selectOption("ws_Backup");
+  await expect(sheet.getByLabel("Project worker")).toHaveCount(0);
   await sheet.getByRole("button", { name: "Close" }).click();
   await changeRoomView(page, "Documentation");
   await expect(page.getByRole("button", { name: "Suggest tasks" })).toHaveCount(

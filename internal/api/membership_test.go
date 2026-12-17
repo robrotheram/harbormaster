@@ -108,6 +108,9 @@ func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
+	if err := s.Store.Create(t.Context(), shared.Workspace{ID: work.WorkspaceID, ProjectID: "default", HomeID: "home_board", AgentKind: "codex", State: "STOPPED"}, "board"); err != nil {
+		t.Fatal(err)
+	}
 	root := "/v1/work-items/" + work.ID
 	for _, email := range []string{"alice@example.com", "bob@example.com"} {
 		got := request(t, s, "POST", "/v1/projects/default/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email))

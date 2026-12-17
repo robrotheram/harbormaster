@@ -139,6 +139,7 @@ var (
 	GetWorkItemAttempts                      = declareRoute("GET /v1/work-items/{id}/attempts", 4096, 0, sharedHumanAttempts)
 	GetWorkItemAttemptHistory                = declareRoute("GET /v1/work-items/{id}/attempts/{attempt}/history", 4096, 0, noSharedHuman)
 	GetWorkItemAttemptHistoryEvents          = declareRoute("GET /v1/work-items/{id}/attempts/{attempt}/history/events", 4096, 0, noSharedHuman)
+	GetWorkItemAttemptResult                 = declareRoute("GET /v1/work-items/{id}/attempts/{attempt}/result", 4096, 0, noSharedHuman)
 	GetWorkItemAttemptChanges                = declareRoute("GET /v1/work-items/{id}/attempts/{attempt}/changes", 4096, 0, noSharedHuman)
 	GetWorkItemFiles                         = declareRoute("GET /v1/work-items/{id}/files", 4096, 0, noSharedHuman)
 	PostWorkItemFiles                        = declareRoute("POST /v1/work-items/{id}/files", 4096, 2048, noSharedHuman)

@@ -37,6 +37,7 @@ import { useUserSession } from "@/features/auth/session";
 import { WorkspaceSettings } from "@/features/workspaces/settings";
 import { Responsibility, memberOptions } from "./responsibility";
 import { usePersonalWork, useLayoutPreference } from "./personal-work";
+import { usePrepareAgent } from "./project-agent";
 import { AgentSelection } from "./agent-selection";
 import { Link, useSearch, useNavigate } from "@tanstack/react-router";
 import { useCompletedReports } from "./completed-report";
@@ -423,6 +424,10 @@ export function WorkConversation({
   const running =
     !!item && (actions?.cancel || (!!latest && activeAttempt(latest.state)));
   const worker = workers.data?.find((w) => w.id === item?.workspace_id);
+  const prepareAgent = usePrepareAgent(project.id);
+  const personalAgent = item?.automatic_worker
+    ? workers.data?.find((w) => w.project_agent)
+    : undefined;
   const [datasetSelection, setDatasetSelection] = useState<{
     worker: string;
     id: string;
@@ -455,7 +460,8 @@ export function WorkConversation({
     ) || [];
   const executionWorker =
     alternateWorkers.find((candidate) => candidate.id === destination) ||
-    worker;
+    worker ||
+    personalAgent;
   const subscriptionAction = (error: unknown) => {
     if (
       !executionWorker ||
@@ -1127,7 +1133,7 @@ export function WorkConversation({
                 ) : undefined
               }
             >
-              {item.workspace_id ? (
+              {worker ? (
                 <Link
                   className="conversation-worker-link"
                   to="/projects/$projectId/workspaces/$workerId"
@@ -1799,16 +1805,39 @@ export function WorkConversation({
                 )
               }
               controls={
-                <AgentSelection
-                  compact
-                  workspace={destination || item.workspace_id}
-                  selection={selection ?? item}
-                  onChange={setSelection}
-                  disabled={running || mutation.isPending}
-                />
+                item.automatic_worker &&
+                !executionWorker &&
+                workers.isSuccess ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => prepareAgent.mutate(undefined)}
+                    disabled={
+                      running || mutation.isPending || prepareAgent.isPending
+                    }
+                  >
+                    {prepareAgent.isPending
+                      ? "Loading models…"
+                      : "Start agent to choose a model"}
+                  </Button>
+                ) : (
+                  <AgentSelection
+                    compact
+                    workspace={
+                      executionWorker?.id || destination || item.workspace_id
+                    }
+                    selection={selection ?? item}
+                    onChange={setSelection}
+                    disabled={running || mutation.isPending}
+                  />
+                )
               }
               alternateAction={!voice.open && running ? stopTask : undefined}
             >
+              {prepareAgent.isError && (
+                <ErrorNotice error={prepareAgent.error} />
+              )}
               {messageTooLong && (
                 <p
                   id="work-followup-error"
@@ -2004,8 +2033,7 @@ const RunConversation = memo(function RunConversation({
     !!attempt.task_id &&
     !active &&
     !records.some((r) => r.kind === "assistant.message") &&
-    history.isSuccess &&
-    !history.data?.cache;
+    (!!attempt.project_saved || (history.isSuccess && !history.data?.cache));
   const result = useQuery(
     resultOptions(
       project,
@@ -2013,6 +2041,7 @@ const RunConversation = memo(function RunConversation({
       attempt.task_id,
       loadResult,
       true,
+      attempt,
     ),
   );
   const replyContent =
