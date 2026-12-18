@@ -36,6 +36,10 @@ Set `WORKBENCH_PROXY_TARGET` when the dashboard uses another address. Use the bu
 
 ## Build a workspace image
 
+`make up`, `make workspace`, and `make workspace-lightweight` check npm for the latest stable Codex release. To check without building, run `make update-codex`. A successful upgrade updates `workspace/package.json` and `workspace/package-lock.json`. Review and commit both files together. The inference gateway reads the worker version from the same manifest at build time.
+
+If Node.js or npm is unavailable, or a Linux package is missing, the build keeps the existing pin. Direct Docker builds and release builds use the committed versions. Rebuild the gateway and workers together to refresh the model list. Running Docker workers pick up the new image on their next stop and start.
+
 Run `make workspace-lightweight` to build one image for Codex and Claude without T3. Use `make workspace` to include the full image. To build the shared image directly, run this command from the repository root.
 
 ```sh

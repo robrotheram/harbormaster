@@ -1,6 +1,6 @@
 HUGO ?= $(or $(wildcard .local/tools/hugo),hugo)
 
-.PHONY: bootstrap build test source-test test-timings check fmt-check frontend-check browser-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace workspace-lightweight up down logs smoke
+.PHONY: update-codex bootstrap build test source-test test-timings check fmt-check frontend-check browser-check kubernetes-check postgres-check go-vuln-check docs-build docs docs-serve workspace workspace-lightweight up down logs smoke
 bootstrap:
 	go run ./cmd/workbench bootstrap
 build:
@@ -14,7 +14,7 @@ source-test:
 test-timings:
 	bash -o pipefail -c 'go test -race -count=1 -json ./... | python3 .github/scripts/test-timings.py'
 fmt-check:
-	@test -z "$$(gofmt -l cmd internal deploy/kubernetes)" || (gofmt -l cmd internal deploy/kubernetes; exit 1)
+	@test -z "$$(gofmt -l cmd internal workspace/manifest.go deploy/kubernetes)" || (gofmt -l cmd internal workspace/manifest.go deploy/kubernetes; exit 1)
 frontend-check:
 	cd dashboard && npm ci && npm run format:check && npm test && npm run build
 browser-check:
@@ -37,6 +37,15 @@ docs-serve: docs
 docs:
 	$(HUGO) server --source docs --bind 127.0.0.1
 workspace workspace-lightweight up down logs smoke: export DOCKER_SOCKET_GID ?= $(shell stat -c %g /var/run/docker.sock)
+
+update-codex:
+	@if command -v node >/dev/null && command -v npm >/dev/null; then \
+		node workspace/update-codex.mjs; \
+	else \
+		echo "Node.js or npm unavailable. Keeping the pinned Codex version."; \
+	fi
+
+workspace workspace-lightweight up: update-codex
 
 workspace-lightweight:
 	docker compose --profile build build workspace-task

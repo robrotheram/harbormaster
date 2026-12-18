@@ -108,12 +108,15 @@ inference available.
     "providers": {
       "codex": {
         "models": ["gpt-6.1-sol"],
+        "discover_models": true,
         "network": {"allowed_hosts": ["chatgpt.com"]}
       }
     }
   }
 }
 ```
+
+With `discover_models` enabled, the gateway adds models available to the signed-in ChatGPT account to the configured list. It checks the catalog using the Codex version built into the worker. Leave this option off to restrict selection to the models you list.
 
 For direct OpenAI API keys, add `api.openai.com` to the Codex provider's
 `network.allowed_hosts`. To allow a proxy, add its exact HTTPS origin to

@@ -15,6 +15,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+COPY workspace/manifest.go workspace/package.json ./workspace/
 
 FROM go-source AS platform-build
 ARG SERVICE=controlplane

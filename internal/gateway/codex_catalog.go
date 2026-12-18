@@ -2,10 +2,12 @@ package gateway
 
 import (
 	"agent-workbench/internal/shared"
+	"agent-workbench/workspace"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 )
@@ -16,9 +18,10 @@ type catalogEntry struct {
 }
 
 type codexCatalog struct {
-	mu     sync.Mutex
-	cache  map[[32]byte]catalogEntry
-	client *http.Client
+	mu       sync.Mutex
+	cache    map[[32]byte]catalogEntry
+	client   *http.Client
+	endpoint string
 }
 
 func (c *codexCatalog) models(ctx context.Context, cred subscriptionCredential) map[string][]string {
@@ -34,8 +37,7 @@ func (c *codexCatalog) models(ctx context.Context, cred subscriptionCredential) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	// Keep this in sync with the native Codex client pinned in the workspace image.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://chatgpt.com/backend-api/codex/models?client_version=0.164.0", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint, nil)
 	if err != nil {
 		return nil
 	}
@@ -103,5 +105,13 @@ func newCodexCatalog(c Config) (*codexCatalog, error) {
 	if c.subscriptionHTTP != nil {
 		client = c.subscriptionHTTP
 	}
-	return &codexCatalog{cache: make(map[[32]byte]catalogEntry), client: client}, nil
+	// Codex filters available models by the version installed in the worker.
+	version, err := workerimage.CodexVersion()
+	if err != nil {
+		return nil, err
+	}
+	return &codexCatalog{
+		cache: make(map[[32]byte]catalogEntry), client: client,
+		endpoint: "https://chatgpt.com/backend-api/codex/models?client_version=" + url.QueryEscape(version),
+	}, nil
 }
