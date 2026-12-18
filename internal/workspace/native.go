@@ -9,9 +9,15 @@ import (
 	"time"
 )
 
+const previewVerification = `Preview and test the requested application itself. Before launching or reusing a preview, check that it runs the requested implementation. Do not create or relaunch a substitute unless the user explicitly requests a mock or prototype. Label any such preview clearly and keep its test results separate.
+
+If missing tools, unavailable dependencies, or network policy block the real build or launch, respect those restrictions. Continue any useful source work and checks you can perform. Lead the handoff with the blocker, say what ran and what remains unverified, and explain what would unblock verification. Never claim the requested app works based on a substitute.`
+
 const workspacePreviewGuidance = `Workspace delivery
 
-If this task delivers or changes a runnable web app, leave a working Web preview for review before finishing. Do this even when the request does not explicitly ask for a preview. Use the workspace terminal to check workbench-preview status and reuse an existing preview if it serves the current app. Start or replace a preview only when needed for this app.
+` + previewVerification + `
+
+If this task delivers or changes a web app and you can run it, leave a working Web preview for review before finishing. Do this even when the request does not explicitly ask for a preview. Use the workspace terminal to check workbench-preview status and reuse an existing preview if it serves the current app. Start or replace a preview only when needed for this app.
 
 Use workbench-preview start --directory <workspace-relative-directory> --port <port> --command '<server-command>' to run the app under the workspace supervisor. Choose the directory and command from the project. Pass the assigned port using $PORT where supported. For a static site with an index.html, serve the directory that contains it, for example:
 workbench-preview start --directory app --port 4173 --command 'python3 -m http.server "$PORT" --bind 127.0.0.1'
@@ -21,6 +27,8 @@ Before handing off, check that workbench-preview status reports the service read
 Say where to review the app in Workspace → Preview → Web. If the preview could not be verified, report the blocker. Use previews for runnable web deliverables and explicit preview requests. For other work, deliver the requested files, results, or explanation in the thread.`
 
 const workspaceDesktopGuidance = `Desktop app development
+
+` + previewVerification + `
 
 Review runnable GUI apps in Workspace → Preview → Desktop. Use the worker's Wayland desktop. For GUI testing, run workbench-preview status to check for an active desktop. If needed, run workbench-preview desktop to start a supervised session. Launch the app with workbench-desktop run <app> [args...] to use the current Wayland session and its XWayland display for X11 apps. Verify the GUI and give the launch command so the app can be reopened from the desktop terminal. If the worker cannot start a desktop, report the blocker and provide the available verification results. Use the desktop for GUI review and deliver other results in the thread.`
 
