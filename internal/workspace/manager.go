@@ -211,7 +211,7 @@ func New(cfg Config) (*Manager, error) {
 			return nil, err
 		}
 	}
-	m.analysis = analysis.New(cfg.DataDir, cfg.Token, shared.Env("WORKBENCH_ANALYSIS_PYTHON", "/opt/workbench-analysis/bin/python"))
+	m.analysis = analysis.NewWithProject(cfg.DataDir, cfg.ProjectDir, cfg.Token, shared.Env("WORKBENCH_ANALYSIS_PYTHON", "/opt/workbench-analysis/bin/python"))
 	m.analysisCtx, m.analysisCancel = context.WithCancel(context.Background())
 	owned = true
 	m.wg.Add(1)
@@ -487,7 +487,7 @@ func (m *Manager) activityLocked() shared.Activity { return m.activitySnapshotLo
 // Managed previews may run beside agent work, but still prevent idle shutdown.
 func (m *Manager) workActivityLocked() shared.Activity { return m.activitySnapshotLocked(true) }
 func (m *Manager) activitySnapshotLocked(allowApplications bool) shared.Activity {
-	a := shared.Activity{ProjectWorktrees: m.project != nil, Known: true, LastActivity: m.lastActivity, BackgroundJobs: m.analysisJobs}
+	a := shared.Activity{ProjectWorktrees: m.project != nil, ProjectDatasets: m.project != nil, Known: true, LastActivity: m.lastActivity, BackgroundJobs: m.analysisJobs}
 	if m.setupCancel != nil {
 		a.BackgroundJobs++
 	}

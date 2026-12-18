@@ -11,6 +11,7 @@ func ApplyObservation(w *shared.Workspace, o shared.Observation, now time.Time, 
 	w.WorkerImage = o.WorkerImage
 	if o.Ready && o.Activity.Known {
 		w.ProjectWorktrees = o.Activity.ProjectWorktrees
+		w.ProjectDatasets = o.Activity.ProjectWorktrees && o.Activity.ProjectDatasets
 	}
 	w.RuntimeType = o.RuntimeType
 	w.IsolationStatus = o.IsolationStatus

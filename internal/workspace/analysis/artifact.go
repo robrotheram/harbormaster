@@ -265,7 +265,13 @@ func (s *Store) createArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer root.Close()
-	source, err := readDataset(root, spec.Data.Reference, spec.kind())
+	inputs, err := s.openSource(spec.kind())
+	if err != nil {
+		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+		return
+	}
+	defer inputs.Close()
+	source, err := readDataset(inputs, spec.Data.Reference, spec.kind())
 	if err != nil {
 		shared.Error(w, 404, "ANALYSIS_DATA_UNAVAILABLE")
 		return

@@ -1,19 +1,17 @@
 +++
-title = "Analyze data on a worker"
+title = "Analyze project data"
 +++
-
-Open a project with a running worker to upload a CSV or Parquet file. Use the table preview to check the data before asking an agent to analyze it.
 
 ## Upload and explore a dataset
 
-1. Open a running worker and select **Datasets**.
-2. Upload a CSV or Parquet file. The worker records its schema, logical ID, and SHA-256.
-3. Select the dataset to explore its rows. Use the column headers to sort. Use **Filter column** to filter.
-4. Start a work conversation on that worker and select **Research / Data Science** as the work profile. Include the dataset ID in your request. The task opens in **Analysis**. Use **Datasets** to upload, inspect, and preview data for that worker.
+1. In the project sidebar, open **Datasets**.
+2. Choose a CSV or Parquet file up to 1 GiB and select **Upload dataset**. Everyone in the project can use the uploaded data.
+3. Select the dataset to preview rows, sort by a column, or apply a filter.
+4. Open a **Research / Data Science** thread. Select the dataset in **Analysis**, or use **Datasets** in the thread to browse the same project collection.
 
-![The worker Datasets tab showing temperature.csv, a row preview, and filtering controls.](../../static/screenshots/datasets.png)
+Harbormaster starts your Project Agent as needed to inspect and query files. The project keeps the datasets when workers stop or are replaced. Derived query results and visualization specifications stay on their originating worker.
 
-Datasets and derived results live alongside the worker's Git checkout. The browser reads bounded previews through the workspace gateway. An agent can use native DuckDB and Python inside the worker to process the source data. Worker deletion can remove datasets, result files, and registered artifacts.
+Older files stored only on a worker remain private. To share one with the project, upload the original file from **Datasets**.
 
 ## Ask an agent to analyze the data
 
@@ -26,7 +24,7 @@ date,temperature_c
 2026-11-03,11
 ```
 
-Open a **Research / Data Science** thread for the same worker. In your message, paste the dataset ID shown in **Datasets**. Ask the agent to chart the temperature by date and explain which day was warmest. Open **Analysis** to inspect the result.
+Open a **Research / Data Science** thread in the same project. In your message, paste the dataset ID shown in **Datasets**. Ask the agent to chart the temperature by date and explain which day was warmest. Open **Analysis** to inspect the result.
 
 ## Explore and delete visualizations
 
@@ -34,7 +32,7 @@ Open **Analysis** in a data science task to browse the charts, maps, and tables 
 
 Select **New visualization** to describe a new result to the agent. To experiment with an existing result, select it and choose **Ask agent to edit**. The agent registers the revision as a separate visualization. Select the pencil beside the title to edit the title or description for your account.
 
-To remove a result, select **Delete visualization** and confirm. The dataset and derived data stay on the worker. Reports and replies that reference the deleted visualization show it as unavailable.
+To remove a result, select **Delete visualization** and confirm. The project keeps the dataset and the worker keeps the derived data. Reports and replies that reference the deleted visualization show it as unavailable.
 
 ## Build and export a report
 

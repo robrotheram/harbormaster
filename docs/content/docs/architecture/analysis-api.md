@@ -1,12 +1,10 @@
 +++
-title = "Worker analysis API"
+title = "Analysis API"
 +++
 
-The authenticated control-plane prefix is `/v1/workspaces/{id}/analysis`. The dashboard uses `/ui-api/workspaces/{id}/analysis`. Access checks run before dispatch to the worker. Upload, preview, and spec routes use the existing controller grant. Result and artifact registration are local agent operations.
+Use `/v1/projects/{id}/analysis` for datasets and `/v1/workspaces/{id}/analysis` for visualization artifacts. The dashboard substitutes `/ui-api` for `/v1`. The control plane checks project access and resolves the caller’s Project Agent for dataset requests. The worker runs DuckDB against the project volume. Project dataset requests fail if the worker lacks the project mount or runs an older image.
 
-![The browser uploads datasets and reads previews through the dashboard, control plane, and runtime controller. The worker runs DuckDB over local data. Agent tools register results and visualization specs with the worker's analysis API.](diagrams/worker-analysis.svg)
-
-CSV and Parquet bytes travel to the selected worker during upload. DuckDB queries the stored data there and returns bounded rows or points for the browser to render. Agent tools register derived data and visualization specs inside the same worker.
+Project members share dataset IDs, schemas and source files. Query results, temporary files and visualization specifications stay on the originating worker. Worker-local files from before the switch stay private.
 
 ## Routes
 
@@ -21,7 +19,7 @@ CSV and Parquet bytes travel to the selected worker during upload. DuckDB querie
 | POST | `/artifacts/{artifact}/data` | Table page controls or an empty object for a chart or geo artifact |
 | POST | `/artifacts/{artifact}/delete` | Empty object |
 
-Browser POSTs require the existing `X-Workbench-Request: 1` header. Include the current `project_id` when calling the dashboard API. Artifact and dataset IDs are resolved only in the authorized worker.
+Browser POSTs require the existing `X-Workbench-Request: 1` header. Include the current `project_id` when calling the dashboard API. The project ID must match the project in the route.
 
 Use `GET /v1/projects/{id}/analysis/visualization-details` to list the current user's title and description edits. Send a POST to the same path with `worker_id`, `artifact_id`, and the fields to change. Send an empty description to clear it.
 
@@ -33,4 +31,4 @@ The response contains `columns`, `rows`, `next_cursor`, `has_more`, `sampled`, a
 
 ## Limits
 
-A worker accepts one upload and runs one DuckDB query at a time. It queues at most three additional queries within the query deadline. Uploads have a 1 GiB file limit and a 10-minute deadline. Datasets and results have a combined 4 GiB limit and a 128-file limit. Queries have an 8-second deadline and a 1 MiB response cap. Tables return up to 500 rows. Charts return up to 2,000 rows. Geo artifacts return up to 5,000 points. Scatter and geo use a seeded reservoir sample for larger data. Table responses can return fewer rows when the byte cap applies. Queries that exceed the DuckDB memory or spill budget return an error. Dataset metadata uses native DuckDB type names.
+A worker accepts one upload and runs one DuckDB query at a time. It queues at most three additional queries within the query deadline. Uploads have a 1 GiB file limit and a 10-minute deadline. Each project can store up to 4 GiB across 128 datasets. Workers serialize uploads to the same project. Each worker has a separate 4 GiB and 128-file limit for query results. Queries have an 8-second deadline and a 1 MiB response cap. Tables return up to 500 rows. Charts return up to 2,000 rows. Geo artifacts return up to 5,000 points. Scatter and geo use a seeded reservoir sample for larger data. Table responses can return fewer rows when the byte cap applies. Queries that exceed the DuckDB memory or spill budget return an error. Dataset metadata uses native DuckDB type names.

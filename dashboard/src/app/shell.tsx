@@ -19,6 +19,7 @@ import {
   Moon,
   FolderGit2,
   Files,
+  Database,
   Factory as FactoryIcon,
   Settings2,
   Layers3,
@@ -62,6 +63,11 @@ import { UserProfileMenu } from "@/features/auth/user-profile";
 import type { DesignSidebarHost } from "@/features/design-room/sidebar";
 import type { Project, Section } from "@/shared/types";
 const DesignRoom = lazy(() => import("@/features/design-room/design-room"));
+const ProjectDatasets = lazy(() =>
+  import("@/features/analysis/project-datasets").then((m) => ({
+    default: m.ProjectDatasets,
+  })),
+);
 const ProjectFiles = lazy(() =>
   import("@/features/project-files/project-files").then((m) => ({
     default: m.ProjectFiles,
@@ -111,6 +117,7 @@ const sections = [
   { id: "design", label: "Design room", icon: Presentation },
   { id: "work", label: "Workspace", icon: ListChecks },
   { id: "files", label: "Project files", icon: Files },
+  { id: "datasets", label: "Datasets", icon: Database },
   { id: "workspaces", label: "Agents", icon: BotMessageSquare },
   { id: "settings", label: "Settings", icon: Settings2 },
 ] as const;
@@ -125,7 +132,7 @@ export function ProjectShell({
 }: {
   projectID?: string;
   workerID?: string;
-  workerPanel?: "environment" | "datasets" | "settings" | "activity";
+  workerPanel?: "environment" | "settings" | "activity";
   platformTab?: PlatformTab;
   section?: string;
   globalPage?: "platform" | "help" | "repositories" | "connections";
@@ -706,6 +713,15 @@ function ProjectView({
   if (section === "team") return <Delivery project={project} />;
   if (section === "settings") return <ProjectSettings project={project} />;
   if (section === "work") return <Work project={project} />;
+  if (section === "datasets")
+    return (
+      <div className="min-w-0 space-y-4">
+        <header className="page-title">
+          <h1>Datasets</h1>
+        </header>
+        <ProjectDatasets key={project.id} project={project.id} />
+      </div>
+    );
   if (section === "files")
     return (
       <ProjectFiles

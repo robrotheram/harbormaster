@@ -1,5 +1,4 @@
 import { taskTemplate } from "./task-templates";
-import { WorkerDatasets } from "@/features/analysis/worker-datasets";
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,11 +38,10 @@ const WorkerTerminal = lazy(() =>
 
 const workerRoute = "/projects/$projectId/workspaces/$workerId";
 const listRoute = "/projects/$projectId/$section";
-type Panel = "environment" | "datasets" | "settings" | "activity";
+type Panel = "environment" | "settings" | "activity";
 const panels = [
   [undefined, "Terminal"],
   ["environment", "Environment"],
-  ["datasets", "Datasets"],
   ["settings", "Settings"],
   ["activity", "Activity"],
 ] as const;
@@ -307,9 +305,6 @@ function WorkerDetail({
             )}
           </section>
         ))}
-      {panel === "datasets" && (
-        <WorkerDatasets key={worker.id} worker={worker} project={project.id} />
-      )}
       {panel === "environment" && (
         <WorkerSetup workspace={worker} onSettings={openSettings} />
       )}

@@ -64,6 +64,6 @@ title = 'API reference'
 pages = [
   ['/docs/architecture/contracts', 'Service contracts'],
   ['/docs/architecture/guest-execution', 'Guest execution and artifacts'],
-  ['/docs/architecture/analysis-api', 'Worker analysis API'],
+  ['/docs/architecture/analysis-api', 'Analysis API'],
   ['/docs/architecture/assistant-exchanges', 'Assistant exchange transport'],
 ]

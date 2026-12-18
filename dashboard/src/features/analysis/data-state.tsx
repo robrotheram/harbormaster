@@ -4,9 +4,11 @@ import type { DataPage } from "./api";
 
 export function DataError({
   error,
+  projectDataset = false,
   retry,
 }: {
   error: unknown;
+  projectDataset?: boolean;
   retry?: () => void;
 }) {
   const missing =
@@ -27,7 +29,9 @@ export function DataError({
     >
       <p>
         {missing
-          ? "Worker data is unavailable. Start the originating worker if it still exists."
+          ? projectDataset
+            ? "The project dataset is unavailable. Retry or check your project access."
+            : "Worker data is unavailable. Start the originating worker if it still exists."
           : error instanceof Error
             ? error.message
             : "Data could not load."}

@@ -10,9 +10,12 @@ import {
   type AnalysisReference,
 } from "@/features/analysis/analysis-visualizations";
 import { catalogKey } from "@/features/analysis/use-worker-visualizations";
-import { useWorkerDatasets } from "@/features/analysis/use-worker-datasets";
+import {
+  projectDatasetsKey,
+  useProjectDatasets,
+} from "@/features/analysis/use-project-datasets";
 import { AnalysisExplorer } from "@/features/analysis/analysis-explorer";
-import { WorkerDatasets } from "@/features/analysis/worker-datasets";
+import { ProjectDatasets } from "@/features/analysis/project-datasets";
 import "@/features/delivery/review-feedback.css";
 import {
   AreaComments,
@@ -431,10 +434,14 @@ export function WorkConversation({
   const finishedAttempt =
     latest && !activeAttempt(latest.state) ? latest.id : undefined;
   useEffect(() => {
-    if (dataScience && analysisWorker && finishedAttempt)
+    if (dataScience && analysisWorker && finishedAttempt) {
       void client.invalidateQueries({
         queryKey: catalogKey(project.id, analysisWorker),
       });
+      void client.invalidateQueries({
+        queryKey: projectDatasetsKey(project.id),
+      });
+    }
   }, [client, dataScience, project.id, analysisWorker, finishedAttempt]);
   const sources = dataScience
     ? outputSources.filter(({ artifact }) => !artifact)
@@ -457,20 +464,16 @@ export function WorkConversation({
   const personalAgent = item?.automatic_worker
     ? workers.data?.find((w) => w.project_agent && !w.retained_preview)
     : undefined;
-  const [datasetSelection, setDatasetSelection] = useState<{
-    worker: string;
-    id: string;
-  }>();
-  const analysisDatasets = useWorkerDatasets(
+  const [datasetSelection, setDatasetSelection] = useState<string>();
+  const analysisDatasets = useProjectDatasets(
     project.id,
-    item?.workspace_id ?? "",
-    !!analysisOpen && !route.attempt && !!worker?.ready,
+    !!analysisOpen && !route.attempt,
   );
   const datasetChoices = analysisDatasets.data?.items ?? [];
   const analysisDataset =
-    datasetSelection && datasetSelection.worker === item?.workspace_id
+    datasetSelection !== undefined
       ? datasetChoices.find(
-          (dataset) => dataset.dataset_id === datasetSelection.id,
+          (dataset) => dataset.dataset_id === datasetSelection,
         )
       : datasetChoices.length === 1
         ? datasetChoices[0]
@@ -567,7 +570,6 @@ export function WorkConversation({
     analysisOpen &&
     !route.attempt &&
     !revision &&
-    !destination &&
     message.trim() &&
     analysisDataset &&
     !message.includes(analysisDataset.dataset_id)
@@ -1518,14 +1520,10 @@ export function WorkConversation({
               <>
                 {!route.attempt && (
                   <AnalysisExplorer
-                    key={item.workspace_id}
                     project={project.id}
-                    worker={item.workspace_id}
                     datasets={analysisDatasets}
                     dataset={analysisDataset}
-                    onSelect={(id) =>
-                      setDatasetSelection({ worker: item.workspace_id, id })
-                    }
+                    onSelect={setDatasetSelection}
                     onBrowse={() => void showWorkspace("datasets", true)}
                     onDraft={
                       controlsAgent && canContinue && !mutation.isPending
@@ -1619,30 +1617,22 @@ export function WorkConversation({
           <section className="thread-workspace" aria-label="Datasets page">
             <div className="min-w-0 space-y-4 px-4 py-5 sm:px-6">
               <h2 className="text-lg font-semibold">Datasets</h2>
-              {worker ? (
-                <WorkerDatasets
-                  key={`${worker.id}/${route.dataset ?? ""}`}
-                  worker={worker}
-                  project={project.id}
-                  initialDataset={route.dataset}
-                  onExplore={
-                    controlsAgent && canContinue && !route.attempt
-                      ? (dataset) => {
-                          setDatasetSelection({
-                            worker: worker.id,
-                            id: dataset,
-                          });
-                          clearEditRevision();
-                          setMove(undefined);
-                          focusComposer.current = id;
-                          void showWorkspace("workspace");
-                        }
-                      : undefined
-                  }
-                />
-              ) : (
-                <p role="status">The task worker is unavailable.</p>
-              )}
+              <ProjectDatasets
+                key={route.dataset}
+                project={project.id}
+                initialDataset={route.dataset}
+                onExplore={
+                  controlsAgent && canContinue && !route.attempt
+                    ? (dataset) => {
+                        setDatasetSelection(dataset);
+                        clearEditRevision();
+                        setMove(undefined);
+                        focusComposer.current = id;
+                        void showWorkspace("workspace");
+                      }
+                    : undefined
+                }
+              />
             </div>
           </section>
         )}
@@ -1789,7 +1779,6 @@ export function WorkConversation({
                   {analysisOpen &&
                     !route.attempt &&
                     !revision &&
-                    !destination &&
                     analysisDataset && (
                       <p className="truncate px-3 pt-2 text-xs text-muted-foreground">
                         Dataset: {analysisDataset.name}

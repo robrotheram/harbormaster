@@ -163,6 +163,14 @@ const workerRoute = createRoute({
           ? search.panel
           : undefined,
   }),
+  beforeLoad: ({ params, search }) => {
+    if (search.panel === "datasets")
+      throw redirect({
+        to: "/projects/$projectId/$section",
+        params: { projectId: params.projectId, section: "datasets" },
+        replace: true,
+      });
+  },
   component: () => {
     const { projectId, workerId } = workerRoute.useParams();
     const { panel } = workerRoute.useSearch();
@@ -171,7 +179,7 @@ const workerRoute = createRoute({
         projectID={projectId}
         section="workspaces"
         workerID={workerId}
-        workerPanel={panel}
+        workerPanel={panel === "datasets" ? undefined : panel}
       />
     );
   },

@@ -124,3 +124,50 @@ with socket.socket(socket.AF_UNIX) as client:
 assert Path("launched").exists()
 `)
 }
+
+// A replacement gets a fresh private disk and the same project volume.
+func TestProjectDatasetImage(t *testing.T) {
+	image := os.Getenv("HARBORMASTER_DATASET_TEST_IMAGE")
+	if image == "" {
+		t.Skip("set HARBORMASTER_DATASET_TEST_IMAGE for the live Docker check")
+	}
+	volume := docker(t, "volume", "create")
+	t.Cleanup(func() { docker(t, "volume", "rm", volume) })
+	worker := func(name string, check func(run func(...string) string)) {
+		token := rand.Text()
+		t.Setenv("WORKSPACE_TOKEN", protocol.WorkerCredentials(token, name, "gen_test"))
+		t.Setenv("WORKBENCH_WORKSPACE_GRANT", protocol.Grant(token, name, "gen_test", "workspace"))
+		id := docker(t, "run", "-d", "--init", "--network", "none", "--read-only", "--cap-drop", "ALL",
+			"--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m", "--tmpfs", "/data:exec,uid=10001,gid=10001",
+			"-v", volume+":/project", "-e", "PROJECT_FILES_DIR=/project", "-e", "WORKSPACE_ID="+name,
+			"-e", "AGENT_HOME_ID=home_"+name, "-e", "AGENT_KIND=codex", "-e", "WORKSPACE_TOKEN", image)
+		defer docker(t, "rm", "-f", id)
+		run := func(args ...string) string {
+			return docker(t, append([]string{"exec", "-e", "HOME=/data", "-e", "WORKBENCH_WORKSPACE_GRANT", "-w", "/data", id}, args...)...)
+		}
+		run("sh", "-ec", `for i in $(seq 1 50); do /usr/local/bin/healthcheck && exit 0; sleep 0.1; done; exit 1`)
+		check(run)
+	}
+	var dataset struct {
+		ID string `json:"dataset_id"`
+	}
+	worker("ws_first", func(run func(...string) string) {
+		run("sh", "-ec", `printf 'x,y\n1,2\n3,4\n' > source.csv`)
+		if err := json.Unmarshal([]byte(run("workbench-analysis", "ingest", "source.csv")), &dataset); err != nil || dataset.ID == "" {
+			t.Fatal("ingest failed", err)
+		}
+		run("workbench-analysis", "register-result", "source.csv")
+	})
+	worker("ws_replacement", func(run func(...string) string) {
+		if path := run("workbench-analysis", "path", dataset.ID); path != "/project/datasets/"+dataset.ID+"/data.csv" {
+			t.Fatal(path)
+		}
+		if list := run("workbench-analysis", "list"); !strings.Contains(list, dataset.ID) {
+			t.Fatal(list)
+		}
+		run("sh", "-ec", `test ! -e source.csv && printf '{"limit":1}' > preview.json`)
+		if page := run("workbench-analysis", "preview", dataset.ID, "preview.json"); !strings.Contains(page, "[1,2]") {
+			t.Fatal(page)
+		}
+	})
+}

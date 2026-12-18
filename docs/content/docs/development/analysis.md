@@ -4,21 +4,28 @@ aliases = ["/docs/data-science-workbench-plan/"]
 +++
 
 1. Update the [artifact schema](../../../../internal/workspace/analysis/artifact-v1.schema.json).
-2. Update semantic validation and data projection in [the worker analysis package](../../../../internal/workspace/analysis). Keep requests bounded. Resolve logical source IDs against the authorized worker's data.
+2. Update semantic validation and data projection in [the worker analysis package](../../../../internal/workspace/analysis). Keep requests bounded. Resolve dataset IDs in project storage and query result IDs in private worker storage.
 3. Update the typed renderer in [the frontend analysis feature](../../../../dashboard/src/features/analysis). Keep library-specific options in the frontend.
 4. Run the worker and API tests with `go test ./internal/workspace/analysis ./internal/api`. Run `npm --prefix dashboard test` and `npm --prefix dashboard run typecheck`.
 
 Use the [analysis API](../architecture/analysis-api.md) for the transport contract and the [data science guide](../data-science-workbench.md) for report and visualization workflows.
 
+To check dataset persistence across worker replacement, build the workspace image and run the Docker test. It starts two containers in sequence with fresh private disks and one shared project volume.
+
+```sh
+docker build --file workspace/Dockerfile --target workspace --tag harbormaster-dataset-check:local .
+HARBORMASTER_DATASET_TEST_IMAGE=harbormaster-dataset-check:local go test ./cmd/workspace -run TestProjectDatasetImage -count=1
+```
+
 ## Analyze data in the agent shell
 
 | Command | Result |
 | --- | --- |
-| `workbench-analysis list` | Metadata for the worker's datasets |
+| `workbench-analysis list` | Metadata for the project's datasets |
 | `workbench-analysis schema ID` | Schema, format, size, and checksum for a dataset or result |
 | `workbench-analysis path ID` | Local path for DuckDB or Python |
 | `workbench-analysis preview ID REQUEST.json` | Bounded preview using the [preview request format](../architecture/analysis-api.md#preview-requests) |
-| `workbench-analysis ingest FILE` | Logical ID for a derived CSV or Parquet dataset |
+| `workbench-analysis ingest FILE` | Upload a CSV or Parquet file for everyone in the project |
 | `workbench-analysis register-result FILE` | Logical ID for a CSV or Parquet query result |
 | `workbench-analysis artifact ID` | Registered visualization specification |
 | `workbench-analysis register-artifact SPEC.json` | Validated artifact, or an error describing the invalid field or reference |
@@ -127,8 +134,8 @@ The renderer excludes invalid shapes and caps the total at 20,000 vertices per a
 
 Use the work conversation to review and refine the report. After approval, commit the Markdown, artifact specs, SQL or Python scripts, and a dataset dependency manifest through the project's existing Git workflow. Include each dataset's name, format, SHA-256, processing script and query references, visualization schema version, and processing parameters in the manifest. Link the manifest from the report. Keep raw and derived data outside the checkout.
 
-After the worker is deleted, retrieve committed reports, specs, and processing code from the Git remote. To restore an interactive result, upload the original dataset to the target worker, verify the checksum, rerun the analysis, and register the spec with the new logical data ID.
+After the worker is deleted, retrieve committed reports, specs, and processing code from the Git remote. To restore an interactive result, find the dataset in the project, verify its checksum, rerun the analysis, and register the spec with the new result ID. Upload the original file only if the project lacks a copy.
 
-## Workspace API
+## Analysis API
 
-See the [worker analysis API](../architecture/analysis-api.md) for routes, request fields, and query limits.
+See the [analysis API](../architecture/analysis-api.md) for routes, request fields, and query limits.

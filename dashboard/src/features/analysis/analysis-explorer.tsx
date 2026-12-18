@@ -4,11 +4,10 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DatasetPreview } from "./dataset-preview";
 import type { Dataset } from "./api";
-import type { useWorkerDatasets } from "./use-worker-datasets";
+import type { useProjectDatasets } from "./use-project-datasets";
 
 export function AnalysisExplorer({
   project,
-  worker,
   datasets,
   dataset,
   onSelect,
@@ -16,8 +15,7 @@ export function AnalysisExplorer({
   onDraft,
 }: {
   project: string;
-  worker: string;
-  datasets: ReturnType<typeof useWorkerDatasets>;
+  datasets: ReturnType<typeof useProjectDatasets>;
   dataset?: Dataset;
   onSelect: (id: string) => void;
   onBrowse: () => void;
@@ -128,7 +126,6 @@ export function AnalysisExplorer({
           <DatasetPreview
             id={previewId}
             project={project}
-            worker={worker}
             dataset={dataset.dataset_id}
           />
         </div>

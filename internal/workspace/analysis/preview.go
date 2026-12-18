@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
 	"strings"
 
 	"agent-workbench/internal/shared"
@@ -117,13 +119,22 @@ func (s *Store) serveData(w http.ResponseWriter, r *http.Request, id, kind strin
 		shared.Error(w, 400, "INVALID_ANALYSIS_PREVIEW")
 		return
 	}
-	root, err := s.open()
+	root, err := s.openSource(kind)
 	if err != nil {
 		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
 		return
 	}
 	defer root.Close()
 	dataset, err := readDataset(root, id, kind)
+	// A worker-local visualization can still reference an input that predates
+	// project storage. Never publish it in the project catalog or dataset API.
+	if errors.Is(err, os.ErrNotExist) && kind == "dataset" && s.datasetDir != "" && r.PathValue("artifact") != "" {
+		root, err = s.open()
+		if err == nil {
+			defer root.Close()
+			dataset, err = readDataset(root, id, kind)
+		}
+	}
 	if err != nil {
 		shared.Error(w, 404, "ANALYSIS_DATA_UNAVAILABLE")
 		return

@@ -105,6 +105,7 @@ const pages = [
     ["board", "Overview"],
     ["work", "Project work"],
     ["files", "Project files"],
+    ["datasets", "Datasets"],
     ["workspaces", "Agents"],
     ["settings", "Project settings"],
   ].map(([key, title]) => [key, `/app/projects/audit/${key}`, title]),

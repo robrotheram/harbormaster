@@ -116,13 +116,18 @@ func Analysis(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if args[0] == "path" {
 		var result struct {
-			ID     string `json:"dataset_id"`
-			Format string `json:"format"`
+			ID             string `json:"dataset_id"`
+			Format         string `json:"format"`
+			ProjectStorage bool   `json:"project_storage"`
 		}
 		if json.Unmarshal(data, &result) != nil || result.ID != id || (result.Format != "csv" && result.Format != "parquet") {
 			return errors.New("invalid dataset metadata")
 		}
-		_, err = fmt.Fprintln(out, filepath.Join(shared.Env("DATA_DIR", "/data"), "analysis", id, "data."+result.Format))
+		dir := filepath.Join(shared.Env("DATA_DIR", "/data"), "analysis")
+		if result.ProjectStorage && strings.HasPrefix(id, "dataset_") {
+			dir = filepath.Join(shared.Env("PROJECT_FILES_DIR", "/project"), "datasets")
+		}
+		_, err = fmt.Fprintln(out, filepath.Join(dir, id, "data."+result.Format))
 		return err
 	}
 	_, err = out.Write(data)

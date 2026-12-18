@@ -27,6 +27,7 @@ Everything you do with an agent belongs to a project. The project name in the si
 | **Design room** | Sketch with the team, discuss designs, publish project documentation, and review implementation tickets. |
 | **Workspace** | Start a thread, give an agent instructions, and review its reply and files. |
 | **Project files** | Browse project and task checkouts or save a file version for offline review. |
+| **Datasets** | [Upload and preview CSV or Parquet files](data-science-workbench.md) for everyone in the project. |
 | **Agents** | Start a thread with the Project Agent or manage execution environments. |
 | **Settings** | Change project settings and, if you have permission, manage members. |
 
@@ -238,6 +239,6 @@ If you can manage membership, open **Settings**, then **General**. Under **Proje
 | Send instructions and approve an output | [Run your first agent task](work-conversations.md) |
 | Inspect a website or desktop app | [Preview an application](application-previews.md) |
 | Review files or send visual feedback | [Review a result](reviews.md) |
-| Upload a CSV or build a report | [Analyze data on a worker](data-science-workbench.md) |
+| Upload a CSV or build a report | [Analyze project data](data-science-workbench.md) |
 | Open T3, copy a file, or branch a worker | [Work with an interactive worker](interactive-workspaces.md) |
 | Find an old conversation or export it | [Read private history](workspace-history.md) |

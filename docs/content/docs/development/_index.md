@@ -23,7 +23,7 @@ npm --prefix dashboard ci
 | Project permissions, worker startup, or task dispatch | [Backend ownership](code-map.md#backend-ownership) and [request flows](../architecture/request-flows.md) |
 | Dashboard interactions | [Frontend development](frontend.md) and the feature folder in `dashboard/src/features/` |
 | Worker previews or agent-generated outputs | [Preview and output behaviour](preview.md) |
-| Datasets, charts, or reports | [Extend data analysis](analysis.md) and the [worker analysis API](../architecture/analysis-api.md) |
+| Datasets, charts, or reports | [Extend data analysis](analysis.md) and the [analysis API](../architecture/analysis-api.md) |
 | Documentation or diagrams | [Build and serve the docs](#build-and-serve-the-docs) |
 
 ## Run the frontend against a local backend

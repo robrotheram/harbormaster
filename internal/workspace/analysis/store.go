@@ -32,9 +32,9 @@ const maxQueuedQueries = 4
 var duckDBProgram string
 
 type Store struct {
-	dir, token, python      string
-	uploads, artifacts      sync.Mutex
-	querySlots, queryActive chan struct{}
+	dir, datasetDir, token, python string
+	uploads, artifacts             sync.Mutex
+	querySlots, queryActive        chan struct{}
 }
 
 type Column struct {
@@ -52,8 +52,18 @@ type Dataset struct {
 }
 
 func New(dataDir, token, python string) *Store {
+	return NewWithProject(dataDir, "", token, python)
+}
+
+// Only input datasets belong to the project. Results, artifacts and DuckDB
+// scratch files remain in the worker's private directory.
+func NewWithProject(dataDir, projectDir, token, python string) *Store {
+	var datasets string
+	if projectDir != "" {
+		datasets = filepath.Join(projectDir, "datasets")
+	}
 	return &Store{
-		dir: filepath.Join(dataDir, "analysis"), token: token, python: python,
+		dir: filepath.Join(dataDir, "analysis"), datasetDir: datasets, token: token, python: python,
 		querySlots: make(chan struct{}, maxQueuedQueries), queryActive: make(chan struct{}, 1),
 	}
 }
@@ -78,12 +88,23 @@ func (s *Store) Register(register func(string, http.HandlerFunc)) {
 }
 
 func (s *Store) open() (*os.Root, error) {
-	parent, err := os.OpenRoot(filepath.Dir(s.dir))
+	return openDirectory(s.dir)
+}
+
+func (s *Store) openSource(kind string) (*os.Root, error) {
+	if kind == "dataset" && s.datasetDir != "" {
+		return openDirectory(s.datasetDir)
+	}
+	return s.open()
+}
+
+func openDirectory(location string) (*os.Root, error) {
+	parent, err := os.OpenRoot(filepath.Dir(location))
 	if err != nil {
 		return nil, err
 	}
 	defer parent.Close()
-	dir := filepath.Base(s.dir)
+	dir := filepath.Base(location)
 	if err = parent.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
@@ -169,7 +190,7 @@ func (s *Store) datasetRecords(root *os.Root, cleanup bool) ([]Dataset, error) {
 }
 
 func (s *Store) list(w http.ResponseWriter, r *http.Request) {
-	root, err := s.open()
+	root, err := s.openSource("dataset")
 	if err != nil {
 		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
 		return
@@ -205,7 +226,7 @@ func (s *Store) resultSchema(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) sourceSchema(w http.ResponseWriter, id, kind string) {
-	root, err := s.open()
+	root, err := s.openSource(kind)
 	if err != nil {
 		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
 		return
@@ -216,7 +237,10 @@ func (s *Store) sourceSchema(w http.ResponseWriter, id, kind string) {
 		shared.Error(w, 404, "ANALYSIS_DATA_UNAVAILABLE")
 		return
 	}
-	shared.JSON(w, 200, dataset)
+	shared.JSON(w, 200, struct {
+		Dataset
+		ProjectStorage bool `json:"project_storage,omitempty"`
+	}{dataset, kind == "dataset" && s.datasetDir != ""})
 }
 
 func (s *Store) upload(w http.ResponseWriter, r *http.Request, kind string) {
@@ -233,12 +257,25 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, kind string) {
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(time.Now().Add(shared.AnalysisUploadTimeout))
 	defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
-	root, err := s.open()
+	root, err := s.openSource(kind)
 	if err != nil {
 		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
 		return
 	}
 	defer root.Close()
+	if kind == "dataset" && s.datasetDir != "" {
+		// Workers share the quota and must never clean up another upload.
+		lock, err := root.Open(".")
+		if err != nil {
+			shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+			return
+		}
+		defer lock.Close()
+		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			shared.Error(w, 429, "ANALYSIS_UPLOAD_BUSY")
+			return
+		}
+	}
 	records, err := s.datasetRecords(root, true)
 	if err != nil {
 		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
@@ -362,12 +399,18 @@ func (s *Store) query(w http.ResponseWriter, r *http.Request, root *os.Root, fil
 		return false
 	}
 	defer source.Close()
-	tmp := ".query_" + shared.NewID("")
-	if err := root.Mkdir(tmp, 0700); err != nil {
+	scratch, err := s.open()
+	if err != nil {
 		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
 		return false
 	}
-	defer root.RemoveAll(tmp)
+	defer scratch.Close()
+	tmp := ".query_" + shared.NewID("")
+	if err := scratch.Mkdir(tmp, 0700); err != nil {
+		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+		return false
+	}
+	defer scratch.RemoveAll(tmp)
 	request.Scratch = filepath.Join(s.dir, tmp)
 	cmd := exec.CommandContext(ctx, s.python, "-I", "-c", duckDBProgram)
 	cmd.Env = []string{"LANG=C.UTF-8", "HOME=" + request.Scratch, "TMPDIR=" + request.Scratch}

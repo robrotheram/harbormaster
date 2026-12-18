@@ -47,7 +47,7 @@ export function DataTable({
   compact = false,
 }: {
   project: string;
-  worker: string;
+  worker?: string;
   id: string;
   spec: TableSpec;
   compact?: boolean;
@@ -74,7 +74,14 @@ export function DataTable({
   };
   const query = useQuery({
     ...privateContentOptions,
-    queryKey: ["project", project, "analysis-table", worker, id, params],
+    queryKey: [
+      "project",
+      project,
+      "analysis-table",
+      worker ?? null,
+      id,
+      params,
+    ],
     queryFn: ({ signal }) => load(params, signal),
     placeholderData: (previous) => previous,
     retry: false,
@@ -259,6 +266,7 @@ export function DataTable({
       )}
       {query.isError ? (
         <DataError
+          projectDataset={worker === undefined}
           error={query.error}
           retry={() => {
             if (cursors.length) setCursors([]);

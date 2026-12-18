@@ -1,21 +1,19 @@
 import type { ReactNode } from "react";
-import { analysisAPI } from "./api";
+import { datasetAPI } from "./api";
 import { DataTable } from "./data-table";
 
 export function DatasetPreview({
   project,
-  worker,
   dataset,
   id,
   actions,
 }: {
   project: string;
-  worker: string;
   dataset: string;
   id?: string;
   actions?: ReactNode;
 }) {
-  const api = analysisAPI(project, worker);
+  const api = datasetAPI(project);
   return (
     <section
       id={id}
@@ -26,7 +24,6 @@ export function DatasetPreview({
       <DataTable
         key={dataset}
         project={project}
-        worker={worker}
         id={dataset}
         compact
         spec={{ sortable: true, filterable: true }}

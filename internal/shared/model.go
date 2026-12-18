@@ -33,6 +33,7 @@ type Workspace struct {
 	AgentOwner                string              `json:"-"`
 	ProjectAgent              bool                `json:"project_agent,omitempty"`
 	ProjectWorktrees          bool                `json:"project_worktrees,omitempty"`
+	ProjectDatasets           bool                `json:"project_datasets,omitempty"`
 	AutoUpdateImage           bool                `json:"auto_update_image,omitempty"`
 	WorkerImage               *WorkerImageVersion `json:"worker_image,omitempty"`
 	QuotaOperation            string              `json:"-"`
@@ -86,6 +87,7 @@ func Active(state string) bool {
 
 type Activity struct {
 	ProjectWorktrees bool      `json:"project_worktrees,omitempty"`
+	ProjectDatasets  bool      `json:"project_datasets,omitempty"`
 	ActiveRuns       int       `json:"active_runs"`
 	BackgroundJobs   int       `json:"background_jobs"`
 	Known            bool      `json:"known"`

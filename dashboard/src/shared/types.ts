@@ -85,6 +85,7 @@ export type Section =
   | "board"
   | "work"
   | "files"
+  | "datasets"
   | "workspaces"
   | "settings"
   | "overview"

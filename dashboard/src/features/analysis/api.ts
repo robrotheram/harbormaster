@@ -143,11 +143,11 @@ export function visualizationReference(
   if (worker_id !== undefined && artifact_id) return { worker_id, artifact_id };
 }
 
-export function analysisAPI(project: string, worker: string) {
+export function datasetAPI(project: string) {
   function path(tail: string, name?: string) {
     const query = new URLSearchParams({ project_id: project });
     if (name) query.set("name", name);
-    return `/workspaces/${encodeURIComponent(worker)}/analysis${tail}?${query}`;
+    return `/projects/${encodeURIComponent(project)}/analysis${tail}?${query}`;
   }
   return {
     list: (signal?: AbortSignal) =>
@@ -166,6 +166,15 @@ export function analysisAPI(project: string, worker: string) {
         query,
         signal,
       ),
+  };
+}
+
+export function analysisAPI(project: string, worker: string) {
+  function path(tail: string) {
+    const query = new URLSearchParams({ project_id: project });
+    return `/workspaces/${encodeURIComponent(worker)}/analysis${tail}?${query}`;
+  }
+  return {
     artifacts: (signal?: AbortSignal) =>
       request<{ items: VisualizationSummary[] }>(
         path("/artifacts"),

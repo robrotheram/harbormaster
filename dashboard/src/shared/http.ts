@@ -31,16 +31,17 @@ const messages: Record<string, string> = {
   INVALID_DATASET:
     "DuckDB could not read this file. Check the CSV or Parquet format.",
   INVALID_DATASET_UPLOAD: "Choose a CSV or Parquet file of at most 1 GiB.",
-  DATASET_TOO_LARGE:
-    "The file exceeds the upload limit or remaining worker storage.",
-  ANALYSIS_STORAGE_LIMIT: "The worker has reached its analysis storage limit.",
-  ANALYSIS_UPLOAD_BUSY: "Another dataset upload is running on this worker.",
+  DATASET_TOO_LARGE: "The file exceeds the upload limit or remaining storage.",
+  ANALYSIS_STORAGE_LIMIT: "The analysis storage limit has been reached.",
+  ANALYSIS_UPLOAD_BUSY: "Another dataset upload is in progress.",
   ANALYSIS_QUERY_BUSY:
     "The worker is running another data query. Try again when it finishes.",
   ANALYSIS_QUERY_TIMEOUT:
     "The data query timed out. Try fewer columns or a smaller selection.",
   ANALYSIS_QUERY_FAILED:
     "The worker could not read these rows. Check the file and filter values.",
+  PROJECT_DATASETS_UNAVAILABLE:
+    "Project datasets require shared project storage and an updated worker image.",
   ANALYSIS_ENGINE_UNAVAILABLE: "This worker image lacks the analysis engine.",
   ANALYSIS_UNKNOWN_FIELD: "A requested field is absent from this dataset.",
   ANALYSIS_SCHEMA_TOO_WIDE:

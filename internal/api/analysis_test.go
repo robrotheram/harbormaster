@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -188,5 +190,85 @@ func TestAnalysisGatewayStreamsAndAuthorizes(t *testing.T) {
 	r = request(t, s, "GET", strings.Replace(path, "%s", ws.ID, 1), "")
 	if r.Code != 404 || calls.Load() != 5 {
 		t.Fatalf("deleted worker still routable: %d, controller calls %d", r.Code, calls.Load())
+	}
+}
+
+type projectUploadRuntime struct {
+	*embeddedRuntime
+}
+
+func (rt projectUploadRuntime) UploadDataset(ctx context.Context, id, path string, data io.Reader) (int, []byte, error) {
+	body, err := io.ReadAll(data)
+	if err != nil {
+		return 0, nil, err
+	}
+	return rt.agent(ctx, id, "POST", path, body)
+}
+
+func TestProjectDatasetGateway(t *testing.T) {
+	s, rt := setup(t)
+	rt.projectDir = t.TempDir()
+	s.Runtime = projectUploadRuntime{rt}
+	engine := filepath.Join(t.TempDir(), "test-engine")
+	if err := os.WriteFile(engine, []byte("#!/bin/sh\necho '{\"columns\":[{\"name\":\"x\",\"type\":\"BIGINT\"}],\"rows\":[[4]]}'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WORKBENCH_ANALYSIS_PYTHON", engine)
+	const root = "/v1/projects/default/analysis/datasets"
+	checkStatus(t, humanRequest(t, s, "outsider@example.com", "GET", root, ""), 404)
+	checkStatus(t, request(t, s, "GET", root+"?project_id=foreign", ""), 404)
+	checkStatus(t, request(t, s, "POST", root+"/upload?name=bad.json", "{}"), 400)
+	checkStatus(t, request(t, s, "POST", root+"/dataset_example/preview", "{"), 400)
+	if rt.starts != 0 {
+		t.Fatal("unauthorized or invalid request allocated compute")
+	}
+	ui := httptest.NewServer(dashboardIngress(t, s))
+	t.Cleanup(ui.Close)
+	req, err := http.NewRequestWithContext(t.Context(), "POST", ui.URL+"/ui-api/projects/default/analysis/datasets/upload?name=sample.csv&project_id=default", strings.NewReader("x\n4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-Workbench-Request", "1")
+	resp, err := ui.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	var saved struct {
+		ID string `json:"dataset_id"`
+	}
+	if err != nil || resp.StatusCode != 201 || json.Unmarshal(body, &saved) != nil || saved.ID == "" {
+		t.Fatalf("upload %d %s %v", resp.StatusCode, body, err)
+	}
+	checkStatus(t, request(t, s, "GET", root+"/"+saved.ID+"/schema", ""), 200)
+	if rt.starts != 1 {
+		t.Fatal("agent was not reused", rt.starts)
+	}
+	checkStatus(t, request(t, s, "POST", "/v1/projects/default/members", `{"email":"alice@example.com","role":"member","revision":0,"action":"invite"}`), 200)
+	checkStatus(t, humanRequest(t, s, "alice@example.com", "POST", "/v1/projects/default/accept-invitation", `{"revision":1}`), 200)
+	list := humanRequest(t, s, "alice@example.com", "GET", root, "")
+	checkStatus(t, list, 200)
+	if !strings.Contains(list.Body.String(), saved.ID) || rt.starts != 2 {
+		t.Fatal("members should use separate workers and share the dataset", list.Body, rt.starts)
+	}
+	checkStatus(t, humanRequest(t, s, "alice@example.com", "POST", root+"/"+saved.ID+"/preview", "{}"), 200)
+}
+
+func TestProjectDatasetsRequireSharedProjectStorage(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	const path = "/v1/projects/default/analysis/datasets"
+	res := request(t, s, "GET", path, "")
+	checkStatus(t, res, 409)
+	if !strings.Contains(res.Body.String(), "PROJECT_DATASETS_UNAVAILABLE") {
+		t.Fatal(res.Body)
+	}
+	s.cfg.SharedWorkspaceID = "ws_shared"
+	res = request(t, s, "GET", path, "")
+	checkStatus(t, res, 409)
+	if rt.starts != 1 || !strings.Contains(res.Body.String(), "PROJECT_ISOLATED_WORKERS_REQUIRED") {
+		t.Fatal(res.Body, rt.starts)
 	}
 }

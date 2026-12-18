@@ -5,6 +5,7 @@ package analysis
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,6 +99,17 @@ func TestCSVPreviewAndArtifactIsolation(t *testing.T) {
 	b := call(t, h, "POST", "/artifacts/table_001/data", strings.NewReader("{}"), 200)
 	if len(decoded[response](t, b).Rows) != 2 {
 		t.Fatal("table ignored page size")
+	}
+
+	// Upgrading a worker keeps its existing visualizations usable without
+	// sharing their private source datasets with the project.
+	upgraded := NewWithProject(filepath.Dir(s.dir), t.TempDir(), "test-token", python)
+	mux := http.NewServeMux()
+	upgraded.Register(func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, handler) })
+	call(t, mux, "POST", "/artifacts/table_001/data", strings.NewReader("{}"), 200)
+	call(t, mux, "POST", route, strings.NewReader("{}"), 404)
+	if listing := call(t, mux, "GET", "/datasets", nil, 200); bytes.Contains(listing, []byte(metadata.ID)) {
+		t.Fatal("private input was published to the project")
 	}
 
 	pie := `{"schema_version":"1.0","artifact_id":"counts_by_group","type":"chart","title":"Counts by group","data":{"source_type":"dataset","reference":"` + metadata.ID + `"},"visualization":{"chart_type":"pie","encoding":{"category":"group","value":"x"},"style":{"category_colors":{"a":"#4cc5ad"}}}}`
@@ -239,5 +251,43 @@ c.execute("""COPY (SELECT (temperature // 10) * 10 AS bin, count(*) AS count
 	data = decoded[engineResult](t, b)
 	if len(data.Rows) != maxPoints || !data.Sampled || len(b) > maxResponse {
 		t.Fatalf("map sample: size %d, rows %d, sampled %t", len(b), len(data.Rows), data.Sampled)
+	}
+}
+
+func TestProjectDatasetSurvivesWorkerReplacement(t *testing.T) {
+	python := duckPython(t)
+	worker := func(project string) http.Handler {
+		mux := http.NewServeMux()
+		s := NewWithProject(t.TempDir(), project, "private-token", python)
+		s.Register(func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, handler) })
+		return mux
+	}
+	project := t.TempDir()
+	first, replacement, other := worker(project), worker(project), worker(t.TempDir())
+	const csv = "x,y\n1,2\n3,4\n"
+	dataset := decoded[Dataset](t, call(t, first, "POST", "/datasets/upload?name=source.csv", strings.NewReader(csv), 201))
+	result := decoded[Dataset](t, call(t, first, "POST", "/results/upload?name=derived.csv", strings.NewReader(csv), 201))
+	if data, err := os.ReadFile(filepath.Join(project, "datasets", dataset.ID, "data.csv")); err != nil || string(data) != csv {
+		t.Fatal("source missing from project storage", err)
+	}
+	if listing := call(t, replacement, "GET", "/datasets", nil, 200); !bytes.Contains(listing, []byte(dataset.ID)) || bytes.Contains(listing, []byte(result.ID)) {
+		t.Fatal("invalid shared dataset list", string(listing))
+	}
+	if schema := call(t, replacement, "GET", "/datasets/"+dataset.ID+"/schema", nil, 200); !bytes.Contains(schema, []byte(`"project_storage":true`)) {
+		t.Fatal("agent path would use worker storage")
+	}
+	call(t, replacement, "GET", "/results/"+result.ID+"/schema", nil, 404)
+	preview := "/datasets/" + dataset.ID + "/preview"
+	if data := call(t, replacement, "POST", preview, strings.NewReader(`{"limit":1}`), 200); !bytes.Contains(data, []byte("[1,2]")) {
+		t.Fatal(string(data))
+	}
+	table := `{"schema_version":"1.0","artifact_id":"table_001","type":"table","title":"Sensor rows","data":{"source_type":"dataset","reference":"` + dataset.ID + `"},"visualization":{"page_size":2,"columns":[{"field":"x"},{"field":"y"}]}}`
+	call(t, replacement, "POST", "/artifacts", strings.NewReader(table), 201)
+	call(t, replacement, "POST", "/artifacts/table_001/data", strings.NewReader("{}"), 200)
+	call(t, first, "GET", "/artifacts/table_001", nil, 404)
+	call(t, other, "GET", "/datasets/"+dataset.ID+"/schema", nil, 404)
+	call(t, other, "POST", preview, strings.NewReader("{}"), 404)
+	if listing := call(t, other, "GET", "/datasets", nil, 200); bytes.Contains(listing, []byte(dataset.ID)) {
+		t.Fatal("dataset leaked across projects")
 	}
 }

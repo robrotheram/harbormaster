@@ -3657,7 +3657,28 @@ test("reads a stopped worker's cached conversation and sends the next message to
   expect(f.posts.some((post) => post.path.endsWith("/start"))).toBe(false);
 });
 
-test("uploads worker data and sends only paginated preview requests", async ({
+test("opens Datasets from project navigation with no configured workers", async ({
+  page,
+}) => {
+  await conversationFixture(page);
+  await page.route("**/ui-api/workspaces?**", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+  await page.route("**/projects/A/analysis/datasets?**", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+  await page.goto("/app/projects/A/work");
+  await page.getByRole("link", { name: "Datasets", exact: true }).click();
+  await expect(page).toHaveURL(/projects\/A\/datasets$/);
+  await expect(
+    page.getByText("Upload a file to explore its schema and rows."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Upload dataset" }),
+  ).toBeEnabled();
+});
+
+test("uploads project datasets and sends only paginated preview requests", async ({
   page,
 }) => {
   await conversationFixture(page);
@@ -3670,7 +3691,7 @@ test("uploads worker data and sends only paginated preview requests", async ({
   };
   let uploaded = false;
   const previews: Record<string, unknown>[] = [];
-  await page.route("**/workspaces/ws_one/analysis/**", async (route) => {
+  await page.route("**/projects/A/analysis/**", async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     expect(url.searchParams.get("project_id")).toBe("A");
@@ -3711,6 +3732,7 @@ test("uploads worker data and sends only paginated preview requests", async ({
     return route.fulfill({ json: { items: uploaded ? [dataset] : [] } });
   });
   await page.goto("/app/projects/A/workspaces/ws_one?panel=datasets");
+  await expect(page).toHaveURL(/projects\/A\/datasets$/);
   await page.getByLabel("CSV or Parquet file").setInputFiles({
     name: "sensor.csv",
     mimeType: "text/csv",
@@ -5230,7 +5252,7 @@ test("selecting Research / Data Science starts in the analysis workspace", async
   await page.setViewportSize({ width: 1600, height: 900 });
   const f = await conversationFixture(page);
   f.item.kind = "data-science";
-  await page.route("**/workspaces/ws_one/analysis/datasets?**", (route) =>
+  await page.route("**/projects/A/analysis/datasets?**", (route) =>
     route.fulfill({
       json: {
         items: [
@@ -5279,7 +5301,7 @@ test("selecting Research / Data Science starts in the analysis workspace", async
     .getByLabel("Message to your agent")
     .fill("Find anomalies in the sensor readings.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  const datasetList = page.getByRole("region", { name: "Worker datasets" });
+  const datasetList = page.getByRole("region", { name: "Project datasets" });
   const tools = page.getByRole("group", { name: "Workspace tools" });
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });

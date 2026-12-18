@@ -119,3 +119,39 @@ func TestQueryCancellationReleasesSlot(t *testing.T) {
 		t.Fatal("query slot stayed occupied")
 	}
 }
+
+func TestConcurrentProjectUploadsKeepStagingPrivate(t *testing.T) {
+	project := t.TempDir()
+	worker := func() http.Handler {
+		s := NewWithProject(t.TempDir(), project, "test", "")
+		mux := http.NewServeMux()
+		s.Register(func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, h) })
+		return mux
+	}
+	a, b := worker(), worker()
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	done := make(chan int, 1)
+	go func() {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, httptest.NewRequest("POST", "/v1/analysis/datasets/upload?name=a.csv", reader))
+		done <- w.Code
+	}()
+	if _, err := writer.Write([]byte("x\n")); err != nil {
+		t.Fatal(err)
+	}
+	call(t, b, "POST", "/datasets/upload?name=b.csv", strings.NewReader("x\n1\n"), 429)
+	if entries, err := os.ReadDir(filepath.Join(project, "datasets")); err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), ".upload_") {
+		t.Fatal("concurrent upload removed staging files", err)
+	}
+	if list := call(t, b, "GET", "/datasets", nil, 200); !bytes.Contains(list, []byte(`"items":[]`)) {
+		t.Fatal("published unfinished dataset")
+	}
+	writer.CloseWithError(io.ErrUnexpectedEOF)
+	if status := <-done; status != 400 {
+		t.Fatal(status)
+	}
+	if entries, err := os.ReadDir(filepath.Join(project, "datasets")); err != nil || len(entries) != 0 {
+		t.Fatal("abandoned upload", err)
+	}
+}
