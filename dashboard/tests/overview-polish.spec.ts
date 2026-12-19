@@ -819,3 +819,41 @@ test("Activity presents prerequisites and owners without expanding the overview 
   ).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("dialog")).toHaveCount(1);
 });
+
+test("resizes the task description without disturbing a draft", async ({
+  page,
+}) => {
+  await overview(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/app/projects/A/team?work=work_search");
+  const details = page.getByRole("dialog", { name: "Task details" });
+  const grip = details.getByRole("separator", {
+    name: "Resize task description",
+  });
+  await expect(grip).toHaveAttribute("aria-valuenow", "960");
+  await details.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = details.getByRole("textbox", { name: "Task description" });
+  await editor.fill("Work in progress");
+  const initial = await editor.evaluate((el) => el.clientWidth);
+  await grip.hover();
+  await page.mouse.down();
+  const pos = (await grip.boundingBox())!;
+  await page.mouse.move(pos.x + pos.width / 2 - 144, pos.y + pos.height / 2, {
+    steps: 4,
+  });
+  await page.mouse.up();
+  await expect(grip).toHaveAttribute("aria-valuenow", "1104");
+  await expect
+    .poll(() => editor.evaluate((el) => el.clientWidth))
+    .toBeGreaterThan(initial + 100);
+  await expect(editor).toHaveValue("Work in progress");
+  await grip.press("ArrowRight");
+  await expect(grip).toHaveAttribute("aria-valuenow", "1092");
+  await page.reload();
+  await expect(grip).toHaveAttribute("aria-valuenow", "1092");
+  await grip.dblclick();
+  await expect(grip).toHaveAttribute("aria-valuenow", "960");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(grip).toBeHidden();
+  await expect(details).toHaveCSS("width", "390px");
+});

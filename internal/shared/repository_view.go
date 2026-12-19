@@ -6,11 +6,12 @@ import (
 )
 
 type WorktreeReviewRequest struct {
-	Attempt string `json:"attempt,omitempty"`
-	Action  string `json:"action"`
-	Version string `json:"version,omitempty"`
-	Message string `json:"message,omitempty"`
-	Path    string `json:"path,omitempty"`
+	FileSide string `json:"file_side,omitempty"`
+	Attempt  string `json:"attempt,omitempty"`
+	Action   string `json:"action"`
+	Version  string `json:"version,omitempty"`
+	Message  string `json:"message,omitempty"`
+	Path     string `json:"path,omitempty"`
 }
 
 // ThreadMerge reviews or applies changes across the entire thread checkout.
@@ -23,6 +24,9 @@ func (r WorktreeReviewRequest) ThreadMerge() bool {
 }
 
 func (r WorktreeReviewRequest) Valid() bool {
+	if r.FileSide != "" && (r.Action != "approval-preview" || r.Path == "" || (r.FileSide != "before" && r.FileSide != "after")) {
+		return false
+	}
 	if r.Version != "" {
 		b, err := hex.DecodeString(r.Version)
 		if err != nil || len(b) != 32 {
@@ -57,6 +61,7 @@ type WorktreeReviewFile struct {
 }
 
 type WorktreeReview struct {
+	File         *FileHandoff         `json:"file,omitempty"`
 	Conflicts    []string             `json:"conflicts,omitempty"`
 	Version      string               `json:"version"`
 	Files        []WorktreeReviewFile `json:"files,omitempty"`

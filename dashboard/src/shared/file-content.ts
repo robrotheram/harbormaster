@@ -1,3 +1,19 @@
+const imageTypes = new Map([
+  ["png", "image/png"],
+  ["jpg", "image/jpeg"],
+  ["jpeg", "image/jpeg"],
+  ["gif", "image/gif"],
+  ["webp", "image/webp"],
+  ["avif", "image/avif"],
+  ["bmp", "image/bmp"],
+  ["ico", "image/x-icon"],
+  ["svg", "image/svg+xml"],
+]);
+
+export function imageFileType(path: string) {
+  return imageTypes.get(path.split(".").at(-1)?.toLowerCase() ?? "");
+}
+
 export function decodeFilePreview(bytes: Uint8Array<ArrayBuffer>) {
   let text: string | null = null;
   if (!bytes.includes(0)) {
@@ -13,11 +29,15 @@ export function decodeFilePreview(bytes: Uint8Array<ArrayBuffer>) {
   };
 }
 
-export function decodeBase64File(content: string) {
+export function base64Bytes(content: string) {
   const binary = atob(content);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
-  return decodeFilePreview(bytes);
+  return bytes;
+}
+
+export function decodeBase64File(content: string) {
+  return decodeFilePreview(base64Bytes(content));
 }
 
 // Prefer whole lines and keep a single minified line from filling the renderer.

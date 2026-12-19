@@ -32,7 +32,7 @@ import { FileEditor, useFileTabs } from "./file-tabs";
 import { PathBrowser } from "./path-tree";
 
 const FileCode = lazy(async () => ({
-  default: (await import("@/features/work/file-code")).FileCode,
+  default: (await import("@/features/file-viewer/file-code")).FileCode,
 }));
 
 type View = {

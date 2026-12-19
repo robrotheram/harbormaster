@@ -140,6 +140,8 @@ Older conversations can contain task proposals. Select **Reply** to discuss one 
 3. Choose a work profile and save the task. Open it to set priority, assignees, or dependencies.
 4. Select **Start work** when you are ready to assign the task to an agent. To give an agent work without creating a board task first, open **Workspace** and start a thread. [Run your first agent task](work-conversations.md)
 
+For more space to read or edit the description, drag the left edge of **Task details**. You can also focus the divider and use the left and right arrow keys. Double-click the divider or press Enter to restore the default width.
+
 Use the [task board guide](issue-board.md) to import existing repository issues or organise dependent tasks.
 
 ## Browse project repositories
@@ -158,15 +160,15 @@ The worker terminal opens in `/project/main`. With multiple repositories, change
 
 ### Approve thread changes
 
-Open the thread’s **Review** tab. For a task awaiting approval, select a changed file to inspect its diff. Review includes changes from every project repository.
+Open the thread’s **Review** tab. Scroll through the diffs or select a path in the file tree. Mark files **Viewed** to fold them and track your progress. Use **Discussion** to see all comments. Review includes changes from every project repository.
 
-Select **Approve and complete task**. Harbormaster commits pending files and merges the thread’s commits into **Main checkout** before completing the task. You can enter a commit message or leave it blank. If all changes are already in Main, approval completes the task without creating another commit.
+Select **Finish review** and then **Approve and complete task**. Harbormaster commits pending files and merges the thread’s commits into **Main checkout** before completing the task. You can enter a commit message or leave it blank. If all changes are already in Main, approval completes the task without creating another commit.
 
 If a merge fails, the task stays open. Resolve the reported issue, refresh **Review**, and approve again. If another person controls the thread, they must merge pending changes before you approve. For threads that use private worker files, use **Open thread files** to inspect the output.
 
-To recover work from a previously completed thread, open the thread under **Done**. In **Review**, select **Merge changes into Main**.
+To recover work from a previously completed thread, open the thread under **Done**. In **Review**, select **Finish review** and then **Merge changes into Main**.
 
-**Archive thread** hides the thread and keeps its files. To bring it back, open the archived thread and select **Restore thread** in **Review**. To abandon a task with a project worktree, select **Discard work…**. Check the affected files and unmerged commits across all repositories, then select **Discard work and close task**. This restores edited files, removes new files, and closes the task without approval.
+Open **Review options** (the three dots) for archive and discard actions. **Archive thread** hides the thread and keeps its files. To bring it back, open the archived thread and select **Restore thread** in **Review options**. To abandon a task with a project worktree, select **Discard work…**. Check the affected files and unmerged commits across all repositories, then select **Discard work and close task**. This restores edited files, removes new files, and closes the task without approval.
 
 Use the pencil beside the thread title to rename it.
 

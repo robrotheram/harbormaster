@@ -207,12 +207,18 @@ export function WorkConversation({
   const [unreadReply, setUnreadReply] = useState(false);
   const observedReplies = useRef(new Map<string, string>());
   const [reply, setReply] = useState({
+    requestText: "",
     attempt: "",
     content: "",
     loading: true,
   });
   const recordReply = useCallback(
-    (attempt: string, content: string, loading: boolean) => {
+    (
+      attempt: string,
+      content: string,
+      loading: boolean,
+      requestText: string,
+    ) => {
       const previous = observedReplies.current.get(attempt);
       if (
         previous !== undefined &&
@@ -226,9 +232,10 @@ export function WorkConversation({
       setReply((old) =>
         old.attempt === attempt &&
         old.content === content &&
+        old.requestText === requestText &&
         old.loading === loading
           ? old
-          : { attempt, content, loading },
+          : { attempt, content, loading, requestText },
       );
     },
     [],
@@ -515,6 +522,7 @@ export function WorkConversation({
   };
   const session = useUserSession();
   const roster = useQuery(memberOptions(project.id));
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
   const local = session.status === "local";
   const user = roster.data?.user_id;
   const controlsAgent = local || (!!user && item?.controller_id === user);
@@ -626,6 +634,7 @@ export function WorkConversation({
   const [changeRequest, setChangeRequest] = useState<{
     attempt: string;
     feedback: string;
+    suggestions?: string[];
   }>();
   const [actionSequence, setActionSequence] = useState(0);
   const mutation = useMutation({
@@ -1055,6 +1064,89 @@ export function WorkConversation({
       },
     },
   };
+  const changeDialog = changeRequest &&
+    changeRequest.attempt === latest?.id && (
+      <Modal
+        title="Request changes"
+        onClose={() => setChangeRequest(undefined)}
+        closeDisabled={mutation.isPending}
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (
+              changeRequest.feedback.trim() &&
+              changeRequest.feedback.length <= 1000 &&
+              !mutation.isPending
+            )
+              mutation.mutate("request-changes");
+          }}
+        >
+          <label>
+            What needs to change?
+            <Textarea
+              autoFocus
+              required
+              maxLength={1000}
+              value={changeRequest.feedback}
+              onChange={(event) =>
+                setChangeRequest({
+                  ...changeRequest,
+                  feedback: event.target.value,
+                })
+              }
+              disabled={mutation.isPending}
+            />
+          </label>
+          {!!changeRequest.suggestions?.length && (
+            <fieldset
+              disabled={mutation.isPending}
+              className="my-3 max-h-44 overflow-auto"
+            >
+              <legend className="text-xs text-muted-foreground">
+                Add open comments to the draft
+              </legend>
+              {changeRequest.suggestions.map((text, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  className="mt-1 flex w-full items-start gap-2 rounded-md border p-2 text-left text-xs hover:bg-muted disabled:opacity-50"
+                  disabled={changeRequest.feedback.includes(text)}
+                  onClick={() =>
+                    setChangeRequest({
+                      ...changeRequest,
+                      feedback: [changeRequest.feedback, text]
+                        .filter(Boolean)
+                        .join("\n\n"),
+                    })
+                  }
+                >
+                  <span aria-hidden="true">+</span>
+                  <span className="min-w-0 wrap-anywhere">{text}</span>
+                </button>
+              ))}
+            </fieldset>
+          )}
+          {changeRequest.feedback.length > 1000 && (
+            <p role="alert">
+              Shorten the draft by {changeRequest.feedback.length - 1000}{" "}
+              characters before sending.
+            </p>
+          )}
+          {mutation.error && <ErrorNotice error={mutation.error} />}
+          <Button
+            type="submit"
+            disabled={
+              mutation.isPending ||
+              !changeRequest.feedback.trim() ||
+              changeRequest.feedback.length > 1000
+            }
+          >
+            Send change request
+          </Button>
+        </form>
+      </Modal>
+    );
   const viewSwitch = (
     <ThreadViewSwitch
       current={
@@ -1096,6 +1188,7 @@ export function WorkConversation({
             {mobileThreadSwitch}
             {mobileThreadSwitch ? threadTitle : viewSwitch}
             <Responsibility
+              settingsTrigger={settingsTrigger}
               item={item}
               running={running}
               reviewActions={
@@ -1142,50 +1235,7 @@ export function WorkConversation({
                     {mutation.isError && mutation.variables === "accept" && (
                       <ErrorNotice error={mutation.error} />
                     )}
-                    {changeRequest?.attempt === latest?.id && changeRequest && (
-                      <Modal
-                        title="Request changes"
-                        onClose={() => setChangeRequest(undefined)}
-                        closeDisabled={mutation.isPending}
-                      >
-                        <form
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            if (changeRequest.feedback.trim())
-                              mutation.mutate("request-changes");
-                          }}
-                        >
-                          <label>
-                            What needs to change?
-                            <Textarea
-                              autoFocus
-                              required
-                              maxLength={1000}
-                              value={changeRequest.feedback}
-                              onChange={(event) =>
-                                setChangeRequest({
-                                  ...changeRequest,
-                                  feedback: event.target.value,
-                                })
-                              }
-                              disabled={mutation.isPending}
-                            />
-                          </label>
-                          {mutation.error && (
-                            <ErrorNotice error={mutation.error} />
-                          )}
-                          <Button
-                            type="submit"
-                            disabled={
-                              mutation.isPending ||
-                              !changeRequest.feedback.trim()
-                            }
-                          >
-                            Send change request
-                          </Button>
-                        </form>
-                      </Modal>
-                    )}
+                    {changeDialog}
                   </>
                 ) : undefined
               }
@@ -1267,101 +1317,100 @@ export function WorkConversation({
         </header>
         {reviewOpen && (
           <section
-            className="thread-workspace gap-4 p-4"
+            className="thread-workspace review-workspace"
             aria-label="Thread review"
           >
-            {item.file_space === "worktree" ? (
-              <Suspense fallback={<p role="status">Loading review…</p>}>
-                <ThreadReview
-                  key={id}
-                  project={project}
-                  work={id}
-                  status={reviewStatus}
-                  controls={controlsAgent}
-                  running={!!running}
-                  finishAttempt={canReview ? latest?.id : undefined}
-                />
-              </Suspense>
-            ) : (
-              <section
-                className="flex flex-col items-start gap-2"
-                aria-label="Worktree review"
-              >
-                <h3 className="font-semibold">Worktree review</h3>
-                {item.latest_attempt_id ? (
-                  <>
-                    <p>
-                      This thread uses worker files. Commit, merge, and discard
-                      actions require a project worktree so edits can be
-                      attributed to this thread.
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void showWorkspace("files")}
-                    >
-                      Open thread files
-                    </Button>
-                  </>
-                ) : (
-                  <p>
-                    There are no files to review yet. After the first run,
-                    threads on a worker with project worktrees can commit and
-                    merge here.
-                  </p>
-                )}
-              </section>
-            )}
-
-            {item.state === "closed" && (
-              <p role="status">Task closed without approval.</p>
-            )}
-            {item.state === "completed" && <p role="status">Task complete.</p>}
-            <div
-              className="flex flex-wrap items-center gap-2 border-t pt-3"
-              role="group"
-              aria-label="Task actions"
-            >
-              {canReview && item.file_space !== "worktree" && (
-                <Button
-                  size="sm"
-                  disabled={mutation.isPending}
-                  onClick={() => mutation.mutate("accept")}
-                >
-                  Complete task
-                </Button>
-              )}
-              {controlsAgent && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  title={archiveLabel}
-                  disabled={archive.isPending}
-                  onClick={() =>
-                    archive.mutate(!item.archived, {
-                      onSuccess: (updated) =>
-                        onArchiveChange(!!updated.archived),
-                    })
-                  }
-                >
-                  <ArchiveIcon size={16} /> {archiveLabel}
-                </Button>
-              )}
-
-              {canReview &&
-                controlsAgent &&
-                item.file_space === "worktree" &&
-                latest && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-destructive"
-                    onClick={() => setDiscardAttempt(latest.id)}
+            <Suspense fallback={<p role="status">Loading review…</p>}>
+              <ThreadReview
+                key={id}
+                project={project}
+                item={item}
+                status={reviewStatus}
+                roster={roster.data}
+                latest={latest}
+                controls={controlsAgent}
+                running={!!running}
+                finishAttempt={canReview ? latest?.id : undefined}
+                onSettings={() => settingsTrigger.current?.click()}
+                onFiles={() => void showWorkspace("files")}
+                requestText={
+                  reply.attempt === latest?.id ? reply.requestText : ""
+                }
+                handoff={
+                  !running && reply.attempt === latest?.id ? reply.content : ""
+                }
+                onDraft={
+                  controlsAgent &&
+                  canContinue &&
+                  !fieldDisabled &&
+                  !attemptQuery.isError &&
+                  !route.attempt &&
+                  !revision
+                    ? (question) => {
+                        showConversation();
+                        selectElement(question);
+                      }
+                    : undefined
+                }
+                onRequestChanges={
+                  canReview && latest
+                    ? (suggestions) => {
+                        mutation.reset();
+                        setChangeRequest({
+                          attempt: latest.id,
+                          feedback: "",
+                          suggestions,
+                        });
+                      }
+                    : undefined
+                }
+                onComplete={
+                  canReview && item.file_space !== "worktree"
+                    ? () => mutation.mutate("accept")
+                    : undefined
+                }
+                completing={mutation.isPending}
+                taskActions={
+                  <div
+                    className="review-task-actions"
+                    role="group"
+                    aria-label="Task actions"
                   >
-                    Discard work…
-                  </Button>
-                )}
-            </div>
+                    {controlsAgent && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        title={archiveLabel}
+                        disabled={archive.isPending}
+                        onClick={() =>
+                          archive.mutate(!item.archived, {
+                            onSuccess: (updated) =>
+                              onArchiveChange(!!updated.archived),
+                          })
+                        }
+                      >
+                        <ArchiveIcon size={16} /> {archiveLabel}
+                      </Button>
+                    )}
+
+                    {canReview &&
+                      controlsAgent &&
+                      item.file_space === "worktree" &&
+                      latest && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive"
+                          onClick={() => setDiscardAttempt(latest.id)}
+                        >
+                          Discard work…
+                        </Button>
+                      )}
+                  </div>
+                }
+              />
+            </Suspense>
+            {changeDialog}
             {mutation.isError && mutation.variables === "accept" && (
               <ErrorNotice error={mutation.error} />
             )}
@@ -1382,7 +1431,7 @@ export function WorkConversation({
         {!mobileThreadSwitch && workspaceOpen && workspaceTools}
         {((workspaceOpen &&
           fileAttempt?.review_state === "changes_requested") ||
-          displayedAttempt?.review_feedback) && (
+          (!reviewOpen && displayedAttempt?.review_feedback)) && (
           <div className="task-guidance whitespace-pre-wrap">
             <strong>Requested changes</strong>
             <div>
@@ -1992,7 +2041,12 @@ const RunConversation = memo(function RunConversation({
   action?: ReactNode;
   onLoad?: () => void;
   playback: ThreadVoice["playback"];
-  onReply?: (attempt: string, content: string, loading: boolean) => void;
+  onReply?: (
+    attempt: string,
+    content: string,
+    loading: boolean,
+    requestText: string,
+  ) => void;
   onOlder: () => void;
   onAsk: (message: string) => void;
   onActivity: () => void;
@@ -2135,9 +2189,14 @@ const RunConversation = memo(function RunConversation({
     (!!task_id &&
       (history.isPending || (!active && needsFinalRead && !hasReply))) ||
     (loadResult && result.isPending);
+  const requestRecord = records.findLast((r) => r.kind === "user.message");
+  const requestText =
+    requestRecord?.content && !requestRecord.redacted
+      ? reviewMessageText(userMessage(requestRecord.content, attempt))
+      : "";
   useEffect(() => {
-    onReply?.(attempt.id, replyContent, replyLoading);
-  }, [onReply, attempt.id, replyContent, replyLoading]);
+    onReply?.(attempt.id, replyContent, replyLoading, requestText);
+  }, [onReply, attempt.id, replyContent, replyLoading, requestText]);
   const lastReply = records.findLast(
     (r) => r.kind === "assistant.message" && !r.redacted && r.content?.trim(),
   );

@@ -1,19 +1,43 @@
-import "./work-files.css";
+import "./viewer.css";
+import { LayoutControl, WrapControl, useFileSettings } from "./controls";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   canUseWASM,
   parsePatchFiles,
+  parseDiffFromFile,
   type SelectedLineRange,
+  type DiffLineAnnotation,
 } from "@pierre/diffs";
 import { File, FileDiff } from "@pierre/diffs/react";
-import { ChevronDown, ChevronUp, MessageSquare, WrapText } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  MessageSquare,
+  TextSelect,
+  X,
+} from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { sourceSectionEnds } from "@/shared/file-content";
+import {
+  lineReference,
+  moveSelection,
+  selectionHint,
+  type LineReference,
+} from "./line-selection";
+export type { LineReference } from "./line-selection";
 
-type Side = "before" | "after";
-export type LineReference = { side: Side; start: number; end: number };
+const gutterStyles = `
+  [data-interactive-line-numbers] [data-column-number] {
+    cursor: ns-resize;
+    user-select: none;
+  }
+  [data-column-number]:is(:hover, [data-selected-line]) {
+    box-shadow: inset 3px 0 var(--diffs-modified-base);
+  }
+`;
 
 const displayLimit = 10000;
 
@@ -73,8 +97,13 @@ export function FileSource({
 export function FileCode({
   content,
   patch,
+  original,
   path = "file.txt",
   onAsk,
+  onComment,
+  focusLines,
+  annotations,
+  diffStyle: layout,
   lineFeedback = true,
   sourceSide = "after",
   wrapLines,
@@ -84,10 +113,15 @@ export function FileCode({
 }: {
   content: string;
   patch: boolean;
+  original?: string;
   path?: string;
   onAsk?: (reference?: LineReference) => void;
+  onComment?: (reference?: LineReference) => void;
+  focusLines?: LineReference;
+  annotations?: DiffLineAnnotation<ReactNode>[];
+  diffStyle?: "unified" | "split";
   lineFeedback?: boolean;
-  sourceSide?: Side;
+  sourceSide?: LineReference["side"];
   wrapLines?: boolean;
   hideLineNumbers?: boolean;
   toolbarHost?: HTMLElement | null;
@@ -100,6 +134,11 @@ export function FileCode({
     [path, displayed],
   );
   const diff = useMemo(() => {
+    if (original !== undefined)
+      return parseDiffFromFile(
+        { name: path, contents: original },
+        { name: path, contents: content },
+      );
     if (!patch || lines.length > displayLimit) return;
     try {
       // Recorded diffs can omit the filenames while retaining unified hunks.
@@ -117,13 +156,15 @@ export function FileCode({
       // A truncated capture remains readable as raw patch text.
       return undefined;
     }
-  }, [content, lines.length, patch, path]);
+  }, [content, lines.length, patch, path, original]);
   const code = useRef<HTMLDivElement>(null);
   const [hunk, setHunk] = useState(-1);
-  const [wrapPreference, setWrap] = useState(false);
-  const wrap = wrapLines ?? wrapPreference;
+  const settings = useFileSettings();
+  const wrap = wrapLines ?? settings.wrap;
+  const diffStyle = layout ?? (settings.split ? "split" : "unified");
   const [selected, setSelected] = useState<SelectedLineRange | null>(null);
-  const canSelect = !!onAsk && lineFeedback && (!patch || !!diff);
+  const canSelect =
+    !!(onAsk || onComment) && lineFeedback && (!patch || !!diff);
   const [dark, setDark] = useState(() =>
     document.documentElement.classList.contains("dark"),
   );
@@ -146,6 +187,10 @@ export function FileCode({
         ? ("highlights" as const)
         : ("shiki-js" as const),
       enableLineSelection: canSelect,
+      lineHoverHighlight: canSelect ? ("number" as const) : undefined,
+      unsafeCSS: canSelect ? gutterStyles : undefined,
+      onLineSelectionStart: setSelected,
+      onLineSelectionChange: setSelected,
       onLineSelected: setSelected,
     }),
     [wrap, canSelect, dark, hideLineNumbers],
@@ -153,18 +198,64 @@ export function FileCode({
   const diffOptions = useMemo(
     () => ({
       ...options,
-      diffStyle: "unified" as const,
+      diffIndicators: onComment ? ("classic" as const) : undefined,
+      enableGutterUtility: !!onComment,
+      onGutterUtilityClick: onComment
+        ? (range: SelectedLineRange) => {
+            const reference = lineReference(range, "after");
+            if (reference) onComment(reference);
+          }
+        : undefined,
+      diffStyle,
       hunkSeparators: "metadata" as const,
     }),
-    [options],
+    [options, diffStyle, onComment],
   );
+  useEffect(() => {
+    if (!focusLines) return;
+    const { start, end, side } = focusLines;
+    setSelected({
+      start,
+      end,
+      side: side === "before" ? "deletions" : "additions",
+    });
+    const element = code.current?.querySelector("diffs-container");
+    const root = element?.shadowRoot;
+    if (!root) return;
+    const reveal = () => {
+      const rows = root.querySelectorAll(`[data-line="${start}"]`);
+      const row = side === "before" ? rows[0] : rows[rows.length - 1];
+      if (!row) return;
+      row.scrollIntoView({ block: "center" });
+      observer.disconnect();
+    };
+    const observer = new MutationObserver(reveal);
+    observer.observe(root, { childList: true, subtree: true });
+    reveal();
+    return () => observer.disconnect();
+  }, [focusLines]);
   const hunks = diff?.hunks ?? [];
-  const side =
-    selected?.side === "deletions" ? "before" : diff ? "after" : sourceSide;
-  const range =
-    selected && (!selected.endSide || selected.endSide === selected.side)
-      ? { start: selected.start, end: selected.end, side }
-      : null;
+  const range = lineReference(selected, diff ? "after" : sourceSide);
+  const selectionLabel = range
+    ? (diff ? (range.side === "before" ? "Before " : "After ") : "") +
+      "L" +
+      range.start +
+      (range.start !== range.end ? "–" + range.end : "")
+    : "Select one side";
+  function navigateLines(direction: 1 | -1, extend: boolean) {
+    const viewer = code.current;
+    if (!viewer) return;
+    const next = moveSelection(
+      viewer,
+      !!diff,
+      selected,
+      direction,
+      extend,
+      toolbarHost,
+    );
+    if (next) setSelected(next);
+    viewer.focus({ preventScroll: true });
+  }
   const moveHunk = (index: number) => {
     const target = hunks[index];
     const root = code.current?.querySelector("diffs-container")?.shadowRoot;
@@ -177,17 +268,6 @@ export function FileCode({
     row.scrollIntoView({ block: "nearest" });
     setHunk(index);
   };
-  const setRange = (bound: "start" | "end", value: number) => {
-    if (!Number.isSafeInteger(value) || value < 1) return;
-    setSelected((previous) => ({
-      start: value,
-      end: value,
-      ...(diff ? { side: "additions" as const } : {}),
-      ...previous,
-      [bound]: value,
-    }));
-  };
-
   const toolbar = (
     <div className="file-code-tools">
       {toolbarHeading}
@@ -234,66 +314,52 @@ export function FileCode({
           </Button>
         </div>
       )}
-      {wrapLines === undefined && (
+      {diff && !layout && <LayoutControl compact />}
+      {wrapLines === undefined && <WrapControl />}
+      {canSelect && !selected && (
+        <TooltipButton
+          variant="ghost"
+          size={onComment ? "icon-sm" : "sm"}
+          aria-label="Select lines"
+          tooltip={selectionHint}
+          onClick={() => navigateLines(1, false)}
+        >
+          <TextSelect />
+          {!onComment && "Select lines"}
+        </TooltipButton>
+      )}
+      {canSelect && selected && (
+        <div className="file-selection" data-invalid={!range}>
+          <span role="status">{selectionLabel}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            title="Clear selection (Esc)"
+            aria-label="Clear selection"
+            onClick={() => {
+              setSelected(null);
+              code.current?.focus({ preventScroll: true });
+            }}
+          >
+            <X />
+          </Button>
+        </div>
+      )}
+      {onComment && (
         <Button
           type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Wrap lines"
-          aria-pressed={wrap}
-          onClick={() => setWrap(!wrap)}
+          variant="outline"
+          size="sm"
+          className="file-ask"
+          title={range ? "Comment on selection" : "Comment on file"}
+          aria-label={range ? "Comment on selection" : "Comment on file"}
+          disabled={!!selected && !range}
+          onClick={() => onComment(range ?? undefined)}
         >
-          <WrapText />
+          <MessageSquare />
+          {range && <span>Comment</span>}
         </Button>
-      )}
-      {canSelect && (
-        <details className="file-line-range">
-          <summary>Select lines</summary>
-          {diff && (
-            <select
-              aria-label="Diff side"
-              value={selected?.side ?? "additions"}
-              onChange={(event) => {
-                const side =
-                  event.target.value === "deletions"
-                    ? "deletions"
-                    : "additions";
-                setSelected((previous) => ({
-                  start: 1,
-                  end: 1,
-                  ...previous,
-                  side,
-                  endSide: side,
-                }));
-              }}
-            >
-              <option value="additions">After</option>
-              <option value="deletions">Before</option>
-            </select>
-          )}
-          <input
-            type="number"
-            min={1}
-            aria-label="First line"
-            value={selected?.start ?? ""}
-            onChange={(event) =>
-              event.target.value
-                ? setRange("start", event.target.valueAsNumber)
-                : setSelected(null)
-            }
-          />
-          <input
-            type="number"
-            min={1}
-            aria-label="Last line"
-            value={selected?.end ?? ""}
-            onChange={(event) =>
-              event.target.value
-                ? setRange("end", event.target.valueAsNumber)
-                : setSelected(null)
-            }
-          />
-        </details>
       )}
       {onAsk && (
         <Button
@@ -312,22 +378,12 @@ export function FileCode({
               : "Explain selected lines"}
         </Button>
       )}
-      {selected && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => setSelected(null)}
-        >
-          Clear selection
-        </Button>
-      )}
     </div>
   );
   return (
     <>
       {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}
-      {lines.length > displayLimit && (
+      {!diff && lines.length > displayLimit && (
         <p className="file-viewer-notice">
           Showing the first {displayLimit.toLocaleString()} lines.
         </p>
@@ -338,10 +394,36 @@ export function FileCode({
         role="region"
         aria-label={patch ? "Git diff" : "File contents"}
         tabIndex={0}
+        aria-description={canSelect ? selectionHint : undefined}
+        onKeyDown={(event) => {
+          if (
+            !canSelect ||
+            event.target !== event.currentTarget ||
+            event.metaKey ||
+            event.altKey ||
+            event.ctrlKey
+          )
+            return;
+          if (event.key === "Escape" && selected) setSelected(null);
+          else if (event.key === "Enter" && range)
+            (onComment ?? onAsk)?.(range);
+          else if (
+            (selected || event.shiftKey) &&
+            (event.key === "ArrowDown" || event.key === "ArrowUp")
+          ) {
+            navigateLines(event.key === "ArrowDown" ? 1 : -1, event.shiftKey);
+          } else return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
       >
         {diff ? (
           <FileDiff
             fileDiff={diff}
+            lineAnnotations={annotations}
+            renderAnnotation={
+              annotations ? (annotation) => annotation.metadata : undefined
+            }
             options={diffOptions}
             selectedLines={selected}
           />

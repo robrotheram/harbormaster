@@ -1,3 +1,4 @@
+import { PanelResize } from "@/features/work/panel-resize";
 import { useThreadTitles } from "@/features/work/thread-titles";
 import { memberOptions } from "@/features/work/responsibility";
 import { capabilityOptions } from "./capabilities";
@@ -625,6 +626,7 @@ function Board({ project }: { project: Project }) {
         }}
       >
         <SheetContent
+          data-resizable-panel
           className="task-sheet"
           showCloseButton={false}
           onOpenAutoFocus={(event) => {
@@ -662,6 +664,7 @@ function Board({ project }: { project: Project }) {
                 <X size={18} />
               </Button>
             </SheetClose>
+            <PanelResize panel="description" />
           </SheetHeader>
           {error && (
             <div className="task-panel-error">

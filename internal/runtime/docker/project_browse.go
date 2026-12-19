@@ -105,7 +105,7 @@ func (c *Controller) runProjectReader(ctx context.Context, id, vol, mode string,
 		Body   json.RawMessage
 	}
 	limit := int64(2 << 20)
-	if in.Action == "inspect" {
+	if in.Action == "inspect" || in.Query.Review != nil && in.Query.Review.FileSide != "" {
 		limit = shared.FileReviewWireLimit
 	}
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&result) != nil || result.Status < 200 || result.Status > 599 || !json.Valid(result.Body) {

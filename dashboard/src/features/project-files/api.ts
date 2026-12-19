@@ -1,3 +1,4 @@
+import { base64Bytes, decodeFilePreview } from "@/shared/file-content";
 import { request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
 
@@ -14,6 +15,33 @@ export type WorktreeReview = {
   patch?: string;
   truncated?: boolean;
 };
+
+export function reviewFileQuery(
+  url: string,
+  path: string,
+  version: string,
+  side: "before" | "after",
+) {
+  const review = { action: "approval-preview", path, version, file_side: side };
+  return {
+    ...privateContentOptions,
+    queryKey: [url, review],
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const { review: result } = await request<{
+        review: { version: string; file?: { path: string; content?: string } };
+      }>(url, { review }, signal);
+      if (result.version !== version || result.file?.path !== path)
+        throw new Error("The reviewed file is unavailable.");
+      const bytes = base64Bytes(result.file.content ?? "");
+      return {
+        ...decodeFilePreview(bytes),
+        prefix: bytes.slice(0, 64),
+      };
+    },
+  };
+}
 
 export function reviewQuery(url: string, path?: string, version?: string) {
   const review = { action: "approval-preview", path, version };

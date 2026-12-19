@@ -273,3 +273,16 @@ in the browser. Version 1 chart objects contain `version`, `title`, `type`, `x`,
 `scatter`, and `donut`. Rows contain finite numbers, strings or null cells. Limits
 are 2,000 rows, 2–32 columns and 1–6 numeric y columns; unknown chart settings are
 rejected. No executable configuration or external fetch instruction is supported.
+
+## Task review discussion
+
+Project members can read and update a task's shared review discussion at
+`/v1/projects/{id}/checkouts/{work_id}/discussion`. GET and successful POST
+return `{items: [...]}` with the discussion threads and their messages.
+The control plane records the authenticated author and time for each message.
+
+- POST `{action: "comment", attempt, text}` for the latest attempt. To anchor a comment to a changed file, include its `path` and the worktree review's `version`. An optional `line` contains one-based, inclusive `start` and `end` and a `side` of `before` or `after`.
+- POST `{action: "reply", thread, text}` to add a reply and reopen the thread.
+- POST `{action: "resolve", thread}` or `{action: "reopen", thread}` to change its status.
+
+The discussion belongs to the project task and remains available across worker changes. These requests do not start workers. Each message is limited to 4,000 bytes. The serialized discussion is limited to 512 KiB per task.

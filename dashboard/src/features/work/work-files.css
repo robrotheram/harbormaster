@@ -84,9 +84,7 @@
 }
 
 .file-explorer-list button:not([data-slot]):hover,
-.file-explorer-list [aria-current="true"],
-.file-mode [aria-pressed="true"],
-.file-code-tools [aria-pressed="true"] {
+.file-explorer-list [aria-current="true"] {
   background: var(--muted);
 }
 
@@ -102,72 +100,17 @@
   text-decoration: none;
 }
 
-.file-status.status-A,
-.file-additions {
+.file-status.status-A {
   color: var(--file-added);
 }
 
-.file-status.status-D,
-.file-removals {
+.file-status.status-D {
   color: var(--file-removed);
 }
 
 .file-explorer-tools {
   padding-block: 4px;
   border-top: 1px solid var(--border);
-}
-
-.file-inspector-heading,
-.file-code-tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.file-tab-tools .file-code-tools {
-  border: 0;
-  padding: 0;
-}
-
-.file-code-tools:empty {
-  display: none;
-}
-
-.file-inspector-heading h3 {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.file-mode,
-.file-hunk-nav,
-.file-diff-counts {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.file-diff-counts {
-  gap: 8px;
-  font: 12px var(--font-mono);
-}
-
-.file-hunk-nav {
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-
-.file-code-tools .file-ask {
-  margin-inline-start: auto;
-}
-
-.file-viewer-notice {
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--muted-foreground);
 }
 
 .file-inspector-body,
@@ -201,38 +144,6 @@
   color: var(--muted-foreground);
 }
 
-.file-code {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  font: 12px / 1.7 var(--font-mono);
-}
-
-.file-code diffs-container {
-  --diffs-font-family: var(--font-mono);
-  --diffs-font-size: 12px;
-  --diffs-line-height: 1.7;
-}
-.file-line-range {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.file-line-range summary {
-  cursor: pointer;
-}
-.file-line-range input,
-.file-line-range select {
-  min-width: 0;
-  margin-inline-end: 4px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--background);
-  padding: 2px 4px;
-}
-.file-line-range input {
-  width: 6ch;
-}
 @media (max-width: 680px) {
   .work-files {
     grid-template-columns: minmax(0, 1fr);
@@ -258,13 +169,5 @@
 
   .file-explorer-tools {
     padding-block: 2px;
-  }
-
-  .file-inspector-heading h3 {
-    flex-basis: 100%;
-  }
-
-  .file-mode {
-    flex-wrap: wrap;
   }
 }

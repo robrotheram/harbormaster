@@ -11,8 +11,8 @@ import {
 import { QueryErrorNotice } from "@/shared/components";
 import { type Checkout, useCheckoutFile } from "./checkout-browser";
 
-const MultiFileDiff = lazy(async () => ({
-  default: (await import("@pierre/diffs/react")).MultiFileDiff,
+const FileCode = lazy(async () => ({
+  default: (await import("../file-viewer/file-code")).FileCode,
 }));
 
 export function CheckoutComparison({
@@ -133,18 +133,10 @@ function Comparison({
       <div
         role="region"
         aria-label="File differences"
-        className="min-h-0 overflow-auto"
+        className="flex min-h-0 flex-col overflow-auto"
       >
         <Suspense fallback={<p>Loading differences…</p>}>
-          <MultiFileDiff
-            oldFile={{ name: path, contents: remote }}
-            newFile={{ name: path, contents: local }}
-            options={{
-              diffStyle: "unified",
-              disableFileHeader: true,
-              overflow: "wrap",
-            }}
-          />
+          <FileCode path={path} original={remote} content={local} patch />
         </Suspense>
       </div>
     </>

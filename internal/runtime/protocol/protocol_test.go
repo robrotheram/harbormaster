@@ -57,7 +57,7 @@ func TestFactoryAgentPathsAndResponseBounds(t *testing.T) {
 			t.Fatal("artifact limit", path)
 		}
 	}
-	for _, path := range []string{"/v1/files/inspect", "/v1/workspaces/ws_one/agent/v1/worktrees/main/files/inspect", "/v1/projects/prj_one/checkout"} {
+	for _, path := range []string{"/v1/files/inspect", "/v1/workspaces/ws_one/agent/v1/worktrees/main/files/inspect", "/v1/workspaces/ws_one/agent/v1/worktrees/work_one/repository", "/v1/projects/prj_one/checkout"} {
 		if AgentResponseLimit(path) != shared.FileReviewWireLimit {
 			t.Fatal("file inspection response budget", path)
 		}

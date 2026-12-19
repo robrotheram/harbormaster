@@ -309,7 +309,7 @@ test("review shows only the current task result and guards stale decisions", asy
     files.getByText("Captured activity for this task", { exact: false }),
   ).toBeVisible();
   await files.getByRole("button", { name: "report.md", exact: true }).click();
-  await files.getByRole("button", { name: "Rendered", exact: true }).click();
+  await files.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(
     files.getByRole("heading", { name: "Verification report" }),
   ).toBeVisible();

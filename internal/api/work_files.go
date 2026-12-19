@@ -167,6 +167,12 @@ func writeProjectCheckout(w http.ResponseWriter, in shared.ProjectBrowseRequest,
 	case "repository":
 		var result shared.RepositoryView
 		if json.Unmarshal(data, &result) == nil && (in.Query.Review == nil || result.Review != nil && result.Review.Version != "") {
+			if req := in.Query.Review; req != nil && req.FileSide != "" {
+				file := result.Review.File
+				if result.Review.Version != req.Version || file == nil || file.Path != req.Path || len(file.Content) > shared.FileReviewLimit {
+					break
+				}
+			}
 			shared.JSON(w, 200, result)
 			return
 		}

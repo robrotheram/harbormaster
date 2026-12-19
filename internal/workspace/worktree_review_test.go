@@ -334,3 +334,41 @@ func TestApproveAllWorktrees(t *testing.T) {
 	}
 
 }
+
+func TestReviewFileSides(t *testing.T) {
+	t.Parallel()
+	project, repos, checkout := reviewCheckout(t)
+	const path = "web/asset.bin"
+	const first = "first\x00\xff"
+	const second = "second\x00\x01"
+	read := func(req shared.WorktreeReviewRequest, code int) shared.WorktreeReview {
+		t.Helper()
+		return runThreadReview(t, project, repos, "work_example", req, code)
+	}
+	preview := shared.WorktreeReviewRequest{Action: "approval-preview"}
+	file := func(side, version, expected string) {
+		t.Helper()
+		r := read(shared.WorktreeReviewRequest{Action: "approval-preview", Version: version, Path: path, FileSide: side}, 200)
+		if r.Version != version || r.File == nil || r.File.Path != path || string(r.File.Content) != expected || r.Patch != "" {
+			t.Fatal("unexpected preview", r)
+		}
+	}
+	writeReviewFile(t, checkout.Name(), path, first)
+	v := read(preview, 200).Version
+	file("after", v, first)
+	read(shared.WorktreeReviewRequest{Action: "approval-preview", Version: v, Path: path, FileSide: "before"}, 409)
+	read(shared.WorktreeReviewRequest{Action: "approval-preview", Version: v, Path: path, FileSide: "other"}, 400)
+	read(shared.WorktreeReviewRequest{Action: "approval-preview", Version: v, Path: "web/absent.png", FileSide: "after"}, 409)
+	read(shared.WorktreeReviewRequest{Action: "merge-all", Version: v}, 200)
+	writeReviewFile(t, checkout.Name(), path, second)
+	v = read(preview, 200).Version
+	file("before", v, first)
+	file("after", v, second)
+	if err := checkout.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	read(shared.WorktreeReviewRequest{Action: "approval-preview", Version: v, Path: path, FileSide: "after"}, 409)
+	v = read(preview, 200).Version
+	file("before", v, first)
+	read(shared.WorktreeReviewRequest{Action: "approval-preview", Version: v, Path: path, FileSide: "after"}, 409)
+}

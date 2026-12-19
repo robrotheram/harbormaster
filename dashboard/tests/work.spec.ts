@@ -542,6 +542,7 @@ test("archives a thread and restores it after reloading", async ({ page }) => {
     page.getByRole("button", { name: "Archive thread", exact: true }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Review options" }).click();
   await page
     .getByRole("button", { name: "Archive thread", exact: true })
     .click();
@@ -559,8 +560,10 @@ test("archives a thread and restores it after reloading", async ({ page }) => {
     .getByRole("button", { name: /Investigate the experiment/ })
     .click();
   await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Review options" }).click();
   await page.getByRole("button", { name: "Restore thread" }).click();
   await expect(filters).toHaveText("All threads (1)");
+  await page.getByRole("button", { name: "Review options" }).click();
   await expect(
     page.getByRole("button", { name: "Archive thread", exact: true }),
   ).toBeVisible();
@@ -3119,6 +3122,16 @@ test("Files reviews diffs and sends line-specific feedback from the workspace", 
     source.locator("diffs-container [data-line='8'] span[style]").first(),
   ).toBeVisible();
   await expect(diff).toHaveCount(0);
+  const lineNumber = (n: number) =>
+    source.locator(`[data-column-number="${n}"]`);
+  await lineNumber(7).dragTo(lineNumber(9));
+  await expect(files.getByText("L7–9", { exact: true })).toBeVisible();
+  await lineNumber(8).click({ modifiers: ["Shift"] });
+  await expect(files.getByText("L7–8", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    files.getByRole("button", { name: "Clear selection" }),
+  ).toHaveCount(0);
   await files.getByRole("button", { name: "Diff", exact: true }).click();
   await expect(diff).toContainText("const score = 72;");
   await expect(diff).not.toContainText("experiment,score");
@@ -3126,9 +3139,25 @@ test("Files reviews diffs and sends line-specific feedback from the workspace", 
   await files.getByRole("button", { name: "Next hunk" }).click();
   await files.getByRole("button", { name: "Next hunk" }).click();
   await expect(files.getByText("2 / 2", { exact: true })).toBeVisible();
-  await files.getByText("Select lines", { exact: true }).click();
-  await files.getByRole("spinbutton", { name: "First line" }).fill("8");
-  await files.getByRole("spinbutton", { name: "Last line" }).fill("9");
+  await files.getByRole("button", { name: "Select lines" }).click();
+  await expect(files.getByRole("spinbutton")).toHaveCount(0);
+  await expect(diff).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(files.getByText("After L8–9")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    files.getByRole("button", { name: "Clear selection" }),
+  ).toHaveCount(0);
+  const addedLine = (n: number) =>
+    diff.locator(
+      `[data-column-number="${n}"][data-line-type="change-addition"]`,
+    );
+  await addedLine(9).dragTo(addedLine(8));
+  await expect(files.getByText("After L8–9")).toBeVisible();
+  await expect(
+    diff.locator("[data-column-number][data-selected-line]"),
+  ).toHaveCount(2);
   await files.getByRole("button", { name: "Explain selected lines" }).click();
   const draft = page.getByLabel("Message to your agent");
   const suggestion = 'Explain "src/score model.ts:8-9" (revision attempt_1): ';
@@ -3860,7 +3889,7 @@ test("renders the same worker chart in a reply and a report, then handles missin
   await files
     .getByRole("button", { name: "outputs/report.md", exact: true })
     .click();
-  await files.getByRole("button", { name: "Rendered", exact: true }).click();
+  await files.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(
     files
       .getByRole("region", { name: "Sensor anomaly histogram" })
@@ -3872,7 +3901,7 @@ test("renders the same worker chart in a reply and a report, then handles missin
   await files
     .getByRole("button", { name: "outputs/report.md", exact: true })
     .click();
-  await files.getByRole("button", { name: "Rendered", exact: true }).click();
+  await files.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(
     files.getByRole("heading", { name: "Sensor investigation" }),
   ).toBeVisible();
@@ -5541,7 +5570,8 @@ test("recovers files from a previously completed task with one merge", async ({
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Review", exact: true }).click();
   await expect(page).toHaveURL(/view=review/);
-  await page.getByRole("button", { name: /report\.md/ }).click();
+  await page.getByRole("button", { name: "report.md Added" }).click();
+  await page.getByRole("button", { name: "Finish review" }).click();
   await expect(page.getByLabel("Commit message (optional)")).toHaveValue("");
   await page.getByRole("button", { name: "Merge changes into Main" }).click();
   await expect(
@@ -5603,6 +5633,7 @@ test("previews discard and closes the reviewed revision only after confirmation"
     },
   );
   await page.goto("/app/projects/A/work?work=work_one&view=review");
+  await page.getByRole("button", { name: "Review options" }).click();
   await page.getByRole("button", { name: "Discard work…" }).click();
   const dialog = page.getByRole("dialog", {
     name: "Discard work and close task?",
@@ -5610,6 +5641,7 @@ test("previews discard and closes the reviewed revision only after confirmation"
   await expect(dialog.getByText("report.md")).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect(discarded).toEqual([]);
+  await page.getByRole("button", { name: "Review options" }).click();
   await page.getByRole("button", { name: "Discard work…" }).click();
   await dialog
     .getByRole("button", { name: "Discard work and close task", exact: true })
@@ -5623,9 +5655,7 @@ test("previews discard and closes the reviewed revision only after confirmation"
   ]);
 });
 
-test("approves uncommitted work in one action and keeps a failed review open", async ({
-  page,
-}) => {
+test("finishes a review and keeps a failed approval open", async ({ page }) => {
   const fixture = await conversationFixture(page);
   fixture.state.exists = true;
   Object.assign(fixture.item, { file_space: "worktree" });
@@ -5675,6 +5705,7 @@ test("approves uncommitted work in one action and keeps a failed review open", a
   await expect(
     page.getByRole("button", { name: "Complete task", exact: true }),
   ).toHaveCount(0);
+  await page.getByRole("button", { name: "Finish review" }).click();
   const approve = page.getByRole("button", {
     name: "Approve and complete task",
   });
@@ -5772,4 +5803,526 @@ test("a temporary poll error keeps the thread in place but access loss hides it"
     timeout: 8000,
   });
   await expect(message).toHaveCount(0);
+});
+test("collaborative review links comments to a diff, preserves replies and tracks viewed files", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  fixture.state.request = "Build a simple GPUI app";
+  fixture.state.reply = "Updated `src/main.rs` and Cargo.toml. Ran cargo test.";
+  Object.assign(fixture.item, { file_space: "worktree", kind: "desktop" });
+  fixture.addRun();
+  fixture.finish();
+  const files = [
+    { path: "src/main.rs", status: "M" },
+    { path: "Cargo.toml", status: "M" },
+    { path: "README.md", status: "A" },
+    { path: ".gitignore", status: "A" },
+    { path: "assets/kitten.png", status: "A" },
+  ];
+  let version = "a".repeat(64);
+  const patch = `diff --git a/src/main.rs b/src/main.rs
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,7 +1,11 @@
+ use gpui::App;
+\x20
+ fn increment(value: i32) -> i32 {
+-    value + 1
++    value.saturating_add(1)
+ }
+\x20
++fn reset() -> i32 {
++    0
++}
++
+ fn main() {}`;
+  const patches: Record<string, string> = {
+    "src/main.rs": patch,
+    "Cargo.toml": `--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,5 +1,6 @@
+ [package]
+ name = "counter"
+-version = "0.1.0"
++version = "0.2.0"
+\x20
+ [dependencies]
++gpui = "0.2"`,
+    "assets/kitten.png":
+      "Binary files /dev/null and b/assets/kitten.png differ",
+    "README.md":
+      "--- /dev/null\n+++ b/README.md\n@@ -0,0 +1,2 @@\n+# Counter\n+Run with cargo run.",
+    ".gitignore": "--- /dev/null\n+++ b/.gitignore\n@@ -0,0 +1 @@\n+/target",
+  };
+  const pixel =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNYsGABAAPEAeGUtBWxAAAAAElFTkSuQmCC";
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/repository",
+    (r) => {
+      const input = r.request().postDataJSON().review;
+      if (input.file_side && input.path === "src/main.rs") {
+        expect(input.version).toBe(version);
+        const source =
+          input.file_side === "after"
+            ? "// New implementation"
+            : "// Previous implementation";
+        return r.fulfill({
+          json: {
+            review: {
+              version,
+              file: {
+                path: input.path,
+                content: Buffer.from(source).toString("base64"),
+              },
+            },
+          },
+        });
+      }
+      if (input.file_side) {
+        expect(input).toEqual({
+          action: "approval-preview",
+          path: "assets/kitten.png",
+          version,
+          file_side: "after",
+        });
+        return r.fulfill({
+          json: {
+            review: { version, file: { path: input.path, content: pixel } },
+          },
+        });
+      }
+      return r.fulfill({
+        json: {
+          review: {
+            files,
+            version,
+            uncommitted: true,
+            patch: patches[input.path],
+          },
+        },
+      });
+    },
+  );
+  const notes: {
+    id: string;
+    messages: { text: string; author: string; at: string }[];
+    resolved_by?: string;
+  }[] = [];
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/discussion",
+    (r) => {
+      if (r.request().method() === "POST") {
+        const input = r.request().postDataJSON();
+        const note = {
+          text: input.text,
+          author: "operator",
+          at: "2026-11-12T12:00:00Z",
+        };
+        if (input.action === "comment") {
+          expect(input).toMatchObject({
+            path: "src/main.rs",
+            line: { start: 4, end: 5, side: "after" },
+            attempt: "attempt_1",
+            version,
+          });
+          notes.push({ ...input, id: "comment_one", messages: [note] });
+        } else {
+          expect(input.thread).toBe("comment_one");
+          if (input.action === "reply") notes[0].messages.push(note);
+          else
+            notes[0].resolved_by =
+              input.action === "resolve" ? "operator" : undefined;
+        }
+      }
+      return r.fulfill({ json: { items: notes } });
+    },
+  );
+  await page.setViewportSize({ width: 1290, height: 880 });
+  await page.goto("/app/projects/A/work?work=work_one&view=review");
+  const main = page.getByRole("article", { name: "src/main.rs" });
+  await expect(main.getByRole("region", { name: "Git diff" })).toBeVisible();
+  const brief = page.locator(".review-brief");
+  await expect(brief).toContainText("Build a simple GPUI app");
+  await brief.locator("summary").click();
+  await expect(brief).toContainText("2 of 5 files mentioned");
+  await expect(brief.getByRole("button", { name: "Cargo.toml" })).toBeVisible();
+  await expect(
+    brief.getByRole("button", { name: "Next unviewed" }),
+  ).toHaveAttribute("title", "README.md");
+  await brief.locator("summary").click();
+  await main
+    .getByRole("button", { name: "Open full file src/main.rs" })
+    .click();
+  const viewer = page.getByRole("dialog", { name: "Reviewed file" });
+  await expect(viewer.getByLabel("File contents")).toContainText(
+    "New implementation",
+  );
+  await viewer.getByRole("button", { name: "Before" }).click();
+  await expect(viewer.getByLabel("File contents")).toContainText(
+    "Previous implementation",
+  );
+  await viewer.getByRole("button", { name: "Wrap lines" }).click();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Wrap lines" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Wrap lines" }).click();
+  await main.locator("diffs-container [data-line='4']").last().hover();
+  await main
+    .locator("[data-gutter-utility-slot] button")
+    .click({ timeout: 3500 });
+  await expect(
+    page.getByLabel("Review comment", { exact: true }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Cancel comment target" }).click();
+  await page.getByRole("button", { name: "Close discussion" }).click();
+  await main.getByRole("button", { name: "Clear selection" }).click();
+  const desk = page.getByRole("region", { name: "Worktree review" });
+  await expect(desk.getByText("Choose reviewer", { exact: true })).toHaveCount(
+    0,
+  );
+  const image = desk.getByRole("article", { name: "assets/kitten.png" });
+  await expect(image.getByText("1 × 1")).toBeVisible();
+  await image
+    .getByRole("button", { name: "Enlarge assets/kitten.png (After)" })
+    .click();
+  await expect(
+    page.getByRole("dialog").getByRole("img", { name: "assets/kitten.png" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  const downloaded = page.waitForEvent("download");
+  await image
+    .getByRole("link", { name: "Download assets/kitten.png (After)" })
+    .click();
+  expect((await downloaded).suggestedFilename()).toBe("kitten.png");
+  const split = page.getByRole("button", { name: "Split", exact: true });
+  await split.click();
+  await expect(split).toHaveAttribute("aria-pressed", "true");
+  const before = main.locator("[data-deletions] [data-column-number]");
+  await before.nth(1).dragTo(before.nth(3));
+  await expect(main.getByText("Before L2–4")).toBeVisible();
+  await main.getByRole("button", { name: "Clear selection" }).click();
+  await page.getByRole("button", { name: "Unified", exact: true }).click();
+  await page.getByLabel("Viewed README.md").check();
+  await expect(page.getByText("1 of 5 viewed")).toBeVisible();
+  await page.getByRole("button", { name: "Conversation", exact: true }).click();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(page.getByLabel("Viewed README.md")).toBeChecked();
+  await page.getByPlaceholder("Filter files…").fill("kitten");
+  await expect(
+    page.getByRole("button", { name: "src/main.rs Modified" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear file filter" }).click();
+  const oldLine = main.locator(
+    '[data-column-number="4"][data-line-type="change-deletion"]',
+  );
+  const newLine = main.locator(
+    '[data-column-number="4"][data-line-type="change-addition"]',
+  );
+  await oldLine.dragTo(newLine);
+  await expect(main.getByText("Select one side")).toBeVisible();
+  await expect(
+    main.getByRole("button", { name: "Comment on file" }),
+  ).toBeDisabled();
+  await main.getByRole("button", { name: "Clear selection" }).click();
+  await oldLine.click();
+  await expect(main.getByText("Before L4")).toBeVisible();
+  await main.getByRole("button", { name: "Clear selection" }).click();
+  await main.locator('[data-column-number="5"]').dragTo(newLine);
+  await expect(main.getByText("After L4–5")).toBeVisible();
+  await page.getByRole("button", { name: "Comment on selection" }).click();
+  await page
+    .getByLabel("Review comment", { exact: true })
+    .fill("Can we test the upper limit here?");
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(
+    page.getByText("Can we test the upper limit here?"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
+  await page
+    .getByLabel("Review comment", { exact: true })
+    .fill("Added a regression test for the maximum value.");
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect(
+    page.getByText("Added a regression test for the maximum value."),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    main.getByText("Can we test the upper limit here?"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Discussion 1" }).click();
+  await page.getByRole("button", { name: /src\/main.rs · L4/ }).click();
+  await expect(
+    page.getByRole("button", { name: "Comment on selection" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Finish review" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Finish review" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Request changes", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Request changes" }),
+  ).toBeVisible();
+  const draft = page.getByRole("dialog", { name: "Request changes" });
+  await draft.getByRole("textbox").fill("One more check");
+  await draft.getByRole("button", { name: /Can we test/ }).click();
+  await expect(draft.getByRole("textbox")).toHaveValue(
+    "One more check\n\nsrc/main.rs · L4–5 — Can we test the upper limit here?",
+  );
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Resolve", exact: true }).click();
+  await page.getByRole("button", { name: "Discussion 0" }).click();
+  await page.getByRole("button", { name: "Resolved 1" }).click();
+  await page.getByRole("button", { name: "Reopen", exact: true }).click();
+  version = "b".repeat(64);
+  await page.getByRole("button", { name: "Refresh review" }).click();
+  await expect(page.getByText("Earlier revision")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /src\/main.rs · L4/ }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Finish review" }).click();
+  await page
+    .getByRole("button", { name: "Request changes", exact: true })
+    .click();
+  await expect(draft).toBeVisible();
+  await expect(draft.getByRole("button", { name: /Can we test/ })).toHaveCount(
+    0,
+  );
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1000, height: 768 });
+
+  await expect(page.getByLabel("Viewed README.md")).not.toBeChecked();
+  await expect(
+    page.getByRole("complementary", { name: "Review discussion" }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 760 });
+  await expect(
+    page.getByText("Can we test the upper limit here?"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Files 5", exact: true }).click();
+  await page.getByRole("button", { name: "Cargo.toml Modified" }).click();
+  await expect(
+    page
+      .getByRole("article", { name: "Cargo.toml" })
+      .getByRole("region", { name: "Git diff" }),
+  ).toBeVisible();
+  const cargo = page.getByRole("article", { name: "Cargo.toml" });
+  await cargo
+    .locator('[data-column-number="1"]')
+    .dragTo(cargo.locator('[data-column-number="2"]'));
+  await expect(cargo.getByText("After L1–2")).toBeVisible();
+  await expect(
+    cargo.getByRole("button", { name: "Comment on selection" }),
+  ).toBeInViewport();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  await brief.locator("summary").click();
+  await brief
+    .getByRole("button", { name: "Draft a question about other changes" })
+    .click();
+  const question = page.getByLabel("Message to your agent");
+  await expect(question).toHaveValue(/README.md.*assets\/kitten.png/);
+  await expect(question).not.toHaveValue(/main.rs/);
+  expect(
+    fixture.posts.filter((post) => post.path.endsWith("/continue")),
+  ).toHaveLength(0);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("Review keeps the file name and range on one row across panel widths", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  Object.assign(fixture.item, { file_space: "worktree", kind: "desktop" });
+  fixture.addRun();
+  fixture.finish();
+  const path = "src/main.rs";
+  const patch = `diff --git a/src/main.rs b/src/main.rs
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1 +1 @@
+-first
++First
+@@ -102,5 +102,5 @@
+-one
+-two
+-three
+-four
+-five
++One
++Two
++Three
++Four
++Five
+@@ -230 +230 @@
+-last
++Last`;
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/repository",
+    (route) =>
+      route.fulfill({
+        json: {
+          review: {
+            files: [{ path, status: "M" }],
+            version: "a".repeat(64),
+            uncommitted: true,
+            patch: route.request().postDataJSON().review.path
+              ? patch
+              : undefined,
+          },
+        },
+      }),
+  );
+  await page.setViewportSize({ width: 1290, height: 880 });
+  await page.goto("/app/projects/A/work?work=work_one&view=review");
+  const file = page.getByRole("article", { name: path });
+  const header = file.locator(".review-filename");
+  const panel = page.getByRole("region", { name: "Changes", exact: true });
+  await file.getByRole("button", { name: "Next hunk" }).click();
+  await file.getByRole("button", { name: "Next hunk" }).click();
+  await expect(header.getByText("2 / 3")).toBeVisible();
+  const initialHeight = await header.evaluate((el) => el.clientHeight);
+  await file
+    .locator('[data-column-number="102"][data-line-type="change-deletion"]')
+    .dragTo(
+      file.locator(
+        '[data-column-number="106"][data-line-type="change-deletion"]',
+      ),
+    );
+  await expect(header.getByText("Before L102–106")).toBeVisible();
+  await expect(header.getByRole("spinbutton")).toHaveCount(0);
+  for (const width of [764, 690, 520, 360]) {
+    // Exercise the diff container independently of the two resizable side panels.
+    await panel.evaluate((el, w) => {
+      el.style.maxWidth = w + "px";
+      el.style.boxSizing = "content-box";
+    }, width);
+    expect(await header.evaluate((el) => el.clientHeight)).toBe(initialHeight);
+    const parts = header.locator(".review-filename-text > span");
+    expect(
+      await parts.evaluateAll((nodes) =>
+        nodes.every((el) => el.scrollWidth <= el.clientWidth),
+      ),
+    ).toBe(true);
+    expect(
+      await header.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await expect(
+      header.getByRole("button", { name: "Comment on selection" }),
+    ).toBeVisible();
+  }
+  expect(fixture.errors).toEqual([]);
+});
+
+test("binary review compares both revisions and only offers the original for deleted files", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  Object.assign(fixture.item, { file_space: "worktree", kind: "desktop" });
+  fixture.addRun();
+  fixture.finish();
+  const version = "c".repeat(64);
+  const files = [
+    { path: "updated.bin", status: "M" },
+    { path: "deleted.bin", status: "D" },
+  ];
+  await page.route("**/ui-api/projects/A/checkouts/work_one/discussion", (r) =>
+    r.fulfill({ json: { items: [] } }),
+  );
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/repository",
+    (r) => {
+      const {
+        path,
+        file_side: side,
+        version: requested,
+      } = r.request().postDataJSON().review;
+      if (side) {
+        expect(requested).toBe(version);
+        if (path === "deleted.bin") expect(side).toBe("before");
+        const content = Buffer.from([
+          0,
+          side === "before" ? 1 : 2,
+          255,
+        ]).toString("base64");
+        return r.fulfill({
+          json: { review: { version, file: { path, content } } },
+        });
+      }
+      return r.fulfill({
+        json: {
+          review: {
+            version,
+            files,
+            uncommitted: true,
+            patch: path ? "Binary files differ" : undefined,
+          },
+        },
+      });
+    },
+  );
+  await page.goto("/app/projects/A/work?work=work_one&view=review");
+  const updated = page.getByRole("article", { name: "updated.bin" });
+  await expect(updated.getByText("00 01 ff")).toBeVisible();
+  await expect(updated.getByText("00 02 ff")).toBeVisible();
+  await expect(updated.getByRole("link")).toHaveCount(2);
+  const deleted = page.getByRole("article", { name: "deleted.bin" });
+  await expect(deleted.getByText("00 01 ff")).toBeVisible();
+  await expect(deleted.getByRole("link")).toHaveCount(1);
+  expect(fixture.errors).toEqual([]);
+});
+
+test("resizes review discussion while preserving comment drafts", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  fixture.addRun();
+  fixture.finish();
+  await page.route("**/ui-api/projects/A/checkouts/work_one/discussion", (r) =>
+    r.fulfill({ json: { items: [] } }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/app/projects/A/work?work=work_one&view=review");
+  const discussion = page.getByRole("button", { name: "Discussion 0" });
+  await discussion.click();
+  const grip = page.getByRole("separator", {
+    name: "Resize review discussion",
+  });
+  const panel = page.getByRole("complementary", { name: "Review discussion" });
+  const draft = panel.getByLabel("Review comment", { exact: true });
+  await draft.fill("A few notes");
+  const initial = await panel.evaluate((el) => el.clientWidth);
+  await grip.hover();
+  const pos = (await grip.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(pos.x + pos.width / 2 - 96, pos.y + pos.height / 2, {
+    steps: 4,
+  });
+  await page.mouse.up();
+  await expect
+    .poll(() => panel.evaluate((el) => el.clientWidth))
+    .toBe(initial + 96);
+  await expect(draft).toHaveValue("A few notes");
+  await page.reload();
+  await discussion.click();
+  await expect
+    .poll(() => panel.evaluate((el) => el.clientWidth))
+    .toBe(initial + 96);
+  await grip.press("Home");
+  await expect(grip).toHaveAttribute("aria-valuenow", "300");
+  await grip.press("ArrowLeft");
+  await expect(grip).toHaveAttribute("aria-valuenow", "312");
+  await grip.dblclick();
+  await expect.poll(() => panel.evaluate((el) => el.clientWidth)).toBe(initial);
+  await page.setViewportSize({ width: 375, height: 760 });
+  await expect(grip).toBeHidden();
+  await expect(panel).toBeVisible();
 });

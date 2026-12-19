@@ -1,36 +1,22 @@
-import { previewExcerpt } from "@/shared/file-content";
+import { FileViewer } from "../file-viewer/viewer";
 import { ExplorerFrame } from "./explorer-frame";
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ArrowUp,
   ChevronLeft,
   ChevronRight,
-  Download,
-  FileCode2,
   FileText,
   Folder,
   FolderOpen,
   GitFork,
   Link2,
   Search,
-  WrapText,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ErrorNotice } from "@/shared/components";
-
-const FileSource = lazy(async () => ({
-  default: (await import("@/features/work/file-code")).FileSource,
-}));
-
-const MarkdownPreview = lazy(async () => ({
-  default: (await import("@/shared/rendered-file")).MarkdownPreview,
-}));
-const SvgPreview = lazy(async () => ({
-  default: (await import("@/shared/rendered-file")).SvgPreview,
-}));
 
 export type BrowserEntry = { name: string; kind: string; size?: number };
 
@@ -341,130 +327,32 @@ export function FilePreview({
   error?: unknown;
   action?: ReactNode;
 }) {
-  const [wrap, setWrap] = useState(false);
-  const name = path?.split("/").at(-1);
-  const [source, setSource] = useState(false);
-  const text = file?.text;
-  const svg = /\.svg$/i.test(name ?? "");
-  const markdown = /\.(?:md|markdown)$/i.test(name ?? "");
-  const canRender =
-    !!file && (svg || (markdown && typeof text === "string" && !!text));
-  const rendered = canRender && !source;
-  const excerpt = useMemo(
-    () => (rendered && markdown && text ? previewExcerpt(text) : undefined),
-    [rendered, markdown, text],
-  );
   return (
     <section
       aria-label="File preview"
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-muted/20"
     >
       {path ? (
-        <>
-          <div className="file-pane-toolbar">
-            <h3 title={path}>
-              <FileCode2 aria-hidden="true" />
-              <span>{path}</span>
-            </h3>
-            {metadata && <small>{metadata}</small>}
-            {canRender && (
-              <div
-                role="group"
-                aria-label="File view"
-                className="flex items-center rounded-md border p-0.5"
-              >
-                <Button
-                  size="xs"
-                  variant={rendered ? "secondary" : "ghost"}
-                  aria-pressed={rendered}
-                  onClick={() => setSource(false)}
-                >
-                  Preview
-                </Button>
-                <Button
-                  size="xs"
-                  variant={source ? "secondary" : "ghost"}
-                  aria-pressed={source}
-                  onClick={() => setSource(true)}
-                >
-                  Source
-                </Button>
+        <FileViewer
+          key={path}
+          path={path}
+          file={file}
+          url={url}
+          action={action}
+          metadata={metadata}
+          sourcePicker={sourcePicker}
+          waiting={
+            error ? (
+              <div className="p-4">
+                <ErrorNotice error={error} />
               </div>
-            )}
-            {typeof text === "string" && !rendered && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                type="button"
-                aria-label="Wrap lines"
-                title="Wrap lines"
-                aria-pressed={wrap}
-                className={wrap ? "bg-muted" : undefined}
-                onClick={() => setWrap(!wrap)}
-              >
-                <WrapText aria-hidden="true" />
-              </Button>
-            )}
-            {action}
-            {url && (
-              <Button asChild variant="outline" size="sm">
-                <a href={url} download={name}>
-                  <Download aria-hidden="true" />
-                  Download
-                </a>
-              </Button>
-            )}
-          </div>
-          {sourcePicker}
-          {loading && (
-            <p role="status" className="p-5 text-sm text-muted-foreground">
-              Loading preview…
-            </p>
-          )}
-          {!!error && (
-            <div className="p-4">
-              <ErrorNotice error={error} />
-            </div>
-          )}
-          {!rendered && text === null && (
-            <p className="p-5 text-sm text-muted-foreground">
-              Download this file to open it.
-            </p>
-          )}
-          {!rendered && text === "" && (
-            <p className="p-5 text-sm text-muted-foreground">
-              This file is empty.
-            </p>
-          )}
-          {(rendered || !!text) && (
-            <Suspense
-              fallback={
-                <p role="status" className="p-4 text-muted-foreground">
-                  Opening file…
-                </p>
-              }
-            >
-              {rendered && svg && file ? (
-                <SvgPreview blob={file.blob} name={name!} />
-              ) : rendered ? (
-                <MarkdownPreview text={excerpt ?? ""} />
-              ) : (
-                <FileSource
-                  key={path}
-                  path={path}
-                  content={text ?? ""}
-                  wrapLines={wrap}
-                />
-              )}
-            </Suspense>
-          )}
-          {excerpt !== undefined && excerpt.length !== text?.length && (
-            <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-              This preview shows the beginning of the document. Open Source to
-              read every section.
-            </p>
-          )}
-        </>
+            ) : loading ? (
+              <p role="status" className="p-5 text-sm text-muted-foreground">
+                Loading preview…
+              </p>
+            ) : null
+          }
+        />
       ) : (
         <div className="source-placeholder">
           <span className="checkout-emblem" aria-hidden="true">

@@ -57,6 +57,10 @@ function usePersonalState() {
   const [drafts] = useState(createDrafts);
   const [reportDrafts, setReportDraft] = useDrafts<ReportDraft>();
   const [editRevisions, setEditRevision] = useDrafts<VisualizationRevision>();
+  const [fileReviews, setFileReview] = useDrafts<{
+    version: string;
+    paths: string[];
+  }>();
   const [reviewScreenshots, setReviewScreenshots] = useDrafts<{
     shots: ReviewScreenshot[];
     key: string;
@@ -71,6 +75,8 @@ function usePersonalState() {
   const positions = useRef(new Map<string, number>());
   const [lastThread, setLastThread] = useState("");
   return {
+    fileReviews,
+    setFileReview,
     reviewAreas,
     setReviewAreas,
     reviewScreenshots,

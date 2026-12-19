@@ -16,7 +16,7 @@ import { AgentReview } from "@/features/delivery/agent-review";
 import { RecordedChanges } from "@/features/delivery/review-viewer";
 import { workApi, type Attempt, type WorkItem } from "./api";
 import { activeAttempt } from "./conversation-api";
-import type { LineReference } from "./file-code";
+import type { LineReference } from "../file-viewer/file-code";
 import { FileInspector, type ReviewFile } from "./file-inspector";
 import { WorkspaceFile } from "./workspace-file";
 import { filePatches } from "./file-diff";
@@ -394,7 +394,7 @@ export function WorkFiles({
           />
         ) : selected && selectedAttempt ? (
           <FileInspector
-            key={selected.path}
+            key={selectedAttempt.id + selected.path}
             file={selected}
             patch={patches.get(selected.path)}
             truncated={!!captured?.truncated && !!selected.status}

@@ -15,6 +15,8 @@ import (
 	"agent-workbench/internal/shared"
 )
 
+var errReviewFileTooLarge = errors.New("review file too large")
+
 var errStagedChanges = errors.New("staged changes differ from the working files")
 
 type approvalRepository struct {
@@ -37,6 +39,8 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 		digest := sha256.New()
 		var plans []approvalRepository
 		foundPath := false
+		var fileGit reviewGit
+		var fileObject string
 		for i, repo := range m.reviewRepositories() {
 			rel := m.repositoryDirectory(repo.Name)
 			main, task := filepath.Join("main", rel), filepath.Join("worktrees", id, rel)
@@ -70,11 +74,23 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 				display := filepath.Join(rel, path)
 				result.Files = append(result.Files, shared.WorktreeReviewFile{Path: display, Status: entries[j]})
 				if req.Path == display {
+					foundPath = true
+					if req.FileSide != "" {
+						// Both the path and the tree come from this diff, never an arbitrary ref.
+						tree := p.tree
+						if req.FileSide == "before" {
+							tree = base
+						}
+						if req.FileSide == "before" && entries[j] == "A" || req.FileSide == "after" && entries[j] == "D" {
+							return errReviewChanged
+						}
+						fileGit, fileObject = p.task, tree+":"+path
+						continue
+					}
 					out, err := p.task.run(nil, 128<<10, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", base, p.tree, "--", path)
 					if err != nil {
 						return err
 					}
-					foundPath = true
 					result.Patch, result.Truncated = string(out.Data), out.Overflow
 				}
 			}
@@ -105,6 +121,29 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 		if req.Version != "" && req.Version != result.Version || req.Path != "" && !foundPath {
 			return errReviewChanged
 		}
+		if req.FileSide != "" {
+			// Read only after verifying the complete multi-repository revision.
+			size, err := fileGit.value("cat-file", "-s", fileObject)
+			if err != nil {
+				return err
+			}
+			n, err := strconv.ParseInt(size, 10, 64)
+			if err != nil {
+				return err
+			}
+			if n > shared.FileReviewLimit {
+				return errReviewFileTooLarge
+			}
+			out, err := fileGit.run(nil, shared.FileReviewLimit, "cat-file", "blob", fileObject)
+			if err != nil {
+				return err
+			}
+			if out.Overflow {
+				return errReviewFileTooLarge
+			}
+			result = shared.WorktreeReview{Version: result.Version, File: &shared.FileHandoff{Path: req.Path, Content: out.Data}}
+			return nil
+		}
 		if req.Action == "approval-preview" {
 			return nil
 		}
@@ -133,6 +172,10 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 		}
 		return nil
 	})
+	if errors.Is(err, errReviewFileTooLarge) {
+		shared.Error(w, 413, "WORKSPACE_FILE_TOO_LARGE")
+		return
+	}
 	if err != nil {
 		writeReviewFailure(w, err)
 		return

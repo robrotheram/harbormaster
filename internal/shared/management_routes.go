@@ -154,6 +154,8 @@ var (
 	PostWorkItemRun                          = declareRoute("POST /v1/work-items/{id}/run", 4096, 2048, noSharedHuman)
 	PostWorkItemArchive                      = declareRoute("POST /v1/work-items/{id}/archive", 4096, 1024, noSharedHuman)
 	PostWorkItemCancel                       = declareRoute("POST /v1/work-items/{id}/cancel", 4096, 1024, noSharedHuman)
+	GetReviewDiscussion                      = declareRoute("GET /v1/projects/{id}/checkouts/{checkout}/discussion", 4096, 0, noSharedHuman)
+	PostReviewDiscussion                     = declareRoute("POST /v1/projects/{id}/checkouts/{checkout}/discussion", 16384, 16384, noSharedHuman)
 	PostWorkItemReview                       = declareRoute("POST /v1/work-items/{id}/review", 8192, 1024, noSharedHuman)
 	PostWorkItemContinue                     = declareRoute("POST /v1/work-items/{id}/continue", 6<<20, 6<<20, noSharedHuman)
 	PostWorkItemImage                        = declareRoute("POST /v1/work-items/{id}/image", 4096, 2048, noSharedHuman)

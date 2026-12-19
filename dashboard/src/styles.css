@@ -2593,6 +2593,34 @@
 .conversation-thread-rail {
   position: relative;
 }
+.panel-resize {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 10px;
+  z-index: 3;
+  touch-action: none;
+  user-select: none;
+  cursor: col-resize;
+}
+.panel-resize::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 3px;
+  height: 36px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
+  border-radius: 4px;
+}
+.panel-resize:is(:hover, :active, :focus-visible)::after {
+  background: var(--primary);
+  height: 56px;
+}
+.panel-resize:is(:active, :focus-visible) {
+  outline: none;
+  box-shadow: inset 2px 0 var(--primary);
+}
 .thread-resizer {
   position: absolute;
   inset: 0 -4px 0 auto;
@@ -2893,7 +2921,7 @@
 [data-slot="sheet-content"].task-sheet {
   --task-gutter: clamp(1rem, 3vw, 2rem);
   --task-graph-accent: #294fb7;
-  width: min(960px, 96vw);
+  width: min(var(--panel-width, 960px), 96vw);
   max-width: none;
   overflow-y: auto;
   gap: 0;
@@ -2971,7 +2999,7 @@
 }
 .task-detail-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(13.5rem, 28%);
+  grid-template-columns: minmax(0, 1fr) clamp(13.5rem, 28%, 17rem);
   gap: clamp(1.25rem, 3.2vw, 2rem);
   border-top: 1px solid var(--border);
   padding-top: 1.25rem;
@@ -2990,7 +3018,7 @@
   margin-bottom: 0.625rem;
 }
 .task-body .ticket-markdown {
-  max-width: 76ch;
+  max-width: 100%;
   font-size: 0.875rem;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -3180,6 +3208,9 @@
   .overview-filters > [data-slot="native-select-wrapper"] {
     flex: 1 1 9rem;
     min-width: min(100%, 9rem);
+  }
+  .task-sheet .panel-resize {
+    display: none;
   }
   [data-slot="sheet-content"].task-sheet {
     width: 100vw;

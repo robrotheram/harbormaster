@@ -1,4 +1,7 @@
 const messages: Record<string, string> = {
+  REVIEW_DISCUSSION_CHANGED:
+    "The discussion changed. Check the latest replies and try again.",
+  REVIEW_DISCUSSION_FULL: "This discussion has reached its storage limit.",
   INVALID_BOARD_NOTE:
     "Enter a note of up to 600 characters at a point on the diagram.",
   BOARD_NOTE_CHANGED:

@@ -27,15 +27,18 @@ export function Responsibility({
   item,
   children,
   reviewActions,
+  settingsTrigger,
   running = false,
 }: {
   item: WorkItem;
   children?: ReactNode;
   reviewActions?: ReactNode;
+  settingsTrigger?: React.RefObject<HTMLButtonElement | null>;
   running?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const localTrigger = useRef<HTMLButtonElement>(null);
+  const trigger = settingsTrigger ?? localTrigger;
   const client = useQueryClient();
   const roster = useQuery(memberOptions(item.project_id));
   const [controller, setController] = useState(item.controller_id || "");

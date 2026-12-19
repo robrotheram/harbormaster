@@ -1,0 +1,155 @@
+.review-binary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 16px;
+  padding: 0 16px 16px;
+}
+.review-binary figure {
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.review-binary figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.review-binary figcaption strong {
+  color: var(--foreground);
+}
+.review-binary figcaption a {
+  margin-left: auto;
+}
+.review-image,
+.review-bytes {
+  flex: 1;
+  border-radius: 6px;
+  border: 1px solid var(--review-border, var(--border));
+  overflow: hidden;
+}
+.review-image {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  min-height: 130px;
+  background: repeating-conic-gradient(
+      var(--review-panel, var(--muted)) 0 25%,
+      var(--background) 25% 50%
+    )
+    0 0 / 20px 20px;
+}
+.review-image img {
+  max-height: min(48vh, 460px);
+  max-width: 100%;
+  object-fit: contain;
+}
+.review-image svg {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  background: var(--review-panel, var(--muted));
+  border-radius: 4px;
+  box-shadow: 0 0 0 5px var(--review-panel, var(--muted));
+}
+.review-image:not(:disabled) {
+  cursor: zoom-in;
+}
+.review-bytes {
+  padding: 12px;
+  background: var(--review-floor, var(--background));
+}
+.review-bytes pre {
+  font: 12px/1.65 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-top: 6px;
+}
+
+.file-additions {
+  color: var(--file-added, light-dark(#146235, #88d9a7));
+}
+.file-removals {
+  color: var(--file-removed, light-dark(#9c2837, #ffa6b2));
+}
+.file-code-tools [aria-pressed="true"] {
+  background: var(--muted);
+}
+.file-code-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.file-tab-tools .file-code-tools {
+  border: 0;
+  padding: 0;
+}
+
+.file-code-tools:empty {
+  display: none;
+}
+
+.file-hunk-nav,
+.file-diff-counts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.file-diff-counts {
+  gap: 8px;
+  font: 12px var(--font-mono);
+}
+
+.file-hunk-nav {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.file-code-tools .file-ask {
+  margin-inline-start: auto;
+}
+
+.file-viewer-notice {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.file-code {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font: 12px / 1.7 var(--font-mono);
+}
+
+.file-code diffs-container {
+  --diffs-font-family: var(--font-mono);
+  --diffs-font-size: 12px;
+  --diffs-line-height: 1.7;
+}
+
+.file-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-inline: 8px 1px;
+  border-radius: 6px;
+  font: 12px/1.5 var(--font-mono);
+  white-space: nowrap;
+  color: var(--review-blue, var(--foreground));
+  background: var(--review-highlight, var(--muted));
+}
+.file-selection[data-invalid="true"] {
+  color: var(--destructive);
+}

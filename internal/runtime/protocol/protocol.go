@@ -189,6 +189,7 @@ func AgentResponseLimit(path string) int64 {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	if path == "/v1/files/inspect" ||
 		len(parts) == 5 && parts[0] == "v1" && parts[1] == "worktrees" && shared.ValidID(parts[2]) && parts[3] == "files" && parts[4] == "inspect" ||
+		len(parts) == 4 && parts[0] == "v1" && parts[1] == "worktrees" && shared.ValidID(parts[2]) && parts[3] == "repository" ||
 		len(parts) == 4 && parts[0] == "v1" && parts[1] == "projects" && shared.ValidID(parts[2]) && parts[3] == "checkout" {
 		return shared.FileReviewWireLimit
 	}

@@ -1,12 +1,6 @@
 import { FileEditor, type useFileTabs } from "./file-tabs";
 import { PathBrowser } from "./path-tree";
-import {
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useContext, useEffect, useMemo, type ReactNode } from "react";
 import {
   ArrowUpRight,
   BookMarked,
@@ -331,13 +325,6 @@ function CheckoutPreview({
   sourcePicker?: ReactNode;
 }) {
   const file = useCheckoutFile(project, checkout, repoPath);
-  const [download, setDownload] = useState<{ path: string; url: string }>();
-  useEffect(() => {
-    if (!file.data) return;
-    const url = URL.createObjectURL(file.data.blob);
-    setDownload({ path, url });
-    return () => URL.revokeObjectURL(url);
-  }, [file.data, path]);
   return (
     <FilePreview
       path={path}
@@ -345,7 +332,6 @@ function CheckoutPreview({
       sourcePicker={sourcePicker}
       loading={file.isPending}
       error={file.error}
-      url={download?.path === path ? download.url : undefined}
     />
   );
 }

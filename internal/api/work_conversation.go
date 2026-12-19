@@ -20,6 +20,8 @@ func (s *Server) registerWorkConversation(mux *shared.ManagementMux) {
 	repo := s.workRepository()
 	shared.GetWorkItemAttemptHistory.Register(mux, s.workHistory(repo, false))
 	shared.GetWorkItemAttemptHistoryEvents.Register(mux, s.workHistory(repo, true))
+	shared.GetReviewDiscussion.Register(mux, handleRequest(s.reviewDiscussion))
+	shared.PostReviewDiscussion.Register(mux, handleRequest(s.reviewDiscussion))
 	shared.GetWorkItemInstruction.Register(mux, handleRequest(s.getWorkItemInstruction))
 	shared.PostWorkItemContinue.Register(mux, handleRequest(s.postWorkItemContinue))
 }
