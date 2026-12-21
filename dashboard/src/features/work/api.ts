@@ -1,4 +1,4 @@
-import { request, projectList, requireProject, APIError } from "@/shared/http";
+import { request, requireProject, APIError } from "@/shared/http";
 
 export type Artifact = {
   id?: string;
@@ -14,7 +14,23 @@ export type AgentModel = {
   model: string;
   reasoning_effort?: string;
 };
+export type WorktreeApproval = {
+  repositories?: {
+    name: string;
+    expected_head?: string;
+    integrated_head?: string;
+  }[];
+  attempt: string;
+  version: string;
+  reviewer: string;
+  at: string;
+  note?: string;
+  integrated_at?: string;
+  integrated_by?: string;
+};
 export type WorkItem = Partial<AgentModel> & {
+  chat_access?: "owner" | "outputs" | "audit";
+  approval?: WorktreeApproval;
   automatic_worker?: boolean;
   file_space?: "worker" | "worktree";
   archived?: boolean;
@@ -35,6 +51,8 @@ export type WorkItem = Partial<AgentModel> & {
   updated_at: string;
 };
 export type Attempt = {
+  chat_access?: "owner" | "outputs" | "audit";
+  approvals?: WorktreeApproval[];
   project_saved?: boolean;
   reviewed_by?: string;
   id: string;
@@ -75,6 +93,33 @@ export const workKeys = {
   attempts: (project: string, id: string) =>
     ["project", project, "work", id, "attempts"] as const,
 };
+// Work and board pages share the immutable work ID cursor.
+export async function workPages<T extends { id: string; project_id: string }>(
+  endpoint: "/work-items" | "/board",
+  project: string,
+  signal?: AbortSignal,
+) {
+  const result: T[] = [];
+  let after = "";
+  do {
+    const page = await request<{ items: T[]; next?: string }>(
+      endpoint +
+        scope(project) +
+        (after ? "&after=" + encodeURIComponent(after) : ""),
+      undefined,
+      signal,
+    );
+    result.push(...requireProject(page.items ?? [], project));
+    if (
+      page.next &&
+      (page.next <= after || page.next !== page.items.at(-1)?.id)
+    )
+      throw new APIError("INVALID_RESPONSE", 502);
+    after = page.next || "";
+  } while (after);
+  return result;
+}
+
 export const workApi = {
   saveReport: (
     project: string,
@@ -175,7 +220,7 @@ export const workApi = {
       idempotency_key,
     }),
   list: (project: string, signal?: AbortSignal) =>
-    projectList<WorkItem>("/work-items", project, signal),
+    workPages<WorkItem>("/work-items", project, signal),
   detail: async (project: string, id: string, signal?: AbortSignal) => {
     const item = await request<WorkItem>(
       path(id) + scope(project),

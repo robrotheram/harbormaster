@@ -63,6 +63,15 @@ func (s *Store) DeleteStopped(ctx context.Context, workspaces []shared.Workspace
 		}
 	}
 	if project != "" {
+		for _, q := range []string{
+			"DELETE FROM build_space_work WHERE project_id=$1",
+			"DELETE FROM build_spaces WHERE project_id=$1",
+			"DELETE FROM conversation_pins WHERE project_id=$1",
+		} {
+			if _, err = tx.ExecContext(ctx, q, project); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO deleted_resources(kind,id) VALUES('project',$1) ON CONFLICT(kind,id) DO NOTHING`, project); err != nil {
 			return err
 		}

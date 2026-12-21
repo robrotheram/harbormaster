@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { PageIcon } from "./page-icon";
 import { FileSymlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/shared/components";
 import { pageLink, type PageItem } from "./wiki-tree";
@@ -36,20 +37,18 @@ export function InsertPageLink({
         );
   return (
     <>
-      <Button
-        type="button"
+      <TooltipButton
         variant="ghost"
         size="icon-sm"
         aria-label="Link page"
-        title="Link page"
         disabled={disabled || !pages.length}
         onClick={() => {
           inserted.current = false;
           setSearch("");
         }}
       >
-        <FileSymlink />
-      </Button>
+        <FileSymlink aria-hidden="true" />
+      </TooltipButton>
       {search !== null && (
         <Modal
           title="Link to a page"
@@ -69,9 +68,10 @@ export function InsertPageLink({
           <ul className="max-h-[45dvh] overflow-auto text-sm">
             {matches.map((page) => (
               <li key={page.path}>
-                <button
+                <Button
                   type="button"
-                  className="flex w-full items-center gap-2 px-2 py-2 text-left break-all hover:bg-muted focus-visible:bg-muted"
+                  variant="ghost"
+                  className="h-auto w-full justify-start gap-2 px-2 py-2 text-left whitespace-normal break-all"
                   onClick={() => {
                     setSearch(null);
                     inserted.current = true;
@@ -80,7 +80,7 @@ export function InsertPageLink({
                 >
                   <PageIcon icon={icons?.[page.path]} />
                   {label(page)}
-                </button>
+                </Button>
               </li>
             ))}
             {!matches.length && <li role="status">No matching pages.</li>}

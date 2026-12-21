@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -63,10 +64,15 @@ func TestProjectAdminCanManageWorkerTerminal(t *testing.T) {
 	}
 
 	worker := "/v1/workspaces/" + ws.ID
-	checkStatus(t, request(t, s, "POST", worker+"/start", `{"idempotency_key":"project-terminal-start"}`), 200)
 	if r := humanRequest(t, s, "member@example.com", "GET", worker+"/console/api/auth/session", ""); r.Code != 403 {
 		t.Fatal("project member reached the interactive console", r.Code, r.Body.String())
 	}
+	checkStatus(t, humanRequest(t, s, "admin@example.com", "POST", worker+"/terminals", `{}`), 404)
+	created := humanRequest(t, s, "admin@example.com", "POST", "/v1/workspaces", `{"project_id":"default","idempotency_key":"admin-terminal"}`)
+	checkStatus(t, created, 201)
+	decodeResponse(t, created, &ws)
+	adminWorker := "/v1/workspaces/" + ws.ID
+	checkStatus(t, humanRequest(t, s, "admin@example.com", "POST", adminWorker+"/start", `{"idempotency_key":"project-terminal-start"}`), 200)
 
 	for _, action := range []struct {
 		path string
@@ -85,9 +91,56 @@ func TestProjectAdminCanManageWorkerTerminal(t *testing.T) {
 			if r := humanRequest(t, s, "outsider@example.com", "POST", path, action.body); r.Code != 404 {
 				t.Fatal("nonmember", r.Code, r.Body.String())
 			}
-			if r := humanRequest(t, s, "admin@example.com", "POST", path, action.body); r.Code != action.want {
+			if r := humanRequest(t, s, "admin@example.com", "POST", adminWorker+action.path, action.body); r.Code != action.want {
 				t.Fatal("project admin", r.Code, r.Body.String())
 			}
 		})
 	}
+}
+
+func TestTaskTerminalRequiresCurrentControllerAndIdleTask(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	rt.projectDir = t.TempDir()
+	s.cfg.ProjectFiles = testProjectBlobs{}
+	p, cards := sampleForOverview(t, s)
+	task := cards[0]
+	start := humanRequest(t, s, "alice@example.com", "POST", "/v1/board/"+task.ID+"/start",
+		fmt.Sprintf(`{"project_id":%q,"revision":%d}`, p.ID, task.Revision))
+	checkStatus(t, start, 202)
+	waitWorkReview(t, s, p.ID, task.ID)
+	repo := s.workRepository()
+	item, err := repo.Work(t.Context(), p.ID, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/workspaces/" + item.WorkspaceID + "/terminals"
+	requestTerminal := func(suffix, body string, want int) {
+		t.Helper()
+		checkStatus(t, humanRequest(t, s, "alice@example.com", "POST", path+suffix, body), want)
+	}
+	body := fmt.Sprintf(`{"id":"terminal_task","cols":80,"rows":24,"checkout":%q}`, item.ID)
+	requestTerminal("", strings.Replace(body, item.ID, "main", 1), 400)
+	requestTerminal("", strings.Replace(body, item.ID, "work_missing", 1), 404)
+	update := func(state, controller string) {
+		t.Helper()
+		before := item
+		item.State, item.ControllerID = state, controller
+		if err := repo.ReplaceWork(t.Context(), before, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := item.ControllerID
+	update("running", owner)
+	requestTerminal("", body, 409)
+	update("awaiting_review", "user_other")
+	requestTerminal("", body, 403)
+	update("awaiting_review", owner)
+	requestTerminal("", body, 201)
+	exchange := `{"cols":80,"rows":24,"checkout":"` + item.ID + `"}`
+	requestTerminal("/terminal_task/exchange", exchange, 200)
+	requestTerminal("/terminal_task/exchange", `{"cols":80,"rows":24}`, 409)
+	update("awaiting_review", "user_other")
+	requestTerminal("/terminal_task/exchange", exchange, 403)
+	requestTerminal("/terminal_task/close", exchange, 200)
 }

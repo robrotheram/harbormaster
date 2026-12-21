@@ -10,10 +10,11 @@ import (
 )
 
 func (s *Server) readDesignTickets(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.projectHumanActor(w, r); !ok {
+	actor, ok := s.designActor(w, r)
+	if !ok {
 		return
 	}
-	tickets, err := s.Store.DesignTickets(r.Context(), r.PathValue("id"))
+	tickets, err := s.Store.OwnedDesignTickets(r.Context(), r.PathValue("id"), actor)
 	if err != nil {
 		storageFailure.write(w, err)
 		return
@@ -25,7 +26,7 @@ func (s *Server) readDesignTickets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createDesignTicket(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.projectHumanActor(w, r)
+	actor, ok := s.designActor(w, r)
 	if !ok {
 		return
 	}
@@ -41,7 +42,7 @@ func (s *Server) createDesignTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project := r.PathValue("id")
-	id, err := s.Store.CreateDesignTicket(r.Context(), project, in.ID, actor, s.now(), in.Version)
+	id, err := s.Store.CreateOwnedDesignTicket(r.Context(), project, in.ID, actor, s.now(), in.Version)
 	if errors.Is(err, store.ErrNotFound) {
 		shared.Error(w, 409, "DESIGN_SUGGESTION_CHANGED")
 		return
@@ -59,7 +60,7 @@ func validReviewSection(section string) bool {
 }
 
 func (s *Server) saveDesignProposal(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.projectHumanActor(w, r)
+	actor, ok := s.designActor(w, r)
 	if !ok {
 		return
 	}
@@ -79,12 +80,12 @@ func (s *Server) saveDesignProposal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project := r.PathValue("id")
-	err := s.Store.SaveDesignProposal(r.Context(), project, store.DesignTicket{ID: in.ID, Title: in.Title, Description: in.Description, Author: actor, Section: in.Section, Version: *in.Version})
+	err := s.Store.SaveOwnedDesignProposal(r.Context(), project, actor, store.DesignTicket{ID: in.ID, Title: in.Title, Description: in.Description, Author: actor, Section: in.Section, Version: *in.Version})
 	s.finishDesignReview(w, project, err)
 }
 
 func (s *Server) commentDesignTicket(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.projectHumanActor(w, r)
+	actor, ok := s.designActor(w, r)
 	if !ok {
 		return
 	}
@@ -103,7 +104,11 @@ func (s *Server) commentDesignTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project := r.PathValue("id")
-	err := s.Store.CommentDesignTicket(r.Context(), project, in.ID, store.DesignTicketComment{ID: in.CommentID, Author: actor, Text: in.Text}, in.Thread)
+	thread, ok := s.designThread(w, r, actor, in.Thread, false)
+	if !ok {
+		return
+	}
+	err := s.Store.CommentDesignTicket(r.Context(), project, in.ID, store.DesignTicketComment{ID: in.CommentID, Author: actor, Text: in.Text}, thread)
 	s.finishDesignReview(w, project, err)
 }
 

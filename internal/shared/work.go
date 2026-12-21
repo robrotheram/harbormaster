@@ -23,54 +23,73 @@ func ValidWorkKind(kind string) bool {
 	}
 }
 
+// WorktreeApproval records a human decision on the exact candidate and its
+// target branches. Only a subsequent controller action can mark it integrated.
+type WorktreeApproval struct {
+	Repositories []WorktreeRepository `json:"repositories,omitempty"`
+	Attempt      string               `json:"attempt"`
+	Version      string               `json:"version"`
+	Reviewer     string               `json:"reviewer"`
+	At           time.Time            `json:"at"`
+	Note         string               `json:"note,omitempty"`
+	IntegratedAt *time.Time           `json:"integrated_at,omitempty"`
+	IntegratedBy string               `json:"integrated_by,omitempty"`
+}
+
 // WorkItem contains operational references only. The digest identifies the immutable specification.
 type WorkItem struct {
-	AutomaticWorker     bool             `json:"automatic_worker,omitempty"`
-	FileSpace           string           `json:"file_space,omitempty"`
-	Archived            bool             `json:"archived,omitempty"`
-	ControllerID        string           `json:"controller_id,omitempty"`
-	ReviewerID          string           `json:"reviewer_id,omitempty"`
-	ControlHistory      []ControlHandoff `json:"control_history,omitempty"`
-	Provider            string           `json:"provider,omitempty"`
-	Model               string           `json:"model,omitempty"`
-	ReasoningEffort     string           `json:"reasoning_effort,omitempty"`
-	ArtifactPaths       []string         `json:"artifact_paths,omitempty"`
-	LatestAttemptID     string           `json:"latest_attempt_id,omitempty"`
-	ID                  string           `json:"id"`
-	ProjectID           string           `json:"project_id"`
-	WorkspaceID         string           `json:"workspace_id"`
-	SpecificationPath   string           `json:"specification_path"`
-	SpecificationDigest string           `json:"specification_digest"`
-	Kind                string           `json:"kind"`
-	State               string           `json:"state"`
-	CreatedAt           time.Time        `json:"created_at"`
-	UpdatedAt           time.Time        `json:"updated_at"`
+	ChatOwnerID         string            `json:"chat_owner_id,omitempty"`
+	ChatAccess          string            `json:"chat_access,omitempty"`
+	Approval            *WorktreeApproval `json:"approval,omitempty"`
+	AutomaticWorker     bool              `json:"automatic_worker,omitempty"`
+	FileSpace           string            `json:"file_space,omitempty"`
+	Archived            bool              `json:"archived,omitempty"`
+	ControllerID        string            `json:"controller_id,omitempty"`
+	ReviewerID          string            `json:"reviewer_id,omitempty"`
+	ControlHistory      []ControlHandoff  `json:"control_history,omitempty"`
+	Provider            string            `json:"provider,omitempty"`
+	Model               string            `json:"model,omitempty"`
+	ReasoningEffort     string            `json:"reasoning_effort,omitempty"`
+	ArtifactPaths       []string          `json:"artifact_paths,omitempty"`
+	LatestAttemptID     string            `json:"latest_attempt_id,omitempty"`
+	ID                  string            `json:"id"`
+	ProjectID           string            `json:"project_id"`
+	WorkspaceID         string            `json:"workspace_id"`
+	SpecificationPath   string            `json:"specification_path"`
+	SpecificationDigest string            `json:"specification_digest"`
+	Kind                string            `json:"kind"`
+	State               string            `json:"state"`
+	CreatedAt           time.Time         `json:"created_at"`
+	UpdatedAt           time.Time         `json:"updated_at"`
 }
 
 // WorkAttempt stores execution and review metadata; artifact bytes remain in the workspace.
 type WorkAttempt struct {
-	ProjectSaved        bool           `json:"project_saved,omitempty"`
-	FileSpace           string         `json:"file_space,omitempty"`
-	ReviewFeedback      string         `json:"review_feedback,omitempty"`
-	ReviewedBy          string         `json:"reviewed_by,omitempty"`
-	Provider            string         `json:"provider,omitempty"`
-	Model               string         `json:"model,omitempty"`
-	ReasoningEffort     string         `json:"reasoning_effort,omitempty"`
-	SelectionRecorded   bool           `json:"selection_recorded,omitempty"`
-	SpecificationPath   string         `json:"specification_path,omitempty"`
-	SpecificationDigest string         `json:"specification_digest,omitempty"`
-	ParentAttemptID     string         `json:"parent_attempt_id,omitempty"`
-	ReviewState         string         `json:"review_state,omitempty"`
-	DispatchStarted     bool           `json:"dispatch_started,omitempty"`
-	ID                  string         `json:"id"`
-	WorkItemID          string         `json:"work_item_id"`
-	WorkspaceID         string         `json:"workspace_id"`
-	TaskID              string         `json:"task_id"`
-	State               string         `json:"state"`
-	ErrorCode           string         `json:"error_code"`
-	Artifacts           []WorkArtifact `json:"artifacts"`
-	CreatedAt           time.Time      `json:"created_at"`
-	UpdatedAt           time.Time      `json:"updated_at"`
+	ChatOwnerID         string             `json:"chat_owner_id,omitempty"`
+	ChatAccess          string             `json:"chat_access,omitempty"`
+	Approvals           []WorktreeApproval `json:"approvals,omitempty"`
+	ProjectSaved        bool               `json:"project_saved,omitempty"`
+	FileSpace           string             `json:"file_space,omitempty"`
+	ReviewFeedback      string             `json:"review_feedback,omitempty"`
+	ReviewedBy          string             `json:"reviewed_by,omitempty"`
+	Provider            string             `json:"provider,omitempty"`
+	Model               string             `json:"model,omitempty"`
+	ReasoningEffort     string             `json:"reasoning_effort,omitempty"`
+	SelectionRecorded   bool               `json:"selection_recorded,omitempty"`
+	SpecificationPath   string             `json:"specification_path,omitempty"`
+	SpecificationDigest string             `json:"specification_digest,omitempty"`
+	ParentAttemptID     string             `json:"parent_attempt_id,omitempty"`
+	ReviewState         string             `json:"review_state,omitempty"`
+	DispatchStarted     bool               `json:"dispatch_started,omitempty"`
+	ID                  string             `json:"id"`
+	WorkItemID          string             `json:"work_item_id"`
+	WorkspaceID         string             `json:"workspace_id"`
+	TaskID              string             `json:"task_id"`
+	State               string             `json:"state"`
+	ErrorCode           string             `json:"error_code"`
+	Artifacts           []WorkArtifact     `json:"artifacts"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
 }
 type WorkArtifact struct {
 	ID          string    `json:"id"`

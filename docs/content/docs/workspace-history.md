@@ -2,15 +2,35 @@
 title = "Agent history and evaluation export"
 +++
 
-Open the project's **Settings** and select **Audit** to inspect recorded events
-across the project. Filter by worker or event type. Expand an event to read its
-content and see the model, tool, MCP server, and call ID when the adapter
-records them. Audit history reads from the control-plane
-database. In shared-worker mode it includes episodes linked to a work attempt
-in the selected project and is available to the local operator.
+Open [Conversations](user-guide.md#find-a-conversation) to read your own
+agent and Design messages. For a teammate's work, open the task in
+**Overview** to see its shared outputs and review discussion.
 
-In **Agents**, select the worker row, then **Activity**, then **Message history** to browse
-its messages and download **Export JSONL**. Exports include tool calls, results,
+## Audit a project
+
+Project administrators can read recorded conversations through a separate
+audit view. Open the project's **Settings**, select **Audit**, then choose an
+**Audit source**.
+
+- **Agent history** shows events from the control plane's history cache.
+  Filter by worker or event type. Where available, the worker name includes
+  the owner’s email. The filter includes retired workers with retained history.
+  Expand an event to read its content and
+  see the model, tool, MCP server, and call ID when the adapter records them.
+  In shared-worker mode, the local operator can inspect episodes linked to
+  work attempts in the selected project.
+- **Design conversations** lists the owner and title of each available thread,
+  including archived threads. Select a thread to read questions and replies.
+  Use **Older** to read earlier exchanges or **Newest** to return to recent
+  messages. **Legacy** identifies a discussion without a recorded owner.
+
+Audit access is read-only. It does not add someone else's conversation to
+your personal list or grant access to their worker sessions.
+
+## Export your worker's history
+
+In **Agents**, select your worker, then **Activity**, then **Message history**.
+Select **Export JSONL** to download its messages. Exports include tool calls, results,
 lifecycle events, delivery echoes, and metadata. An export includes all records in its snapshot. Stopped and
 unreachable workers return the last synced snapshot. The view shows when it
 last synced. Start a worker explicitly to backfill older history that has yet
@@ -107,7 +127,7 @@ for appropriate terminal/delivery status, and deliberately handle gaps,
 truncation, redaction, synthetic fixture data and imported/unknown metadata.
 Do not treat a tool result or an agent's own claim as an operator reward.
 
-`GET /v1/projects/{id}/audit-history` returns up to 20 cached events in reverse
+For project administrators, `GET /v1/projects/{id}/audit-history` returns up to 20 cached events in reverse
 cache insertion order. Use `before` with the returned `next_before` cursor to
 read the next page. Optional `workspace_id` and `kind` filters select a worker
 and event type. Each entry includes the worker ID and the versioned record.

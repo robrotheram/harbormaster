@@ -60,7 +60,7 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
 	// Validate operational references before allocating any private resources.
-	if !input.EmptyThread && input.Instruction == nil && (!shared.ValidProjectFile(input.Path) || len(input.Digest) != 64 || input.Digest != strings.ToLower(input.Digest)) {
+	if !input.EmptyThread && input.Instruction == nil && (!transferableFile(input.Path) || len(input.Digest) != 64 || input.Digest != strings.ToLower(input.Digest)) {
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
 	if !input.EmptyThread && input.Instruction == nil {
@@ -72,7 +72,7 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 	}
 	for _, p := range input.ArtifactPaths {
-		if !shared.ValidProjectFile(p) {
+		if !transferableFile(p) {
 			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
 		}
 	}
@@ -81,7 +81,7 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 	}
 	if input.WorkspaceID != "" {
 		ws, err := s.Store.Workspace(ctx, input.WorkspaceID)
-		if err != nil || !s.workspaceInProject(ws, input.ProjectID) {
+		if err != nil || !s.workspaceInProject(ws, input.ProjectID) || !privateChatTarget(actor, ws) {
 			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
 		}
 		if err := checkTaskTemplate(ws, input.Provider); err != nil {
@@ -98,6 +98,12 @@ type workWorkspaceCreateError struct{ error }
 
 func (e workWorkspaceCreateError) Unwrap() error { return e.error }
 
+func workCursor(r *http.Request) (string, bool) {
+	query := r.URL.Query()
+	after := query.Get("after")
+	return after, !query.Has("after") || (len(query["after"]) == 1 && shared.ValidID(after) && strings.HasPrefix(after, "work_"))
+}
+
 func (s *Server) getWorkItems(w http.ResponseWriter, r *http.Request) error {
 	repo := s.workRepository()
 
@@ -109,11 +115,18 @@ func (s *Server) getWorkItems(w http.ResponseWriter, r *http.Request) error {
 		shared.Error(w, 400, "PROJECT_REQUIRED")
 		return nil
 	}
-	items, err := s.workItemsForViewer(r, repo, project)
+	after, ok := workCursor(r)
+	if !ok {
+		return invalidRequest
+	}
+	items, next, err := s.workItemsForViewer(r, repo, project, after)
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
-	shared.JSON(w, 200, map[string]any{"items": items})
+	shared.JSON(w, 200, struct {
+		Items []shared.WorkItem `json:"items"`
+		Next  string            `json:"next,omitempty"`
+	}{items, next})
 	return nil
 }
 
@@ -136,12 +149,17 @@ func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request) error {
 		}
 		return nil
 	}
+	if visible, err := s.visibleWork(r, item); err != nil {
+		return storageFailure.wrap(err)
+	} else if !visible {
+		return notFound
+	}
 	// Keep the historical ID for attempts, files and history. The flag describes the next execution.
 	item.AutomaticWorker, err = s.usesProjectAgent(r, item)
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
-	shared.JSON(w, 200, item)
+	shared.JSON(w, 200, workForReader(principalFrom(r), item))
 	return nil
 }
 
@@ -168,11 +186,14 @@ func (s *Server) postWorkItemArchive(w http.ResponseWriter, r *http.Request) err
 	if !s.checkWorkController(w, r, item) {
 		return nil
 	}
+	if !workChatOwner(principalFrom(r), item) {
+		return notFound
+	}
 	item, err = repo.SetWorkArchived(r.Context(), item, *input.Archived)
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	shared.JSON(w, 200, item)
+	shared.JSON(w, 200, workForReader(principalFrom(r), item))
 	return nil
 }
 
@@ -206,7 +227,7 @@ func (s *Server) postWorkItemCancel(w http.ResponseWriter, r *http.Request) erro
 		}
 		return nil
 	}
-	shared.JSON(w, 200, item)
+	shared.JSON(w, 200, workForReader(principalFrom(r), item))
 	return nil
 }
 
@@ -220,7 +241,7 @@ func (s *Server) postWorkItems(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return requestFailure.wrap(err)
 	}
-	shared.JSON(w, createStatus(created), item)
+	shared.JSON(w, createStatus(created), workForReader(actor, item))
 	return nil
 }
 
@@ -237,6 +258,9 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 	if input.EmptyThread || actor.subscriptionOwner() != "" {
 		item, err := repo.WorkByCreateKey(ctx, input.ProjectID, input.Key)
 		if err == nil {
+			if !workChatOwner(actor, item) {
+				return shared.WorkItem{}, false, notFound
+			}
 			return item, false, nil
 		}
 		if !errors.Is(err, store.ErrNotFound) {
@@ -257,7 +281,7 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 		input.WorkspaceID = allocated.ID
 	}
 	ws, err := s.Store.Workspace(ctx, input.WorkspaceID)
-	if err != nil || !s.workspaceInProject(ws, input.ProjectID) {
+	if err != nil || !s.workspaceInProject(ws, input.ProjectID) || !privateChatTarget(actor, ws) {
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
 	}
 	if input.Instruction != nil {
@@ -287,7 +311,7 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 			}
 		}
 	}
-	item, created, err := repo.CreateWork(ctx, shared.WorkItem{AutomaticWorker: ws.PersonalAgent(), ControllerID: actor.human.ID, Provider: input.Provider, Model: input.Model, ReasoningEffort: input.ReasoningEffort, ArtifactPaths: input.ArtifactPaths, ProjectID: input.ProjectID, WorkspaceID: input.WorkspaceID, SpecificationPath: input.Path, SpecificationDigest: input.Digest, Kind: input.Kind, CreatedAt: s.now()}, input.Key)
+	item, created, err := repo.CreateWork(ctx, shared.WorkItem{ChatOwnerID: chatActor(actor), AutomaticWorker: ws.PersonalAgent(), ControllerID: actor.human.ID, Provider: input.Provider, Model: input.Model, ReasoningEffort: input.ReasoningEffort, ArtifactPaths: input.ArtifactPaths, ProjectID: input.ProjectID, WorkspaceID: input.WorkspaceID, SpecificationPath: input.Path, SpecificationDigest: input.Digest, Kind: input.Kind, CreatedAt: s.now()}, input.Key)
 	if errors.Is(err, orchestration.ErrConflict) {
 		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}
 	}
@@ -302,27 +326,52 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 
 // Work and board lists show the same next target as the thread detail.
 // Many legacy threads can share one physical worker.
-func (s *Server) workItemsForViewer(r *http.Request, repo orchestration.Repository, project string) ([]shared.WorkItem, error) {
-	items, err := repo.WorkItems(r.Context(), project)
-	if err != nil {
-		return nil, err
+func (s *Server) workItemsForViewer(r *http.Request, repo orchestration.Repository, project, after string) ([]shared.WorkItem, string, error) {
+	var items []shared.WorkItem
+	var next string
+	for {
+		page, cursor, err := repo.WorkItemsPage(r.Context(), project, after)
+		if err != nil {
+			return nil, "", err
+		}
+		items = page[:0]
+		for _, item := range page {
+			visible, err := s.visibleWork(r, item)
+			if err != nil {
+				return nil, "", err
+			}
+			if visible {
+				items = append(items, item)
+			}
+		}
+		if cursor == "" {
+			break
+		}
+		// Never use an unpublished conversation ID as a public cursor.
+		if len(items) > 0 {
+			next = items[len(items)-1].ID
+			break
+		}
+		after = cursor
 	}
 	deleted := make(map[string]bool)
 	for i, item := range items {
+		items[i] = workForReader(principalFrom(r), item)
 		if item.AutomaticWorker || item.WorkspaceID == "" {
 			continue
 		}
 		automatic, seen := deleted[item.WorkspaceID]
 		if !seen {
+			var err error
 			automatic, err = s.usesProjectAgent(r, item)
 			if err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			deleted[item.WorkspaceID] = automatic
 		}
 		items[i].AutomaticWorker = automatic
 	}
-	return items, nil
+	return items, next, nil
 }
 
 // Older threads kept a physical worker ID even after that worker was deleted.

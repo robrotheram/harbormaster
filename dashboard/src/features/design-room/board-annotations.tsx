@@ -16,6 +16,8 @@ import {
   Trash2,
   PanelRight,
 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/shared/components";
 import { APIError, request } from "@/shared/http";
@@ -423,12 +425,11 @@ export function BoardAnnotations({
       <div className="annotation-tools">
         <div role="group" aria-label="Whiteboard tools">
           {tools.map(([name, Icon]) => (
-            <Button
+            <TooltipButton
               key={name}
-              size="sm"
+              size="icon-sm"
               variant={shownTool === name ? "secondary" : "ghost"}
               aria-label={name}
-              title={name === "Select" ? name : undefined}
               aria-pressed={shownTool === name}
               disabled={!enabled || editing || (name === "Laser" && !live)}
               onClick={() => {
@@ -438,8 +439,7 @@ export function BoardAnnotations({
               }}
             >
               <Icon aria-hidden="true" />
-              <span className="annotation-tool-name">{name}</span>
-            </Button>
+            </TooltipButton>
           ))}
         </div>
         <BoardColorPicker
@@ -458,18 +458,15 @@ export function BoardAnnotations({
           aria-label="Diagram source and notes"
         >
           {onEditSource && (
-            <Button
-              type="button"
-              size="sm"
+            <TooltipButton
+              size="icon-sm"
               variant="ghost"
               aria-label="Edit source"
-              title="Edit source"
               disabled={editing || !enabled}
               onClick={onEditSource}
             >
               <Code2 aria-hidden="true" />
-              <span className="board-source-label">Edit source</span>
-            </Button>
+            </TooltipButton>
           )}
           <Button
             type="button"
@@ -573,7 +570,8 @@ export function BoardAnnotations({
                           }
                         }}
                       >
-                        <textarea
+                        <Textarea
+                          className="field-sizing-fixed shadow-none"
                           ref={noteField}
                           rows={1}
                           aria-label="Board note"
@@ -595,17 +593,15 @@ export function BoardAnnotations({
                           }
                         />
                         {active.version > 0 && (
-                          <Button
-                            type="button"
+                          <TooltipButton
                             size="icon"
                             variant="ghost"
                             className="note-delete"
                             aria-label="Delete note"
-                            title="Delete note"
                             onClick={() => editor.finish("delete")}
                           >
                             <Trash2 aria-hidden="true" />
-                          </Button>
+                          </TooltipButton>
                         )}
                       </form>
                     )}

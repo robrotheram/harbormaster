@@ -31,6 +31,8 @@ const projectRoute = createRoute({
     search: Record<string, unknown>,
   ): {
     work?: string;
+    space?: string;
+    feature?: string;
     page?: string;
     proposal?: string;
     thread?: string;
@@ -39,6 +41,7 @@ const projectRoute = createRoute({
     artifact?: string;
     dataset?: string;
     view?:
+      | "tasks"
       | "workspace"
       | "files"
       | "datasets"
@@ -50,7 +53,18 @@ const projectRoute = createRoute({
     worker?: string;
     tab?: "general" | "audit";
   } => ({
+    space:
+      typeof search.space === "string" &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(search.space)
+        ? search.space
+        : undefined,
+    feature:
+      typeof search.feature === "string" &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(search.feature)
+        ? search.feature
+        : undefined,
     view:
+      search.view === "tasks" ||
       search.view === "workspace" ||
       search.view === "files" ||
       search.view === "datasets" ||
@@ -147,9 +161,17 @@ const workerRoute = createRoute({
   validateSearch: (
     search: Record<string, unknown>,
   ): {
+    checkout?: string;
     panel?: "environment" | "datasets" | "settings" | "activity";
     tab?: "subscriptions";
   } => ({
+    checkout:
+      typeof search.checkout === "string" &&
+      /^work_[a-zA-Z0-9_-]+$/.test(search.checkout)
+        ? search.checkout
+        : search.checkout === undefined
+          ? undefined
+          : "invalid",
     tab:
       search.panel === "settings" && search.tab === "subscriptions"
         ? "subscriptions"

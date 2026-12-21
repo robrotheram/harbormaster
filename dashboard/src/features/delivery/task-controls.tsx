@@ -7,6 +7,26 @@ import type { BoardCard } from "./board-api";
 
 export const taskReference = (card: BoardCard) =>
   card.number ? `#${card.number}` : `#${card.id.slice(-7)}`;
+
+export function WorkTitle({
+  children,
+  onClick,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="link"
+      className="team-work-title h-auto min-w-0 max-w-full shrink justify-start whitespace-normal p-0 text-inherit"
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+
 export function PriorityPill({ priority = "normal" }: { priority?: string }) {
   return (
     <span className={`task-pill priority-${priority}`}>
@@ -104,8 +124,10 @@ export function SearchPicker({
             }}
           >
             {matches.map((o) => (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                className="h-auto whitespace-normal"
                 role="option"
                 aria-selected={value === o.label}
                 key={o.value}
@@ -119,7 +141,7 @@ export function SearchPicker({
                   {o.detail && <small>{o.detail}</small>}
                 </span>
                 {value === o.label && <Check size={14} />}
-              </button>
+              </Button>
             ))}
             {!matches.length && (
               <p className="task-picker-empty">No matches found.</p>

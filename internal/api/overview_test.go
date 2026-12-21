@@ -4,6 +4,7 @@ import (
 	"agent-workbench/internal/shared"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -176,7 +177,96 @@ func TestRequiredDependenciesGateDispatch(t *testing.T) {
 		t.Fatal("blocked start allocated a worker", workers, err)
 	}
 	save(prerequisite.ID, fmt.Sprintf(`{"project_id":%q,"revision":%d,"stage":"done"}`, p.ID, prerequisite.Revision))
+	// Moving a prerequisite to Done closes it without review. Discard work
+	// produces the same state, even when a previous attempt was approved.
+	checkStatus(t, request(t, s, "POST", path, body), 409)
+	repo := s.workRepository()
+	before, err := repo.Work(t.Context(), p.ID, prerequisite.ID)
+	if err != nil || before.State != "closed" {
+		t.Fatal(before, err)
+	}
+	approved := before
+	approved.State = "completed"
+	if err = repo.ReplaceWork(t.Context(), before, approved); err != nil {
+		t.Fatal(err)
+	}
 	worker := domainWorkspace(t, s, "control-token", p.ID, "dependency-worker")
 	body = fmt.Sprintf(`{"project_id":%q,"revision":%d,"workspace_id":%q}`, p.ID, dependent.Revision, worker.ID)
 	checkStatus(t, request(t, s, "POST", path, body), 202)
+}
+
+func TestDependencyRulesDistinguishAcceptanceFromIntegration(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	p, cards := sampleForOverview(t, s)
+	prerequisite, dependent := cards[0], cards[1]
+	repo := s.workRepository()
+	path := "/v1/board/" + dependent.ID
+	setMode := func(id, mode string, status int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"project_id":%q,"revision":%d,"stage":"planned","dependencies":[%q],"dependency_modes":{%q:%q}}`,
+			p.ID, dependent.Revision, prerequisite.ID, id, mode)
+		got := request(t, s, "POST", path, body)
+		checkStatus(t, got, status)
+		if status == 200 {
+			dependent = boardCard{}
+			decodeResponse(t, got, &dependent)
+			if dependent.DependencyModes[id] != mode {
+				t.Fatalf("missing saved rule: %+v", dependent)
+			}
+		}
+	}
+	check := func(start, integrate bool) {
+		t.Helper()
+		r := httptest.NewRequest("POST", path, nil)
+		if got := s.checkWorkDependencies(httptest.NewRecorder(), r, repo, dependent.BoardItem); got != start {
+			t.Fatalf("start = %t, want %t", got, start)
+		}
+		if got := s.checkIntegrationDependencies(httptest.NewRecorder(), r, repo, p.ID, dependent.ID); got != integrate {
+			t.Fatalf("integration = %t, want %t", got, integrate)
+		}
+	}
+	setMode(cards[2].ID, "decision", 400)
+	setMode(prerequisite.ID, "invalid", 400)
+	setMode(prerequisite.ID, "related", 200)
+	check(true, true)
+	setMode(prerequisite.ID, "decision", 200)
+	check(false, false)
+	work, err := repo.Work(t.Context(), p.ID, prerequisite.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(state, attempt string) {
+		t.Helper()
+		before := work
+		work.State, work.FileSpace, work.LatestAttemptID = state, "worktree", "attempt_current"
+		work.Approval = &shared.WorktreeApproval{Attempt: attempt}
+		if err := repo.ReplaceWork(t.Context(), before, work); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("awaiting_review", "attempt_older")
+	check(false, false)
+	change("awaiting_review", "attempt_current")
+	check(true, true)
+	setMode(prerequisite.ID, "integrated", 200)
+	check(true, false)
+	change("closed", "attempt_current")
+	check(true, false)
+	change("completed", "attempt_current")
+	check(true, false)
+	before := work
+	integrated := *work.Approval
+	at := s.now()
+	integrated.IntegratedAt = &at
+	work.Approval = &integrated
+	if err := repo.ReplaceWork(t.Context(), before, work); err != nil {
+		t.Fatal(err)
+	}
+	check(true, true)
+	got := request(t, s, "POST", path, fmt.Sprintf(`{"project_id":%q,"revision":%d,"stage":"planned","dependencies":[]}`, p.ID, dependent.Revision))
+	checkStatus(t, got, 200)
+	if strings.Contains(got.Body.String(), "dependency_modes") {
+		t.Fatal("removed dependency kept its rule", got.Body)
+	}
 }

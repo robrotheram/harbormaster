@@ -1,4 +1,5 @@
 import { repositoryEndpoint } from "./api";
+import { RemoteCheck, useMainCheckout } from "./service-checkouts";
 import {
   useState,
   useContext,
@@ -20,6 +21,7 @@ import {
   History,
   GitGraph,
 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CommitGraph, useCommitHistory, type Commit } from "./commit-graph";
@@ -36,17 +38,9 @@ const FileCode = lazy(async () => ({
 }));
 
 type View = {
-  checked_at?: string;
-  remote_head?: string;
-  commits?: Commit[];
-  more?: boolean;
   paths?: string[];
   patch?: string;
   truncated?: boolean;
-  remote?: string;
-  tracking?: string;
-  ahead?: number;
-  behind?: number;
 };
 function useView(
   project: string,
@@ -115,6 +109,7 @@ export function RepositoryExplorer({
   toggleSection,
   project,
   repository,
+  serviceNames,
   checkout,
   checkouts,
   onCheckout,
@@ -125,6 +120,7 @@ export function RepositoryExplorer({
 }: {
   project: string;
   repository: string;
+  serviceNames: string[];
   checkout: Checkout;
   checkouts: Checkout[];
   onCheckout: (id: string) => void;
@@ -217,16 +213,15 @@ export function RepositoryExplorer({
     }
   }
   const graphAction = (
-    <Button
+    <TooltipButton
       size="icon-sm"
       variant="ghost"
       aria-label="Commit graph"
-      title="Commit graph"
       aria-pressed={graph && !commit}
       onClick={openGraph}
     >
       <GitGraph aria-hidden="true" />
-    </Button>
+    </TooltipButton>
   );
   const navigation = (
     <div aria-label="Repository navigation" className="explorer-history">
@@ -367,6 +362,7 @@ export function RepositoryExplorer({
           project={project}
           checkout={checkout.id}
           repository={repository}
+          serviceNames={serviceNames}
           nested={nested}
           label={checkout.label}
           projectName={projectName}
@@ -543,16 +539,8 @@ export function RepositoryRemoteSettings({
   onSaved: () => void;
 }) {
   const [edit, setEdit] = useState<string>();
-  const settings = useView(project, "main", repository, {});
+  const settings = useMainCheckout(project, repository);
   const [branch, setBranch] = useState("");
-  const compare = useMutation({
-    mutationFn: () =>
-      request<View>(repositoryEndpoint(project, "main"), {
-        repository,
-        compare: true,
-        branch: branch.trim(),
-      }),
-  });
   const cache = useQueryClient();
   const save = useMutation({
     mutationFn: () =>
@@ -587,10 +575,7 @@ export function RepositoryRemoteSettings({
               pattern="https://.+"
               placeholder="https://github.com/team/repo.git"
               value={edit ?? settings.data.remote ?? ""}
-              onChange={(e) => {
-                setEdit(e.target.value);
-                compare.reset();
-              }}
+              onChange={(e) => setEdit(e.target.value)}
             />
           </label>
           <p className="text-sm text-muted-foreground">
@@ -605,27 +590,19 @@ export function RepositoryRemoteSettings({
                 <Input
                   value={branch}
                   placeholder="Default branch"
-                  onChange={(e) => {
-                    setBranch(e.target.value);
-                    compare.reset();
-                  }}
+                  onChange={(e) => setBranch(e.target.value)}
                 />
               </label>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={compare.isPending || edit !== undefined}
-                onClick={() => compare.mutate()}
-              >
-                {compare.isPending ? "Checking…" : "Check remote"}
-              </Button>
-              {compare.error && <ErrorNotice error={compare.error} />}
-              {compare.data?.checked_at && (
-                <p role="status" className="text-sm">
-                  Main checkout is {compare.data.ahead ?? 0} ahead and{" "}
-                  {compare.data.behind ?? 0} behind{" "}
-                  {compare.data.remote_head?.slice(0, 12)}. Checked{" "}
-                  {new Date(compare.data.checked_at).toLocaleString()}.
+              {edit === undefined && !settings.error ? (
+                <RemoteCheck
+                  project={project}
+                  repository={repository}
+                  checkout={settings.data}
+                  branch={branch.trim()}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Save the origin before checking the remote.
                 </p>
               )}
             </section>

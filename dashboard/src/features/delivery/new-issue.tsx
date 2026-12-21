@@ -56,10 +56,6 @@ export function NewIssue({
       }}
     >
       <Form onSubmit={() => create.mutate()}>
-        <p className="text-sm text-muted-foreground">
-          Plan an outcome for this project. Creating a task does not start an
-          agent.
-        </p>
         <label>
           Title
           <Input
@@ -106,7 +102,7 @@ export function NewIssue({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               disabled={create.isPending}
-              placeholder="Describe the issue, steps to reproduce, and expected behaviour. Markdown is supported."
+              placeholder="Expected behaviour or steps to reproduce (Markdown)"
             />
           </label>
         )}
@@ -125,7 +121,7 @@ export function NewIssue({
           </NativeSelect>
         </label>
         <p className="text-xs text-muted-foreground">
-          Saved in Planned. Work starts only when you ask the agent to run it.
+          Saves to Planned without starting an agent.
         </p>
         {create.isError && <ErrorNotice error={create.error} />}
         <div className="flex gap-2">

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, FileText, X } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -92,8 +93,7 @@ export function UploadFilesDialog({
         <DialogHeader>
           <DialogTitle>Upload project files</DialogTitle>
           <DialogDescription>
-            Uploads appear in the project tree and have their own version
-            history. Maximum 1 MiB per file.
+            Uploads have their own version history. Maximum 1 MiB per file.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -112,9 +112,9 @@ export function UploadFilesDialog({
                   {item.entry ? (
                     <Check aria-label="Uploaded" />
                   ) : (
-                    <button
-                      type="button"
-                      title="Remove file"
+                    <TooltipButton
+                      size="icon-sm"
+                      variant="ghost"
                       aria-label={`Remove ${item.file.name}`}
                       disabled={sending}
                       onClick={() => {
@@ -122,8 +122,8 @@ export function UploadFilesDialog({
                         else setItems(items.filter((row) => row !== item));
                       }}
                     >
-                      <X />
-                    </button>
+                      <X aria-hidden="true" />
+                    </TooltipButton>
                   )}
                 </div>
                 <Input

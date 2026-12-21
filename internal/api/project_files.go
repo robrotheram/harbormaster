@@ -54,6 +54,12 @@ func validProjectFilePath(value string) bool {
 	return shared.ValidProjectFile(value) && strings.Count(value, "/") < 16
 }
 
+// Work requests and context snapshots belong to the conversation, even
+// when both the source and destination would otherwise be accessible.
+func transferableFile(value string) bool {
+	return shared.ValidProjectFile(value) && value != "work-requests" && !strings.HasPrefix(value, "work-requests/")
+}
+
 func (s *Server) listProjectFiles(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.projectFileActor(w, r); !ok {
 		return
@@ -128,7 +134,7 @@ func (s *Server) saveProjectFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validProjectFilePath(in.Path) || !shared.ValidKey(in.Key) ||
 		(in.Base != "" && !shared.ValidID(in.Base)) ||
-		(in.Content == nil && (!shared.ValidID(in.Worker) || !validProjectFilePath(in.Source))) ||
+		(in.Content == nil && (!shared.ValidID(in.Worker) || !validProjectFilePath(in.Source) || !transferableFile(in.Source))) ||
 		(in.Content != nil && (in.Worker != "" || in.Source != "" || len(*in.Content) > projectfiles.MaxBytes)) {
 		shared.Error(w, 400, "INVALID_PROJECT_FILE")
 		return
@@ -182,7 +188,7 @@ func (s *Server) readProjectFileSource(w http.ResponseWriter, r *http.Request, p
 	defer unlock()
 	ctx := r.Context()
 	ws, err := s.Store.Workspace(ctx, id)
-	if err != nil || ws.ProjectID != project || s.sharedWorkspace(ws) {
+	if err != nil || ws.ProjectID != project || s.sharedWorkspace(ws) || !privateChatTarget(principalFrom(r), ws) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil, false
 	}

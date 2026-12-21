@@ -11,16 +11,19 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ErrorNotice } from "@/shared/components";
 import { memberOptions } from "@/features/work/responsibility";
 import { instructionOptions } from "@/features/work/conversation-title";
+import { outputsOnlyFor } from "@/features/work/thread-context";
 import { userMessage } from "@/features/work/conversation-api";
 import { TicketMarkdown } from "./ticket-description";
 import { taskReference, SearchPicker } from "./task-controls";
 import { teamActivity, activityTone } from "./team-state";
+import { FeatureReview, LinkFeature } from "./feature-detail";
 import { columns } from "./board-api";
 import { TaskRunDetails } from "./task-activity";
 import { TaskDependencies } from "./task-dependencies";
@@ -35,6 +38,7 @@ export type TaskChange = {
   owner_id?: string;
   priority?: string;
   dependencies?: string[];
+  dependency_modes?: BoardCard["dependency_modes"];
 };
 export type TaskEntry = "details" | "activity" | "graph" | "project";
 
@@ -81,17 +85,16 @@ export function TaskDetails({
     id === me?.user_id
       ? "You"
       : members.find((member) => member.user_id === id)?.email;
+  const [compare, setCompare] = useState(false);
+  const canCompare =
+    !outputsOnlyFor(card.work) &&
+    !!card.work.latest_attempt_id &&
+    !!card.work.specification_path;
   const instruction = useQuery({
     ...instructionOptions(card.project_id, card.work),
-    enabled: card.description === undefined && !!card.work.specification_path,
+    enabled: canCompare && compare,
   });
-  const content =
-    card.description ??
-    (instruction.data
-      ? userMessage(instruction.data, {
-          parent_attempt_id: "followup",
-        }).replace(/^# [^\n]+\n\n/, "")
-      : "");
+  const content = card.description ?? "";
   const [editing, setEditing] = useState(false),
     [title, setTitle] = useState(""),
     [description, setDescription] = useState(""),
@@ -127,7 +130,9 @@ export function TaskDetails({
         <div className="task-detail-top">
           <div className="task-reference-group">
             <span className="task-reference">{taskReference(card)}</span>
-            <button
+            <TooltipButton
+              variant="ghost"
+              size="icon-sm"
               className="task-copy-link"
               aria-label="Copy task link"
               onClick={async () => {
@@ -141,8 +146,8 @@ export function TaskDetails({
                 }
               }}
             >
-              <Copy size={13} />
-            </button>
+              <Copy aria-hidden />
+            </TooltipButton>
             <span role="status" className="task-field-hint">
               {copyStatus}
             </span>
@@ -177,25 +182,24 @@ export function TaskDetails({
                   }}
                   search={{ work: card.id }}
                 >
-                  Open thread
+                  {outputsOnlyFor(card.work) ? "View outputs" : "Open thread"}
                 </Link>
               </Button>
             ) : null}
             {!editing && (
-              <Button
-                variant="outline"
-                disabled={
-                  busy ||
-                  (card.description === undefined && instruction.isFetching)
-                }
+              <TooltipButton
+                variant="ghost"
+                size="icon"
+                aria-label="Edit"
+                tooltip="Edit task"
+                disabled={busy}
                 onClick={() => {
                   loadDraft();
                   setEditing(true);
                 }}
               >
-                <Pencil size={14} />
-                Edit
-              </Button>
+                <Pencil aria-hidden />
+              </TooltipButton>
             )}
             <Button
               variant="ghost"
@@ -246,6 +250,16 @@ export function TaskDetails({
                     setEditing(false);
                 }}
               >
+                <p className="text-sm text-muted-foreground">
+                  The title and description are visible to everyone in this
+                  project.
+                </p>
+                {!!card.work.latest_attempt_id && (
+                  <p className="task-guidance">
+                    <AlertTriangle size={15} /> Edits update the plan only. To
+                    change the next run, send instructions in the thread.
+                  </p>
+                )}
                 <label>
                   Title
                   <Input
@@ -326,17 +340,38 @@ export function TaskDetails({
             ) : (
               <>
                 <h3>Description</h3>
-                {instruction.isError && (
-                  <ErrorNotice error={instruction.error} />
+                {content ? (
+                  <TicketMarkdown content={content} />
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No description yet.
+                  </p>
                 )}
-                <TicketMarkdown
-                  content={
-                    content || "No description yet. Select Edit to add one."
-                  }
-                />
               </>
             )}
           </section>
+          {canCompare && (
+            <details
+              className="task-body"
+              onToggle={(e) => setCompare(e.currentTarget.open)}
+            >
+              <summary className="cursor-pointer text-sm font-medium">
+                Last instruction sent to the agent · Private
+              </summary>
+              {compare &&
+                (instruction.isError ? (
+                  <ErrorNotice error={instruction.error} />
+                ) : instruction.isPending ? (
+                  <p role="status">Loading instruction…</p>
+                ) : (
+                  <TicketMarkdown
+                    content={userMessage(instruction.data, {
+                      parent_attempt_id: "followup",
+                    })}
+                  />
+                ))}
+            </details>
+          )}
           <TaskDependencies
             card={card}
             cards={cards}
@@ -348,18 +383,19 @@ export function TaskDetails({
           />
         </div>
         <aside className="task-property-panel" aria-label="Task properties">
-          <h3>Planning</h3>
           <section>
             <div className="task-property-heading">
               <h3>Assignee</h3>
               {me && card.owner_id !== me.user_id && (
-                <button
-                  className="task-inline-action"
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="task-inline-action p-0"
                   disabled={busy}
                   onClick={() => void save({ owner_id: me.user_id })}
                 >
                   Assign to me
-                </button>
+                </Button>
               )}
             </div>
             <SearchPicker
@@ -382,6 +418,17 @@ export function TaskDetails({
             />
             {roster.isError && <ErrorNotice error={roster.error} />}
           </section>
+          {card.work.kind === "software" &&
+          card.work.file_space !== "worker" &&
+          !["closed", "completed"].includes(card.work.state) ? (
+            <LinkFeature
+              projectId={card.project_id}
+              workId={card.id}
+              controller={card.work.controller_id}
+            />
+          ) : (
+            <FeatureReview projectId={card.project_id} workId={card.id} />
+          )}
           <section>
             <h3>Priority</h3>
             <NativeSelect

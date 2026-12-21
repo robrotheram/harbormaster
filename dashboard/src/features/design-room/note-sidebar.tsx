@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { defaultNoteColor, type BoardNote } from "./room-sync";
 
 export function NoteSidebar({
@@ -28,7 +29,9 @@ export function NoteSidebar({
               (active ? draft.color : note.color) ?? defaultNoteColor;
             return (
               <li key={note.id}>
-                <button
+                <Button
+                  variant="ghost"
+                  className="h-auto items-start font-normal whitespace-normal"
                   type="button"
                   data-note-control
                   disabled={disabled}
@@ -44,7 +47,7 @@ export function NoteSidebar({
                     <span>{text}</span>
                     <small>{note.author}</small>
                   </span>
-                </button>
+                </Button>
               </li>
             );
           })}

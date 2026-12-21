@@ -1,4 +1,34 @@
 const messages: Record<string, string> = {
+  BUILD_SPACE_CONFLICT:
+    "This thread already belongs to a workspace. Refresh Workspaces to find it.",
+  PRIVATE_INSTRUCTIONS_REQUIRED:
+    "This task has changed hands. Send a new message to continue with your own instructions.",
+  FEATURE_DESIGN_CHANGED:
+    "The published plan changed. Compare and adopt the current design or remove the selection before saving.",
+  FEATURE_CHANGED:
+    "The feature changed or the task is already linked. Check the latest work and try again.",
+  FEATURE_OWNER_REQUIRED:
+    "Only the feature owner or a project administrator can do this.",
+  FEATURE_WORK_LIMIT: "A feature can include up to 16 tasks.",
+  FEATURE_INVALID_TASK:
+    "Link an open software task. Only unstarted or discarded work can be removed.",
+  FEATURE_CANDIDATE_UNAVAILABLE:
+    "Cannot assemble the candidate. Check the project reader, worker and worktrees.",
+  FEATURE_SOURCE_TOO_LARGE:
+    "This candidate exceeds the 16 MiB source export limit. Use a test environment with the listed versions.",
+  FEATURE_CANDIDATE_STALE:
+    "The code or Main changed. Ask the owner to prepare a new candidate and test it again.",
+  FEATURE_TEST_REQUIRED:
+    "Open the linked feature and record a passing test before approving or integrating this task.",
+  FEATURE_REVIEWER_REQUIRED:
+    "Choose an active tester who is neither the owner nor a controller for this change.",
+  FEATURE_NOT_READY:
+    "Each linked task needs a finished worktree run. Remove abandoned tasks and finish the remaining work first.",
+  FEATURE_SCOPE_CHANGED:
+    "The candidate changes services outside the brief. Update the scope or remove those changes, then prepare a new test.",
+  FEATURE_NOT_INTEGRATED:
+    "Integrate every linked task at its tested revision before recording this step.",
+  FEATURE_FULL: "This feature has reached its history limit.",
   REVIEW_DISCUSSION_CHANGED:
     "The discussion changed. Check the latest replies and try again.",
   REVIEW_DISCUSSION_FULL: "This discussion has reached its storage limit.",
@@ -91,7 +121,7 @@ const messages: Record<string, string> = {
   PREVIEW_RELEASE_NOT_CONFIRMED:
     "Harbormaster could not confirm that preview access has ended. Refresh its status, revoke access if it is still active, then release the environment again.",
   WORK_DEPENDENCIES_PENDING:
-    "Finish the required dependencies before running this task.",
+    "Open Dependencies in Overview to check which decision or local integration is still required.",
   REVIEW_FEEDBACK_REQUIRED:
     "Describe what needs to change before sending this review.",
   WORK_STATE_CONFLICT:
@@ -171,11 +201,19 @@ const messages: Record<string, string> = {
   WORKTREE_DISCARD_UNAVAILABLE:
     "The worktree could not be discarded safely. Check for a Git operation in progress or a file conflict, then reopen the discard preview.",
   WORKTREE_APPROVAL_REQUIRED:
-    "Open Review to approve the worktree changes and complete this task.",
+    "This candidate needs approval before the controller can integrate it. Open Review and refresh the changes.",
+  WORKTREE_REVIEW_BLOCKED:
+    "Resolve every blocking comment in Discussion before approving or integrating.",
+  WORKTREE_EDIT_UNCHANGED:
+    "Make a change to the file before returning it for review.",
+  WORKTREE_REVIEWER_INACTIVE:
+    "The reviewer is no longer a project member. Ask a project administrator to assign a new reviewer.",
   WORKTREE_STAGED_CHANGES:
     "A staged version differs from the working file. Commit the staged changes or reconcile the two versions, then refresh Review.",
   WORKTREE_RUN_ACTIVE:
-    "Wait for the current run to finish before committing or merging.",
+    "Stop the current run or wait for it to finish before changing this checkout.",
+  WORKTREE_EDIT_UNAVAILABLE:
+    "Only existing UTF-8 text files up to 16 KiB in your task worktree can be edited here.",
   WORKTREE_REVIEW_CHANGED:
     "These changes or the Main checkout have moved. Refresh the review before continuing.",
   WORKTREE_MERGE_CONFLICT:
@@ -333,8 +371,16 @@ const messages: Record<string, string> = {
     "Codex or the selected provider is not configured for this worker. Ask an administrator to configure its model and subscription connection before retrying. Worker readiness only confirms that compute is running.",
   AGENT_EXECUTABLE_UNAVAILABLE:
     "The native agent could not start. Ask an administrator to check the worker image and installed provider executable.",
+  EXECUTION_TIMEOUT:
+    "The agent reached its 10-minute time limit. Review the changes so far and send a smaller follow-up task.",
+  EXECUTION_INTERRUPTED:
+    "The run was interrupted. Check worker activity and review the changes so far before retrying.",
+  WORKER_OUT_OF_MEMORY:
+    "The agent was killed while the worker was out of memory. Try a single build job, close unused previews or use a worker with more memory.",
+  AGENT_KILLED:
+    "The agent process was killed. Check worker activity and host logs before retrying.",
   NATIVE_AGENT_FAILED:
-    "The native agent stopped before completing this task. Check worker subscriptions and the selected model before retrying.",
+    "The native agent stopped before completing this task. Check worker activity for errors before retrying.",
   INVALID_AGENT_RESPONSE:
     "The native agent returned an unreadable result. Check this worker’s activity logs before retrying.",
   CREDENTIAL_UNAVAILABLE:

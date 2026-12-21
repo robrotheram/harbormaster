@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronsUpDown,
@@ -61,9 +62,10 @@ export function UserProfileMenu({
         enabled={sidebarTooltip}
       >
         <DropdownMenuTrigger asChild>
-          <button
+          <Button
+            variant="ghost"
             type="button"
-            className="operator-label user-profile-trigger"
+            className="operator-label user-profile-trigger h-auto gap-2.5 rounded-none border-0 border-t border-border px-2 text-[13px] font-normal"
             aria-label={`User profile: ${profile.initials ? `${profile.initials} ` : ""}${profile.name} ${profile.detail}`}
           >
             <span className="operator-avatar" aria-hidden="true">
@@ -81,7 +83,7 @@ export function UserProfileMenu({
               className="rail-label size-3.5 shrink-0 text-muted-foreground"
               aria-hidden="true"
             />
-          </button>
+          </Button>
         </DropdownMenuTrigger>
       </SidebarTooltip>
       <DropdownMenuContent
@@ -93,17 +95,14 @@ export function UserProfileMenu({
         aria-busy={pending}
       >
         <DropdownMenuLabel className="px-3 py-2">
-          <span className="text-xs font-normal text-muted-foreground">
-            User profile
-          </span>
-          <span className="mt-1 block break-words">{profile.name}</span>
+          <span className="block break-words">{profile.name}</span>
           <span className="mt-0.5 block break-words text-xs font-normal text-muted-foreground">
             {profile.detail}
           </span>
         </DropdownMenuLabel>
         {session.status === "local" && (
           <p className="px-3 pb-2 text-xs text-muted-foreground">
-            You’re using this workbench locally. Sign-in is not configured.
+            Sign-in is not configured.
           </p>
         )}
         {error && (

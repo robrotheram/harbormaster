@@ -1,0 +1,41 @@
+<svg class="guide-icon" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true"
+     fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+  {{- if eq . "compass" -}}
+    <circle cx="28" cy="6" r="4"/>
+    <circle cx="28" cy="30" r="22" fill="#69d1c6"/>
+    <circle cx="28" cy="30" r="18" fill="#fffae9" stroke-width="1.5"/>
+    <path d="M28 14v2m0 28v2M12 30h2m28 0h2" stroke-width="1.5"/>
+    <path fill="#ff734d" d="m39 19-6.5 15.5-9-9Z"/>
+    <path fill="#24607b" d="m17 41 6.5-15.5 9 9Z"/>
+    <circle cx="28" cy="30" r="2.3" fill="white" stroke-width="1.5"/>
+  {{- else if eq . "layers" -}}
+    <path fill="#4483ab" d="m4 39 24-12 24 12-24 12Z"/>
+    <path fill="#6dd2c6" d="m4 28 24-12 24 12-24 12Z"/>
+    <path fill="#ffda88" d="m4 17 24-12 24 12-24 12Z"/>
+    <path fill="#ffa35c" stroke="none" d="m13 16.5 15-7.4 6 3-15 7.4Z"/>
+    <path d="m26 22.5 2 1 14-7"/>
+  {{- else if eq . "terminal" -}}
+    <rect x="3.5" y="8" width="49" height="40" rx="5" fill="#16394c"/>
+    <path fill="#8edbd3" d="M3.5 18v-5a5 5 0 0 1 5-5h39a5 5 0 0 1 5 5v5Z"/>
+    <path d="M10 13h.2m5 0h.2m5 0h.2" stroke-width="2.8"/>
+    <path d="m13 26 7 6-7 6" stroke="#ffb370" stroke-width="3"/>
+    <path d="M26 38h12" stroke="#e0ffef" stroke-width="3"/>
+  {{- else if eq . "box" -}}
+    <path fill="#ffda88" d="m28 3 22 11v26L28 52 6 40V14Z"/>
+    <path fill="#f59057" d="M28 25v27l22-12V14Z"/>
+    <path d="m6 14 22 11"/>
+    <path fill="#fffae9" d="m32 5 7 3.5L17 19.6v10l-7-3.5V16Z"/>
+    <path d="m41 38 5-2.7"/>
+  {{- else if eq . "folder" -}}
+    <path fill="#44abb2" d="M4 43V13a4 4 0 0 1 4-4h13l6 6h17a3 3 0 0 1 3 3v25Z"/>
+    <path fill="#8edbd3" d="M4 43 8 24a3 3 0 0 1 3-2.5h39q3 0 2.2 3.5l-4 19q-.5 3-4 3H8a4 4 0 0 1-4-4Z"/>
+    <path d="M14 28h10"/>
+    <circle cx="39" cy="40" r="12" fill="#ffda88"/>
+    <path d="m33 40 4 4 7-8" stroke-width="2.5"/>
+  {{- else if eq . "braces" -}}
+    <path fill="#fffae9" d="M12 8q0-4 4-4h18l11 11v33q0 4-4 4H16q-4 0-4-4Z"/>
+    <path fill="#ff9969" d="M34 4v11h11Z"/>
+    <rect x="4" y="21" width="48" height="24" rx="4" fill="#4986b4"/>
+    <path d="M21 26q-4 0-4 4 0 3-3.5 3 3.5 0 3.5 3 0 4 4 4m14-14q4 0 4 4 0 3 3.5 3-3.5 0-3.5 3 0 4-4 4m-5-14-4 14" stroke="#fff"/>
+  {{- end -}}
+</svg>

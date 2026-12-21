@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Harbormaster • Feature review prototype</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: var(--foreground, light-dark(#1d2534, #e9edf5));
+      --sub: color-mix(
+        in srgb,
+        var(--ink) 30%,
+        var(--muted-foreground, light-dark(#505e70, #a5b0c3))
+      );
+      --line: var(--border, light-dark(#d3dae4, #354050));
+      --link: light-dark(#144eaa, #9dc2ff);
+      --wash: color-mix(in srgb, var(--link) 10%, transparent);
+      --attention: light-dark(#904600, #ffbd6b);
+      --good: light-dark(#006d5d, #72dfc2);
+      --r: var(--radius, 9px);
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 960px;
+      margin: 18px auto;
+      color: var(--ink);
+      font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+    }
+    button,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    summary {
+      cursor: pointer;
+    }
+    button {
+      background: none;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      font-weight: 550;
+      padding: 7px 12px;
+    }
+    button:hover,
+    summary:hover {
+      background: var(--wash);
+    }
+    button:focus-visible,
+    summary:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible {
+      outline: 3px solid var(--link);
+      outline-offset: 2px;
+    }
+    button.primary {
+      background: #2155bc;
+      border-color: #2155bc;
+      color: white;
+    }
+    button.primary:hover {
+      background: #174294;
+    }
+    .quiet {
+      color: var(--sub);
+      border-color: transparent;
+      padding: 6px;
+    }
+    .bar,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .bar {
+      justify-content: space-between;
+    }
+    small,
+    .sub,
+    .foot {
+      color: var(--sub);
+      font-size: 13px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    h1 {
+      font-size: 19px;
+      letter-spacing: -0.5px;
+    }
+    h2 {
+      font-size: 18px;
+      line-height: 1.3;
+      letter-spacing: -0.38px;
+    }
+    .matrix {
+      margin: 15px 0 9px;
+      border-block: 1px solid var(--line);
+    }
+    .row {
+      display: grid;
+      grid-template-columns: minmax(160px, 1.65fr) repeat(
+          4,
+          minmax(58px, 0.64fr)
+        ) minmax(128px, 1.27fr);
+      align-items: center;
+      gap: 3px;
+      width: 100%;
+      padding: 10px 8px;
+      text-align: left;
+      border: 0;
+      border-radius: 0;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .row[aria-pressed="true"] {
+      background: var(--wash);
+      box-shadow: inset 3px 0 var(--link);
+    }
+    .labels {
+      border: 0;
+      padding-block: 7px;
+      color: var(--sub);
+      font-weight: 500;
+      font-size: 12px;
+    }
+    .row span:first-child {
+      padding-left: 5px;
+    }
+    .row span:last-child {
+      padding-left: 10px;
+    }
+    .row small {
+      display: block;
+      font-size: 12px;
+      font-weight: 400;
+    }
+    .svc {
+      text-align: center;
+    }
+    .cell {
+      display: block;
+      color: var(--link);
+      background: var(--wash);
+      margin: 0 3px;
+      padding: 4px 0;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 550;
+    }
+    .test {
+      border: 1px dashed var(--line);
+      padding: 3px 0;
+      color: var(--sub);
+      background: transparent;
+    }
+    .shared,
+    .warn {
+      color: var(--attention);
+    }
+    .shared {
+      background: color-mix(in srgb, currentColor 11%, transparent);
+    }
+    .ok {
+      color: var(--good);
+    }
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: var(--r);
+      padding: 16px;
+      margin-top: 17px;
+    }
+    .panel > * + * {
+      margin-top: 12px;
+    }
+    .panel header p {
+      margin-top: 5px;
+    }
+    .panel p {
+      max-width: 77ch;
+    }
+    .panel .bar {
+      align-items: baseline;
+    }
+    details {
+      border-block: 1px solid var(--line);
+      padding: 8px 0;
+    }
+    summary {
+      font-weight: 550;
+      color: var(--link);
+      padding: 3px 0;
+    }
+    details p {
+      margin: 7px 0;
+    }
+    .trace {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .trace > div {
+      padding-left: 9px;
+      border-left: 2px solid var(--line);
+    }
+    .trace strong {
+      display: block;
+      font-size: 14px;
+    }
+    .trace small {
+      font-size: 12px;
+    }
+    label {
+      font-weight: 550;
+      display: block;
+    }
+    input,
+    textarea {
+      display: block;
+      margin: 6px 0;
+      width: 100%;
+      background: transparent;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 8px;
+      font-weight: 400;
+      resize: vertical;
+    }
+    .foot {
+      margin: 12px 0;
+    }
+    #draft {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    #draft label {
+      margin: 10px 0;
+    }
+    @media (max-width: 645px) {
+      body {
+        margin: 10px auto;
+      }
+      .row {
+        grid-template-columns: repeat(4, 1fr);
+        gap: 7px 1px;
+        padding: 10px 5px;
+      }
+      .row span:first-child {
+        grid-column: 1/-1;
+        grid-row: 1;
+        padding-left: 6px;
+      }
+      .row span:last-child {
+        grid-column: 1/-1;
+        grid-row: 3;
+        padding-left: 6px;
+      }
+      .row span:last-child small {
+        display: inline;
+        margin-left: 5px;
+      }
+      .row .svc {
+        grid-row: 2;
+      }
+      .labels {
+        display: none;
+      }
+      .cell {
+        margin: 0 2px;
+        font-size: 11px;
+      }
+      .svc::before {
+        content: attr(data-name);
+        display: block;
+        color: var(--sub);
+        font-size: 11px;
+        margin-bottom: 3px;
+      }
+      .trace {
+        grid-template-columns: 1fr 1fr;
+      }
+      .panel {
+        padding: 13px;
+      }
+      .bar {
+        gap: 4px;
+      }
+      h1 {
+        font-size: 17px;
+      }
+      .actions button {
+        font-size: 13px;
+      }
+    }
+  </style>
+  <main>
+    <div class="bar">
+      <h1>Shop / Features</h1>
+      <div class="actions">
+        <button class="quiet" id="reset">Reset demo</button
+        ><button id="new" aria-expanded="false" aria-controls="draft">
+          + New feature
+        </button>
+      </div>
+    </div>
+    <form id="draft" hidden>
+      <label
+        >What should a customer be able to do?<input
+          maxlength="100"
+          name="goal"
+          required
+          placeholder="Change the delivery address before dispatch"
+      /></label>
+      <label
+        >Give an example that would prove it works<textarea
+          name="example"
+          required
+          maxlength="360"
+          rows="2"
+          placeholder="When the parcel is already on the van, show why the address is locked."
+        ></textarea>
+      </label>
+      <div class="actions">
+        <button class="primary">Save draft</button
+        ><button type="button" id="cancel">Cancel</button
+        ><small>No agent will start.</small>
+      </div>
+    </form>
+    <div
+      class="matrix"
+      id="matrix"
+      role="group"
+      aria-label="Features and affected services"
+    ></div>
+    <p id="overlap" class="sub"></p>
+    <section
+      class="panel"
+      id="panel"
+      aria-live="polite"
+      aria-label="Selected feature"
+    ></section>
+    <p class="foot">
+      Interactive proposal · All people, service responses and decisions are
+      simulated. Reload to reset.
+    </p>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const services = ["Orders", "Stock", "Billing", "Mail"];
+    const escapeText = (s) =>
+      s
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    let active = 0,
+      rev = 3,
+      ran = false,
+      sent = "",
+      passed = false,
+      contract = "",
+      paused = false,
+      extra = [],
+      notes = {};
+    const features = () => [
+      [
+        "Cancel an order",
+        "Maya",
+        ["Edit", "Test", "Edit", "Test"],
+        passed
+          ? "Check release plan"
+          : sent
+            ? "Fix refund retry"
+            : "Test a retry",
+        passed ? "Maya" : sent ? "Maya" : "Sam",
+      ],
+      [
+        "Split a shipment",
+        "Jo",
+        ["Edit", "Edit", "", "Test"],
+        contract ? "Revise the plan" : "Decide event shape",
+        contract ? "Jo" : "Lena",
+      ],
+      [
+        "Retry a payment",
+        "Ali",
+        ["Test", "", "Edit", ""],
+        paused ? "Inspect timeout" : "Building",
+        "Ali",
+      ],
+      [
+        "Resend a receipt",
+        "Eva",
+        ["", "", "Test", "Edit"],
+        "Check recipient",
+        "Noah",
+      ],
+      ...extra,
+    ];
+    function header(title, who, text) {
+      return (
+        '<header><div class="bar"><h2>' +
+        title +
+        "</h2><small>" +
+        who +
+        "</small></div><p>" +
+        text +
+        "</p></header>"
+      );
+    }
+    function btn(action, text, primary = false) {
+      return (
+        '<button type="button" data-action="' +
+        action +
+        '" class="' +
+        (primary ? "primary" : "") +
+        '">' +
+        text +
+        "</button>"
+      );
+    }
+    function note(key, title, placeholder) {
+      return (
+        "<label>" +
+        title +
+        '<textarea rows="2" maxlength="420" id="note" placeholder="' +
+        placeholder +
+        '">' +
+        escapeText(notes[key] || "") +
+        "</textarea></label>"
+      );
+    }
+    function review() {
+      let lead = header(
+        "What happens if cancellation is retried?",
+        "Sam · Reviewer · Revision " + rev,
+        "Maya expects one refund, one stock return and one email, even if the first response times out.",
+      );
+      let evidence =
+        "<details><summary>Inspect the candidate and test coverage</summary><p>Orders 58ea · Stock 6f0c · Billing " +
+        (rev === 3 ? "497c" : "b10a") +
+        " · Mail 712f. Fixture #481 has one paid, unshipped item worth £30.</p><p>Automated checks passed for a single cancellation and a shipped order. The agent reported safe retries. Neither check replayed a lost response.</p><p>" +
+        (rev === 3
+          ? "Billing uses the delivery ID to detect duplicates. Two deliveries can have different IDs."
+          : "Only Billing changed. It now deduplicates by cancellation ID across deliveries.") +
+        "</p></details>";
+      if (sent)
+        return (
+          header(
+            "Maya has a change request",
+            "Revision " + rev + " · Held",
+            "Sam wrote “" + escapeText(sent) + "”",
+          ) +
+          '<p>Sam is watching for a retest. No agent has started and Main is unchanged.</p><div class="actions">' +
+          (rev === 3
+            ? btn("fix", "Simulate Maya’s fix", true)
+            : btn("restore", "Reopen for inspection")) +
+          "</div>"
+        );
+      if (passed)
+        return (
+          header(
+            "Sam verified the retry",
+            "Revision " + rev + " · Main unchanged",
+            escapeText(notes["r" + rev]),
+          ) +
+          "<p>Maya still needs to check rollout and rollback before integration. A new candidate would reopen this decision.</p>" +
+          evidence
+        );
+      let run = rev === 3 ? "Replay the timeout" : "Retest the fix";
+      if (!ran)
+        return (
+          lead +
+          evidence +
+          '<div class="actions">' +
+          btn("run", run, true) +
+          btn("ask", "Why could this fail?") +
+          '</div><p class="sub" id="answer" hidden>Each delivery has a new ID. Check whether Billing recognises the original cancellation. This explanation leaves the revision unchanged.</p>'
+        );
+      return (
+        lead +
+        '<div class="trace">' +
+        [
+          "2 requests",
+          "1 return",
+          rev === 3 ? "2 refunds · £60" : "1 refund · £30",
+          "1 email",
+        ]
+          .map(
+            (v, i) =>
+              "<div><small>" +
+              services[i] +
+              '</small><strong class="' +
+              (i === 2 && rev === 3 ? "warn" : "") +
+              '">' +
+              v +
+              "</strong></div>",
+          )
+          .join("") +
+        "</div>" +
+        evidence +
+        note(
+          "r" + rev,
+          "What did you observe?",
+          rev === 3
+            ? "Describe the unexpected result for Maya."
+            : "Record what you checked.",
+        ) +
+        '<div class="actions">' +
+        btn("send", "Request changes", rev === 3) +
+        (rev >= 4
+          ? btn("pass", "Confirm retry behavior", true)
+          : "<small>Refund mismatch blocks acceptance.</small>") +
+        "</div>"
+      );
+    }
+    function detail() {
+      if (active === 0) return review();
+      if (active === 1)
+        return (
+          header(
+            "Can one item ship after cancellation?",
+            "Lena · Contract decision",
+            "Jo wants per-item shipments. Maya’s cancellation flow still reads the whole order status.",
+          ) +
+          (contract
+            ? '<p class="ok">' +
+              contract +
+              "</p><p>Jo and Maya can now update their examples. Billing and Mail still need compatibility checks. Main is unchanged.</p>"
+            : '<p>Replacing the existing status with a list breaks old consumers. An additive event keeps them working but requires two streams during rollout.</p><div class="actions">' +
+              btn("event", "Keep status and add item events", true) +
+              btn("hold", "Defer split shipments") +
+              "</div>")
+        );
+      if (active === 2)
+        return (
+          header(
+            "Retry only failed payments",
+            "Ali · Controller",
+            paused
+              ? "The agent stopped. Ali can inspect the retry policy before resuming. No files were discarded."
+              : "The agent is editing Billing. Orders is included for testing. Stop if the change needs to touch the public API.",
+          ) +
+          '<p class="sub">Maya is also editing Billing. Check whether both flows use the same retry key before integration.</p><div class="actions">' +
+          btn("pause", paused ? "Resume work" : "Stop and inspect") +
+          "</div>"
+        );
+      if (active === 3)
+        return (
+          header(
+            "Who receives the second copy?",
+            "Noah · Tester",
+            "Eva expects the receipt to go to the customer who placed the order. The account email has since changed.",
+          ) +
+          '<p class="warn">The test account has no email history. A single-address test cannot distinguish the two behaviors.</p><div class="actions">' +
+          btn("fixture", "Show missing test data") +
+          '</div><p id="fixture" hidden>Use a synthetic order for alex@example.org and change the account to lee@example.org before resending. Check the captured recipient before accepting.</p>'
+        );
+      return (
+        header(
+          escapeText(features()[active][0]),
+          "You · Draft",
+          escapeText(features()[active][5]),
+        ) +
+        '<p class="sub">Choose the affected services with the team before starting work. No worker allocated.</p>'
+      );
+    }
+    function render() {
+      $("matrix").innerHTML =
+        '<div class="row labels"><span>Feature / owner</span>' +
+        services.map((s) => '<span class="svc">' + s + "</span>").join("") +
+        "<span>Next action</span></div>" +
+        features()
+          .map(
+            ([title, person, areas, action, who], i) =>
+              '<button class="row" aria-pressed="' +
+              (i === active) +
+              '" data-feature="' +
+              i +
+              '"><span>' +
+              escapeText(title) +
+              "<small>" +
+              person +
+              "</small></span>" +
+              areas
+                .map(
+                  (a, j) =>
+                    '<span class="svc" data-name="' +
+                    services[j] +
+                    '"><span class="' +
+                    (!a
+                      ? "sub"
+                      : "cell " +
+                        (a === "Test"
+                          ? "test"
+                          : i < 2 && !j && !contract
+                            ? "shared"
+                            : "")) +
+                    '" aria-label="' +
+                    services[j] +
+                    " " +
+                    (a || "unaffected") +
+                    '">' +
+                    (a || "·") +
+                    "</span></span>",
+                )
+                .join("") +
+              "<span>" +
+              action +
+              "<small>" +
+              who +
+              "</small></span></button>",
+          )
+          .join("");
+      $("overlap").innerHTML = contract
+        ? "Orders decision · " + contract
+        : '<strong class="warn">Shared contract</strong> · Cancellation and split shipments both change the Orders status event.';
+      $("panel").innerHTML = detail();
+      let n = $("note");
+      if (n)
+        n.oninput = () => {
+          notes["r" + rev] = n.value;
+          n.setCustomValidity("");
+        };
+    }
+    $("matrix").onclick = (e) => {
+      let b = e.target.closest("button");
+      if (!b) return;
+      active = Number(b.dataset.feature);
+      render();
+      $("matrix")
+        .querySelector("[aria-pressed=true]")
+        .focus({ preventScroll: true });
+    };
+    $("panel").onclick = (e) => {
+      let a = e.target.dataset.action;
+      if (!a) return;
+      if (a === "ask" || a === "fixture") {
+        let p = $(a === "ask" ? "answer" : "fixture");
+        p.hidden = !p.hidden;
+        return;
+      }
+      if (a === "run") ran = true;
+      if (a === "send" || a === "pass") {
+        if (!$("note").value.trim()) {
+          $("note").setCustomValidity("Record what you observed first.");
+          $("note").reportValidity();
+          return;
+        }
+        if (a === "send") sent = $("note").value.trim();
+        else passed = true;
+      }
+      if (a === "restore") {
+        sent = "";
+        ran = false;
+      }
+      if (a === "fix") {
+        rev++;
+        ran = false;
+        sent = "";
+      }
+      if (a === "event")
+        contract = "Keep the existing status and add item events.";
+      if (a === "hold")
+        contract = "Defer split shipments until cancellation is settled.";
+      if (a === "pause") paused = !paused;
+      render();
+      let h = $("panel").querySelector("h2");
+      h.tabIndex = -1;
+      h.focus({ preventScroll: true });
+    };
+    function draft(show) {
+      $("draft").hidden = !show;
+      $("new").setAttribute("aria-expanded", String(show));
+      (show ? $("draft").elements.goal : $("new")).focus();
+    }
+    $("new").onclick = () => draft($("draft").hidden);
+    $("cancel").onclick = () => draft(false);
+    $("draft").onsubmit = (e) => {
+      e.preventDefault();
+      const f = e.target.elements;
+      if (!f.goal.value.trim() || !f.example.value.trim()) {
+        (f.goal.value.trim() ? f.example : f.goal).focus();
+        return;
+      }
+      extra.push([
+        f.goal.value.trim(),
+        "You",
+        ["", "", "", ""],
+        "Choose services",
+        "You",
+        f.example.value.trim(),
+      ]);
+      active = features().length - 1;
+      e.target.reset();
+      draft(false);
+      render();
+      $("matrix").querySelector("[aria-pressed=true]").focus();
+    };
+    $("reset").onclick = () => {
+      active = 0;
+      rev = 3;
+      ran = passed = paused = false;
+      sent = contract = "";
+      notes = {};
+      extra = [];
+      $("draft").reset();
+      draft(false);
+      render();
+    };
+    render();
+  </script>
+</html>

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,6 +25,11 @@ type approvalRepository struct {
 	head, target, tree, ref string
 	changed                 []string
 	ahead                   int
+	index                   int
+}
+
+func (p approvalRepository) writeVersion(digest io.Writer, task, mainRef string) {
+	fmt.Fprintf(digest, "%s\x00%s\x00%s\x00%s\x00%s\x00", task, p.head, mainRef, p.target, p.tree)
 }
 
 // Hold the project lock across the version check and every Git operation.
@@ -37,6 +43,10 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 		}
 		defer os.RemoveAll(tmp)
 		digest := sha256.New()
+		receipts, err := readIntegration(m.project, id)
+		if err != nil {
+			return err
+		}
 		var plans []approvalRepository
 		foundPath := false
 		var fileGit reviewGit
@@ -48,7 +58,7 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			if err != nil {
 				return err
 			}
-			p := approvalRepository{main: target, task: source, ref: "refs/heads/task/" + id}
+			p := approvalRepository{main: target, task: source, ref: "refs/heads/task/" + id, index: i}
 			var nested []shared.ProjectRepository
 			if len(m.cfg.Repositories) > 1 && rel == "" {
 				nested = m.cfg.Repositories
@@ -57,12 +67,18 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(digest, "%s\x00%s\x00%s\x00%s\x00%s\x00", task, p.head, mainRef, p.target, p.tree)
+			p.writeVersion(digest, task, mainRef)
+			row := shared.WorktreeRepository{
+				Name: repo.Name, Head: p.head, Target: p.target, Tree: p.tree,
+				Pending: len(p.changed) > 0 || p.ahead > 0,
+			}
+			receipts[repo.Name].reconcile(p.main, &row)
+			result.Repositories = append(result.Repositories, row)
 			base, err := p.task.value("merge-base", p.head, p.target)
 			if err != nil {
 				return err
 			}
-			entries, err := p.task.paths("diff", "--no-renames", "--name-status", "-z", base, p.tree, "--")
+			entries, err := p.task.paths("diff", "--no-renames", "--raw", "--no-abbrev", "-z", base, p.tree, "--")
 			if err != nil || len(entries)%2 != 0 {
 				return errReviewUnavailable
 			}
@@ -72,7 +88,17 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 					return errReviewUnavailable
 				}
 				display := filepath.Join(rel, path)
-				result.Files = append(result.Files, shared.WorktreeReviewFile{Path: display, Status: entries[j]})
+				// Git's raw header includes both modes, both blob IDs and
+				// the status. File progress can survive unrelated Main changes.
+				fields := strings.Fields(entries[j])
+				if len(fields) != 5 {
+					return errReviewUnavailable
+				}
+				status := fields[4]
+				result.Files = append(result.Files, shared.WorktreeReviewFile{
+					Path: display, Status: status,
+					Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(display+"\x00"+entries[j]))),
+				})
 				if req.Path == display {
 					foundPath = true
 					if req.FileSide != "" {
@@ -81,7 +107,7 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 						if req.FileSide == "before" {
 							tree = base
 						}
-						if req.FileSide == "before" && entries[j] == "A" || req.FileSide == "after" && entries[j] == "D" {
+						if req.FileSide == "before" && status == "A" || req.FileSide == "after" && status == "D" {
 							return errReviewChanged
 						}
 						fileGit, fileObject = p.task, tree+":"+path
@@ -118,6 +144,16 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			plans = append(plans, p)
 		}
 		result.Version = fmt.Sprintf("%x", digest.Sum(nil))
+		// A completed receipt belongs to the previous integration until a
+		// new edit is made. Carry results forward only on partial retries.
+		if len(plans) > 0 && !slices.ContainsFunc(result.Repositories, func(r shared.WorktreeRepository) bool {
+			return r.ExpectedHead != "" && r.IntegratedHead == ""
+		}) {
+			for i := range result.Repositories {
+				result.Repositories[i].ExpectedHead = ""
+				result.Repositories[i].IntegratedHead = ""
+			}
+		}
 		if req.Version != "" && req.Version != result.Version || req.Path != "" && !foundPath {
 			return errReviewChanged
 		}
@@ -144,7 +180,7 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			result = shared.WorktreeReview{Version: result.Version, File: &shared.FileHandoff{Path: req.Path, Content: out.Data}}
 			return nil
 		}
-		if req.Action == "approval-preview" {
+		if req.Action == "approval-preview" || len(plans) == 0 {
 			return nil
 		}
 		if len(result.Conflicts) > 0 {
@@ -158,19 +194,7 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 				return err
 			}
 		}
-		for _, p := range plans {
-			head := p.head
-			if len(p.changed) > 0 {
-				head, err = p.task.commitReviewed(p.ref, p.head, p.tree, reviewMessage(req.Message, p.changed), p.changed)
-				if err != nil {
-					return err
-				}
-			}
-			if err := p.main.mergeReviewed(p.target, head); err != nil {
-				return err
-			}
-		}
-		return nil
+		return m.integrateRepositories(id, req.Message, plans, result.Repositories)
 	})
 	if errors.Is(err, errReviewFileTooLarge) {
 		shared.Error(w, 413, "WORKSPACE_FILE_TOO_LARGE")

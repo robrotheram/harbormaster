@@ -8,6 +8,7 @@ async function fixture(
   const worker = {
     id: "ws_readiness",
     worker_image: image,
+    project_agent: false,
     auto_update_image: false,
     project_id: "factory",
     name: "Implementation worker",
@@ -100,6 +101,37 @@ async function fixture(
   return state;
 }
 
+test("a warm desktop keeps the worker running without claiming the agent is working", async ({
+  page,
+}) => {
+  const { worker } = await fixture(page, true);
+  worker.project_agent = true;
+  worker.state = "BUSY";
+  worker.background_jobs = 8;
+  await page.reload();
+  const row = page.locator('[data-workspace="ws_readiness"]');
+  const agent = page.getByRole("region", { name: "Project Agent" });
+  await expect(agent.getByText("Idle", { exact: true })).toBeVisible();
+  await expect(
+    row.getByText("Background activity", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    row.getByRole("button", { name: "Stop", exact: true }),
+  ).toBeDisabled();
+  worker.active_runs = 1;
+  await page.reload();
+  await expect(agent.getByText("Working", { exact: true })).toBeVisible();
+  await expect(row.getByText("Busy", { exact: true })).toBeVisible();
+  worker.active_runs = 0;
+  worker.background_jobs = 0;
+  worker.state = "READY";
+  await page.reload();
+  await expect(agent.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(
+    row.getByRole("button", { name: "Stop", exact: true }),
+  ).toBeEnabled();
+});
+
 test("a project member reviews a worker image update and controls future updates", async ({
   page,
 }) => {
@@ -184,10 +216,12 @@ test("worker startup is read-only until checks pass and the user starts it", asy
   await expect(page.getByText("Unknown /", { exact: false })).toHaveCount(0);
   const list = page.getByRole("table", { name: "Workers", exact: true });
   const headerMark = await list
-    .locator("thead .worker-checkbox-mark")
+    .locator("thead")
+    .getByRole("checkbox")
     .boundingBox();
   const rowMark = await list
-    .locator("tbody .worker-checkbox-mark")
+    .locator("tbody")
+    .getByRole("checkbox")
     .first()
     .boundingBox();
   expect(rowMark!.x).toBe(headerMark!.x);
@@ -566,4 +600,49 @@ test("a worker limit warning does not block starting a worker", async ({
     .getByRole("button", { name: "Start worker", exact: true })
     .click();
   await expect.poll(() => state.starts.length).toBe(1);
+});
+
+test("a task terminal keeps its selected checkout through reconnects and links back to Review", async ({
+  page,
+}) => {
+  const { worker } = await fixture(page, true);
+  Object.assign(worker, { project_worktrees: true });
+  const calls: string[] = [];
+  await page.route("**/ui-api/workspaces/ws_readiness/terminals**", (route) => {
+    const body = route.request().postDataJSON();
+    expect(body.checkout).toBe("work_customer");
+    const path = new URL(route.request().url()).pathname;
+    calls.push(path.split("/").at(-1) ?? "");
+    if (path.endsWith("/close"))
+      return route.fulfill({ json: { closed: true } });
+    if (path.endsWith("/exchange"))
+      return route.fulfill({
+        json: { output: "", offset: 0, exited: false, truncated: false },
+      });
+    return route.fulfill({ status: 201, json: { id: body.id } });
+  });
+  const url = "/app/projects/factory/workspaces/ws_readiness";
+  await page.goto(url + "?checkout=work_customer");
+  const shell = page.getByRole("region", { name: "Worker terminal" });
+  await expect(shell).toContainText("/project/worktrees/work_customer");
+  await expect(shell).toContainText("task/work_customer");
+  await expect(
+    shell.getByRole("link", { name: "Review changes" }),
+  ).toHaveAttribute(
+    "href",
+    /work=work_customer.*view=review|view=review.*work=work_customer/,
+  );
+  await expect.poll(() => calls).toContain("exchange");
+  const nav = page.getByRole("navigation", { name: "Worker sections" });
+  await nav.getByRole("link", { name: "Settings" }).click();
+  await expect.poll(() => calls).toContain("close");
+  await nav.getByRole("link", { name: "Terminal" }).click();
+  await expect(shell.getByRole("status")).toHaveText("Connected");
+  await expect(page).toHaveURL(/checkout=work_customer/);
+  expect(calls.filter((value) => value === "terminals")).toHaveLength(2);
+  await page.goto(url + "?checkout=..%2Fmain");
+  await expect(page.getByRole("alert")).toContainText(
+    "checkout link is invalid",
+  );
+  await expect(shell).toHaveCount(0);
 });

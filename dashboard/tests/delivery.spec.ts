@@ -80,8 +80,9 @@ test("board and review use real work and bind decisions to the inspected attempt
     page.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Fix checkout validation", exact: true }),
+    page.getByRole("button", { name: "Untitled task", exact: true }),
   ).toBeVisible();
+  await expect(page.getByText("Fix checkout validation")).toHaveCount(0);
   const row = page.locator(".task-clickable-row");
   for (const width of [938, 768]) {
     await page.setViewportSize({ width, height: 1152 });
@@ -108,7 +109,7 @@ test("board and review use real work and bind decisions to the inspected attempt
     ),
   ).toBe(true);
   await page
-    .getByRole("button", { name: "Fix checkout validation", exact: true })
+    .getByRole("button", { name: "Untitled task", exact: true })
     .click();
   await expect(page.getByText("Review output", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Open thread", exact: true }).click();

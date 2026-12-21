@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
@@ -88,15 +89,16 @@ export function AgentSubscriptions() {
     }
   }
   return (
-    <section aria-label="Agent subscriptions" className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">
-            Your saved ChatGPT and Claude accounts. Only you can manage these
-            subscriptions.
-          </p>
-        </div>
+    <section
+      aria-label="Agent subscriptions"
+      className="min-w-0 space-y-5 wrap-anywhere"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Only you can manage these subscriptions.
+        </p>
         <Button
+          className="h-auto min-h-8 max-w-full whitespace-normal"
           onClick={() => {
             setMessage("");
             setEditing("new");
@@ -106,11 +108,12 @@ export function AgentSubscriptions() {
           Add subscription
         </Button>
       </div>
-      <p className="form-note">
-        Choose a default for each provider. Your Project Agent uses it
-        automatically when you send work. You can select a different account on
-        a manually created worker.
-      </p>
+      {!!query.data?.items.length && (
+        <p className="form-note">
+          The Project Agent uses each provider’s default. Workers you create can
+          use a different account.
+        </p>
+      )}
       {!!error && !deleting && <ErrorNotice error={error} />}
       {query.isPending && <p role="status">Loading subscriptions…</p>}
       <QueryErrorNotice query={query} />
@@ -121,10 +124,10 @@ export function AgentSubscriptions() {
       )}
       {query.data?.items.length === 0 && (
         <Empty title="No subscriptions saved">
-          Add your first ChatGPT or Claude account to use it in a worker.
+          Connect a ChatGPT or Claude account to run an agent.
         </Empty>
       )}
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {query.data?.items.map((item) => (
           <article
             key={item.id}
@@ -132,9 +135,9 @@ export function AgentSubscriptions() {
             className="dashboard-panel flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5"
           >
             <div className="min-w-0 space-y-1">
-              <h3 className="settings-panel-title wrap-anywhere">
+              <h2 className="settings-panel-title wrap-anywhere">
                 {item.name}
-              </h3>
+              </h2>
               <p className="text-sm text-muted-foreground">
                 {providerNames[item.provider]}
                 {item.account_id ? ` · ${item.account_id}` : ""}
@@ -161,25 +164,27 @@ export function AgentSubscriptions() {
                   : "Not loaded into any worker"}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
+                className="h-auto min-h-7 max-w-full whitespace-normal"
                 disabled={busy || (item.expired && !item.default)}
                 onClick={() => void toggleDefault(item)}
               >
                 {item.default ? "Remove default" : "Set as default"}
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
+              <TooltipButton
+                variant="ghost"
+                size="icon"
+                aria-label={`Edit subscription ${item.name}`}
                 onClick={() => {
                   setMessage("");
                   setEditing(item);
                 }}
               >
-                Edit
-              </Button>
+                <Pencil aria-hidden />
+              </TooltipButton>
               <Button
                 variant="outline"
                 size="sm"

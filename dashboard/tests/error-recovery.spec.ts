@@ -84,8 +84,7 @@ for (const scenario of [
     path: "/app/platform?tab=network-profiles",
     endpoint: "/ui-api/connection-profiles",
     misleading: "No profiles match your search.",
-    recovered:
-      "No network profiles yet. Create a profile to reuse network rules across projects.",
+    recovered: "No network profiles yet.",
   },
 ]) {
   test(`${scenario.name} distinguishes unavailable data from empty data and retries in place`, async ({

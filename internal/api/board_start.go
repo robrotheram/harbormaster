@@ -18,21 +18,38 @@ func (s *Server) registerBoardStart(mux *shared.ManagementMux) {
 }
 
 func (s *Server) checkWorkDependencies(w http.ResponseWriter, r *http.Request, repo orchestration.Repository, card store.BoardItem) bool {
-	if !card.RequireDependencies {
-		return true
+	return checkDependencies(w, r, repo, card, false)
+}
+
+func (s *Server) checkIntegrationDependencies(w http.ResponseWriter, r *http.Request, repo orchestration.Repository, project, id string) bool {
+	card, err := s.Store.BoardItem(r.Context(), project, id)
+	if err != nil {
+		workFailure.write(w, err)
+		return false
 	}
+	return checkDependencies(w, r, repo, card, true)
+}
+
+func checkDependencies(w http.ResponseWriter, r *http.Request, repo orchestration.Repository, card store.BoardItem, integrating bool) bool {
 	for _, id := range card.Dependencies {
+		mode := card.DependencyMode(id)
+		if mode == "related" || mode == "integrated" && !integrating {
+			continue
+		}
 		item, err := repo.Work(r.Context(), card.ProjectID, id)
 		if err != nil {
 			workFailure.write(w, err)
 			return false
 		}
-		dependency, err := s.Store.BoardItem(r.Context(), card.ProjectID, id)
-		if err != nil {
-			workFailure.write(w, err)
-			return false
+		// An abandoned task, a planned Done or a closed upstream issue is
+		// never evidence of an acceptance or integration.
+		accepted := item.State == "completed" || item.State == "accepted"
+		current := item.Approval != nil && item.Approval.Attempt == item.LatestAttemptID
+		satisfied := accepted || (current && item.State == "awaiting_review" && item.Approval.IntegratedAt == nil)
+		if mode == "integrated" {
+			satisfied = accepted && current && item.FileSpace == "worktree" && item.Approval.IntegratedAt != nil
 		}
-		if dependency.Effective(item).RemoteState() != "closed" {
+		if !satisfied {
 			shared.Error(w, http.StatusConflict, "WORK_DEPENDENCIES_PENDING")
 			return false
 		}
@@ -68,19 +85,13 @@ func (s *Server) postBoardByIDStart(w http.ResponseWriter, r *http.Request) erro
 	}
 	key := "board-start-" + id
 	if item.LatestAttemptID != "" {
-		attempts, err := repo.Attempts(r.Context(), in.ProjectID, id)
-		if err != nil {
-			return workFailure.wrap(err)
-		}
 		// Only replay this action's receipt, never trigger another run.
-		receipt, err := repo.AttemptReceipt(r.Context(), in.ProjectID, id, key)
-		if err != nil || len(attempts) == 0 {
+		receipt, err := repo.AttemptByDeliveryKey(r.Context(), in.ProjectID, id, key)
+		if err != nil {
 			shared.Error(w, 409, "WORK_STATE_CONFLICT")
 			return nil
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(200)
-		_, _ = w.Write(receipt)
+		shared.JSON(w, 200, attemptForReader(p, item, receipt))
 		return nil
 	}
 	if item.State != "planned" && item.State != "draft" && item.State != "in_progress" {
@@ -127,7 +138,7 @@ func (s *Server) postBoardByIDStart(w http.ResponseWriter, r *http.Request) erro
 		item.WorkspaceID = agent.ID
 	}
 	ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
-	if err != nil || !s.workspaceInProject(ws, in.ProjectID) || (ws.AgentKind != "" && !shared.ValidAgentKind(ws.AgentKind)) {
+	if err != nil || !s.workspaceInProject(ws, in.ProjectID) || !privateChatTarget(p, ws) || (ws.AgentKind != "" && !shared.ValidAgentKind(ws.AgentKind)) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
@@ -145,7 +156,7 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 	release := s.operations.Lock(item.WorkspaceID)
 	defer release()
 	ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
-	if err != nil {
+	if err != nil || !s.workspaceInProject(ws, in.ProjectID) || !privateChatTarget(principalFrom(r), ws) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
@@ -155,7 +166,7 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 	if err = s.prepareTaskSubscription(r, ws, item.Provider); err != nil {
 		return workFailure.wrap(err)
 	}
-	publish := b.Description != nil || item.SpecificationPath == ""
+	publish := b.Description != nil || item.SpecificationPath == "" || !ownsSpecification(principalFrom(r), item)
 	if !publish && ws.PersonalAgent() {
 		if err := s.ensureWorkInput(r.Context(), &ws, item); err != nil {
 			return requestFailure.wrap(err)
@@ -171,6 +182,7 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 		}
 	}
 	if publish {
+		item.ChatOwnerID = chatActor(principalFrom(r))
 		content := "# " + b.Title + "\n\n"
 		if b.Source != nil {
 			content += fmt.Sprintf("Source: %s\nRepository: %s\n\n", b.Source.URL, b.Source.Repository)
@@ -178,12 +190,16 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 		if b.Description != nil {
 			content += *b.Description
 		}
+		content, err = s.featureInstructions(r.Context(), item, content)
+		if err != nil {
+			return err
+		}
 		if len(content) > 65536 {
 			return invalidRequest
 		}
 		digest := sha256.Sum256([]byte(content))
 		item.SpecificationDigest = hex.EncodeToString(digest[:])
-		item.SpecificationPath = fmt.Sprintf("work-requests/%s-%d.md", item.ID, b.Revision)
+		item.SpecificationPath = fmt.Sprintf("work-requests/%s-%d-%s.md", item.ID, b.Revision, item.SpecificationDigest[:16])
 		if err := s.saveWorkInput(r.Context(), ws, item.SpecificationPath, []byte(content)); err != nil {
 			return requestFailure.wrap(err)
 		}
@@ -220,6 +236,6 @@ func (s *Server) startBoardWorkspace(w http.ResponseWriter, r *http.Request, in 
 		return workFailure.wrap(err)
 	}
 	s.notifyWorkReady()
-	shared.JSON(w, 202, attempt)
+	shared.JSON(w, 202, attemptForReader(principalFrom(r), item, attempt))
 	return nil
 }

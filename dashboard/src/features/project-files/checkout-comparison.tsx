@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { GitCompareArrows } from "lucide-react";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -51,10 +52,10 @@ export function CheckoutComparison({
         <DialogDescription className="wrap-anywhere">
           {path} in {repository} at {commit.slice(0, 12)}
         </DialogDescription>
-        <label className="grid gap-1 text-sm">
+        <label className="grid min-w-0 gap-1 text-sm">
           Local checkout
-          <select
-            className="h-9 min-w-0 truncate rounded-md border bg-background px-2"
+          <NativeSelect
+            className="truncate"
             value={checkout.id}
             onChange={(e) => setChoice(e.target.value)}
           >
@@ -63,20 +64,20 @@ export function CheckoutComparison({
                 {item.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         {repositoryNames.length > 1 && (
-          <label className="grid gap-1 text-sm">
+          <label className="grid min-w-0 gap-1 text-sm">
             Project repository
-            <select
-              className="h-9 rounded-md border bg-background px-2"
+            <NativeSelect
+              className="truncate"
               value={repo}
               onChange={(e) => setRepo(e.target.value)}
             >
               {repositoryNames.map((name) => (
                 <option key={name}>{name}</option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         )}
         <Comparison

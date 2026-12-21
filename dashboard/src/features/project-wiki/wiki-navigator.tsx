@@ -30,6 +30,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { SidebarTooltip } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
@@ -321,14 +322,15 @@ export function WikiNavigator({
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button
-            type="button"
+          <TooltipButton
+            size="icon-sm"
+            variant="ghost"
             className="wiki-more"
             aria-label={"Actions for " + name}
             disabled={disabled}
           >
-            <Ellipsis />
-          </button>
+            <Ellipsis aria-hidden="true" />
+          </TooltipButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">{items}</DropdownMenuContent>
       </DropdownMenu>
@@ -506,12 +508,11 @@ export function WikiNavigator({
         data-compact={compact}
         {...dropProps("docs")}
       >
-        <Button
+        <TooltipButton
           size={mobile ? "sm" : "icon-sm"}
           variant={mobile ? "outline" : "ghost"}
           aria-expanded={expandedPanel}
           aria-label={mobile ? "Pages" : toggleLabel}
-          title={mobile ? undefined : toggleLabel}
           aria-controls="wiki-pages"
           onClick={() => {
             setFilter(null);
@@ -521,79 +522,69 @@ export function WikiNavigator({
         >
           {mobile ? (
             <>
-              <PanelLeft /> Pages
+              <PanelLeft aria-hidden="true" /> Pages
             </>
           ) : expandedPanel ? (
-            <PanelLeftClose />
+            <PanelLeftClose aria-hidden="true" />
           ) : (
-            <PanelLeftOpen />
+            <PanelLeftOpen aria-hidden="true" />
           )}
-        </Button>
+        </TooltipButton>
         {!mobile && expandedPanel && (
           <h2>{drag ? "Drop at root" : "Project wiki"}</h2>
         )}
         <div className="wiki-tools">
-          {tip(
-            "Search pages",
-            <Button
-              ref={searchButton}
-              size="icon-sm"
-              variant="ghost"
-              aria-label={filter === null ? "Search pages" : "Close search"}
-              title={
-                compact
-                  ? undefined
-                  : filter === null
-                    ? "Search pages"
-                    : "Close search"
-              }
-              aria-expanded={filter !== null}
-              onClick={() => {
-                if (filter === null) {
-                  showSidebar();
-                  setFilter("");
-                } else setFilter(null);
-              }}
-            >
-              {filter === null ? <Search /> : <X />}
-            </Button>,
-          )}
-          {tip(
-            folderToggleLabel,
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={folderToggleLabel}
-              title={compact ? undefined : folderToggleLabel}
-              disabled={!!query || !tree.root.children.size || !!inline}
-              onClick={() => {
-                if (mobile) setMobileOpen(true);
-                setExpanded(
-                  new Set(
-                    foldersOpen
-                      ? []
-                      : tree.folders.filter((path) => path !== tree.root.path),
-                  ),
-                );
-              }}
-            >
-              {foldersOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}
-            </Button>,
-          )}
-          {tip(
-            "New folder",
-            <Button
-              ref={folderButton}
-              variant="ghost"
-              size="icon-sm"
-              aria-label="New folder"
-              title={compact ? undefined : "New folder"}
-              disabled={disabled}
-              onClick={() => open({ kind: "create", path: "docs" })}
-            >
-              <FolderPlus />
-            </Button>,
-          )}
+          <TooltipButton
+            ref={searchButton}
+            size="icon-sm"
+            variant="ghost"
+            aria-label={filter === null ? "Search pages" : "Close search"}
+            aria-expanded={filter !== null}
+            onClick={() => {
+              if (filter === null) {
+                showSidebar();
+                setFilter("");
+              } else setFilter(null);
+            }}
+          >
+            {filter === null ? (
+              <Search aria-hidden="true" />
+            ) : (
+              <X aria-hidden="true" />
+            )}
+          </TooltipButton>
+          <TooltipButton
+            variant="ghost"
+            size="icon-sm"
+            aria-label={folderToggleLabel}
+            disabled={!!query || !tree.root.children.size || !!inline}
+            onClick={() => {
+              if (mobile) setMobileOpen(true);
+              setExpanded(
+                new Set(
+                  foldersOpen
+                    ? []
+                    : tree.folders.filter((path) => path !== tree.root.path),
+                ),
+              );
+            }}
+          >
+            {foldersOpen ? (
+              <ChevronsDownUp aria-hidden="true" />
+            ) : (
+              <ChevronsUpDown aria-hidden="true" />
+            )}
+          </TooltipButton>
+          <TooltipButton
+            ref={folderButton}
+            variant="ghost"
+            size="icon-sm"
+            aria-label="New folder"
+            disabled={disabled}
+            onClick={() => open({ kind: "create", path: "docs" })}
+          >
+            <FolderPlus aria-hidden="true" />
+          </TooltipButton>
           {tip(
             "New page",
             <Button size={mobile ? "sm" : "icon-sm"} asChild>
@@ -656,15 +647,17 @@ export function WikiNavigator({
           <div className="wiki-tree">
             {compact ? (
               (fileError || layoutQuery.isError || !!error) && (
-                <Button
+                <TooltipButton
                   size="icon"
                   variant="ghost"
                   aria-label="Show wiki error"
-                  title="Show wiki error"
                   onClick={showSidebar}
                 >
-                  <CircleAlert className="text-destructive" />
-                </Button>
+                  <CircleAlert
+                    className="text-destructive"
+                    aria-hidden="true"
+                  />
+                </TooltipButton>
               )
             ) : (
               <>

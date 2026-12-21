@@ -34,7 +34,12 @@ type workRunInput struct {
 func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestration.Repository, id string, in workRunInput) {
 	unlock := s.operations.Lock("work:" + id)
 	defer unlock()
-	if !s.authorizeWorkController(w, r, in.ProjectID, id, repo) {
+	item, err := repo.Work(r.Context(), in.ProjectID, id)
+	if err != nil {
+		workFailure.write(w, err)
+		return
+	}
+	if !s.checkWorkController(w, r, item) {
 		return
 	}
 	if !shared.ValidKey(in.Key) || !validExplicitSelection(in.Selection) {
@@ -47,15 +52,14 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 			workFailure.write(w, orchestration.ErrConflict)
 			return
 		}
-		shared.JSON(w, 202, existing)
+		shared.JSON(w, 202, attemptForReader(principalFrom(r), item, existing))
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
 		workFailure.write(w, err)
 		return
 	}
-	item, err := repo.Work(r.Context(), in.ProjectID, id)
-	if err != nil {
-		workFailure.write(w, err)
+	if !ownsSpecification(principalFrom(r), item) {
+		shared.Error(w, 403, "PRIVATE_INSTRUCTIONS_REQUIRED")
 		return
 	}
 	if item.SpecificationPath == "" {
@@ -86,15 +90,14 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 			return
 		}
 	}
-	var ws shared.Workspace
+	release := s.operations.Lock(item.WorkspaceID)
+	defer release()
+	ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
+	if err != nil || !s.workspaceInProject(ws, in.ProjectID) || !privateChatTarget(principalFrom(r), ws) {
+		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		return
+	}
 	if in.Selection != nil || s.cfg.SubscriptionGatewayToken != "" || principalFrom(r).subscriptionOwner() != "" {
-		release := s.operations.Lock(item.WorkspaceID)
-		defer release()
-		ws, err = s.Store.Workspace(r.Context(), item.WorkspaceID)
-		if err != nil || !s.workspaceInProject(ws, in.ProjectID) {
-			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-			return
-		}
 		if err = s.checkProjectAgentAvailable(r.Context(), ws); err != nil {
 			requestFailure.write(w, err)
 			return
@@ -131,7 +134,7 @@ func (s *Server) runWork(w http.ResponseWriter, r *http.Request, repo orchestrat
 		return
 	}
 	s.notifyWorkReady()
-	shared.JSON(w, 202, a)
+	shared.JSON(w, 202, attemptForReader(principalFrom(r), item, a))
 }
 
 func (s *Server) postWorkItemRun(w http.ResponseWriter, r *http.Request) {
@@ -159,6 +162,11 @@ func (s *Server) getWorkItemAttempts(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return workFailure.wrap(err)
 	}
+	item, err := repo.Work(r.Context(), project, r.PathValue("id"))
+	if err != nil {
+		return workFailure.wrap(err)
+	}
+	attemptsForReader(principalFrom(r), item, items)
 	shared.JSON(w, 200, map[string]any{"items": items})
 	return nil
 }
@@ -178,6 +186,9 @@ func (s *Server) getWorkItemAttemptChanges(w http.ResponseWriter, r *http.Reques
 	attempt, err := repo.Attempt(ctx, project, r.PathValue("id"), r.PathValue("attempt"))
 	if err != nil {
 		return workFailure.wrap(err)
+	}
+	if attempt.FileSpace != "worktree" && !s.canReadWorkChat(r, project, attempt) {
+		return notFound
 	}
 	var changes *shared.TaskChanges
 	if attempt.TaskID == "" || shared.Active(attempt.State) {
@@ -232,7 +243,7 @@ func (s *Server) postWorkItemReview(w http.ResponseWriter, r *http.Request) erro
 	if (in.Decision != "" && in.Decision != "closed") || (in.Decision == "closed" && in.Accepted != nil) || (in.Decision == "" && in.Accepted == nil) {
 		return invalidRequest
 	}
-	unlock := s.operations.Lock("work:" + r.PathValue("id"))
+	unlock := s.operations.Lock("work:"+r.PathValue("id"), "feature:"+in.ProjectID)
 	defer unlock()
 	current, err := repo.Work(r.Context(), in.ProjectID, r.PathValue("id"))
 	if err != nil {
@@ -273,7 +284,16 @@ func (s *Server) postWorkItemReview(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	shared.JSON(w, 200, item)
+	if decision == "changes_requested" && item.FileSpace == "worktree" {
+		by := actor.human.ID
+		if by == "" {
+			by = "operator"
+		}
+		if err := s.reopenCandidate(r.Context(), item, by, "task_feedback", item.ID); err != nil {
+			return storageFailure.wrap(err)
+		}
+	}
+	shared.JSON(w, 200, workForReader(actor, item))
 	return nil
 }
 

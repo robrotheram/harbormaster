@@ -1,5 +1,7 @@
 import { State } from "@/shared/components";
+import { Button } from "@/components/ui/button";
 
+import { workerActivityState } from "@/shared/format";
 import type { Workspace } from "@/shared/types";
 
 export function WorkspaceActivity({
@@ -23,21 +25,24 @@ export function WorkspaceActivity({
           : "Checking activity";
   return (
     <>
-      <State value={schedulingBlocked ? "BLOCKED" : workspace.state} />
+      <State
+        value={schedulingBlocked ? "BLOCKED" : workerActivityState(workspace)}
+      />
       {count && (
         <div className="mt-2 text-xs text-muted-foreground">{count}</div>
       )}
       {hasJobs && (
-        <button
+        <Button
           type="button"
+          variant="link"
           onClick={onOpenActivity}
           aria-label={`View background job activity for ${workspace.name || "workspace"}: ${workspace.background_jobs} background processes`}
-          className="mt-1.5 block text-left text-xs text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:rounded focus-visible:outline-2 focus-visible:outline-ring max-md:ml-auto max-md:text-right"
+          className="mt-1.5 block h-auto px-0 text-left text-xs whitespace-normal text-muted-foreground underline decoration-dotted hover:text-foreground max-md:ml-auto max-md:text-right"
         >
           {workspace.background_jobs} background{" "}
           {workspace.background_jobs === 1 ? "process" : "processes"} — view
           activity
-        </button>
+        </Button>
       )}
     </>
   );

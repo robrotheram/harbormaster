@@ -231,3 +231,45 @@ func TestTerminalOutputWrapsAndKeepsOffsets(t *testing.T) {
 		t.Fatalf("full scrollback allocated %v times per append", got)
 	}
 }
+
+func TestTerminalStartsInSelectedProjectWorktree(t *testing.T) {
+	t.Parallel()
+	m := newTestManager(t, Config{ID: "ws_terminal", ProjectID: "proj_test", HomeID: "home_test", DataDir: t.TempDir(), ProjectDir: t.TempDir(), Token: "test-workspace-token"})
+	tree, err := m.taskCheckout(t.Context(), "work_edit", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Close()
+	h := m.Handler()
+	const path = "/v1/terminals"
+	const create = `{"id":"shell","cols":80,"rows":24,"checkout":"work_edit"}`
+	for _, invalid := range []string{"main", "work_missing", "work_../../main"} {
+		if r := invoke(t, h, "POST", path, strings.Replace(create, "work_edit", invalid, 1)); r.Code != 409 {
+			t.Fatal(invalid, r.Code, r.Body.String())
+		}
+	}
+	if r := invoke(t, h, "POST", path, create); r.Code != 201 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	if r := invoke(t, h, "POST", path, `{"id":"shell","cols":80,"rows":24}`); r.Code != 409 {
+		t.Fatal("reused session with wrong checkout", r.Code, r.Body.String())
+	}
+	if r := invoke(t, h, "POST", path+"/shell/exchange", `{"cols":80,"rows":24,"checkout":"work_edit","input":"printf ready > marker.txt\r"}`); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	for deadline := time.Now().Add(3 * time.Second); ; {
+		if b, err := tree.ReadFile("marker.txt"); err == nil && string(b) == "ready" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("shell did not write in the selected worktree")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := m.project.Stat("main/marker.txt"); !os.IsNotExist(err) {
+		t.Fatal("wrote to Main", err)
+	}
+	if r := invoke(t, h, "POST", path+"/shell/close", `{"checkout":"work_edit"}`); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+}

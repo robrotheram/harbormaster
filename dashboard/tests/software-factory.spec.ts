@@ -221,7 +221,9 @@ test("project factory filters work and clears project-specific UI when switching
   await page
     .getByRole("menuitem", { name: "Developer SDK", exact: true })
     .click();
-  await expect(page.getByRole("heading", { name: "New thread" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Conversations" }),
+  ).toBeVisible();
   await expect(page.getByLabel("Search threads", { exact: true })).toHaveValue(
     "",
   );
@@ -363,12 +365,16 @@ test("factory layout review at desktop and mobile widths", async ({ page }) => {
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page
     .getByRole("dialog")
-    .getByRole("link", { name: "Workspace", exact: true })
+    .getByRole("link", { name: "Conversations", exact: true })
     .click();
+  await expect(
+    page.getByRole("heading", { name: "Conversations", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "New agent thread" }).click();
   await expect(
     page.getByRole("heading", { name: "Project work", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   const widths = [320, 768, 1024, 1280];
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
@@ -519,7 +525,7 @@ test("headers align in both sidebar states and services have a separate page", a
   expect(errors).toEqual([]);
 });
 
-test("project sections stay in the sidebar and threads belong only to Workspace", async ({
+test("project navigation identifies Conversations while reading a thread", async ({
   page,
 }) => {
   const errors = await fixture(page);
@@ -530,7 +536,7 @@ test("project sections stay in the sidebar and threads belong only to Workspace"
     name: "Project navigation",
   });
   await expect(
-    projectNav.getByRole("link", { name: "Workspace", exact: true }),
+    projectNav.getByRole("link", { name: "Conversations", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   const initial = (await projectNav.boundingBox())!;
   await expect(page.locator(".project-tabs")).toHaveCount(0);
@@ -595,7 +601,10 @@ test("project sections stay in the sidebar and threads belong only to Workspace"
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await openNavigation.click();
-  await drawer.getByRole("link", { name: "Workspace", exact: true }).click();
+  await drawer
+    .getByRole("link", { name: "Conversations", exact: true })
+    .click();
+  await page.getByRole("button", { name: "New agent thread" }).click();
   await page
     .getByRole("button", { name: "Switch thread", exact: true })
     .click();
@@ -682,16 +691,18 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
       ).toHaveCount(0);
       await expect(sidebar.locator("nav .is-active")).toHaveCount(1);
       await expect(
-        sidebar.getByRole("link", { name: "Workspace", exact: true }),
-      ).toHaveAttribute("href", /projects\/sdk\/work$/);
+        sidebar.getByRole("link", { name: "Conversations", exact: true }),
+      ).toHaveAttribute("href", /projects\/sdk\/conversations$/);
     }
     await page.reload();
     await expect(switcher).toBeVisible();
     expect(await measure()).toEqual(before);
-    await sidebar.getByRole("link", { name: "Workspace", exact: true }).click();
-    await expect(page).toHaveURL(/projects\/sdk\/work$/);
+    await sidebar
+      .getByRole("link", { name: "Conversations", exact: true })
+      .click();
+    await expect(page).toHaveURL(/projects\/sdk\/conversations$/);
     await expect(
-      page.getByRole("heading", { name: "Project work", exact: true }),
+      page.getByRole("heading", { name: "Conversations", exact: true }),
     ).toBeVisible();
     expect(await measure()).toEqual(before);
   }
@@ -707,8 +718,10 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
   await expect(
     drawer.getByRole("button", { name: "Switch project: Developer SDK" }),
   ).toBeVisible();
-  await drawer.getByRole("link", { name: "Workspace", exact: true }).click();
-  await expect(page).toHaveURL(/projects\/sdk\/work$/);
+  await drawer
+    .getByRole("link", { name: "Conversations", exact: true })
+    .click();
+  await expect(page).toHaveURL(/projects\/sdk\/conversations$/);
   expect(errors).toEqual([]);
 });
 

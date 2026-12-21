@@ -66,6 +66,10 @@ func (s *Server) postWorkItemResponsibility(w http.ResponseWriter, r *http.Reque
 		shared.Error(w, 409, "WORK_STATE_CONFLICT")
 		return nil
 	}
+	if !p.admin && role != "admin" && item.ReviewerID != "" && in.Reviewer != item.ReviewerID {
+		shared.Error(w, 403, "PROJECT_ADMIN_REQUIRED")
+		return nil
+	}
 	switch item.State {
 	case "draft", "planned", "in_progress", "awaiting_review", "completed", "closed", "changes_requested", "failed", "cancelled":
 	default:
@@ -86,7 +90,15 @@ func (s *Server) postWorkItemResponsibility(w http.ResponseWriter, r *http.Reque
 	}
 	previous := item
 	if item.ControllerID != in.Controller {
+		if item.State == "draft" && item.LatestAttemptID == "" && item.ChatOwnerID != "" && item.ChatOwnerID != in.Controller && len(item.SpecificationPath) > 0 {
+			// A private, unsent draft cannot be assigned to a teammate as instructions.
+			shared.Error(w, 409, "PRIVATE_INSTRUCTIONS_REQUIRED")
+			return nil
+		}
 		item.ControlHistory = append(item.ControlHistory, shared.ControlHandoff{From: item.ControllerID, To: in.Controller, Actor: p.human.ID, At: s.now()})
+	}
+	if item.Approval != nil && item.Approval.IntegratedAt == nil && (item.ReviewerID != in.Reviewer || item.ControllerID != in.Controller) {
+		item.Approval = nil
 	}
 	item.ControllerID = in.Controller
 	item.ReviewerID = in.Reviewer
@@ -94,6 +106,6 @@ func (s *Server) postWorkItemResponsibility(w http.ResponseWriter, r *http.Reque
 	if err = repo.ReplaceWork(r.Context(), previous, item); err != nil {
 		return workFailure.wrap(err)
 	}
-	shared.JSON(w, 200, item)
+	shared.JSON(w, 200, workForReader(p, item))
 	return nil
 }

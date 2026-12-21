@@ -1,9 +1,16 @@
 import { DeleteThread, type ThreadState } from "./thread-actions";
-import { DesignThreadList, DesignThreadTitle, mainThread } from "./thread-list";
+import { DesignThreadTitle } from "./thread-list";
+import { mainThread } from "./thread-rows";
+import {
+  ProjectThreadList,
+  designDraftKey,
+} from "@/features/work/project-threads";
+import { usePersonalWork } from "@/features/work/personal-work";
 import { DiagramSwitcher } from "./diagram-switcher";
 import { DrawingBoard } from "./drawing-board";
 import { useThreadVoice } from "../voice/thread-voice";
 import { Discussion } from "./discussion";
+import { FeatureContext } from "./feature-context";
 import { DesignPlan, type DocumentDraft } from "./design-plan";
 import ProjectWiki from "@/features/project-wiki/project-wiki";
 import { DocumentDiagrams } from "./document-diagrams";
@@ -73,7 +80,7 @@ type DesignRoomProps = {
 export default function DesignRoom(props: DesignRoomProps) {
   const { project } = props;
   const { thread = "", view, page, proposal } = useSearch({ strict: false });
-  const drafts = useRef(new Map<string, string>());
+  const { drafts } = usePersonalWork();
   const focusNewThread = useRef("");
   const { query, connections, presence } = useSharedRoom(project, thread);
   if (thread && query.error instanceof APIError && query.error.status === 404)
@@ -109,7 +116,7 @@ export default function DesignRoom(props: DesignRoomProps) {
       page={page}
       proposal={proposal}
       focusNewThread={focusNewThread}
-      drafts={drafts.current}
+      drafts={drafts}
       room={query.data}
       loading={query.isPlaceholderData}
       connections={connections}
@@ -127,7 +134,7 @@ type EditorProps = DesignRoomProps & {
   view: "conversation" | "report" | "board";
   page?: string;
   proposal?: string;
-  drafts: Map<string, string>;
+  drafts: ReturnType<typeof usePersonalWork>["drafts"];
   focusNewThread: React.RefObject<string>;
   room: Room;
   connections: number;
@@ -157,16 +164,22 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
   const [actionError, setActionError] = useState<unknown>();
   const [resetMain, setResetMain] = useState(0);
   const [threadsOpen, setThreadsOpen] = useState(false);
-  const [threadSearch, setThreadSearch] = useState("");
+  const { setThreadFilters } = usePersonalWork();
   const [threadBusy, setThreadBusy] = useState(false);
   const busy = loading || editorState.busy || threadBusy;
   const threadKey = useRequestKey();
 
   const archived = !!activeThread.archived;
-  const [showArchived, setShowArchived] = useState(archived);
   useEffect(() => {
-    setShowArchived(archived);
-  }, [archived]);
+    if (conversationOpen && !loading)
+      setThreadFilters((old) =>
+        archived
+          ? { ...old, stage: "archived" }
+          : old.stage === "archived"
+            ? { ...old, stage: "all" }
+            : old,
+      );
+  }, [archived, loading, view]);
   const navigate = useNavigate();
   const params = { projectId: project, section: "design" };
   const conversationOpen = view === "conversation";
@@ -248,14 +261,14 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
         state,
         revision,
       });
-      if (state === "deleted") drafts.delete(project + "/" + id);
+      if (state === "deleted" || !id)
+        drafts.set(designDraftKey(id, room.main_generation), "");
       if (location.href !== originalURL) return;
       if (state === "deleted" && id === thread && thread) {
         await selectThread("", true);
       } else {
         if (state === "deleted" && id === thread) setResetMain((n) => n + 1);
         await refresh();
-        if (!id && !thread) setShowArchived(false);
       }
     } catch (error) {
       await refresh();
@@ -265,37 +278,37 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
     }
   }
   const renderThreads = (compact: boolean, hideButton?: ReactNode) => (
-    <DesignThreadList
+    <ProjectThreadList
       compact={compact}
       hideButton={hideButton}
-      search={threadSearch}
-      setSearch={setThreadSearch}
-      archived={showArchived}
-      setArchived={setShowArchived}
       project={project}
-      active={thread}
-      threads={room.threads ?? []}
-      busy={busy}
-      deleteAction={
-        <DeleteThread
-          key={thread}
-          thread={activeThread}
-          revision={room.revision}
-          disabled={threadActionsDisabled(thread)}
-          remove={(revision) => changeThreadState(thread, "deleted", revision)}
-        />
-      }
-      archiveDisabled={threadActionsDisabled}
-      onArchive={(item) =>
-        changeThreadState(
-          item.id,
-          item.archived ? "active" : "archived",
-          room.revision,
-        ).catch(setActionError)
-      }
-      error={threadsOpen ? actionError : undefined}
-      onNew={() => void createThread()}
+      active={"design:" + thread}
       onSelect={() => setThreadsOpen(false)}
+      design={{
+        threads: room.threads ?? [],
+        generation: room.main_generation,
+        busy,
+        deleteAction: (
+          <DeleteThread
+            key={thread}
+            thread={activeThread}
+            revision={room.revision}
+            disabled={threadActionsDisabled(thread)}
+            remove={(revision) =>
+              changeThreadState(thread, "deleted", revision)
+            }
+          />
+        ),
+        archiveDisabled: threadActionsDisabled,
+        onArchive: (item) =>
+          changeThreadState(
+            item.id,
+            item.archived ? "active" : "archived",
+            room.revision,
+          ).catch(setActionError),
+        error: threadsOpen ? actionError : undefined,
+        onNew: () => void createThread(),
+      }}
     />
   );
   return (
@@ -314,7 +327,7 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
       <ThreadPanelLayout
         hasConversation
         active={conversationOpen}
-        preference="design-thread"
+        preference="thread"
         drawerKey={thread}
         worklist={threadsOpen}
         setWorklist={setThreadsOpen}
@@ -346,11 +359,20 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
             </section>
           ) : (
             <Editor
-              key={thread ? `editor:${thread}` : `main:${resetMain}`}
+              key={
+                thread
+                  ? `editor:${thread}`
+                  : `main:${resetMain}:${room.main_generation ?? 0}`
+              }
               {...props}
               mobileSwitch={mobileSwitch}
               threadBusy={threadBusy}
               createThread={createThread}
+              restoreThread={() =>
+                void changeThreadState(thread, "active", room.revision).catch(
+                  setActionError,
+                )
+              }
               threadError={threadsOpen ? undefined : actionError}
               reportState={setEditorState}
             />
@@ -378,6 +400,7 @@ function Editor({
   mobileSwitch,
   threadBusy,
   createThread,
+  restoreThread,
   threadError,
   reportState,
 }: EditorProps & {
@@ -385,6 +408,7 @@ function Editor({
   mobileSwitch: ReactNode;
   threadBusy: boolean;
   createThread: (turn?: Exchange) => Promise<void>;
+  restoreThread: () => void;
   reportState: (state: { busy: boolean; editing: boolean }) => void;
 }) {
   const [editTarget, setEditTarget] = useState<DesignView | null>(null);
@@ -394,11 +418,10 @@ function Editor({
     "" | "diagram" | "rename" | MessageAction
   >("");
   const busy = threadBusy || !!pending;
-  const draftKey = project + "/" + thread;
+  const draftKey = designDraftKey(thread, room.main_generation);
   const [question, updateQuestion] = useState(drafts.get(draftKey) ?? "");
   function setQuestion(text: string) {
-    if (text) drafts.set(draftKey, text);
-    else drafts.delete(draftKey);
+    drafts.set(draftKey, text);
     updateQuestion(text);
   }
   const [documentRequest, setDocumentRequest] = useState("");
@@ -834,6 +857,18 @@ function Editor({
                 {activeThread.archived && (
                   <span className="text-xs text-muted-foreground">
                     Archived
+                    {activeThread.feature_id && (
+                      <Button
+                        size="xs"
+                        variant="link"
+                        className="ml-2"
+                        aria-label="Restore feature chat"
+                        disabled={busy || editing}
+                        onClick={restoreThread}
+                      >
+                        Restore
+                      </Button>
+                    )}
                   </span>
                 )}
               </>
@@ -844,15 +879,14 @@ function Editor({
           <div className="thread-header-controls">
             <Sheet>
               <SheetTrigger asChild>
-                <Button
+                <TooltipButton
                   variant="ghost"
                   size="icon"
                   className="thread-settings-trigger"
                   aria-label="Design room settings"
-                  title="Design room settings"
                 >
                   <Settings2 aria-hidden="true" />
-                </Button>
+                </TooltipButton>
               </SheetTrigger>
               <SheetContent className="thread-settings-sheet">
                 <SheetHeader>
@@ -863,7 +897,7 @@ function Editor({
                 </SheetHeader>
                 <div className="thread-settings-body">
                   <section>
-                    <h3>Room status</h3>
+                    <h3 className="sr-only">Room status</h3>
                     <p role="status">
                       {connections
                         ? `Live · ${connections} ${connections === 1 ? "connection" : "connections"}`
@@ -876,6 +910,13 @@ function Editor({
             </Sheet>
           </div>
         </header>
+        {conversationOpen && activeThread.feature_id && (
+          <FeatureContext
+            project={project}
+            id={activeThread.feature_id}
+            threadTitle={activeThread.title}
+          />
+        )}
         <div
           className="thread-workspace design-board-pane"
           hidden={view !== "board"}
@@ -944,6 +985,7 @@ function Editor({
           }
           turns={room.turns ?? []}
           hasPlan={hasPlan}
+          featureChat={!!activeThread.feature_id}
           onPrompt={
             voice.listening || question || reply || pending
               ? undefined
@@ -1087,9 +1129,11 @@ function Editor({
                     ? "What should the design document cover or revise?"
                     : count
                       ? "Discuss the selected component…"
-                      : room.turns?.length
-                        ? "Answer the question or propose a change…"
-                        : "What should we design?",
+                      : conversationOpen && activeThread.feature_id
+                        ? "Ask about this feature…"
+                        : room.turns?.length
+                          ? "Answer the question or propose a change…"
+                          : "What should we design?",
               }}
               controls={!reply && agentPicker}
             >

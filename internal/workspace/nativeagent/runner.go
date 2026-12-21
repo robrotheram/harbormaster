@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -37,8 +38,10 @@ type invocation struct {
 	resultFile string
 }
 
+var errRunTimeout = errors.New("native agent time limit reached")
+
 func Run(ctx context.Context, cfg Config, provider, instruction string, stdoutEvents, stderrEvents io.Writer) (string, string) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Minute, errRunTimeout)
 	defer cancel()
 	plan, code := prepare(cfg, provider)
 	if code != "" {
@@ -77,11 +80,8 @@ func Run(ctx context.Context, cfg Config, provider, instruction string, stdoutEv
 	}
 	err := cmd.Wait()
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	if ctx.Err() != nil {
-		return "", "EXECUTION_INTERRUPTED"
-	}
-	if err != nil {
-		return "", nativeFailureCode(stdout.Data, stderr.Data)
+	if ctx.Err() != nil || err != nil {
+		return "", exitCode(ctx, err, stdout.Data, stderr.Data)
 	}
 	if provider == "codex" {
 		file, err := os.Open(plan.resultFile)
@@ -106,6 +106,22 @@ func Run(ctx context.Context, cfg Config, provider, instruction string, stdoutEv
 		return "", "NATIVE_AGENT_FAILED"
 	}
 	return out.Result, ""
+}
+
+func exitCode(ctx context.Context, err error, stdout, stderr []byte) string {
+	if context.Cause(ctx) == errRunTimeout {
+		return "EXECUTION_TIMEOUT"
+	}
+	if ctx.Err() != nil {
+		return "EXECUTION_INTERRUPTED"
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() && status.Signal() == syscall.SIGKILL {
+			return "AGENT_KILLED"
+		}
+	}
+	return nativeFailureCode(stdout, stderr)
 }
 
 func tomlString(s string) string { b, _ := json.Marshal(s); return string(b) }

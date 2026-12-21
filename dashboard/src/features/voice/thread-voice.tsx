@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   useCallback,
   useEffect,
@@ -396,10 +397,11 @@ export function useThreadVoice({
           <strong>Voice settings</strong>
           {canListen && !outputOnly && (
             <label>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={autoSend}
-                onChange={(event) => update({ autoSend: event.target.checked })}
+                onCheckedChange={(checked) =>
+                  update({ autoSend: checked === true })
+                }
               />
               Send after speaking
             </label>
@@ -455,13 +457,12 @@ export function useThreadVoice({
                 </NativeSelect>
               </label>
               <label>
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={read}
-                  onChange={(event) => {
+                  onCheckedChange={(checked) => {
                     session.current++;
-                    update({ read: event.target.checked });
-                    if (event.target.checked) audio.prepare(voice);
+                    update({ read: checked === true });
+                    if (checked === true) audio.prepare(voice);
                     else silence();
                     setExpected(undefined);
                   }}

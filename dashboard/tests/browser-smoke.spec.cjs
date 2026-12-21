@@ -276,7 +276,9 @@ test("project workflows preserve boundaries and UI behavior", async ({
   await page
     .getByRole("tabpanel", { name: "Network profiles", exact: true })
     .waitFor();
-  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Edit profile GitHub only", exact: true })
+    .click();
   await page
     .getByRole("dialog")
     .getByLabel("Connection mode", { exact: true })

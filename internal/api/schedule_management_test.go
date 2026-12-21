@@ -15,9 +15,9 @@ func TestScheduleEditingPreservesStateAndRejectsForeignStaleAndActiveChanges(t *
 	s, _ := schedulerSetup(t)
 	a, b := domainProject(t, s, "schedule-edit-a"), domainProject(t, s, "schedule-edit-b")
 	s.cfg.ProjectTokens = map[string]string{"a-access": a.ID, "b-access": b.ID}
-	wa := domainWorkspace(t, s, "control-token", a.ID, "old")
-	replacement := domainWorkspace(t, s, "control-token", a.ID, "replacement")
-	foreign := domainWorkspace(t, s, "control-token", b.ID, "foreign")
+	wa := domainWorkspace(t, s, "a-access", a.ID, "old")
+	replacement := domainWorkspace(t, s, "a-access", a.ID, "replacement")
+	foreign := domainWorkspace(t, s, "b-access", b.ID, "foreign")
 	now := s.now()
 	schedule := createSchedule(t, s, "a-access", a.ID, wa.ID, "create", now.Add(time.Hour))
 	repo := orchestration.Repository{DB: s.Store.DB}
@@ -39,6 +39,8 @@ func TestScheduleEditingPreservesStateAndRejectsForeignStaleAndActiveChanges(t *
 	post("b-access", input, 404)
 	bad := input
 	bad.WorkspaceID = foreign.ID
+	post("a-access", bad, 404)
+	bad.WorkspaceID = domainWorkspace(t, s, "control-token", a.ID, "operator").ID
 	post("a-access", bad, 404)
 	bad = input
 	bad.InstructionPath = "../private"
@@ -70,7 +72,7 @@ func TestScheduleDeletionCancelsQueuedAndRetainsAcceptedRunsAndHistory(t *testin
 	s, rt := schedulerSetup(t)
 	a, b := domainProject(t, s, "schedule-delete-a"), domainProject(t, s, "schedule-delete-b")
 	s.cfg.ProjectTokens = map[string]string{"a-access": a.ID, "b-access": b.ID}
-	ws := domainWorkspace(t, s, "control-token", a.ID, "worker")
+	ws := domainWorkspace(t, s, "a-access", a.ID, "worker")
 	now := s.now()
 	schedule := createSchedule(t, s, "a-access", a.ID, ws.ID, "create", now.Add(time.Hour))
 	repo := orchestration.Repository{DB: s.Store.DB}

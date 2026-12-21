@@ -1,5 +1,8 @@
 [[groups]]
 title = 'User guides'
+icon = 'compass'
+overview = '/docs/user-guide'
+description = 'Open a project, assign tasks to agents, and review their work in the dashboard.'
 pages = [
   ['/docs', 'Documentation index'],
   ['/docs/user-guide', 'Get started in the dashboard'],
@@ -13,6 +16,9 @@ pages = [
 
 [[groups]]
 title = 'Architecture'
+icon = 'layers'
+overview = '/docs/architecture'
+description = 'See how the control plane, workers, and storage fit together.'
 pages = [
   ['/docs/architecture', 'System context and services'],
   ['/docs/architecture/components', 'Control plane and worker'],
@@ -23,6 +29,9 @@ pages = [
 
 [[groups]]
 title = 'Development'
+icon = 'terminal'
+overview = '/docs/development'
+description = 'Set up a local environment, find your way around the code, and run tests.'
 pages = [
   ['/docs/development', 'Start developing'],
   ['/docs/development/code-map', 'Code map and dependencies'],
@@ -34,11 +43,15 @@ pages = [
 
 [[groups]]
 title = 'Deployment and operations'
+icon = 'box'
+overview = '/docs/deployment'
+description = 'Install Harbormaster, choose a runtime, and troubleshoot your deployment.'
 pages = [
   ['/docs/deployment', 'Deploy Harbormaster'],
   ['/docs/getting-started', 'Verify a local installation'],
   ['/docs/operations', 'Operations and recovery'],
   ['/docs/operations/troubleshooting', 'Administrator troubleshooting guide'],
+  ['/docs/operations/backup-drill', 'Verify a recovery checkpoint'],
   ['/docs/operations/kubernetes', 'Kubernetes setup'],
   ['/docs/operations/cluster-dependencies', 'Cluster dependencies'],
   ['/docs/k3s', 'Kubernetes operations'],
@@ -50,6 +63,10 @@ pages = [
 
 [[groups]]
 title = 'Project administration'
+icon = 'folder'
+overview = '/docs'
+anchor = 'project-administration'
+description = 'Connect repositories, configure credentials, and schedule work.'
 pages = [
   ['/docs/repository-connections', 'Repository connections'],
   ['/docs/subscription-agents', 'Subscription credentials'],
@@ -61,6 +78,9 @@ pages = [
 
 [[groups]]
 title = 'API reference'
+icon = 'braces'
+overview = '/docs/architecture/contracts'
+description = 'Look up service contracts, request formats, and examples of API responses.'
 pages = [
   ['/docs/architecture/contracts', 'Service contracts'],
   ['/docs/architecture/guest-execution', 'Guest execution and artifacts'],

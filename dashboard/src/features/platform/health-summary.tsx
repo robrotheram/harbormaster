@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import {
   Tooltip,
@@ -24,13 +25,14 @@ export function HealthSummary() {
     return (
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button
+          <Button
+            variant="ghost"
             type="button"
             aria-label={`Platform health: ${label(status)}`}
-            className="inline-flex min-h-11 items-center rounded-md focus-visible:outline-ring"
+            className="min-h-11 px-0"
           >
             <State value={status} />
-          </button>
+          </Button>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
@@ -38,7 +40,7 @@ export function HealthSummary() {
             side="bottom"
             sideOffset={4}
             collisionPadding={8}
-            className="z-50 max-w-(--radix-popover-content-available-width) rounded-md border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-md [overflow-wrap:anywhere]"
+            className="z-50 max-w-(--radix-popover-content-available-width) rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md [overflow-wrap:anywhere]"
           >
             {version}
           </Popover.Content>

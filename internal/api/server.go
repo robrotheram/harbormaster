@@ -51,6 +51,7 @@ type Config struct {
 	HealthEndpoints             map[string]string
 }
 type Server struct {
+	featureChecks   featureCheckCache
 	designEvents    designSubscribers
 	refreshCodex    func(context.Context, subscriptions.Credential, time.Time) (subscriptions.Credential, error)
 	coordination    *coordination.Service
@@ -100,7 +101,7 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	server := &Server{refreshCodex: subscriptions.RefreshCodex, Store: s, cfg: c, now: func() time.Time { return time.Now().UTC() }, health: map[string]map[string]any{}, workReady: make(chan struct{}, 1)}
 	server.Service = &workspacesvc.Service{Store: s, Runtime: rt, Config: &server.cfg.Config, Now: func() time.Time { return server.now() }, Coordinator: &server.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
 		server.syncHistory(ctx, ws, 16, 4*time.Second)
-	}}
+	}, ReviewCapacity: server.reviewCapacity}
 	server.coordination = &coordination.Service{DB: s.DB, Blobs: server.projectBlobStore}
 	return server
 }
@@ -155,6 +156,10 @@ func workspaceProxy(s *Server, forward func(http.ResponseWriter, *http.Request, 
 		if !s.projectAdmin(w, r, ws.ProjectID) {
 			return
 		}
+		if !privateChatTarget(principalFrom(r), ws) {
+			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+			return
+		}
 		if ws.AgentKind != "t3" && !ws.ConsoleEnabled {
 			shared.Error(w, 409, "CONSOLE_UPGRADE_REQUIRED")
 			return
@@ -191,9 +196,14 @@ func (s *Server) Handler() http.Handler {
 	s.registerHistory(secured)
 	s.registerOrchestration(secured)
 	s.registerWork(secured)
+	shared.GetBuildSpaces.Register(secured, handleRequest(s.buildSpaces))
+	shared.PostBuildSpaces.Register(secured, handleRequest(s.buildSpaces))
+	shared.GetConversationPreferences.Register(secured, handleRequest(s.conversationPreferences))
+	shared.PostConversationPreferences.Register(secured, handleRequest(s.conversationPreferences))
 	s.registerForges(secured)
 	s.registerSubscriptions(secured)
 	s.registerBoard(secured)
+	s.registerFeatures(secured)
 	s.registerCoordinationRuntime(secured)
 	s.registerAnalysis(secured)
 	s.registerFactoryEnvironments(secured)
@@ -272,7 +282,7 @@ func (s *Server) taskRoute(w http.ResponseWriter, r *http.Request, suffix string
 	}
 	unlock := s.operations.Lock(r.PathValue("id"))
 	defer unlock()
-	ws, ok := s.workspace(w, r)
+	ws, ok := s.privateWorkspace(w, r)
 	if !ok {
 		return
 	}
@@ -577,7 +587,7 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 		}
 		if s.cfg.SharedWorkspaceID == "" {
 			req.Key = ":project-agent"
-			if owner := actor.subscriptionOwner(); owner != "" {
+			if owner := actor.workspaceOwner(); owner != "" {
 				req.Key += ":" + owner
 			}
 			req.Name, req.AgentKind, req.TemplateID = "Project Agent", "codex", "development-v1"
@@ -662,7 +672,7 @@ func (s *Server) getWorkspaces(w http.ResponseWriter, r *http.Request) error {
 	}
 	filtered := []shared.Workspace{}
 	for i := range items {
-		if items[i].ProjectAgent && items[i].AgentOwner != principalFrom(r).subscriptionOwner() {
+		if items[i].ProjectAgent && items[i].AgentOwner != principalFrom(r).workspaceOwner() {
 			continue
 		}
 		if (s.cfg.SharedWorkspaceID != "" && !s.sharedWorkspace(items[i])) || (project != "" && !s.workspaceInProject(items[i], project)) {
@@ -748,7 +758,7 @@ func (s *Server) postWorkspaceTasks(w http.ResponseWriter, r *http.Request) erro
 	}
 	unlock := s.operations.Lock(r.PathValue("id"))
 	defer unlock()
-	ws, ok := s.workspace(w, r)
+	ws, ok := s.privateWorkspace(w, r)
 	if !ok {
 		return nil
 	}
@@ -804,7 +814,7 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req workspaceCreate) (shared.Workspace, bool, error) {
 	old, e := s.Store.ByProjectKey(ctx, req.Project, req.Key)
 	if e == nil {
-		return existingWorkspace(req, old)
+		return existingWorkspace(actor, req, old)
 	}
 	if e != store.ErrNotFound {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
@@ -818,7 +828,7 @@ func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req
 		unlock := s.operations.Lock(req.ParentID)
 		defer unlock()
 		parent, err := s.Store.Workspace(ctx, req.ParentID)
-		if err != nil || parent.ProjectID != req.Project {
+		if err != nil || parent.ProjectID != req.Project || !privateChatTarget(actor, parent) {
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
 		}
 		if req.Branch == "" {
@@ -832,21 +842,19 @@ func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req
 		}
 	}
 	ws.ProjectAgent = req.ProjectAgent
-	if req.ProjectAgent || s.cfg.SubscriptionGatewayToken != "" {
-		ws.AgentOwner = actor.subscriptionOwner()
-	}
+	ws.AgentOwner = actor.workspaceOwner()
 	ws.Name, ws.ParentID, ws.Branch = req.Name, req.ParentID, req.Branch
 	if err := s.Store.CreateLimited(ctx, ws, req.Key, s.cfg.Limits); err != nil {
 		if old, readErr := s.Store.ByProjectKey(ctx, req.Project, req.Key); readErr == nil {
-			return existingWorkspace(req, old)
+			return existingWorkspace(actor, req, old)
 		}
 		return shared.Workspace{}, false, err
 	}
 	return ws, true, nil
 }
 
-func existingWorkspace(req workspaceCreate, old shared.Workspace) (shared.Workspace, bool, error) {
-	if old.ProjectID != req.Project {
+func existingWorkspace(actor principal, req workspaceCreate, old shared.Workspace) (shared.Workspace, bool, error) {
+	if old.ProjectID != req.Project || !privateChatTarget(actor, old) {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
 	}
 	// Settings can change independently of the project binding.

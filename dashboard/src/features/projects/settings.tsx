@@ -10,6 +10,7 @@ import { projectsApi } from "./api";
 import { keys } from "@/shared/query-keys";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { useState } from "react";
 import { ErrorNotice, Modal, Form } from "@/shared/components";
@@ -25,11 +26,10 @@ function ProjectIdentifier({ id }: { id: string }) {
       <code className="min-w-0 select-all truncate" title={id}>
         {id}
       </code>
-      <Button
+      <TooltipButton
         variant="ghost"
         size="icon-sm"
         aria-label="Copy project ID"
-        title="Copy project ID"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(id);
@@ -40,8 +40,8 @@ function ProjectIdentifier({ id }: { id: string }) {
           }
         }}
       >
-        {copied ? <Check /> : <Copy />}
-      </Button>
+        {copied && !error ? <Check aria-hidden /> : <Copy aria-hidden />}
+      </TooltipButton>
       {copied && !error && (
         <span role="status" className="sr-only">
           Project ID copied.
@@ -53,6 +53,11 @@ function ProjectIdentifier({ id }: { id: string }) {
 }
 
 export function ProjectSettings({ project }: { project: Project }) {
+  const session = useUserSession();
+  const members = useQuery(memberOptions(project.id));
+  const canAudit =
+    session.status === "local" ||
+    (members.data?.can_manage === true && !members.isError);
   const search = useSearch({ from: "/projects/$projectId/$section" });
   const navigate = useNavigate();
   return (
@@ -62,7 +67,7 @@ export function ProjectSettings({ project }: { project: Project }) {
         <ProjectIdentifier key={project.id} id={project.id} />
       </div>
       <Tabs.Root
-        value={search.tab === "audit" ? "audit" : "general"}
+        value={canAudit && search.tab === "audit" ? "audit" : "general"}
         onValueChange={(tab) =>
           void navigate({
             to: "/projects/$projectId/$section",
@@ -78,10 +83,12 @@ export function ProjectSettings({ project }: { project: Project }) {
             <Settings2 aria-hidden="true" className="size-4 shrink-0" />
             General
           </Tabs.Trigger>
-          <Tabs.Trigger value="audit">
-            <ClipboardList aria-hidden="true" className="size-4 shrink-0" />
-            Audit
-          </Tabs.Trigger>
+          {canAudit && (
+            <Tabs.Trigger value="audit">
+              <ClipboardList aria-hidden="true" className="size-4 shrink-0" />
+              Audit
+            </Tabs.Trigger>
+          )}
         </Tabs.List>
         <Tabs.Content
           value="general"
@@ -89,12 +96,14 @@ export function ProjectSettings({ project }: { project: Project }) {
         >
           <GeneralSettings key={project.id} project={project} />
         </Tabs.Content>
-        <Tabs.Content
-          value="audit"
-          className="pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ProjectAudit key={project.id} project={project} />
-        </Tabs.Content>
+        {canAudit && (
+          <Tabs.Content
+            value="audit"
+            className="pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ProjectAudit key={project.id} project={project} />
+          </Tabs.Content>
+        )}
       </Tabs.Root>
     </div>
   );
@@ -154,12 +163,11 @@ function GeneralSettings({ project }: { project: Project }) {
     <div className="space-y-4">
       {!canManage && !members.isPending && (
         <p className="text-sm text-muted-foreground">
-          Project administrator access is required to rename or delete this
-          project.
+          Only project administrators can rename or delete this project.
         </p>
       )}
       <section aria-labelledby="project-details" className="settings-panel">
-        <h2 id="project-details" className="settings-panel-title">
+        <h2 id="project-details" className="sr-only">
           Project details
         </h2>
         <form
@@ -199,8 +207,7 @@ function GeneralSettings({ project }: { project: Project }) {
             {rename.isPending ? "Saving…" : "Save name"}
           </Button>
           <p id="project-name-help" className="form-note">
-            Choose a short, descriptive name. Renaming keeps your workers and
-            history.
+            Renaming keeps your workers and history.
           </p>
           {!validName && name.trim() && (
             <p role="alert" className="text-sm text-destructive">
@@ -240,10 +247,10 @@ function GeneralSettings({ project }: { project: Project }) {
       <section aria-labelledby="delete-project" className="settings-panel">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="delete-project" className="settings-panel-title">
+            <h2 id="delete-project" className="sr-only">
               Delete project
             </h2>
-            <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">
+            <p className="max-w-prose text-sm leading-6 text-muted-foreground">
               {project.deployment_namespace
                 ? "Remove this project from Harbormaster. The shared agent, deployment namespace and deployed applications are retained."
                 : "Remove this project and stop all its workers, including any active runs. Private disks and saved evidence remain on the host."}
@@ -279,9 +286,8 @@ function GeneralSettings({ project }: { project: Project }) {
               : " All its workers will stop, including any active runs."}
           </p>
           <p className="text-sm text-muted-foreground">
-            Private disks and saved evidence remain on the host. This action
-            does not erase that data. You cannot restore the project from this
-            screen.
+            Private disks and saved evidence remain on the host. You cannot
+            restore the project from this screen.
           </p>
           <Form
             onSubmit={() => {

@@ -26,7 +26,13 @@ type WorkerImageVersion struct {
 	Target  string `json:"target"`
 }
 
-func (w Workspace) PersonalAgent() bool { return w.ProjectAgent && w.AgentOwner != "" }
+// ProjectCredentialOwner identifies a project's automation workers. The
+// reserved prefix keeps it distinct from all authenticated user IDs.
+const ProjectCredentialOwner = ":project-credential"
+
+func (w Workspace) PersonalAgent() bool {
+	return w.ProjectAgent && w.AgentOwner != "" && w.AgentOwner != ProjectCredentialOwner
+}
 
 type Workspace struct {
 	// AgentOwner is immutable and never sent to workers or browsers.

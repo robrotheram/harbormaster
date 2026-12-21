@@ -56,6 +56,7 @@ func MoveBoardWork(ctx context.Context, tx *sql.Tx, previous shared.WorkItem, ta
 			return previous, ErrConflict
 		}
 	}
+	work.Approval = nil
 	work.State = target
 	work.UpdatedAt = now.UTC()
 	if err := compareAndSwapWork(ctx, tx, previous.ProjectID, work.ID, raw, work); err != nil {

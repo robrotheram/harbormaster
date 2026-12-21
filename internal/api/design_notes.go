@@ -12,7 +12,7 @@ import (
 var boardColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`)
 
 func (s *Server) saveDesignNote(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.projectHumanActor(w, r)
+	actor, ok := s.designActor(w, r)
 	if !ok {
 		return
 	}

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { mount, render, type Mounted } from "pele";
 import { merge } from "node-diff3";
 import { Button } from "@/components/ui/button";
@@ -194,9 +196,7 @@ export function DrawingBoard({
       ) : emptyRoom ? (
         <div className="board-start">
           <h2>No diagrams yet</h2>
-          <p>
-            Choose New diagram or describe a design in the message field below.
-          </p>
+          <p>Describe your design in chat to create a diagram.</p>
         </div>
       ) : (
         <BoardAnnotations
@@ -230,9 +230,10 @@ export function DrawingBoard({
             />
           ) : (
             <div className="board-start">
-              <h2>Start a diagram</h2>
               <p>
-                Describe what you want to design in the message field below.
+                {draft
+                  ? "Add Mermaid source to preview the diagram."
+                  : "Describe your design in chat or edit the source."}
               </p>
             </div>
           )}
@@ -241,9 +242,14 @@ export function DrawingBoard({
       {selected && (
         <div className="board-bar">
           <span>Discussion focus · {selected}</span>
-          <Button size="sm" variant="ghost" onClick={() => onSelect()}>
-            Clear focus
-          </Button>
+          <TooltipButton
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Clear focus"
+            onClick={() => onSelect()}
+          >
+            <X aria-hidden="true" />
+          </TooltipButton>
         </div>
       )}
       {draft && (

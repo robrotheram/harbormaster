@@ -371,32 +371,36 @@ func (g reviewGit) checkMergeTarget(target string) error {
 // Resolve divergent histories in Git's object database before touching Main.
 // Conflicts leave neither conflict markers nor an interrupted merge in Main.
 func (g reviewGit) mergeReviewed(target, head string) error {
-	if err := g.checkMergeTarget(target); err != nil {
-		return err
-	}
-	base, err := g.value("merge-base", target, head)
+	next, err := g.prepareMerge(target, head)
 	if err != nil {
 		return err
 	}
-	next := head
-	if base != target {
-		tree, conflicts, err := g.mergeTree(target, head)
-		if err != nil {
-			return err
-		}
-		if len(conflicts) > 0 {
-			return errMergeConflict
-		}
-		next, err = g.value("commit-tree", tree, "-p", target, "-p", head, "-m", "Merge thread changes into project")
-		if err != nil {
-			return err
-		}
+	return g.publishMerge(target, next)
+}
+
+func (g reviewGit) prepareMerge(target, head string) (string, error) {
+	base, err := g.value("merge-base", target, head)
+	if err != nil || base == target {
+		return head, err
+	}
+	tree, conflicts, err := g.mergeTree(target, head)
+	if err != nil {
+		return "", err
+	}
+	if len(conflicts) > 0 {
+		return "", errMergeConflict
+	}
+	return g.value("commit-tree", tree, "-p", target, "-p", head, "-m", "Merge thread changes into project")
+}
+
+func (g reviewGit) publishMerge(target, next string) error {
+	if err := g.checkMergeTarget(target); err != nil {
+		return err
 	}
 	if current, err := g.value("rev-parse", "HEAD"); err != nil || current != target {
 		return errReviewChanged
 	}
-	_, err = g.run(nil, 0, "merge", "--ff-only", "--no-edit", "--no-autostash", "--no-overwrite-ignore", next)
-	if err != nil {
+	if _, err := g.run(nil, 0, "merge", "--ff-only", "--no-edit", "--no-autostash", "--no-overwrite-ignore", next); err != nil {
 		return errMainDirty
 	}
 	return nil

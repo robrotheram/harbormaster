@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Popover } from "radix-ui";
 import { Plus, Workflow } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { ReportSnippets } from "@/features/analysis/report-snippets";
 import { useFullscreenPortal } from "@/shared/fullscreen";
@@ -81,17 +82,15 @@ export function InsertDiagram({
     <>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild>
-          <Button
-            type="button"
+          <TooltipButton
             ref={trigger}
             size="icon-sm"
             variant="ghost"
             aria-label="Insert diagram"
-            title="Insert diagram"
             disabled={disabled}
           >
-            <Workflow />
-          </Button>
+            <Workflow aria-hidden="true" />
+          </TooltipButton>
         </Popover.Trigger>
         <Popover.Portal container={portal}>
           <Popover.Content
@@ -133,10 +132,11 @@ export function InsertDiagram({
                     title,
                     snippet,
                     content: (
-                      <button
+                      <Button
+                        variant="ghost"
                         type="button"
                         aria-label={`Insert ${title}`}
-                        className="flex min-w-0 flex-1 items-center gap-2 py-1 text-start hover:underline focus-visible:underline"
+                        className="h-auto min-w-0 flex-1 justify-start gap-2 px-0 py-1 text-start font-normal whitespace-normal"
                         onClick={() => {
                           inserted.current = true;
                           setOpen(false);
@@ -145,7 +145,7 @@ export function InsertDiagram({
                       >
                         <Workflow className="size-4 shrink-0 text-muted-foreground" />
                         <span className="break-words min-w-0">{title}</span>
-                      </button>
+                      </Button>
                     ),
                   };
                 })}

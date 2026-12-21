@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"time"
 
 	"agent-workbench/internal/jsonmetadata"
 	"agent-workbench/internal/shared"
@@ -86,4 +89,30 @@ func (s *Store) DeleteConnectionProfile(ctx context.Context, id string, expected
 		return err
 	}
 	return tx.Commit()
+}
+
+// Upgrade only the original, unedited seed. Do not recreate deleted profiles,
+// merge into administrator policies, or rewrite applied workspace snapshots.
+func migrateDevelopmentRegistries(ctx context.Context, tx *sql.Tx) error {
+	next := shared.DevelopmentConnectionProfile()
+	old, err := jsonmetadata.Get[shared.ConnectionProfile](ctx, tx, `SELECT metadata FROM connection_profiles WHERE id=$1 AND revision=1`, next.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if old.ID != next.ID || old.Revision != 1 || !old.UpdatedAt.IsZero() ||
+		old.Name != "Development allowlist" || old.Description != "Edit these approved destinations for development work." ||
+		old.Policy.Mode != "allowlist" || !slices.Equal(old.Policy.Destinations, []string{"github.com:443", "registry.npmjs.org:443"}) {
+		return nil
+	}
+	next.Revision = old.Revision + 1
+	next.UpdatedAt = time.Now().UTC()
+	b, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE connection_profiles SET revision=$1,metadata=$2 WHERE id=$3 AND revision=1`, next.Revision, string(b), next.ID)
+	return err
 }

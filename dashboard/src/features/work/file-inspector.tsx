@@ -26,6 +26,7 @@ export function FileInspector({
   truncated,
   project,
   attempt,
+  outputsOnly = false,
   onAsk,
   onAskAboutContent,
 }: {
@@ -34,6 +35,7 @@ export function FileInspector({
   truncated: boolean;
   project: string;
   attempt: Attempt;
+  outputsOnly?: boolean;
   onAsk?: (reference?: LineReference) => void;
   onAskAboutContent?: (message: string) => void;
 }) {
@@ -55,9 +57,14 @@ export function FileInspector({
       ? wholeFileFromPatch(patch, file.status)
       : undefined;
   }, [file.status, captured, file.artifact, file.linked, patch, truncated]);
+  // A shared artifact may refer to the owner's private worker files.
+  // Only follow retained image URLs and use the standalone Markdown viewer.
   const previewImage =
-    image && snapshot === undefined && (!!file.artifact || !!file.linked);
-  const linked = !file.artifact && !!file.linked;
+    image &&
+    snapshot === undefined &&
+    (!!file.artifact || !!file.linked) &&
+    (!outputsOnly || !!retainedURL?.startsWith("/ui-api/"));
+  const linked = !outputsOnly && !file.artifact && !!file.linked;
   const textEnabled =
     snapshot === undefined &&
     !previewImage &&
@@ -138,18 +145,22 @@ export function FileInspector({
           </div>
         )
       }
-      renderPreview={(value) => (
-        <div className="file-inspector-body">
-          {codeAsk}
-          <MessageContent
-            content={value}
-            onAsk={onAskAboutContent}
-            embedData
-            project={project}
-            attempt={attempt}
-          />
-        </div>
-      )}
+      renderPreview={
+        outputsOnly
+          ? undefined
+          : (value) => (
+              <div className="file-inspector-body">
+                {codeAsk}
+                <MessageContent
+                  content={value}
+                  onAsk={onAskAboutContent}
+                  embedData
+                  project={project}
+                  attempt={attempt}
+                />
+              </div>
+            )
+      }
     />
   );
 }

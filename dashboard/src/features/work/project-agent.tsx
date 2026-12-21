@@ -8,10 +8,30 @@ import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { label } from "@/shared/format";
 import { request, requireProject } from "@/shared/http";
 import type { Workspace } from "@/shared/types";
-import { workspaceOptions, workspacesApi } from "@/features/workspaces/api";
+import {
+  projectAgentStatus,
+  workspaceOptions,
+  workspacesApi,
+} from "@/features/workspaces/api";
 import { capabilityOptions } from "@/features/delivery/capabilities";
 import type { AgentModel } from "./api";
 import { AgentModelPicker, useAgentModels } from "./agent-selection";
+
+function agentAvailability(worker?: Workspace) {
+  if (worker?.shared) return "Uses the shared workspace.";
+  switch (projectAgentStatus(worker)) {
+    case "Idle":
+      return "The agent is idle. Background processes are keeping the worker running.";
+    case "Working":
+      return "Working on another task. Wait for it to finish or choose a different worker.";
+    case "Unknown":
+      return "Agent activity is unavailable.";
+    case "Ready":
+      return "Ready for work.";
+    default:
+      return "Starts automatically when you send work.";
+  }
+}
 
 export function usePrepareAgent(project: string) {
   const client = useQueryClient();
@@ -53,6 +73,7 @@ export function useAgentTarget(
   project: string,
   assigned = "",
   automatic = false,
+  prepareAutomatically = true,
 ) {
   const workers = useQuery(workspaceOptions(project));
   const capabilities = useQuery(capabilityOptions(project));
@@ -71,7 +92,11 @@ export function useAgentTarget(
   const prepare = useAutomaticAgent(
     project,
     worker,
-    requireModel && workers.isSuccess && !id && !worker?.shared,
+    prepareAutomatically &&
+      requireModel &&
+      workers.isSuccess &&
+      !id &&
+      !worker?.shared,
   );
   const models = useAgentModels(worker?.ready ? worker.id : undefined);
   const catalog = models.data;
@@ -186,13 +211,7 @@ export function AgentOptions({
           <p role="alert">The selected worker is unavailable.</p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            {worker?.shared
-              ? "Uses the shared workspace."
-              : worker?.active_runs || worker?.state === "BUSY"
-                ? "Working on another task. Wait for it to finish or choose a different worker."
-                : worker?.ready
-                  ? "Ready for work."
-                  : "Starts automatically when you send work."}{" "}
+            {agentAvailability(worker)}{" "}
             {!requireModel && !target.selection && "Uses the default model."}
           </p>
         ))}

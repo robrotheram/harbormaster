@@ -1435,7 +1435,7 @@ test("fork an exchange, start a fresh idea and return to a draft", async ({
   await expect(expand).toHaveAttribute("aria-expanded", "false");
   await expect(list).toBeHidden();
   await expect(rail).toHaveCSS("width", "48px");
-  const mainShortcut = rail.getByRole("link", { name: "Main conversation" });
+  const mainShortcut = rail.getByRole("link", { name: /^Main conversation/ });
   await mainShortcut.hover();
   await expect(page.getByRole("tooltip")).toContainText("Main conversation");
   await expect
@@ -1470,11 +1470,11 @@ test("fork an exchange, start a fresh idea and return to a draft", async ({
   await collapse.click();
   await expand.click();
   await expect(search).toHaveValue("alternative");
-  await expect(list.getByRole("link")).toHaveCount(1);
+  await expect(list.locator("a.conversation-work-item")).toHaveCount(1);
   await search.fill("no match");
   await expect(list.getByRole("status")).toHaveText("No matching threads");
   await search.fill("");
-  await list.getByRole("link", { name: "Main conversation" }).click();
+  await list.getByRole("link", { name: /^Main conversation/ }).click();
   await expect(input).toHaveValue("Keep this main-thread draft");
   const originalList = await list.elementHandle();
   const originalNavigation = await page
@@ -1531,7 +1531,7 @@ test("fork an exchange, start a fresh idea and return to a draft", async ({
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await input.fill("Fresh draft");
   await page.getByRole("button", { name: "Switch thread" }).click();
-  await list.getByRole("link", { name: "Main conversation" }).click();
+  await list.getByRole("link", { name: /^Main conversation/ }).click();
   await expect(feed).toContainText("Compare the failure modes.");
   await page.getByRole("button", { name: "Switch thread" }).click();
   await list.getByRole("link", { name: "New thread" }).click();
@@ -1620,7 +1620,7 @@ test("archive, restore and delete a design thread while retaining its fork", asy
     await filter.click();
     await option(name).click();
   };
-  const background = list.getByRole("link", { name: "Queue design" });
+  const background = list.getByRole("link", { name: /^Queue design/ });
   const archive = list.getByRole("button", { name: "Archive Queue design" });
   const restore = list.getByRole("button", { name: "Restore Queue design" });
   const input = page.getByRole("textbox", {
@@ -1655,7 +1655,7 @@ test("archive, restore and delete a design thread while retaining its fork", asy
   await chooseFilter("Active threads");
   await page.getByRole("button", { name: "Hide thread panel" }).click();
   const rail = page.getByRole("complementary", { name: "Thread panel" });
-  await rail.getByRole("link", { name: "Queue design" }).hover();
+  await rail.getByRole("link", { name: /^Queue design/ }).hover();
   await expect(
     rail.getByRole("button", { name: /^(Archive|Restore) / }),
   ).toHaveCount(0);
@@ -1679,18 +1679,20 @@ test("archive, restore and delete a design thread while retaining its fork", asy
   await background.hover();
   await archive.click();
   await expect(filter).toHaveText("Archived threads");
-  await expect(list.getByRole("link")).toHaveCount(1);
+  await expect(list.locator("a.conversation-work-item")).toHaveCount(1);
   await page.reload();
   await expect(filter).toHaveText("Archived threads");
   await chooseFilter("Active threads");
-  await expect(list.getByRole("link", { name: "Queue design" })).toHaveCount(0);
+  await expect(list.getByRole("link", { name: /^Queue design/ })).toHaveCount(
+    0,
+  );
   const fork = list.getByRole("link", { name: "Retry strategy" });
   await expect(fork).toHaveAccessibleDescription("Fork of Queue design");
   await chooseFilter("Archived threads");
   await background.hover();
   await restore.click();
   await expect(
-    list.getByRole("link", { name: "Queue design" }),
+    list.getByRole("link", { name: /^Queue design/ }),
   ).toHaveAttribute("aria-current", "page");
   await remove.click();
   const dialog = page.getByRole("dialog", { name: "Delete “Queue design”?" });
@@ -1701,7 +1703,9 @@ test("archive, restore and delete a design thread while retaining its fork", asy
   await expect(
     page.getByRole("heading", { name: "Main conversation", exact: true }),
   ).toBeVisible();
-  await expect(list.getByRole("link", { name: "Queue design" })).toHaveCount(0);
+  await expect(list.getByRole("link", { name: /^Queue design/ })).toHaveCount(
+    0,
+  );
   await expect(fork).toHaveAccessibleDescription("Fork of a deleted thread");
   await fork.click();
   await expect(

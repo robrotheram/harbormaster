@@ -78,7 +78,7 @@ func (h *designSubscribers) point(project string, sender *boardSubscriber, laser
 	}
 }
 func (s *Server) designLive(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.projectHumanActor(w, r)
+	actor, ok := s.designActor(w, r)
 	if !ok {
 		return
 	}

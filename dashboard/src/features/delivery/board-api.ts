@@ -1,5 +1,5 @@
 import { request } from "@/shared/http";
-import type { WorkItem } from "@/features/work/api";
+import { workPages, type WorkItem } from "@/features/work/api";
 export const columns = [
   { id: "planned", label: "Planned" },
   { id: "running", label: "In progress" },
@@ -16,6 +16,7 @@ export type BoardCard = {
   owner?: string;
   priority?: string;
   dependencies?: string[];
+  dependency_modes?: Record<string, "related" | "decision" | "integrated">;
   require_dependencies?: boolean;
   id: string;
   project_id: string;
@@ -41,12 +42,9 @@ export type BoardCard = {
 export const boardKey = (project: string) => ["project", project, "board"];
 export const boardOptions = (project: string) => ({
   queryKey: boardKey(project),
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    request<{ items: BoardCard[] }>(
-      `/board?project_id=${encodeURIComponent(project)}`,
-      undefined,
-      signal,
-    ),
+  queryFn: async ({ signal }: { signal: AbortSignal }) => ({
+    items: await workPages<BoardCard>("/board", project, signal),
+  }),
   refetchInterval: 5000,
 });
 export const boardApi = {
@@ -60,6 +58,7 @@ export const boardApi = {
       owner_id?: string;
       priority?: string;
       dependencies?: string[];
+      dependency_modes?: Record<string, "related" | "decision" | "integrated">;
       require_dependencies?: boolean;
     },
   ) =>

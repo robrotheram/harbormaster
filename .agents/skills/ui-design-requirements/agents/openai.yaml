@@ -1,0 +1,4 @@
+interface:
+  display_name: "UI design requirments"
+  short_description: "Use shadcn controls, clear icons and concise dashboard copy"
+  default_prompt: "Use $ui-design-requirements alongside $frontend-design for this Harbormaster dashboard change."

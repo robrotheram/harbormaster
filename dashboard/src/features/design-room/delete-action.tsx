@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice, Modal } from "@/shared/components";
 import { APIError } from "@/shared/http";
@@ -26,20 +27,18 @@ export function DeleteAction({
   const stale = error instanceof APIError && error.status === 409;
   return (
     <>
-      <Button
-        type="button"
+      <TooltipButton
         variant="ghost"
         size="icon-sm"
         aria-label={label}
-        title={label}
         disabled={disabled}
         onClick={() => {
           setError(undefined);
           setTarget({ name, remove });
         }}
       >
-        <Trash2 />
-      </Button>
+        <Trash2 aria-hidden="true" />
+      </TooltipButton>
       {target && (
         <Modal
           title={`Delete “${target.name}”?`}

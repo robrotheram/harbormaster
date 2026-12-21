@@ -1,3 +1,5 @@
+import { TooltipButton } from "@/shared/tooltip-button";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -84,7 +86,10 @@ export function ApplicationLogs({
       className="application-log-dialog"
     >
       <div className="application-log-context">
-        <select
+        <NativeSelect
+          size="sm"
+          className="truncate text-xs"
+          wrapperClassName="flex-1"
           aria-label="Log session"
           value={id}
           onChange={(e) => {
@@ -100,7 +105,7 @@ export function ApplicationLogs({
               · {a.id.slice(-6)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         {app && <State value={app.state} />}
       </div>
       {app && (
@@ -119,26 +124,27 @@ export function ApplicationLogs({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        <Button
-          variant="outline"
-          size="sm"
+        <TooltipButton
+          variant="ghost"
+          size="icon"
+          aria-label={frozen === null ? "Pause" : "Resume"}
           onClick={() => setFrozen(frozen === null ? content : null)}
         >
-          {frozen === null ? <Pause size={14} /> : <Play size={14} />}{" "}
-          {frozen === null ? "Pause" : "Resume"}
-        </Button>
-        <Button
+          {frozen === null ? <Pause size={14} /> : <Play size={14} />}
+        </TooltipButton>
+        <TooltipButton
           variant="ghost"
-          size="sm"
+          size="icon"
+          aria-label="Wrap"
           aria-pressed={wrap}
           onClick={() => setWrap(!wrap)}
         >
           <WrapText size={14} />
-          Wrap
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
           variant="ghost"
-          size="sm"
+          size="icon"
+          aria-label="Copy"
           disabled={!shown}
           onClick={async () => {
             try {
@@ -152,17 +158,16 @@ export function ApplicationLogs({
           }}
         >
           <Copy size={14} />
-          Copy
-        </Button>
-        <Button
+        </TooltipButton>
+        <TooltipButton
           variant="ghost"
-          size="sm"
+          size="icon"
+          aria-label="Download"
           disabled={!content}
           onClick={download}
         >
           <Download size={14} />
-          Download
-        </Button>
+        </TooltipButton>
       </div>
       {!!error && <ErrorNotice error={error} />}
       {!app && !error && (

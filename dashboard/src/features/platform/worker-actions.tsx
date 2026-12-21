@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "@/shared/http";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, Minus, Play, Square, Trash2, X } from "lucide-react";
+import { Check, Loader2, Play, Square, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Modal } from "@/shared/components";
 import { keys } from "@/shared/query-keys";
+import { label, workerActivityState } from "@/shared/format";
 import type { Project, Workspace } from "@/shared/types";
 import { workspacesApi } from "@/features/workspaces/api";
 import { useWorkerPowerRequest } from "@/features/workspaces/worker-power-request";
@@ -28,20 +30,13 @@ export function WorkerCheckbox({
   onChange: () => void;
 }) {
   return (
-    <label className="worker-checkbox">
-      <input
-        type="checkbox"
+    <label className="inline-flex size-7 shrink-0 items-center justify-center">
+      <Checkbox
         aria-label={label}
-        checked={checked}
+        checked={indeterminate ? "indeterminate" : checked}
         disabled={disabled}
-        ref={(input) => {
-          if (input) input.indeterminate = indeterminate;
-        }}
-        onChange={onChange}
+        onCheckedChange={onChange}
       />
-      <span className="worker-checkbox-mark" aria-hidden="true">
-        {indeterminate ? <Minus /> : <Check />}
-      </span>
     </label>
   );
 }
@@ -338,7 +333,7 @@ export function BulkWorkerAction({
                 ) : result?.status === "queued" ? (
                   "Queued"
                 ) : (
-                  worker.state.toLowerCase()
+                  label(workerActivityState(worker)).toLowerCase()
                 )}
               </span>
             </div>

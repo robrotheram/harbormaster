@@ -9,8 +9,7 @@ COPY workspace/manifest.go workspace/package.json ./workspace/
 FROM go-source AS workspace-build
 RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/service ./cmd/workspace && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/healthcheck ./cmd/healthcheck && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/workspace-mcp ./cmd/workspace-mcp && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/workbench-tools ./cmd/workbench-tools
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/workspace-mcp ./cmd/workspace-mcp
 
 # Install the shared web tools without fetching either native provider.
 FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS task-tools
@@ -35,17 +34,17 @@ RUN --mount=type=bind,source=workspace/npm-tar8.patch,target=/tmp/npm-tar8.patch
     mkdir -p /opt/wland/web && cp "$wland_dist/index.html" "$wland_dist/wland.wasm" "$wland_dist"/*.mjs /opt/wland/web/ && \
     rm /opt/wland/web/cli.mjs /opt/wland/web/headless.mjs /opt/wland/web/index.mjs
 
+FROM scratch AS xwayland-source
+ADD --checksum=sha256:7311b4bcda22cfc19cb99680eb1c35cfc1ea885981310639f0429fe2948c122e https://www.x.org/releases/individual/xserver/xwayland-24.1.15.tar.xz /xwayland.tar.xz
+
 # The worker has no GPU device. Build the X11 bridge with software rendering
 # so X11 clients don't require a Mesa/LLVM stack in every image.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS xwayland-build
 RUN apk add --no-cache build-base xz meson libxshmfence-dev libdrm-dev libx11-dev xorgproto xtrans \
         pixman-dev libxkbfile-dev libxfont2-dev libxcvt-dev wayland-dev wayland-protocols openssl-dev xkbcomp xkeyboard-config
-ADD --checksum=sha256:7311b4bcda22cfc19cb99680eb1c35cfc1ea885981310639f0429fe2948c122e https://www.x.org/releases/individual/xserver/xwayland-24.1.15.tar.xz /tmp/xwayland.tar.xz
+COPY --from=xwayland-source /xwayland.tar.xz /tmp/xwayland.tar.xz
 WORKDIR /src
-RUN tar -xJf /tmp/xwayland.tar.xz --strip-components=1 && \
-    CFLAGS="-I/usr/include/libdrm" meson setup build --prefix=/usr --buildtype=minsize --wrap-mode=nodownload \
-        -Dsecure-rpc=false -Dglamor=false -Dglx=false -Ddri3=false -Dxvfb=false -Ddocs=false && \
-    ninja -C build -j4 hw/xwayland/Xwayland && strip build/hw/xwayland/Xwayland
+RUN --mount=type=bind,source=workspace/build-xwayland.sh,target=/tmp/build-xwayland.sh sh /tmp/build-xwayland.sh
 
 # DuckDB publishes manylinux wheels. Copy a private glibc Python tree with
 # its runtime libraries, keeping Alpine's musl tools independent.
@@ -101,26 +100,44 @@ EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/service"]
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s CMD ["wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
 
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS debian-build-tools
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential meson pkg-config xz-utils \
+        libxshmfence-dev libdrm-dev libx11-dev x11proto-dev xtrans-dev libpixman-1-dev libxkbfile-dev \
+        libxfont-dev libxcvt-dev libwayland-dev libwayland-bin wayland-protocols libssl-dev x11-xkb-utils xkb-data && \
+    rm -rf /var/lib/apt/lists/*
+
+# Build the same software X11 bridge against glibc for the full Debian worker.
+FROM debian-build-tools AS xwayland-debian-build
+COPY --from=xwayland-source /xwayland.tar.xz /tmp/xwayland.tar.xz
+WORKDIR /src
+RUN --mount=type=bind,source=workspace/build-xwayland.sh,target=/tmp/build-xwayland.sh sh /tmp/build-xwayland.sh
+
 FROM scratch AS mise-download
 ADD --checksum=sha256:be6f46a4cc3d5532acf359f163cf7ce80ceb43e5718d7b9049165a340fb02e2d https://github.com/jdx/mise/releases/download/v2026.11.11/mise-v2026.11.11-linux-x64 /opt/mise/amd64/mise
 ADD --checksum=sha256:2fd4b495e19d8a10dcfc0e0badea539fd745bd697473b59d18acc2ee8ef8c815 https://github.com/jdx/mise/releases/download/v2026.11.11/mise-v2026.11.11-linux-arm64 /opt/mise/arm64/mise
 
+# Strip the pinned binary before copying it to the runtime image.
+FROM debian-build-tools AS mise-build
+ARG TARGETARCH
+COPY --from=mise-download /opt/mise/${TARGETARCH}/mise /tmp/mise
+RUN --network=none strip -o /usr/local/bin/mise /tmp/mise && chmod 755 /usr/local/bin/mise && mise --version
+
 # T3's standalone executable needs glibc, libatomic and its adjacent assets.
-# Trixie provides the Xwayland version required by xwayland-satellite.
 FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS workspace-tools
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep libatomic1 libc-bin libc6 libzstd1 && \
     rm -rf /var/lib/apt/lists/*
 COPY workspace/package.json workspace/package-lock.json /opt/workspace-tools/
-COPY --from=mise-download --chmod=755 /opt/mise/${TARGETARCH}/mise /usr/local/bin/mise
 # Use the patched archive library for both skills and npm's bundled tar reader.
 # Hard-link Codex so T3 keeps its distinct /proc executable path without a second binary.
 RUN --mount=type=bind,source=workspace/npm-tar8.patch,target=/tmp/npm-tar8.patch \
+    --mount=type=tmpfs,target=/tmp/node-compile-cache \
     --mount=type=cache,target=/root/.npm npm ci --prefix /opt/workspace-tools --omit=dev --no-audit --no-fund && \
     npm_tar="$(npm root --global)/npm/node_modules/tar" && \
     test -f "$npm_tar/package.json" && rm -r "$npm_tar" && \
     cp -a /opt/workspace-tools/node_modules/tar "$npm_tar" && \
     git -C "$(npm root --global)/npm" apply /tmp/npm-tar8.patch && \
+    rm -rf "$(npm root --global)/npm/docs" "$(npm root --global)/npm/man" && \
     for cli in codex claude skills; do ln -s "/opt/workspace-tools/node_modules/.bin/$cli" "/usr/local/bin/$cli"; done && \
     T3_VERSION=$(node -p 'require("/opt/workspace-tools/node_modules/t3/package.json").version') && \
     T3CODE_HOME=/tmp/t3 /opt/workspace-tools/node_modules/.bin/t3 --version && \
@@ -136,7 +153,7 @@ RUN --mount=type=bind,source=workspace/npm-tar8.patch,target=/tmp/npm-tar8.patch
     for helper in "$CODEX_BIN"/*; do \
       if [ -f "$helper" ] && [ "$helper" != "$CODEX_BIN/codex" ]; then ln -s "$helper" "/usr/local/bin/$(basename "$helper")" || exit 1; fi; \
     done && \
-    codex --version && codex-native --version && claude --version && t3 --version && mise --version && skills --version && \
+    codex --version && codex-native --version && claude --version && t3 --version && skills --version && \
     useradd -m -u 10001 workbench && mkdir -p /data/files /project && chown -R 10001:10001 /data /project
 
 FROM rust:1.100-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS xwayland-satellite-build
@@ -147,8 +164,11 @@ RUN tar -xzf /tmp/xwayland-satellite.tgz --strip-components=1 && cargo build --l
     install -D -s -m 755 target/release/xwayland-satellite /out/xwayland-satellite
 
 FROM workspace-tools AS workspace-base
-# Xwayland loads libEGL at runtime.
-RUN apt-get update && apt-get install -y --no-install-recommends dbus-daemon foot fonts-dejavu-core libegl1 libxcb-cursor0 python3-venv xwayland && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends dbus-daemon foot fonts-dejavu-core \
+        libxcb-cursor0 libx11-xcb1 libxrandr2 libxfont2 libxcvt0 libxshmfence1 libvulkan1 libdrm2 \
+        x11-xkb-utils xkb-data python3-venv && rm -rf /var/lib/apt/lists/*
+COPY --from=xwayland-debian-build /src/build/hw/xwayland/Xwayland /usr/bin/Xwayland
+RUN Xwayland -version
 COPY --from=xwayland-satellite-build /out/xwayland-satellite /usr/local/bin/xwayland-satellite
 RUN --mount=type=bind,source=workspace/wland-viewer.patch,target=/tmp/wland-viewer.patch \
     wland_dist=/opt/workspace-tools/node_modules/wland/dist && \
@@ -159,8 +179,9 @@ RUN --mount=type=bind,source=workspace/wland-viewer.patch,target=/tmp/wland-view
     rm /opt/wland/web/cli.mjs /opt/wland/web/headless.mjs /opt/wland/web/index.mjs
 RUN --mount=type=cache,target=/root/.cache/pip python3 -m venv /opt/workbench-analysis && \
     /opt/workbench-analysis/bin/python -m pip install --only-binary=:all: duckdb==1.5.4
-COPY --from=workspace-build /out/workbench-tools /usr/local/bin/workbench-tools
-RUN ln -s workbench-tools /usr/local/bin/workbench-desktop && ln -s workbench-tools /usr/local/bin/workbench-preview && ln -s workbench-tools /usr/local/bin/workbench-analysis
+RUN ln -s service /usr/local/bin/workbench-tools && \
+    for tool in desktop preview analysis; do ln -s workbench-tools "/usr/local/bin/workbench-$tool"; done
+COPY --from=mise-build /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=workspace-build /out/service /usr/local/bin/service
 COPY --from=workspace-build /out/healthcheck /usr/local/bin/healthcheck
 COPY --from=workspace-build /out/workspace-mcp /usr/local/bin/workspace-mcp

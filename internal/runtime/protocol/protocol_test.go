@@ -28,6 +28,10 @@ func TestQueriesAreScopedToTheirWorkspaceOperation(t *testing.T) {
 }
 
 func TestFactoryAgentPathsAndResponseBounds(t *testing.T) {
+	if AgentBodyLimit("/v1/worktrees/work_one/repository") != shared.RepositoryQueryWireLimit ||
+		AgentBodyLimit("/v1/worktrees/work_one/files/inspect") != 70<<10 {
+		t.Fatal("edit request limit must apply only to repository queries")
+	}
 	for _, tt := range []struct {
 		method, path string
 		valid        bool

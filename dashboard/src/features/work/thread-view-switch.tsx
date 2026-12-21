@@ -9,15 +9,22 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-type View = { label: string; icon: LucideIcon; select: () => void };
+type View = {
+  label: string;
+  icon: LucideIcon;
+  select: () => void;
+  chat?: boolean;
+};
 
 export function ThreadViewSwitch({
+  groupLabel,
   current,
   viewOptions,
   compact,
   unreadReply,
   onFocusUnread,
 }: {
+  groupLabel: string;
   current: View;
   viewOptions: View[];
   compact: boolean;
@@ -29,11 +36,11 @@ export function ThreadViewSwitch({
   const unreadDot = unreadReply && (
     <span className="thread-unread-dot" aria-hidden="true" />
   );
-  function viewIcon({ label, icon: Icon }: View) {
+  function viewIcon({ chat, icon: Icon }: View) {
     return (
       <span className="relative inline-flex">
         <Icon size={compact ? undefined : 15} />
-        {label === "Conversation" && unreadDot}
+        {chat && unreadDot}
       </span>
     );
   }
@@ -41,7 +48,7 @@ export function ThreadViewSwitch({
     <div
       className={compact ? "thread-view-picker" : "thread-view-switch"}
       role="group"
-      aria-label="Thread view"
+      aria-label={groupLabel}
     >
       {compact ? (
         <>
@@ -52,7 +59,7 @@ export function ThreadViewSwitch({
                 variant="outline"
                 size="sm"
                 className="h-[34px] w-[7.5rem] justify-start gap-0.5 rounded-[6px] px-1.5 text-xs"
-                aria-label={`Thread view: ${currentView}`}
+                aria-label={`${groupLabel}: ${currentView}`}
               >
                 <CurrentViewIcon className="size-3.5" aria-hidden="true" />
                 {currentView}
@@ -76,9 +83,9 @@ export function ThreadViewSwitch({
                 value={currentView}
                 onValueChange={(label) => {
                   if (label === currentView) return;
-                  focusUnreadOnMenuClose.current =
-                    label === "Conversation" && unreadReply;
-                  viewOptions.find((view) => view.label === label)?.select();
+                  const view = viewOptions.find((view) => view.label === label);
+                  focusUnreadOnMenuClose.current = !!view?.chat && unreadReply;
+                  view?.select();
                 }}
               >
                 {viewOptions.map((view) => (

@@ -1,3 +1,4 @@
+import { NativeSelect } from "@/components/ui/native-select";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
@@ -94,10 +95,10 @@ export function InsertImage({
         }}
       >
         <label className="relative flex min-h-36 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed bg-muted/30 p-3 hover:bg-muted/60 focus-within:ring-2 focus-within:ring-ring">
-          <input
+          <Input
             type="file"
             aria-label="Upload image"
-            className="absolute inset-0 size-full cursor-pointer opacity-0"
+            className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:opacity-0"
             accept="image/png,image/jpeg,image/gif,image/webp"
             disabled={busy}
             onChange={(event) => {
@@ -138,8 +139,8 @@ export function InsertImage({
         {images.length > 0 && (
           <label className="grid min-w-0 gap-2 font-medium">
             Project files
-            <select
-              className="h-9 w-full min-w-0 truncate rounded-md border bg-background px-2 font-normal"
+            <NativeSelect
+              className="truncate font-normal"
               disabled={busy}
               value={version}
               onChange={(event) => {
@@ -158,7 +159,7 @@ export function InsertImage({
                   {entry.path}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         )}
         <label className="grid gap-2 font-medium">

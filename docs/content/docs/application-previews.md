@@ -2,7 +2,7 @@
 title = "Preview a website or desktop app"
 +++
 
-Open a finished or running task in your project’s **Workspace**, then select **Workspace** at the top of the thread. Use **Preview** to inspect the app alongside the conversation.
+Open **Conversations** in the project sidebar and select one of your running or finished tasks. Select **Workspace** at the top of the thread, then **Preview** to inspect the app alongside your conversation.
 
 ## Open a website
 

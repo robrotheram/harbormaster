@@ -1,23 +1,56 @@
 package shared
 
 import (
+	"bytes"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"strings"
+	"unicode/utf8"
 )
+
+// JSON escaping can expand a UTF-8 byte into six bytes (for example "\u003c").
+// Leave space for the path and other fields, and enforce the decoded size too.
+const WorktreeEditLimit = 16 << 10
+const RepositoryQueryWireLimit = 6*WorktreeEditLimit + 8192
 
 type WorktreeReviewRequest struct {
 	FileSide string `json:"file_side,omitempty"`
 	Attempt  string `json:"attempt,omitempty"`
 	Action   string `json:"action"`
 	Version  string `json:"version,omitempty"`
-	Message  string `json:"message,omitempty"`
+	Message  string `json:"message"`
 	Path     string `json:"path,omitempty"`
+}
+
+// An explicitly empty replacement is valid. A missing message must never
+// accidentally truncate a file. Reject invalid UTF-8 before JSON substitutes
+// replacement characters in the text.
+func (r *WorktreeReviewRequest) UnmarshalJSON(raw []byte) error {
+	type request WorktreeReviewRequest
+	var in struct {
+		request
+		Message *string `json:"message"`
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&in); err != nil {
+		return err
+	}
+	if in.Action == "edit" && (in.Message == nil || !utf8.Valid(raw)) {
+		return errors.New("invalid replacement text")
+	}
+	*r = WorktreeReviewRequest(in.request)
+	if in.Message != nil {
+		r.Message = *in.Message
+	}
+	return nil
 }
 
 // ThreadMerge reviews or applies changes across the entire thread checkout.
 func (r WorktreeReviewRequest) ThreadMerge() bool {
 	switch r.Action {
-	case "approve", "approval-preview", "complete-clean", "merge-all":
+	case "approve", "integrate", "approval-preview", "complete-clean", "merge-all":
 		return true
 	}
 	return false
@@ -33,8 +66,13 @@ func (r WorktreeReviewRequest) Valid() bool {
 			return false
 		}
 	}
-	if r.Action == "approve" || r.Action == "complete-clean" {
+	if r.Action == "approve" || r.Action == "integrate" || r.Action == "complete-clean" {
 		return ValidID(r.Attempt) && r.Version != "" && r.Path == "" && len(r.Message) <= 2048 && !strings.ContainsRune(r.Message, 0)
+	}
+	if r.Action == "edit" {
+		return ValidID(r.Attempt) && r.Version != "" && r.Version == strings.ToLower(r.Version) &&
+			ValidProjectFile(r.Path) && utf8.ValidString(r.Path) && !strings.Contains("/"+r.Path+"/", "/work-requests/") &&
+			len(r.Message) <= WorktreeEditLimit && utf8.ValidString(r.Message) && !strings.ContainsRune(r.Message, 0)
 	}
 	if r.Action == "discard" || r.Action == "merge-complete" {
 		return ValidID(r.Attempt) && r.Version != "" && r.Path == "" && r.Message == ""
@@ -56,11 +94,26 @@ func (r WorktreeReviewRequest) Valid() bool {
 }
 
 type WorktreeReviewFile struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
+	Path        string `json:"path"`
+	Status      string `json:"status"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// WorktreeRepository identifies one member of a candidate. The tree includes
+// uncommitted work. ExpectedHead and IntegratedHead describe the last attempt
+// to publish it while Target reports the Main commit at inspection time.
+type WorktreeRepository struct {
+	Name           string `json:"name"`
+	Head           string `json:"head"`
+	Target         string `json:"target"`
+	Tree           string `json:"tree"`
+	Pending        bool   `json:"pending"`
+	ExpectedHead   string `json:"expected_head,omitempty"`
+	IntegratedHead string `json:"integrated_head,omitempty"`
 }
 
 type WorktreeReview struct {
+	Repositories []WorktreeRepository `json:"repositories,omitempty"`
 	File         *FileHandoff         `json:"file,omitempty"`
 	Conflicts    []string             `json:"conflicts,omitempty"`
 	Version      string               `json:"version"`
@@ -72,6 +125,7 @@ type WorktreeReview struct {
 }
 
 type RepositoryQuery struct {
+	Candidate  *FeatureCandidateQuery `json:"candidate,omitempty"`
 	Review     *WorktreeReviewRequest `json:"review,omitempty"`
 	Compare    bool                   `json:"compare,omitempty"`
 	Branch     string                 `json:"branch,omitempty"`
@@ -84,11 +138,14 @@ type RepositoryQuery struct {
 }
 
 func (q RepositoryQuery) Valid() bool {
+	if q.Candidate != nil {
+		return q.Candidate.Valid() && q.Review == nil && q.Repository == "" && !q.Compare && !q.Files && q.Branch == "" && q.Commit == "" && q.Offset == 0 && q.Path == "" && q.Remote == nil
+	}
 	if q.Repository != "" && !ValidProjectRepositories([]ProjectRepository{{Name: q.Repository}}) {
 		return false
 	}
 	if q.Review != nil {
-		if q.Repository != "" && (q.Review.ThreadMerge() || q.Review.Action == "discard" || q.Review.Action == "discard-preview") {
+		if q.Repository != "" && (q.Review.ThreadMerge() || q.Review.Action == "edit" || q.Review.Action == "discard" || q.Review.Action == "discard-preview") {
 			return false
 		}
 		return q.Review.Valid() && q.Branch == "" && !q.Files && !q.Compare && q.Commit == "" && q.Offset == 0 && q.Remote == nil && q.Path == ""

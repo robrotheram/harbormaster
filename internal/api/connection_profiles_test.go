@@ -155,3 +155,20 @@ func TestDeleteConnectionProfile(t *testing.T) {
 	}
 	checkStatus(t, request(t, s, "POST", path, `{"revision":1}`), 409)
 }
+
+func TestDevelopmentProfileRequiresSelection(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	r := &globalProfileRuntime{embeddedRuntime: rt}
+	s.Runtime = r
+	w := create(t, s, "development-profile")
+	if w.EffectiveConnections().Mode != "blocked" {
+		t.Fatal("new workspace must block external connections by default")
+	}
+	base := "/v1/workspaces/" + w.ID
+	checkStatus(t, request(t, s, "POST", base+"/settings", `{"idle_timeout_minutes":60,"connection_profile_id":"custom"}`), 200)
+	checkStatus(t, request(t, s, "POST", base+"/start", `{"idempotency_key":"start"}`), 200)
+	if !r.policy.Allows("index.crates.io:443") || !r.policy.Allows("files.pythonhosted.org:443") || r.policy.Allows("example.com:443") {
+		t.Fatal("runtime did not receive the development allowlist")
+	}
+}

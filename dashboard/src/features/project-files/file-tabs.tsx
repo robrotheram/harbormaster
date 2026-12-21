@@ -10,7 +10,8 @@ import {
   type SetStateAction,
 } from "react";
 import { Columns2, FileText, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
+import { NativeSelect } from "@/components/ui/native-select";
 
 export type OpenFile = {
   id: string;
@@ -238,14 +239,15 @@ export function FileEditor({
                   <FileText aria-hidden="true" />
                   <span>{compact ? <bdi>{file.path}</bdi> : label(file)}</span>
                 </button>
-                <button
-                  type="button"
+                <TooltipButton
+                  size="icon-sm"
+                  variant="ghost"
                   className="tab-close"
                   aria-label={"Close " + label(file)}
                   onClick={() => closeTab(file)}
                 >
                   <X aria-hidden="true" />
-                </button>
+                </TooltipButton>
               </div>
             ))}
           </div>
@@ -253,7 +255,10 @@ export function FileEditor({
           {active && beside && tabs.files.length > 2 && (
             <label className="compare-file-picker">
               <span className="hidden lg:inline">Compare with</span>
-              <select
+              <NativeSelect
+                size="sm"
+                wrapperClassName="max-w-28"
+                className="truncate pl-2 text-xs"
                 aria-label="Compare with file"
                 value={beside.id}
                 onChange={(event) => tabs.compare(event.target.value)}
@@ -265,15 +270,14 @@ export function FileEditor({
                       {label(f)}
                     </option>
                   ))}
-              </select>
+              </NativeSelect>
             </label>
           )}
           {active && tabs.files.length > 1 && (
-            <Button
-              size="sm"
+            <TooltipButton
+              size="icon-sm"
               variant="ghost"
               aria-label="Compare files"
-              title="Compare files"
               aria-pressed={!!beside}
               onClick={() =>
                 tabs.compare(
@@ -287,8 +291,8 @@ export function FileEditor({
                 )
               }
             >
-              <Columns2 /> <span className="hidden sm:inline">Compare</span>
-            </Button>
+              <Columns2 aria-hidden="true" />
+            </TooltipButton>
           )}
         </nav>
       )}

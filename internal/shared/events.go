@@ -23,7 +23,9 @@ func SafeActivityEvent(e ActivityEvent) bool {
 		return false
 	}
 	switch e.Kind {
-	case "task.queued", "task.started", "task.succeeded", "task.failed", "task.cancelled", "tool.started", "tool.completed", "agent.started", "agent.completed", "agent.failed", "service.started", "service.connected", "service.stopped", "service.failed", "message.received", "response.started", "response.completed", "response.failed", "workspace.state", "agent.state":
+	case "workspace.review_released":
+		return e.Source == "workspace" && e.Status == "STOPPED" && e.TaskID == "" && e.Tool == ""
+	case "task.queued", "task.started", "task.succeeded", "task.failed", "task.cancelled", "tool.started", "tool.completed", "agent.started", "agent.completed", "agent.failed", "service.started", "service.connected", "service.stopped", "service.failed", "message.received", "response.started", "response.completed", "response.failed", "workspace.state", "workspace.oom_kill", "agent.state":
 	default:
 		return false
 	}
@@ -34,6 +36,9 @@ func SafeActivityEvent(e ActivityEvent) bool {
 	case "", "terminal", "file", "memory", "web", "mcp", "other":
 	default:
 		return false
+	}
+	if e.Kind == "workspace.state" && e.Status == "BACKGROUND_ACTIVITY" {
+		return true
 	}
 	if e.Kind == "agent.failed" && e.Status != "" && SanitizedTaskError(e.Status) == e.Status {
 		return true

@@ -1,0 +1,363 @@
+import { TooltipButton } from "@/shared/tooltip-button";
+import { spaceForWork, useBuildSpaces } from "./use-build-spaces";
+import { AddThread } from "./add-thread";
+import { useState } from "react";
+import { Link, useSearch } from "@tanstack/react-router";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  PanelsTopLeft,
+  Plus,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useQuery } from "@tanstack/react-query";
+import { workOptions, type WorkItem } from "@/features/work/api";
+import { useThreadBoard, useThreadTitles } from "@/features/work/thread-titles";
+import { outputsOnlyFor } from "@/features/work/thread-context";
+import { workStage, workStatus } from "@/features/work/stages";
+import { label } from "@/shared/format";
+import type { BuildSpace } from "./api";
+import "./space-navigation.css";
+
+export function BuildLink({ project }: { project: string }) {
+  return (
+    <Button asChild>
+      <Link
+        to="/projects/$projectId/$section"
+        params={{ projectId: project, section: "build" }}
+      >
+        <Plus aria-hidden /> Start building
+      </Link>
+    </Button>
+  );
+}
+
+export function threadState(item: WorkItem) {
+  if (item.state === "in_progress") return "Ready to start";
+  if (item.state === "blocked") return "Waiting for capacity";
+  return label(workStatus(item.state));
+}
+
+export function spaceItems(
+  space: BuildSpace,
+  work: ReadonlyMap<string, WorkItem>,
+) {
+  return space.work_ids.flatMap((id) => {
+    const item = work.get(id);
+    return item && !outputsOnlyFor(item) ? [item] : [];
+  });
+}
+
+export function recentSpaces(
+  spaces: BuildSpace[],
+  work: ReadonlyMap<string, WorkItem>,
+) {
+  return spaces
+    .map((space) => {
+      const tasks = spaceItems(space, work);
+      const updated = tasks.reduce(
+        (last, t) => (t.updated_at > last ? t.updated_at : last),
+        "",
+      );
+      const running = tasks.filter((t) => t.state === "running").length;
+      const review = tasks.filter(
+        (t) => !t.archived && t.state === "awaiting_review",
+      ).length;
+      return { space, tasks, updated, running, review };
+    })
+    .sort((a, b) => b.updated.localeCompare(a.updated));
+}
+
+export function SpaceNavigation({
+  project,
+  close,
+}: {
+  project: string;
+  close: () => void;
+}) {
+  const spaces = useBuildSpaces(project);
+  if (!spaces.data?.length || spaces.isError) return null;
+  return <WorkspaceTree project={project} spaces={spaces.data} close={close} />;
+}
+function WorkspaceTree({
+  project,
+  spaces,
+  close,
+}: {
+  project: string;
+  spaces: BuildSpace[];
+  close: () => void;
+}) {
+  const route = useSearch({ strict: false });
+  const work = useQuery(workOptions(project));
+  const items = new Map(work.data?.map((item) => [item.id, item]));
+  const current = route.space || spaceForWork(spaces, route.work)?.id;
+  const [expanded, setExpanded] = useState<{ at?: string; id: string }>();
+  const open = expanded && expanded.at === current ? expanded.id : current;
+  const rows = recentSpaces(spaces, items);
+  const visible = rows.filter(
+    ({ space }, index) =>
+      index < 5 || space.id === current || space.id === open,
+  );
+  return (
+    <div className="space-tree">
+      {visible.map(({ space, tasks: all, running }) => {
+        const tasks = all.filter((item) => !item.archived);
+        const shown = tasks.filter(
+          (t, index) => index < 8 || t.id === route.work,
+        );
+        const more = tasks.length > shown.length;
+        return (
+          <div key={space.id}>
+            <div
+              className="space-tree-heading"
+              data-active={space.id === current}
+            >
+              <TooltipButton
+                variant="ghost"
+                size="icon-sm"
+                aria-expanded={open === space.id}
+                aria-label={"Agents in " + space.name}
+                onClick={() =>
+                  setExpanded({
+                    at: current,
+                    id: open === space.id ? "" : space.id,
+                  })
+                }
+              >
+                {open === space.id ? (
+                  <ChevronDown size={13} />
+                ) : (
+                  <ChevronRight size={13} />
+                )}
+              </TooltipButton>
+              <Link
+                to="/projects/$projectId/$section"
+                params={{ projectId: project, section: "build" }}
+                search={{ space: space.id }}
+                onClick={() => {
+                  setExpanded({ at: space.id, id: space.id });
+                  close();
+                }}
+                title={space.name}
+              >
+                <span className="truncate">{space.name}</span>
+                {running > 0 && (
+                  <span
+                    className="space-tree-running"
+                    aria-label={running + " running"}
+                  >
+                    {running}
+                  </span>
+                )}
+              </Link>
+            </div>
+            {open === space.id && (
+              <div className="space-tree-children">
+                <AgentLinks
+                  project={project}
+                  items={shown}
+                  active={route.work}
+                  spaceName={space.name}
+                  close={close}
+                />
+                <Link
+                  to="/projects/$projectId/$section"
+                  params={{ projectId: project, section: "build" }}
+                  search={{ space: space.id }}
+                  hash={more ? undefined : "add-agent"}
+                  onClick={close}
+                  aria-label={
+                    (more ? "All agents in " : "Add agent to ") + space.name
+                  }
+                >
+                  <Plus size={13} />
+                  {more ? "All agents" : "Add agent"}
+                </Link>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {visible.length < rows.length && (
+        <Link
+          to="/projects/$projectId/$section"
+          params={{ projectId: project, section: "build" }}
+          onClick={close}
+        >
+          All workspaces ({rows.length})
+        </Link>
+      )}
+    </div>
+  );
+}
+function AgentLinks({
+  project,
+  items,
+  active,
+  spaceName,
+  close,
+  menu,
+}: {
+  project: string;
+  items: WorkItem[];
+  active?: string;
+  spaceName?: string;
+  close?: () => void;
+  menu?: boolean;
+}) {
+  const { cards } = useThreadBoard(project);
+  const route = useSearch({ strict: false });
+  // Keep the tool, but leave the previous agent's attempt and file behind.
+  const view = items.some((item) => item.id === active)
+    ? route.view === "files" ||
+      route.view === "review" ||
+      route.view === "workspace"
+      ? route.view
+      : "conversation"
+    : "workspace";
+  const owned = items.filter(
+    (item) => !outputsOnlyFor(cards.get(item.id)?.work),
+  );
+  const { titles } = useThreadTitles(project, owned, cards);
+  return (
+    <>
+      {owned.map((item) => {
+        const title = titles.get(item.id);
+        const task = cards.get(item.id)?.number || item.id.slice(-7);
+        const sameTitle = spaceName && title === spaceName;
+        const state = threadState(item);
+        const link = (
+          <Link
+            key={item.id}
+            to="/projects/$projectId/$section"
+            params={{ projectId: project, section: "work" }}
+            search={{ work: item.id, view }}
+            onClick={close}
+            title={title + " · #" + task + " · " + state}
+            data-current={active === item.id}
+            aria-current={active === item.id ? "page" : undefined}
+            aria-label={
+              (sameTitle
+                ? "Agent #" + task + " · " + title
+                : title + " #" + task) +
+              " · " +
+              state
+            }
+          >
+            <span
+              className="thread-state"
+              data-stage={
+                item.state === "in_progress" ? "queued" : workStage(item.state)
+              }
+            />
+            <span className="truncate">
+              {sameTitle ? "Agent #" + task : title}
+            </span>
+            {menu && (
+              <span className="ml-auto flex items-center gap-1 shrink-0 text-xs text-muted-foreground">
+                {active === item.id && (
+                  <Check className="text-foreground" size={14} aria-hidden />
+                )}
+                #{task}
+              </span>
+            )}
+          </Link>
+        );
+        return menu ? (
+          <DropdownMenuItem key={item.id} asChild>
+            {link}
+          </DropdownMenuItem>
+        ) : (
+          link
+        );
+      })}
+    </>
+  );
+}
+
+// Keep the worktree and its agent identifiable without making the full
+// workspace list compete with the editor or preview for vertical space.
+export function SpaceBar({
+  item,
+  title,
+  space,
+  spaces,
+}: {
+  item: WorkItem;
+  title?: string;
+  space?: BuildSpace;
+  spaces?: BuildSpace[];
+}) {
+  const project = item.project_id;
+  const work = useQuery(workOptions(project));
+  const params = { projectId: project, section: "build" };
+  if (!space)
+    return (
+      <nav className="space-bar" aria-label="Current workspace">
+        <Link to="/projects/$projectId/$section" params={params}>
+          <PanelsTopLeft size={14} />{" "}
+          <span className="truncate">All workspaces</span>
+        </Link>
+        {spaces && (
+          <AddThread current project={project} spaces={spaces} items={[item]} />
+        )}
+      </nav>
+    );
+  const tasks = spaceItems(
+    space,
+    new Map(work.data?.map((w) => [w.id, w])),
+  ).filter((w) => !w.archived || w.id === item.id);
+  const search = { space: space.id };
+  const label = title === space.name ? "Workspace overview" : space.name;
+  return (
+    <nav className="space-bar" aria-label="Current workspace">
+      <Link
+        to="/projects/$projectId/$section"
+        params={params}
+        search={search}
+        title={space.name}
+        aria-label={
+          title === space.name ? label + " · " + space.name : space.name
+        }
+      >
+        <PanelsTopLeft size={14} />
+        <span className="truncate">{label}</span>
+      </Link>
+      {tasks.length > 1 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={tasks.length + " agents · Switch agent"}
+            >
+              {tasks.length} agents <ChevronDown />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-80 max-w-[90vw]">
+            <AgentLinks project={project} items={tasks} active={item.id} menu />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <Button asChild variant="ghost" size="sm">
+        <Link
+          to="/projects/$projectId/$section"
+          params={params}
+          search={search}
+          hash="add-agent"
+        >
+          <Plus />
+          Add agent
+        </Link>
+      </Button>
+    </nav>
+  );
+}

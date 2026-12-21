@@ -25,6 +25,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -83,7 +84,9 @@ export function ConnectionProfiles() {
                 <TableHead>Destinations</TableHead>
                 <TableHead>Version</TableHead>
                 <TableHead>Updated</TableHead>
-                <TableHead className="pr-5 text-right">Actions</TableHead>
+                <TableHead className="w-14 pr-5">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody className="max-md:block">
@@ -177,14 +180,14 @@ export function ConnectionProfiles() {
                         : "Built-in profile"}
                     </TableCell>
                     <TableCell className="pr-5 text-right max-md:col-span-2 max-md:p-0">
-                      <Button
+                      <TooltipButton
                         variant="ghost"
-                        size="sm"
+                        size="icon"
+                        aria-label={`Edit profile ${p.name}`}
                         onClick={() => setEdit(p)}
                       >
-                        <Pencil className="size-3.5" />
-                        Edit profile
-                      </Button>
+                        <Pencil aria-hidden />
+                      </TooltipButton>
                     </TableCell>
                   </TableRow>
                 );
@@ -197,7 +200,7 @@ export function ConnectionProfiles() {
                   >
                     {search
                       ? "No profiles match your search."
-                      : "No network profiles yet. Create a profile to reuse network rules across projects."}
+                      : "No network profiles yet."}
                   </TableCell>
                 </TableRow>
               )}
@@ -212,9 +215,8 @@ export function ConnectionProfiles() {
       <div className="mt-5 flex items-start gap-2 text-xs leading-6 text-muted-foreground">
         <Network className="mt-1 size-3.5 shrink-0" />
         <p>
-          Choose a profile when creating a worker or in its Settings.
-          Worker-specific policies remain independent until you link a global
-          profile.
+          Workers keep their own rules until you link a profile at creation or
+          in Settings.
         </p>
       </div>
       {edit !== undefined && (

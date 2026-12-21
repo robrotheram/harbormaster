@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ type terminalSession struct {
 	lastSeen time.Time
 	done     chan struct{}
 	home     string
+	checkout string
 	stopOnce sync.Once
 }
 
@@ -68,16 +70,39 @@ func (b *terminalOutput) read(offset int64) ([]byte, bool) {
 	return result, truncated
 }
 
-type terminalInput struct {
-	ID     string `json:"id"`
-	Input  string `json:"input"`
-	Offset int64  `json:"offset"`
-	Cols   uint16 `json:"cols"`
-	Rows   uint16 `json:"rows"`
-}
+type terminalInput = shared.TerminalInput
 
 func terminalSize(cols, rows uint16) bool {
 	return cols >= 2 && cols <= 500 && rows >= 1 && rows <= 200
+}
+
+func (m *Manager) terminalCheckout(ctx context.Context, id string) (string, error) {
+	if id == "" && (m.project == nil || len(m.cfg.Repositories) == 0) {
+		return m.terminalDirectory(), nil
+	}
+	if id == "" {
+		id = "main"
+	} else if m.project == nil || !shared.ValidID(id) || !strings.HasPrefix(id, "work_") {
+		return "", errReviewUnavailable
+	}
+	tree, err := m.taskCheckout(ctx, id, false)
+	if err != nil {
+		return "", err
+	}
+	defer tree.Close()
+	if id != "main" {
+		for _, repo := range m.reviewRepositories() {
+			rel := m.repositoryDirectory(repo.Name)
+			_, task, err := m.reviewCheckouts(ctx, filepath.Join("main", rel), filepath.Join("worktrees", id, rel))
+			if err != nil {
+				return "", err
+			}
+			if branch, err := task.value("symbolic-ref", "HEAD"); err != nil || branch != "refs/heads/task/"+id {
+				return "", errReviewUnavailable
+			}
+		}
+	}
+	return tree.Name(), nil
 }
 
 func (m *Manager) createTerminal(w http.ResponseWriter, r *http.Request) {
@@ -89,15 +114,12 @@ func (m *Manager) createTerminal(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
-	if m.project != nil && len(m.cfg.Repositories) > 0 {
-		ctx, cancel := context.WithTimeout(r.Context(), gitSnapshotTimeout)
-		tree, err := m.taskCheckout(ctx, "main", false)
-		cancel()
-		if err != nil {
-			shared.Error(w, 503, "WORKTREE_UNAVAILABLE")
-			return
-		}
-		tree.Close()
+	ctx, cancel := context.WithTimeout(r.Context(), gitSnapshotTimeout)
+	dir, err := m.terminalCheckout(ctx, in.Checkout)
+	cancel()
+	if err != nil {
+		shared.Error(w, 409, "WORKTREE_UNAVAILABLE")
+		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -108,7 +130,11 @@ func (m *Manager) createTerminal(w http.ResponseWriter, r *http.Request) {
 	if m.terminals == nil {
 		m.terminals = map[string]*terminalSession{}
 	}
-	if _, exists := m.terminals[in.ID]; exists {
+	if t, exists := m.terminals[in.ID]; exists {
+		if t.checkout != in.Checkout {
+			shared.Error(w, 409, "TERMINAL_EXPIRED")
+			return
+		}
 		shared.JSON(w, 200, map[string]string{"id": in.ID})
 		return
 	}
@@ -127,7 +153,7 @@ func (m *Manager) createTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd := exec.Command(shell, args...)
-	cmd.Dir = m.terminalDirectory()
+	cmd.Dir = dir
 	// Do not inherit management credentials from the workspace service process.
 	cmd.Env = []string{"PATH=" + setup.Path(m.homePath()), "HOME=" + home, "TERM=xterm-256color", "LANG=C.UTF-8", "SHELL=" + shell}
 	if m.cfg.EgressURL != "" {
@@ -148,7 +174,7 @@ func (m *Manager) createTerminal(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 503, "TERMINAL_UNAVAILABLE")
 		return
 	}
-	session := &terminalSession{cmd: cmd, tty: tty, lastSeen: time.Now(), done: make(chan struct{}), home: home}
+	session := &terminalSession{cmd: cmd, tty: tty, lastSeen: time.Now(), done: make(chan struct{}), home: home, checkout: in.Checkout}
 	m.terminals[in.ID] = session
 	m.lastActivity = time.Now().UTC()
 	m.wg.Add(1)
@@ -275,6 +301,11 @@ func (m *Manager) terminalRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.Lock()
 	s := m.terminals[id]
+	if s != nil && s.checkout != in.Checkout {
+		m.mu.Unlock()
+		shared.Error(w, 409, "TERMINAL_EXPIRED")
+		return
+	}
 	if r.PathValue("action") == "close" {
 		delete(m.terminals, id)
 	}

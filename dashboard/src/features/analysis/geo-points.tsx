@@ -1,3 +1,4 @@
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   COORDINATE_SYSTEM,
@@ -541,10 +542,9 @@ export default function GeoPoints({
               key={group.key}
               className="inline-flex min-w-0 items-center gap-2"
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={!hiddenGroups.has(group.key)}
-                onChange={() => toggleGroup(group.key)}
+                onCheckedChange={() => toggleGroup(group.key)}
               />
               <span
                 aria-hidden="true"

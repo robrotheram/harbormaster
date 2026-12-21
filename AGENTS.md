@@ -18,6 +18,10 @@ Harbormaster runs software and research tasks in project-owned workers. The dash
 - Dashboard features and browser tests live in `dashboard/`. The dashboard ingress lives in `internal/dashboard`.
 - Hugo pages live in `docs/content/docs/`. Navigation lives in `docs/data/navigation.toml`. Keep diagrams and their editable sources together.
 
+## Dashboard UI
+
+When designing, changing or reviewing dashboard UI, use [`$ui-design-requirements`](.agents/skills/ui-design-requirements/SKILL.md) alongside `$frontend-design`. Apply both even to small changes to inputs, buttons and copy.
+
 ## Validate
 
 Run checks for the changed layer. Use `make docs-build` for docs and `make check` for the full source check. Use the relevant live acceptance procedure for changes to identity, runtime isolation, or storage. The [check matrix](docs/content/docs/development/_index.md#check-your-changes) maps change types to commands.

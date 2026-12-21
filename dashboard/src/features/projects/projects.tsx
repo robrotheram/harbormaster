@@ -4,8 +4,15 @@ import { ProjectInvitations } from "./members";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowUpRight, Plus, Search } from "lucide-react";
+import {
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Search,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { Empty, ErrorNotice, useRequestKey } from "@/shared/components";
 import type { Project } from "@/shared/types";
@@ -59,18 +66,18 @@ export function Projects({
     setSearch(value);
     setPage(0);
   };
+  const newProject = (
+    <Button onClick={onCreate} disabled={sample.isPending}>
+      <Plus />
+      New project
+    </Button>
+  );
   return (
     <>
       <ProjectInvitations />
       <div className="page-title">
-        <div>
-          <h1>Projects</h1>
-          <p>Open a project to continue work or review its results.</p>
-        </div>
-        <Button onClick={onCreate}>
-          <Plus />
-          New project
-        </Button>
+        <h1>Projects</h1>
+        {!!projects.length && newProject}
       </div>
       {!!projects.length && (
         <div className="inventory-toolbar">
@@ -100,10 +107,7 @@ export function Projects({
           title="Getting started"
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              <Button onClick={onCreate} disabled={sample.isPending}>
-                <Plus />
-                Create project
-              </Button>
+              {newProject}
               <Button
                 variant="outline"
                 disabled={sample.isPending}
@@ -116,9 +120,7 @@ export function Projects({
             </div>
           }
         >
-          Create your own project, or add a sample project with three planned
-          tasks in Overview to explore ownership, priorities and dependencies.
-          No agents run automatically.
+          The sample includes three planned tasks. No agents run automatically.
         </Empty>
       ) : !visible.length ? (
         <Empty
@@ -154,20 +156,24 @@ export function Projects({
             projects
           </span>
           <div className="flex items-center gap-2">
-            <Button
+            <TooltipButton
+              aria-label="Previous page"
+              size="icon"
               variant="outline"
               disabled={currentPage === 0}
               onClick={() => setPage(currentPage - 1)}
             >
-              Previous page
-            </Button>
-            <Button
+              <ChevronLeft aria-hidden />
+            </TooltipButton>
+            <TooltipButton
+              aria-label="Next page"
+              size="icon"
               variant="outline"
               disabled={currentPage + 1 === pageCount}
               onClick={() => setPage(currentPage + 1)}
             >
-              Next page
-            </Button>
+              <ChevronRight aria-hidden />
+            </TooltipButton>
           </div>
         </nav>
       )}
@@ -179,10 +185,11 @@ function ProjectRow({ project }: { project: Project }) {
   const workers = useQuery(workspaceOptions(project.id));
   const counts = (id: string) =>
     work.data?.filter((w) => workStage(w.state) === id).length ?? 0;
+  const blocked = counts("blocked");
   return (
     <Link
       to="/projects/$projectId/$section"
-      params={{ projectId: project.id, section: "work" }}
+      params={{ projectId: project.id, section: "team" }}
       className="project-inventory-row"
     >
       <div className="flex min-w-0 items-center gap-3">
@@ -193,19 +200,17 @@ function ProjectRow({ project }: { project: Project }) {
           <h2 className="truncate font-medium" title={project.name}>
             {project.name}
           </h2>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {work.isError
-              ? "Work status unavailable"
-              : work.isPending
-                ? "Loading work…"
-                : `${work.data?.length ?? 0} work item${work.data?.length === 1 ? "" : "s"}`}
-          </p>
+          {work.isSuccess && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {work.data.length} work item{work.data.length === 1 ? "" : "s"}
+            </p>
+          )}
         </div>
       </div>
       <div className="project-pipeline">
         {work.isPending || work.isError ? (
           <span className="text-muted-foreground">
-            {work.isError ? "Status unavailable" : "Loading…"}
+            {work.isError ? "Work status unavailable" : "Loading work…"}
           </span>
         ) : (
           <>
@@ -230,9 +235,9 @@ function ProjectRow({ project }: { project: Project }) {
                 closed
               </span>
             )}
-            {counts("blocked") > 0 && (
+            {blocked > 0 && (
               <span className="text-amber-600 dark:text-amber-400">
-                {counts("blocked")} need attention
+                {blocked} {blocked === 1 ? "needs" : "need"} attention
               </span>
             )}
           </>

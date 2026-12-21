@@ -17,6 +17,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { ErrorNotice } from "@/shared/components";
 import type { TreeUpload } from "./project-uploads";
@@ -263,16 +264,17 @@ export function PathBrowser({
                 }}
               />
               {filter && (
-                <button
-                  type="button"
+                <TooltipButton
+                  size="icon-sm"
+                  variant="ghost"
                   aria-label="Clear filter"
                   onClick={() => {
                     setFilter("");
                     filterInput.current?.focus();
                   }}
                 >
-                  <X />
-                </button>
+                  <X aria-hidden="true" />
+                </TooltipButton>
               )}
             </div>
           )}

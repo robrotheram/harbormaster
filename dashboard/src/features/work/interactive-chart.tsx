@@ -1,3 +1,6 @@
+import { TooltipButton } from "@/shared/tooltip-button";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EChartsType, EChartsCoreOption } from "echarts/core";
 import {
@@ -296,9 +299,13 @@ export function InteractiveChart({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Export chart">
+              <TooltipButton
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Export chart"
+              >
                 <Download size={14} />
-              </Button>
+              </TooltipButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem
@@ -344,7 +351,9 @@ export function InteractiveChart({
         <div className="chart-explorer">
           <label>
             Chart
-            <select
+            <NativeSelect
+              size="sm"
+              className="truncate text-xs"
               aria-label="Chart type"
               value={kind}
               onChange={(e) => {
@@ -365,11 +374,13 @@ export function InteractiveChart({
                   }
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             Horizontal axis
-            <select
+            <NativeSelect
+              size="sm"
+              className="truncate text-xs"
               aria-label="Chart horizontal axis"
               value={x}
               onChange={(e) => setX(e.target.value)}
@@ -377,11 +388,13 @@ export function InteractiveChart({
               {columns.map((c) => (
                 <option key={c}>{c}</option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             Value
-            <select
+            <NativeSelect
+              size="sm"
+              className="truncate text-xs"
               aria-label="Chart value"
               value={ys[0]}
               onChange={(e) => setYs([e.target.value])}
@@ -389,11 +402,13 @@ export function InteractiveChart({
               {metrics.map((c) => (
                 <option key={c}>{c}</option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             Order
-            <select
+            <NativeSelect
+              size="sm"
+              className="truncate text-xs"
               aria-label="Chart order"
               value={sort}
               onChange={(e) => setSort(e.target.value)}
@@ -401,7 +416,7 @@ export function InteractiveChart({
               <option value="source">Source order</option>
               <option value="desc">Highest first</option>
               <option value="asc">Lowest first</option>
-            </select>
+            </NativeSelect>
           </label>
           <label className="chart-filter">
             Filter rows
@@ -417,11 +432,10 @@ export function InteractiveChart({
               <legend>Compare metrics</legend>
               {metrics.map((m) => (
                 <label key={m}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={ys.includes(m)}
                     disabled={ys.includes(m) ? ys.length === 1 : ys.length >= 6}
-                    onChange={() =>
+                    onCheckedChange={() =>
                       setYs(
                         ys.includes(m) ? ys.filter((y) => y !== m) : [...ys, m],
                       )
@@ -472,12 +486,14 @@ export function InteractiveChart({
               {rows.map((r, i) => (
                 <tr key={i} aria-selected={selected?.row === r}>
                   <td>
-                    <button
+                    <Button
+                      variant="link"
+                      size="xs"
                       aria-label={`Inspect row ${i + 1}`}
                       onClick={() => setSelected({ row: r, metric: ys[0] })}
                     >
                       {i + 1}
-                    </button>
+                    </Button>
                   </td>
                   {columns.map((c) => (
                     <td key={c}>
@@ -516,14 +532,14 @@ export function InteractiveChart({
               Ask agent about this
             </Button>
           )}
-          <Button
+          <TooltipButton
             size="icon-sm"
             variant="ghost"
             aria-label="Clear chart selection"
             onClick={() => setSelected(null)}
           >
             <X size={14} />
-          </Button>
+          </TooltipButton>
         </div>
       )}
       <footer className="chart-footer">

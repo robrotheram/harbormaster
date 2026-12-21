@@ -1,6 +1,7 @@
 package store
 
 import (
+	"agent-workbench/internal/jsonmetadata"
 	"agent-workbench/internal/shared"
 	"context"
 	"database/sql"
@@ -70,44 +71,77 @@ func lockAdmission(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
+func workspaceLimitExceeded(scope string, limit float64) error {
+	return shared.WorkspaceLimitError{CodedError: shared.ErrQuotaExceeded, Scope: scope, Limit: limit}
+}
+
 func checkAdmission(ctx context.Context, tx *sql.Tx, w shared.Workspace, limits shared.WorkspaceLimits, creation bool) error {
-	fail := func(name string, limit float64) error {
-		return shared.WorkspaceLimitError{CodedError: shared.ErrQuotaExceeded, Scope: name, Limit: limit}
-	}
 	if creation {
 		var total, project, user int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*), count(CASE WHEN project_id=$1 THEN 1 END), count(CASE WHEN owner_id=$2 THEN 1 END) FROM workspace_admission`, w.ProjectID, w.QuotaUserID).Scan(&total, &project, &user); err != nil {
 			return err
 		}
 		if limits.Created > 0 && total >= limits.Created {
-			return fail("global_created", float64(limits.Created))
+			return workspaceLimitExceeded("global_created", float64(limits.Created))
 		}
 		if limits.CreatedPerProject > 0 && project >= limits.CreatedPerProject {
-			return fail("project_created", float64(limits.CreatedPerProject))
+			return workspaceLimitExceeded("project_created", float64(limits.CreatedPerProject))
 		}
 		if w.QuotaUserID != "" && limits.CreatedPerUser > 0 && user >= limits.CreatedPerUser {
-			return fail("user_created", float64(limits.CreatedPerUser))
+			return workspaceLimitExceeded("user_created", float64(limits.CreatedPerUser))
 		}
 	}
 	if w.State == "STOPPED" {
 		return nil
 	}
+	return checkRunningCapacity(ctx, tx, w, limits, "")
+}
+
+func checkRunningCapacity(ctx context.Context, tx *sql.Tx, w shared.Workspace, limits shared.WorkspaceLimits, excluding string) error {
 	var running int
 	var cpu float64
 	var memory int64
-	if err := tx.QueryRowContext(ctx, `SELECT count(*), COALESCE(sum(cpu),0), COALESCE(sum(memory_bytes),0) FROM workspace_admission WHERE reserved>0`).Scan(&running, &cpu, &memory); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*), COALESCE(sum(cpu),0), COALESCE(sum(memory_bytes),0) FROM workspace_admission WHERE reserved>0 AND workspace_id<>$1`, excluding).Scan(&running, &cpu, &memory); err != nil {
 		return err
 	}
 	if limits.SharedWorker && running > 0 {
-		return fail("global_running", 1)
+		return workspaceLimitExceeded("global_running", 1)
 	}
 	if limits.CPU > 0 && cpu+w.CPULimit > limits.CPU {
-		return fail("global_cpu", limits.CPU)
+		return workspaceLimitExceeded("global_cpu", limits.CPU)
 	}
 	if limits.Memory > 0 && memory+w.MemoryLimitBytes > limits.Memory {
-		return fail("global_memory", float64(limits.Memory))
+		return workspaceLimitExceeded("global_memory", float64(limits.Memory))
 	}
 	return nil
+}
+
+// ReviewAgentForCapacity is internal to admission. A caller's ordinary
+// workspace view hides teammates' agents. Only consider a retained reservation
+// in the same project that would actually free the resources this start needs.
+// A reservation in the middle of starting (reserved=2) cannot be released.
+func (s *Store) ReviewAgentForCapacity(ctx context.Context, target shared.Workspace, id string, limits shared.WorkspaceLimits) (shared.Workspace, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return shared.Workspace{}, err
+	}
+	defer tx.Rollback()
+	record, err := jsonmetadata.Get[workspaceRecord](ctx, tx, `SELECT w.metadata FROM workspaces w
+		JOIN workspace_admission a ON a.workspace_id=w.id
+		JOIN workspace_admission requested ON requested.project_id=a.project_id
+		WHERE w.id=$1 AND a.project_id=$2 AND a.reserved=1
+		  AND requested.workspace_id=$3 AND requested.reserved=0`, id, target.ProjectID, target.ID)
+	if err != nil {
+		return shared.Workspace{}, err
+	}
+	w := record.workspace()
+	if !target.PersonalAgent() || !w.PersonalAgent() || w.ID != id || w.ID == target.ID || w.ProjectID != target.ProjectID {
+		return shared.Workspace{}, ErrNotFound
+	}
+	if err := checkRunningCapacity(ctx, tx, target, limits, id); err != nil {
+		return shared.Workspace{}, err
+	}
+	return w, nil
 }
 
 func (s *Store) ReserveWorkspace(ctx context.Context, w *shared.Workspace, limits shared.WorkspaceLimits) error {

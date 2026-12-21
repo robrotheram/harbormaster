@@ -80,10 +80,12 @@ export interface Pairing {
   expires_at: string;
 }
 export type Section =
+  | "build"
   | "design"
   | "team"
   | "board"
   | "work"
+  | "conversations"
   | "files"
   | "datasets"
   | "workspaces"

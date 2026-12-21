@@ -6,12 +6,16 @@ import { QueryErrorNotice } from "@/shared/components";
 import { accessBlocked } from "@/shared/query-policy";
 import { APIError, request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
+import { memberOptions } from "@/features/work/responsibility";
+import { DesignAudit } from "./design-audit";
 import { WorkspaceLogs } from "./workspace-logs";
 import { workspaceOptions } from "@/features/workspaces/api";
 import type { Project } from "@/shared/types";
 import type { HistoryRecord } from "./history-api";
 
+type AuditWorker = { id: string; name?: string; owner_id?: string };
 type AuditPage = {
+  workers?: AuditWorker[];
   project_id: string;
   next_before: number;
   items: { cursor: number; workspace_id: string; record: HistoryRecord }[];
@@ -32,6 +36,30 @@ const eventTypes: Record<string, string> = {
 };
 
 export function ProjectAudit({ project }: { project: Project }) {
+  const [source, setSource] = useState("agent");
+  return (
+    <div className="grid min-w-0 gap-4">
+      <label className="flex flex-wrap items-center gap-3 text-sm">
+        Audit source
+        <NativeSelect
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+        >
+          <option value="agent">Agent history</option>
+          <option value="design">Design conversations</option>
+        </NativeSelect>
+      </label>
+      {source === "design" ? (
+        <DesignAudit project={project.id} />
+      ) : (
+        <AgentAudit project={project} />
+      )}
+    </div>
+  );
+}
+
+function AgentAudit({ project }: { project: Project }) {
+  const members = useQuery(memberOptions(project.id));
   const inventory = useQuery(workspaceOptions(project.id));
   const blocked = accessBlocked(inventory.error);
   const workers = blocked ? [] : (inventory.data ?? []);
@@ -64,21 +92,23 @@ export function ProjectAudit({ project }: { project: Project }) {
     refetchInterval: before ? false : 5000,
   });
   const next = query.data?.next_before;
+  const sources = new Map<string, AuditWorker>(workers.map((w) => [w.id, w]));
+  if (query.isSuccess)
+    for (const source of query.data.workers ?? [])
+      sources.set(source.id, source);
+  function workerLabel(id: string) {
+    const source = sources.get(id);
+    const owner = source?.owner_id;
+    const person =
+      owner &&
+      (members.data?.items?.find((m) => m.user_id === owner)?.email || owner);
+    return [person, source?.name || id].filter(Boolean).join(" · ");
+  }
   return (
     <section aria-labelledby="project-audit-history" className="settings-panel">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="project-audit-history" className="settings-panel-title">
-          Audit history
-        </h2>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={blocked}
-          onClick={() => setShowLogs(true)}
-        >
-          Activity logs
-        </Button>
-      </div>
+      <h2 id="project-audit-history" className="sr-only">
+        Audit history
+      </h2>
       <div className="flex flex-wrap items-center gap-2">
         <NativeSelect
           aria-label="Audit worker"
@@ -89,9 +119,9 @@ export function ProjectAudit({ project }: { project: Project }) {
           }}
         >
           <option value="">All workers</option>
-          {workers.map((worker) => (
-            <option key={worker.id} value={worker.id}>
-              {worker.name || worker.id}
+          {[...sources.keys()].map((id) => (
+            <option key={id} value={id}>
+              {workerLabel(id)}
             </option>
           ))}
         </NativeSelect>
@@ -123,6 +153,14 @@ export function ProjectAudit({ project }: { project: Project }) {
         >
           Older
         </Button>
+        <Button
+          className="sm:ml-auto"
+          variant="outline"
+          disabled={blocked}
+          onClick={() => setShowLogs(true)}
+        >
+          Activity logs
+        </Button>
       </div>
       <QueryErrorNotice query={query} />
       {query.isPending && <p role="status">Loading audit history…</p>}
@@ -133,96 +171,94 @@ export function ProjectAudit({ project }: { project: Project }) {
         </p>
       )}
       <ol className="divide-y" aria-label="Audit events">
-        {query.data?.items.map(({ cursor, workspace_id, record }) => {
-          const name = workers.find(
-            (worker) => worker.id === workspace_id,
-          )?.name;
-          return (
-            <li key={cursor}>
-              <details className="px-1 py-2">
-                <summary className="cursor-pointer break-words text-sm">
-                  <span className="font-medium">
-                    {eventTypes[record.kind] || record.kind}
-                  </span>
-                  {record.tool && (
-                    <span className="ml-2 font-mono text-xs">
-                      {[record.tool_server, record.tool]
-                        .filter(Boolean)
-                        .join(" / ")}
+        {query.isSuccess &&
+          query.data.items.map(({ cursor, workspace_id, record }) => {
+            return (
+              <li key={cursor}>
+                <details className="px-1 py-2">
+                  <summary className="cursor-pointer break-words text-sm">
+                    <span className="font-medium">
+                      {eventTypes[record.kind] || record.kind}
                     </span>
-                  )}
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    {name || workspace_id}{" "}
-                    <time dateTime={record.at}>
-                      {new Date(record.at).toLocaleString()}
-                    </time>
-                  </span>
-                </summary>
-                <div className="space-y-2 py-2 pl-4 text-sm">
-                  {record.content && (
-                    <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-xs [overflow-wrap:anywhere]">
-                      {record.content}
-                    </pre>
-                  )}
-                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 break-words text-xs text-muted-foreground">
-                    <dt>Worker ID</dt>
-                    <dd>{workspace_id}</dd>
-                    <dt>Episode ID</dt>
-                    <dd>{record.episode_id}</dd>
-                    <dt>Source</dt>
-                    <dd>
-                      {[record.source, record.provider, record.model]
-                        .filter(Boolean)
-                        .join(" / ")}
-                    </dd>
-                    <dt>Captured</dt>
-                    <dd>{new Date(record.captured_at).toLocaleString()}</dd>
-                    {record.tool_server && (
-                      <>
-                        <dt>MCP server</dt>
-                        <dd>{record.tool_server}</dd>
-                      </>
+                    {record.tool && (
+                      <span className="ml-2 font-mono text-xs">
+                        {[record.tool_server, record.tool]
+                          .filter(Boolean)
+                          .join(" / ")}
+                      </span>
                     )}
-                    {record.tool_call_id && (
-                      <>
-                        <dt>Call ID</dt>
-                        <dd>{record.tool_call_id}</dd>
-                      </>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {workerLabel(workspace_id)}{" "}
+                      <time dateTime={record.at}>
+                        {new Date(record.at).toLocaleString()}
+                      </time>
+                    </span>
+                  </summary>
+                  <div className="space-y-2 py-2 pl-4 text-sm">
+                    {record.content && (
+                      <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-xs [overflow-wrap:anywhere]">
+                        {record.content}
+                      </pre>
                     )}
-                    {record.status && (
-                      <>
-                        <dt>Status</dt>
-                        <dd>{record.status}</dd>
-                      </>
-                    )}
-                    {record.purpose === "test" && (
-                      <>
-                        <dt>Purpose</dt>
-                        <dd>Test run</dd>
-                      </>
-                    )}
-                    {(record.redacted ||
-                      record.truncated ||
-                      record.backfilled) && (
-                      <>
-                        <dt>Recording</dt>
-                        <dd>
-                          {[
-                            record.redacted && "Redacted",
-                            record.truncated && "Shortened",
-                            record.backfilled && "Imported",
-                          ]
-                            .filter(Boolean)
-                            .join(", ")}
-                        </dd>
-                      </>
-                    )}
-                  </dl>
-                </div>
-              </details>
-            </li>
-          );
-        })}
+                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 break-words text-xs text-muted-foreground">
+                      <dt>Worker ID</dt>
+                      <dd>{workspace_id}</dd>
+                      <dt>Episode ID</dt>
+                      <dd>{record.episode_id}</dd>
+                      <dt>Source</dt>
+                      <dd>
+                        {[record.source, record.provider, record.model]
+                          .filter(Boolean)
+                          .join(" / ")}
+                      </dd>
+                      <dt>Captured</dt>
+                      <dd>{new Date(record.captured_at).toLocaleString()}</dd>
+                      {record.tool_server && (
+                        <>
+                          <dt>MCP server</dt>
+                          <dd>{record.tool_server}</dd>
+                        </>
+                      )}
+                      {record.tool_call_id && (
+                        <>
+                          <dt>Call ID</dt>
+                          <dd>{record.tool_call_id}</dd>
+                        </>
+                      )}
+                      {record.status && (
+                        <>
+                          <dt>Status</dt>
+                          <dd>{record.status}</dd>
+                        </>
+                      )}
+                      {record.purpose === "test" && (
+                        <>
+                          <dt>Purpose</dt>
+                          <dd>Test run</dd>
+                        </>
+                      )}
+                      {(record.redacted ||
+                        record.truncated ||
+                        record.backfilled) && (
+                        <>
+                          <dt>Recording</dt>
+                          <dd>
+                            {[
+                              record.redacted && "Redacted",
+                              record.truncated && "Shortened",
+                              record.backfilled && "Imported",
+                            ]
+                              .filter(Boolean)
+                              .join(", ")}
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                  </div>
+                </details>
+              </li>
+            );
+          })}
       </ol>
       {showLogs && !blocked && (
         <WorkspaceLogs

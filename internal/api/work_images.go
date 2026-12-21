@@ -54,6 +54,10 @@ func (s *Server) workImagesAction(kind string, repo orchestration.Repository) ht
 		if err != nil {
 			return workFailure.wrap(err)
 		}
+		record, readErr := repo.Attempt(r.Context(), in.ProjectID, item.ID, in.AttemptID)
+		if readErr != nil || !ownsAttempt(principalFrom(r), item, record) {
+			return notFound
+		}
 		workspace := item.WorkspaceID
 		historical := item.LatestAttemptID != in.AttemptID
 		if historical || reviewImagePath.MatchString(in.Path) {
@@ -63,9 +67,9 @@ func (s *Server) workImagesAction(kind string, repo orchestration.Repository) ht
 				shared.Error(w, 404, "OUTPUT_NOT_RETAINED")
 				return nil
 			}
-			attempt, err := repo.Attempt(r.Context(), in.ProjectID, item.ID, in.AttemptID)
+			attempt := record
 			specification, isFollowup := strings.CutSuffix(attempt.SpecificationPath, ".md")
-			if err != nil || !isFollowup || !strings.HasPrefix(in.Path, specification+"-screenshot-") {
+			if !isFollowup || !strings.HasPrefix(in.Path, specification+"-screenshot-") {
 				shared.Error(w, 404, "OUTPUT_NOT_RETAINED")
 				return nil
 			}

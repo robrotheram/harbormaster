@@ -13,6 +13,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -118,15 +119,14 @@ function DirectoryPane<T extends BrowserEntry>({
         className="flex min-h-12 flex-wrap items-center gap-1 border-b px-3 py-2"
       >
         {parts.length > 0 && (
-          <Button
+          <TooltipButton
             size="icon-sm"
             variant="ghost"
-            title="Parent folder"
             aria-label="Parent folder"
             onClick={() => onFolder(parts.slice(0, -1).join("/"))}
           >
             <ArrowUp aria-hidden="true" />
-          </Button>
+          </TooltipButton>
         )}
         <Button
           size="sm"
@@ -237,12 +237,13 @@ function DirectoryPane<T extends BrowserEntry>({
                   : FileText;
             return (
               <li key={entry.name}>
-                <button
+                <Button
+                  variant="ghost"
                   type="button"
                   disabled={!folderEntry && !file}
                   aria-pressed={file ? selected === entry.name : undefined}
                   className={cn(
-                    "flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none enabled:hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:text-muted-foreground",
+                    "min-h-9 w-full justify-start gap-2.5 px-2.5 text-left font-normal focus-visible:ring-inset disabled:text-muted-foreground",
                     file &&
                       selected === entry.name &&
                       "bg-primary/10 font-medium enabled:hover:bg-primary/15",
@@ -277,7 +278,7 @@ function DirectoryPane<T extends BrowserEntry>({
                         : entry.kind}
                     </span>
                   )}
-                </button>
+                </Button>
               </li>
             );
           })}
@@ -285,19 +286,24 @@ function DirectoryPane<T extends BrowserEntry>({
       </div>
       {(previous || next) && (
         <div className="flex justify-between gap-2 border-t p-2">
-          <Button
-            size="sm"
+          <TooltipButton
+            size="icon"
+            aria-label="Previous"
             variant="ghost"
             disabled={!previous}
             onClick={previous}
           >
             <ChevronLeft aria-hidden="true" />
-            Previous
-          </Button>
-          <Button size="sm" variant="ghost" disabled={!next} onClick={next}>
-            Next
+          </TooltipButton>
+          <TooltipButton
+            size="icon"
+            variant="ghost"
+            aria-label="Next"
+            disabled={!next}
+            onClick={next}
+          >
             <ChevronRight aria-hidden="true" />
-          </Button>
+          </TooltipButton>
         </div>
       )}
     </div>

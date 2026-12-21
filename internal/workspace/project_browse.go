@@ -22,7 +22,8 @@ func BrowseProjectMode(dir, mode string, input shared.ProjectBrowseRequest, w ht
 	defer cancel()
 	var root *os.Root
 	var err error
-	if readOnly {
+	if readOnly || input.Query.Review != nil && input.Query.Review.Action == "edit" {
+		// Editing an existing checkout must not initialize any repositories.
 		root, err = os.OpenRoot(dir)
 	} else {
 		root, err = openProject(ctx, dir, input.Repositories...)

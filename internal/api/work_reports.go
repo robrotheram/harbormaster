@@ -42,7 +42,7 @@ func (s *Server) postWorkItemReports(w http.ResponseWriter, r *http.Request) err
 		return nil
 	}
 	ws, err := s.Store.Workspace(ctx, item.WorkspaceID)
-	if err != nil || !s.workspaceInProject(ws, in.ProjectID) {
+	if err != nil || !s.workspaceInProject(ws, in.ProjectID) || !privateChatTarget(principalFrom(r), ws) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}

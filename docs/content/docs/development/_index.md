@@ -56,11 +56,14 @@ HARBORMASTER_TASK_TEST_IMAGE=agent-workbench-workspace-task:dev go test -count=1
 
 The Alpine image includes a glibc Python runtime for DuckDB and manylinux wheels. When updating mise, check that worker setup can apply two successive tool changes and restore the resulting lockfile.
 
-Use the full image for T3 or for switching between providers.
+Use the full image for T3 or for switching between providers. Run its offline check with both native providers installed.
 
 ```sh
 docker build -f workspace/Dockerfile --target workspace -t harbormaster-workspace:local .
+HARBORMASTER_DEV_TEST_IMAGE=harbormaster-workspace:local go test -count=1 -v ./cmd/workspace -run '^TestDevelopmentImage$'
 ```
+
+Both images build the same software-rendered Xwayland server against their own system libraries. The desktop test opens a real X11 connection and reports the server’s proportional memory usage. Compare builds on the same host with the same previews running. Image size measures storage, and the worker’s memory limit applies separately at runtime.
 
 The [worker Dockerfile](../../../../workspace/Dockerfile) uses the repository root as its build context for shared Go code. The `workspace/` directory also holds pinned tool dependencies and the viewer patch. See the [Firecracker guest build](../firecracker.md#installation) for the guest image target.
 

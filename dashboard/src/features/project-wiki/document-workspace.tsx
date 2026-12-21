@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, Eye, Pencil, Save, X } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -125,21 +126,18 @@ export function DocumentWorkspace({
             <>
               {writing && (
                 <div className="plan-save-actions">
-                  <Button
-                    size="sm"
+                  <TooltipButton
+                    size="icon"
                     variant="ghost"
                     disabled={locked}
                     aria-label="Cancel"
-                    title="Cancel"
                     onClick={cancel}
                   >
-                    <X />
-                    <span>Cancel</span>
-                  </Button>
+                    <X aria-hidden="true" />
+                  </TooltipButton>
                   <Button
                     size="sm"
                     disabled={locked || !canSave || !title.trim()}
-                    title={saveLabel}
                     onClick={save}
                     aria-label={
                       plan
@@ -149,48 +147,39 @@ export function DocumentWorkspace({
                         : saveLabel
                     }
                   >
-                    <Save />
+                    <Save aria-hidden="true" />
                     <span>{saveLabel}</span>
                   </Button>
                 </div>
               )}
-              <Button
+              <TooltipButton
                 className="wiki-mode-toggle"
-                size="sm"
+                size="icon"
                 variant="outline"
                 disabled={locked}
-                aria-label={
-                  plan
-                    ? draft.preview
-                      ? "Write Markdown"
-                      : "Preview Markdown"
-                    : undefined
-                }
+                aria-label={`${draft.preview ? "Write" : "Preview"}${plan ? " Markdown" : ""}`}
                 onClick={() => update({ preview: !draft.preview })}
               >
                 {draft.preview ? (
-                  <>
-                    <Pencil /> Write
-                  </>
+                  <Pencil aria-hidden="true" />
                 ) : (
-                  <>
-                    <Eye /> Preview
-                  </>
+                  <Eye aria-hidden="true" />
                 )}
-              </Button>
+              </TooltipButton>
             </>
           ) : (
             <>
               {actions}
-              <Button
-                size="sm"
+              <TooltipButton
+                aria-label={editLabel}
+                size={plan ? "sm" : "icon"}
                 variant="outline"
                 disabled={!edit}
                 onClick={edit}
               >
-                <Pencil />
-                {editLabel}
-              </Button>
+                <Pencil aria-hidden="true" />
+                {plan && editLabel}
+              </TooltipButton>
               {menu}
               {remove}
             </>
@@ -212,9 +201,15 @@ export function DocumentWorkspace({
                 const parent = "docs/" + parts.slice(0, index + 1).join("/");
                 return (
                   <Fragment key={parent}>
-                    <button type="button" onClick={() => focusFolder(parent)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-auto shrink px-1 whitespace-normal"
+                      onClick={() => focusFolder(parent)}
+                    >
                       {part}
-                    </button>
+                    </Button>
                     <ChevronRight />
                   </Fragment>
                 );
@@ -246,8 +241,10 @@ export function DocumentWorkspace({
                 }}
               />
             ) : edit && !draft && !empty ? (
-              <button
-                className="wiki-rename"
+              <Button
+                variant="ghost"
+                size="sm"
+                className="wiki-rename h-auto shrink whitespace-normal"
                 type="button"
                 aria-label="Rename page"
                 title="Rename page"
@@ -257,7 +254,7 @@ export function DocumentWorkspace({
                 }}
               >
                 {displayTitle}
-              </button>
+              </Button>
             ) : (
               <span
                 className={draft ? "truncate" : undefined}

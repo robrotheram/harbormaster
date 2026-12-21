@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { FitAddon, Ghostty, Terminal } from "ghostty-web";
 import ghosttyWasm from "ghostty-web/ghostty-vt.wasm?url";
 import { Button } from "@/components/ui/button";
@@ -25,9 +26,11 @@ function loadGhostty() {
 
 export function WorkerTerminal({
   workspace,
+  checkout,
   onSessionClosed,
 }: {
   workspace: Workspace;
+  checkout?: string;
   onSessionClosed: () => void;
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -57,7 +60,7 @@ export function WorkerTerminal({
           "Content-Type": "application/json",
           "X-Workbench-Request": "1",
         },
-        body: "{}",
+        body: JSON.stringify({ checkout }),
         keepalive: true,
         cache: "no-store",
         redirect: "error",
@@ -89,6 +92,7 @@ export function WorkerTerminal({
       if (disposed || ended) return;
       try {
         const result = await request<Exchange>(`${base}/${id}/exchange`, {
+          checkout,
           input: input.splice(0, 1024).join(""),
           offset,
           cols: term.cols,
@@ -161,6 +165,7 @@ export function WorkerTerminal({
 
       const result = await request<{ id: string }>(base, {
         id,
+        checkout,
         cols: term.cols,
         rows: term.rows,
       });
@@ -186,7 +191,7 @@ export function WorkerTerminal({
       disposeTerminal?.();
       if (created) void close();
     };
-  }, [workspace.id, generation, container, onSessionClosed]);
+  }, [workspace.id, checkout, generation, container, onSessionClosed]);
 
   return (
     <section
@@ -194,10 +199,19 @@ export function WorkerTerminal({
       className="dashboard-panel min-w-0 overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <code className="text-xs font-medium">
-            {workspace.project_worktrees ? "/project/main" : "/data/files"}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <code className="break-all text-xs font-medium">
+            {checkout
+              ? `/project/worktrees/${checkout}`
+              : workspace.project_worktrees
+                ? "/project/main"
+                : "/data/files"}
           </code>
+          {checkout && (
+            <span className="break-all text-xs">
+              Branch <code>task/{checkout}</code>
+            </span>
+          )}
           <span
             role="status"
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
@@ -210,6 +224,17 @@ export function WorkerTerminal({
           </span>
         </div>
         <div className="flex gap-2">
+          {checkout && (
+            <Button size="sm" variant="outline" asChild>
+              <Link
+                to="/projects/$projectId/$section"
+                params={{ projectId: workspace.project_id, section: "work" }}
+                search={{ work: checkout, view: "review" }}
+              >
+                Review changes
+              </Link>
+            </Button>
+          )}
           {(status === "Disconnected" || status === "Shell exited") && (
             <Button
               size="sm"

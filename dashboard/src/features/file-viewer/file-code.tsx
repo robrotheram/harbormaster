@@ -256,18 +256,26 @@ export function FileCode({
     if (next) setSelected(next);
     viewer.focus({ preventScroll: true });
   }
-  const moveHunk = (index: number) => {
-    const target = hunks[index];
+  // The toolbar can be ready before syntax highlighting creates the rows.
+  // Keep the latest navigation request while the diff finishes rendering.
+  const targetHunk = diff?.hunks[hunk];
+  useEffect(() => {
     const root = code.current?.querySelector("diffs-container")?.shadowRoot;
-    if (!target) return;
-    const line = target.additionCount
-      ? target.additionStart
-      : target.deletionStart;
-    const row = root?.querySelector(`[data-line="${line}"]`);
-    if (!row) return;
-    row.scrollIntoView({ block: "nearest" });
-    setHunk(index);
-  };
+    if (!targetHunk || !root) return;
+    const line = targetHunk.additionCount
+      ? targetHunk.additionStart
+      : targetHunk.deletionStart;
+    const reveal = () => {
+      const row = root.querySelector(`[data-line="${line}"]`);
+      if (!row) return;
+      row.scrollIntoView({ block: "nearest" });
+      observer.disconnect();
+    };
+    const observer = new MutationObserver(reveal);
+    observer.observe(root, { childList: true, subtree: true });
+    reveal();
+    return () => observer.disconnect();
+  }, [targetHunk]);
   const toolbar = (
     <div className="file-code-tools">
       {toolbarHeading}
@@ -287,31 +295,31 @@ export function FileCode({
           role="group"
           aria-label="Diff hunk navigation"
         >
-          <Button
-            type="button"
+          <TooltipButton
             variant="ghost"
             size="icon-sm"
             aria-label="Previous hunk"
             disabled={hunk <= 0}
-            onClick={() => moveHunk(hunk - 1)}
+            onClick={() => setHunk((current) => Math.max(0, current - 1))}
           >
-            <ChevronUp />
-          </Button>
+            <ChevronUp aria-hidden="true" />
+          </TooltipButton>
           <span aria-live="polite">
             {hunk < 0
               ? `${hunks.length} hunks`
               : `${hunk + 1} / ${hunks.length}`}
           </span>
-          <Button
-            type="button"
+          <TooltipButton
             variant="ghost"
             size="icon-sm"
             aria-label="Next hunk"
             disabled={hunk >= hunks.length - 1}
-            onClick={() => moveHunk(hunk + 1)}
+            onClick={() =>
+              setHunk((current) => Math.min(hunks.length - 1, current + 1))
+            }
           >
-            <ChevronDown />
-          </Button>
+            <ChevronDown aria-hidden="true" />
+          </TooltipButton>
         </div>
       )}
       {diff && !layout && <LayoutControl compact />}
@@ -331,35 +339,32 @@ export function FileCode({
       {canSelect && selected && (
         <div className="file-selection" data-invalid={!range}>
           <span role="status">{selectionLabel}</span>
-          <Button
-            type="button"
+          <TooltipButton
             variant="ghost"
             size="icon-xs"
-            title="Clear selection (Esc)"
             aria-label="Clear selection"
+            tooltip="Clear selection (Esc)"
             onClick={() => {
               setSelected(null);
               code.current?.focus({ preventScroll: true });
             }}
           >
-            <X />
-          </Button>
+            <X aria-hidden="true" />
+          </TooltipButton>
         </div>
       )}
       {onComment && (
-        <Button
-          type="button"
+        <TooltipButton
           variant="outline"
-          size="sm"
+          size={range ? "sm" : "icon-sm"}
           className="file-ask"
-          title={range ? "Comment on selection" : "Comment on file"}
           aria-label={range ? "Comment on selection" : "Comment on file"}
           disabled={!!selected && !range}
           onClick={() => onComment(range ?? undefined)}
         >
-          <MessageSquare />
+          <MessageSquare aria-hidden="true" />
           {range && <span>Comment</span>}
-        </Button>
+        </TooltipButton>
       )}
       {onAsk && (
         <Button

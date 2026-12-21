@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { visualizationReference } from "@/features/analysis/api";
 import { Visualization } from "@/features/analysis/visualization";
 import {
@@ -113,14 +114,16 @@ export function WorkspaceImage({
     return (
       <span className="message-image-unavailable">
         {alt || path} — image unavailable.{" "}
-        <button
+        <Button
+          variant="link"
+          size="sm"
           onClick={() => {
             setBroken(false);
             void query.refetch();
           }}
         >
           Retry
-        </button>
+        </Button>
       </span>
     );
   if (!url)

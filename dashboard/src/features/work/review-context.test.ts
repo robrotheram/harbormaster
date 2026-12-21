@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  featureReviewHold,
   reportedPaths,
   reviewSuggestions,
   type Thread,
 } from "./review-context";
+import type { Feature } from "../delivery/feature-api";
 
 describe("review handoff", () => {
   const files = [
@@ -20,7 +22,7 @@ describe("review handoff", () => {
       ),
     ).toEqual(["Cargo.toml", "docs/test plan.md", "src/server.ts"]);
   });
-  it("only suggests current open comments with their original location", () => {
+  it("suggests current comments and flags older unresolved blockers", () => {
     const note: Thread = {
       id: "note",
       attempt: "run",
@@ -35,6 +37,7 @@ describe("review handoff", () => {
           note,
           { ...note, resolved_by: "operator" },
           { ...note, version: "b" },
+          { ...note, version: "b", path: undefined, line: undefined },
           { ...note, path: "missing.ts" },
           { ...note, attempt: "older" },
           { ...note, path: undefined, line: undefined, version: undefined },
@@ -44,5 +47,78 @@ describe("review handoff", () => {
         files,
       ),
     ).toEqual(["src/server.ts · Old L4–6 — Keep the check", "Keep the check"]);
+    expect(
+      reviewSuggestions(
+        [
+          { ...note, blocking: true },
+          { ...note, blocking: true, resolved_by: "operator" },
+          note,
+        ],
+        "later",
+        "b",
+        [],
+      ),
+    ).toEqual(["Earlier revision · src/server.ts · Old L4–6 — Keep the check"]);
+  });
+});
+
+describe("tested revision in task review", () => {
+  const linked: Feature = {
+    id: "one",
+    project_id: "shop",
+    revision: 4,
+    brief: 1,
+    updated_at: "2026-12-19",
+    history: [],
+    title: "Split shipment",
+    example: "Notify once",
+    owner: "maya",
+    reviewer: "sam",
+    risk: "shared",
+    services: ["Orders"],
+    test_services: ["Mail"],
+    contracts: [],
+    work_ids: ["task"],
+    stage: "accepted",
+    snapshot: {
+      brief: 1,
+      number: 1,
+      test_plan: "Dispatch two shipments together",
+      repositories: [],
+      attempts: { task: "attempt" },
+      versions: { task: "original" },
+    },
+  };
+  it("requires the same attempt and version, including after manual edits", () => {
+    expect(
+      featureReviewHold(linked, "task", "attempt", "original"),
+    ).toBeUndefined();
+    expect(
+      featureReviewHold(linked, "task", "another", "original"),
+    ).toBeTruthy();
+    expect(
+      featureReviewHold(linked, "task", "attempt", "changed"),
+    ).toBeTruthy();
+  });
+  it("allows a verified sibling integration until the source changes again", () => {
+    const partiallyIntegrated = {
+      ...linked,
+      current_versions: { task: "rebased" },
+    };
+    expect(
+      featureReviewHold(partiallyIntegrated, "task", "attempt", "rebased"),
+    ).toBeUndefined();
+    expect(
+      featureReviewHold(partiallyIntegrated, "task", "attempt", "changed"),
+    ).toBeTruthy();
+    for (const freshness of ["stale", "conflict", "unavailable"] as const)
+      expect(
+        featureReviewHold(
+          { ...partiallyIntegrated, freshness },
+          "task",
+          "attempt",
+          "rebased",
+        ),
+      ).toBeTruthy();
   });
 });

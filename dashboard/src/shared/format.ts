@@ -21,6 +21,22 @@ export function label(value: string) {
     .toLowerCase()
     .replace(/^./, (c) => c.toUpperCase());
 }
+// A desktop, preview or terminal can keep a worker busy after its agent finishes.
+// Only change the displayed status. Lifecycle actions still require an idle worker.
+export function workerActivityState(worker: {
+  state?: string;
+  active_runs?: number;
+  background_jobs?: number;
+}) {
+  if (
+    worker.state === "BUSY" &&
+    worker.active_runs === 0 &&
+    (worker.background_jobs ?? 0) > 0
+  )
+    return "BACKGROUND_ACTIVITY";
+  return worker.state ?? "UNKNOWN";
+}
+
 export function stateTone(value: string) {
   const state = value.toLowerCase();
   if (

@@ -61,6 +61,7 @@ type Manager struct {
 	eventWindow      time.Time
 	eventCount       int
 	observedT3       map[string]string
+	lastOOM          oomSample
 	egressProxy      *http.Server
 	ownerLock        *os.File
 	cfg              Config
@@ -169,6 +170,9 @@ func New(cfg Config) (*Manager, error) {
 		return nil, e
 	}
 	m := &Manager{serviceCreated: make(chan struct{}, 1), historyStop: make(chan struct{}), cfg: cfg, db: db, tasks: tasks, root: root, ownerLock: lock, cancels: map[string]context.CancelFunc{}, lastActivity: time.Now().UTC()}
+	if cfg.MonitorProcesses {
+		m.lastOOM = readOOMKills()
+	}
 	if err := m.workerSetup().Recover(); err != nil {
 		root.Close()
 		db.Close()
@@ -480,6 +484,9 @@ func (m *Manager) saveMessages(id string, messages []Message) bool {
 func (m *Manager) Activity() shared.Activity {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.cfg.MonitorProcesses {
+		m.observeOOMLocked(readOOMKills())
+	}
 	return m.activityLocked()
 }
 func (m *Manager) activityLocked() shared.Activity { return m.activitySnapshotLocked(false) }

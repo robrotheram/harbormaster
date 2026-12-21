@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Layers, Pencil, Plus } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { DeleteAction } from "./delete-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -149,17 +150,17 @@ export function DiagramSwitcher({
               <span>{v.title}</span>
             </button>
             {v.id === active && (
-              <button
-                type="button"
+              <TooltipButton
+                size="icon-sm"
+                variant="ghost"
                 data-diagram-action="rename"
                 className="diagram-pencil"
                 disabled={disabled}
                 aria-label="Rename diagram"
-                title="Rename diagram"
                 onClick={() => setDraft({ text: title, original: title })}
               >
-                <Pencil size={14} />
-              </button>
+                <Pencil size={14} aria-hidden="true" />
+              </TooltipButton>
             )}
             {v.id === active && (
               <DeleteAction
@@ -173,19 +174,17 @@ export function DiagramSwitcher({
           </div>
         ))}
       </div>
-      <Button
+      <TooltipButton
         data-diagram-action="new"
-        type="button"
         variant="ghost"
         size="sm"
-        title="New diagram"
         aria-label="New diagram"
         disabled={disabled}
         onClick={() => setDraft({ text: "", original: null })}
       >
         <Plus size={16} />
         <span>New diagram</span>
-      </Button>
+      </TooltipButton>
     </nav>
   );
 }

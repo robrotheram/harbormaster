@@ -1,0 +1,845 @@
+import { test, expect, type Page, type TestInfo } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import type { Feature } from "../src/features/delivery/feature-api";
+import type { BuildSpace } from "../src/features/build/api";
+
+const now = new Date().toISOString();
+const prompt = "Add a private fraud check on checkout";
+const project = {
+  id: "A",
+  name: "Shop",
+  repositories: ["Orders", "Billing", "Stock", "Mail"].map((name) => ({
+    name,
+  })),
+};
+const requestBox = (page: Page) =>
+  page.getByRole("textbox", { name: "What do you want to build?" });
+const addAgent = (page: Page) =>
+  page.getByRole("button", { name: "Add agent", exact: true });
+const build = (page: Page) =>
+  page.getByRole("button", { name: "Build", exact: true });
+const bar = (page: Page) =>
+  page.getByRole("navigation", { name: "Current workspace" });
+const projectLink = (page: Page, name: "Workspaces" | "Conversations") =>
+  page
+    .getByRole("navigation", { name: "Project navigation" })
+    .getByRole("link", { name, exact: true });
+async function expectSeparateProjectLinks(page: Page) {
+  await expect
+    .poll(async () => {
+      const [chats, spaces] = await Promise.all([
+        projectLink(page, "Conversations").boundingBox(),
+        projectLink(page, "Workspaces").boundingBox(),
+      ]);
+      return !!(chats && spaces && chats.x === spaces.x && chats.y < spaces.y);
+    })
+    .toBe(true);
+}
+async function expectWorkspaceContext(page: Page) {
+  await expect(
+    bar(page).getByRole("link", { name: "Add agent" }),
+  ).toBeVisible();
+  await expect(projectLink(page, "Workspaces")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(projectLink(page, "Conversations")).not.toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(
+    page.getByRole("complementary", { name: "Thread panel" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Hide thread panel" }),
+  ).toHaveCount(0);
+}
+async function capture(
+  page: Page,
+  info: TestInfo,
+  name: string,
+  fullPage = true,
+) {
+  if (process.env.BUILD_SCREENSHOTS)
+    await page.screenshot({
+      path: info.outputPath(name + ".png"),
+      fullPage,
+      animations: "disabled",
+    });
+}
+async function factory(page: Page) {
+  const agent = {
+    id: "ws_one",
+    name: "Project Agent",
+    project_id: "A",
+    state: "RUNNING",
+    project_agent: true,
+    project_worktrees: true,
+    ready: true,
+    active_runs: 0,
+    agent_kind: "codex",
+  };
+  const workers = [agent];
+  const posts: { path: string; body: Record<string, unknown> }[] = [];
+  const spaces: BuildSpace[] = [];
+  const work: {
+    id: string;
+    project_id: string;
+    workspace_id: string;
+    state: string;
+    chat_access: string;
+    latest_attempt_id: string;
+  }[] = [];
+  const instructions = new Map<string, string>();
+  const state: { failSend: boolean; feature?: Feature } = { failSend: false };
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/auth/session", (r) =>
+    r.fulfill({
+      json: {
+        status: "authenticated",
+        user: { id: "maya", name: "Maya", email: "maya@example.com" },
+      },
+    }),
+  );
+  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await page.route("**/ui-api/**", async (r) => {
+    const req = r.request(),
+      path = new URL(req.url()).pathname.replace("/ui-api", "");
+    const reply = (json: unknown, status = 200) => r.fulfill({ json, status });
+    const body = req.method() === "POST" ? req.postDataJSON() : undefined;
+    if (body) posts.push({ path, body });
+    if (path === "/projects") return reply({ items: [project] });
+    if (path.endsWith("/members"))
+      return reply({
+        user_id: "maya",
+        can_manage: false,
+        items: ["maya", "sam"].map((user_id) => ({
+          user_id,
+          status: "active",
+          role: "member",
+          email: user_id + "@example.com",
+        })),
+      });
+    if (path.endsWith("/capabilities")) return reply({ can_start: true });
+    if (path === "/workspaces") {
+      if (!body) return reply({ items: workers });
+      const worker = {
+        ...agent,
+        id: "ws_two",
+        project_agent: false,
+        name: body.name,
+        active_runs: 0,
+      };
+      workers.push(worker);
+      return reply(worker);
+    }
+    if (path.endsWith("/models"))
+      return reply({ workspace_id: path.split("/")[2], items: [] });
+    if (path.endsWith("/build-spaces")) {
+      if (!body) return reply({ items: spaces });
+      let space = spaces.find((s) => s.id === body.id);
+      if (!space) {
+        space = { id: body.id, name: body.name, work_ids: [] };
+        spaces.push(space);
+      }
+      if (body.work && !space.work_ids.includes(body.work))
+        space.work_ids.push(body.work);
+      if (!body.work) space.name = body.name;
+      return reply(space);
+    }
+    if (path.endsWith("/features")) {
+      if (!body) return reply({ items: state.feature ? [state.feature] : [] });
+      if (body.action === "create")
+        state.feature = {
+          ...body.brief,
+          id: "feature_1",
+          project_id: "A",
+          brief: 1,
+          revision: 1,
+          stage: "building",
+          work_ids: body.work_ids,
+          history: [],
+          updated_at: now,
+        };
+      if (body.action === "link" && state.feature) {
+        state.feature.work_ids.push(body.work);
+        state.feature.revision++;
+      }
+      return reply(state.feature);
+    }
+    if (path === "/board")
+      return reply({
+        items: work
+          .filter((item) => item.latest_attempt_id)
+          .map((item, i) => ({
+            id: item.id,
+            project_id: "A",
+            number: i + 41,
+            priority: "normal",
+            stage: "running",
+            revision: 1,
+            dependencies: [],
+            work: item,
+          })),
+      });
+    if (path === "/work-items") {
+      if (!body) return reply({ items: work });
+      const created = {
+        id: "work_" + (work.length + 1),
+        project_id: "A",
+        kind: "software",
+        file_space: "worktree",
+        workspace_id: body.workspace_id || agent.id,
+        chat_access: "owner",
+        controller_id: "maya",
+        state: "in_progress",
+        latest_attempt_id: "",
+        created_at: now,
+        updated_at: now,
+        specification_path: "work-requests/demo.md",
+        specification_digest: "a".repeat(64),
+      };
+      work.push(created);
+      return reply(created);
+    }
+    const item = work.find((w) => path.split("/")[2] === w.id);
+    if (item) {
+      const attempt = () => ({
+        id: item.latest_attempt_id,
+        workspace_id: item.workspace_id,
+        work_item_id: item.id,
+        project_id: "A",
+        state: "running",
+        created_at: now,
+        started_at: now,
+      });
+      if (path.endsWith("/continue")) {
+        if (state.failSend) {
+          state.failSend = false;
+          return reply({ code: "WORKER_UNAVAILABLE" }, 503);
+        }
+        instructions.set(item.id, body.instruction);
+        item.state = "running";
+        item.latest_attempt_id = "attempt_" + item.id;
+        workers.find((w) => w.id === item.workspace_id)!.active_runs++;
+        return reply(attempt());
+      }
+      if (path.endsWith("/instruction"))
+        return reply({
+          work_item_id: item.id,
+          project_id: "A",
+          instruction: instructions.get(item.id),
+        });
+      if (path.endsWith("/attempts"))
+        return reply({ items: item.latest_attempt_id ? [attempt()] : [] });
+      if (path.endsWith("/" + item.id)) return reply(item);
+    }
+    return reply({ items: [] });
+  });
+  return { state, posts, spaces, work, workers, errors, instructions };
+}
+
+test("build from a conversation, add a parallel agent and switch checkouts", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  await page.goto("/app/projects/A/conversations");
+  await page.getByRole("link", { name: "Start building" }).click();
+  await requestBox(page).fill(prompt);
+  await expect(build(page)).toBeEnabled();
+  expect(f.posts).toEqual([]);
+  await capture(page, info, "start");
+  await build(page).click();
+  await expect(
+    bar(page).getByRole("link", {
+      name: /Workspace overview|Add a private fraud check/,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Build progress" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(
+    page.getByRole("button", { name: "Agents in " + prompt }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expectSeparateProjectLinks(page);
+  await expect(page).toHaveURL(/work=work_1.*view=workspace/);
+  await capture(page, info, "first");
+  const audit = await new AxeBuilder({ page })
+    .include(".space-bar")
+    .include(".space-tree")
+    .include('[aria-label="Build progress"]')
+    .analyze();
+  expect(audit.violations).toEqual([]);
+  expect(f.posts.map((p) => p.path)).toEqual([
+    "/work-items",
+    "/projects/A/build-spaces",
+    "/work-items/work_1/continue",
+  ]);
+  expect(f.posts[0].body).toMatchObject({
+    kind: "software",
+    empty_thread: true,
+    project_id: "A",
+  });
+  expect(f.instructions.get("work_1")).toBe(prompt);
+  const views = page.getByRole("group", { name: "Agent view" });
+  const composer = page.getByRole("textbox", { name: "Message to your agent" });
+  const draft = "Check the declined payment path next";
+  await expect(
+    views.getByRole("button", { name: "Preview", pressed: true }),
+  ).toBeVisible();
+  await views.getByRole("button", { name: "Chat" }).click();
+  await composer.fill(draft);
+  for (const [name, view] of [
+    ["Files", "files"],
+    ["Review", "review"],
+    ["Preview", "workspace"],
+    ["Chat", "conversation"],
+  ]) {
+    const button = views.getByRole("button", { name, exact: true });
+    await button.click();
+    await expect(page).toHaveURL(new RegExp("work=work_1.*view=" + view));
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expectWorkspaceContext(page);
+  }
+  await expect(composer).toHaveValue(draft);
+  await bar(page).getByRole("link", { name: "Add agent" }).click();
+  await expect(page).toHaveURL(/#add-agent$/);
+  const rename = page.getByRole("button", {
+    name: "Rename workspace " + prompt,
+  });
+  await rename.focus();
+  await rename.press("Enter");
+  await page.getByLabel("Private workspace name").fill("Checkout");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Checkout", exact: true }),
+  ).toBeVisible();
+  await requestBox(page).fill("Cover timeouts in Billing");
+  await expect(addAgent(page)).toBeDisabled();
+  await capture(page, info, "busy");
+  await page.getByRole("button", { name: "Create parallel worker" }).click();
+  await expect(addAgent(page)).toBeEnabled();
+  await requestBox(page).press("Control+Enter");
+  await expect(bar(page)).toContainText("Checkout");
+  await expect(page).toHaveURL(/work=work_2/);
+  expect(f.spaces).toEqual([
+    {
+      id: expect.any(String),
+      name: "Checkout",
+      work_ids: ["work_1", "work_2"],
+    },
+  ]);
+  expect(f.work.map((w) => w.workspace_id)).toEqual(["ws_one", "ws_two"]);
+  await expect(composer).toHaveValue("");
+  await views.getByRole("button", { name: "Files" }).click();
+  await expect(page).toHaveURL(/work=work_2.*view=files/);
+  await page.getByRole("button", { name: /Switch agent/ }).click();
+  await page.getByRole("menuitem", { name: /#41/ }).click();
+  await expect(page).toHaveURL(/work=work_1.*view=files/);
+  await expect(
+    views.getByRole("button", { name: "Files", pressed: true }),
+  ).toBeVisible();
+  await expect(composer).toHaveValue(draft);
+  await bar(page).getByRole("link", { name: "Checkout" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Workspace agents" })
+      .getByRole("link", { name: /^Files for / }),
+  ).toHaveCount(2);
+  await expect
+    .poll(async () => {
+      const edge = await page.locator("#factory-sidebar").boundingBox();
+      const title = await page
+        .getByRole("heading", { name: "Checkout", exact: true })
+        .boundingBox();
+      return !!(title && edge && title.x >= edge.x + edge.width);
+    })
+    .toBe(true);
+  await capture(page, info, "two");
+  await page
+    .getByRole("region", { name: "Workspace agents" })
+    .getByRole("link", { name: /^Chat with / })
+    .first()
+    .press("Enter");
+  await expect(page).toHaveURL(/view=conversation/);
+  await projectLink(page, "Conversations").click();
+  await expect(projectLink(page, "Conversations")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expectSeparateProjectLinks(page);
+  const workspaceShortcut = page.getByRole("button", {
+    name: "Agents in Checkout",
+  });
+  await expect(workspaceShortcut).toHaveCount(0);
+  const thread = page
+    .getByRole("complementary", { name: "Threads" })
+    .getByRole("button", { name: prompt });
+  await expect(thread).toContainText("Checkout");
+  await capture(page, info, "conversations");
+  await thread.click();
+  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await expect(
+    views.getByRole("button", { name: "Chat", pressed: true }),
+  ).toBeVisible();
+  await expectWorkspaceContext(page);
+  await expect(bar(page)).toContainText("Checkout");
+  await expect(workspaceShortcut).toHaveAttribute("aria-expanded", "true");
+  await capture(page, info, "chat");
+  await expect(composer).toHaveValue(draft);
+  expect(f.posts.filter((p) => p.path.endsWith("/continue"))).toHaveLength(2);
+  expect(f.errors).toEqual([]);
+});
+
+test("retry dispatch in place and share only selected outputs before building from the feature", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  f.state.failSend = true;
+  await page.goto("/app/projects/A/build");
+  await requestBox(page).fill(prompt);
+  await build(page).click();
+  await page.getByRole("button", { name: "Retry build" }).click();
+  await expect(bar(page)).toBeVisible();
+  const sends = f.posts.filter((p) => p.path.endsWith("/continue"));
+  expect(sends).toHaveLength(2);
+  expect(sends[0].body.idempotency_key).toBe(sends[1].body.idempotency_key);
+  expect(f.work).toHaveLength(1);
+  f.workers[0].active_runs = 0;
+  await bar(page).getByRole("link", { name: "Add agent" }).click();
+  await page.reload();
+  await requestBox(page).fill("Explore an alternative");
+  await addAgent(page).click();
+  await bar(page).getByRole("link", { name: "Add agent" }).click();
+  await page
+    .getByRole("button", { name: "Create feature from workspace" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByLabel("What should someone be able to do?"),
+  ).toBeVisible();
+  await capture(page, info, "promote");
+  await expect(
+    dialog.getByRole("group", { name: "Workspace tasks" }),
+  ).toContainText(prompt);
+  await expect(
+    dialog.getByRole("group", { name: "Workspace tasks" }),
+  ).toContainText("Private title");
+  for (const field of await dialog.getByRole("textbox").all()) {
+    await expect(field).not.toHaveValue(
+      new RegExp(prompt + "|Explore an alternative"),
+    );
+  }
+  await dialog
+    .getByRole("group", { name: "Workspace tasks" })
+    .getByRole("checkbox", { name: /#42/ })
+    .uncheck();
+  await dialog
+    .getByLabel("What should someone be able to do?")
+    .fill("Protect checkout");
+  await dialog
+    .getByLabel("How will you know it works?")
+    .fill("Reject duplicate charges");
+  await dialog
+    .getByRole("group", { name: "Billing" })
+    .getByText("Edit")
+    .click();
+  await dialog
+    .getByRole("button", { name: "Create feature", exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("heading", { name: "Protect checkout" }),
+  ).toBeVisible();
+  expect(f.state.feature?.work_ids).toEqual(["work_1"]);
+  expect(
+    JSON.stringify(f.posts.find((p) => p.path.endsWith("/features"))),
+  ).not.toContain(prompt);
+  f.workers[0].active_runs = 0;
+  await dialog.getByRole("link", { name: "Start building" }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("combobox", { name: "Workspace", exact: true }),
+  ).toHaveValue(f.spaces[0].id);
+  await requestBox(page).fill("Implement the check");
+  await build(page).click();
+  await expect(page).toHaveURL(/work=work_3/);
+  expect(f.spaces[0].work_ids).toContain("work_3");
+  expect(f.posts.slice(-2).map((p) => p.path)).toEqual([
+    "/projects/A/features",
+    "/work-items/work_3/continue",
+  ]);
+  expect(f.instructions.get("work_3")).toContain(
+    "## Feature brief 1 · Protect checkout",
+  );
+  expect(f.errors).toEqual([]);
+});
+
+test("narrow workspaces retain the prompt and agent controls", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/app/projects/A/build");
+  await requestBox(page).fill(prompt);
+  const options = page.getByRole("button", { name: "Advanced options" });
+  await options.focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Advanced options");
+  await options.press("Enter");
+  await expect(options).toHaveAttribute("aria-expanded", "true");
+  await page.getByLabel("Workspace name").fill("Checkout flows");
+  await capture(page, info, "narrow");
+  const fits = async () =>
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+  await fits();
+  const audit = await new AxeBuilder({ page }).include(".build-page").analyze();
+  expect(audit.violations).toEqual([]);
+  await build(page).click();
+  await page.getByRole("button", { name: "Agent view: Preview" }).click();
+  await page.getByRole("menuitemradio", { name: "Chat" }).click();
+  await expect(
+    page.getByRole("button", { name: "Agent view: Chat" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await fits();
+  await capture(page, info, "mobile-chat");
+  await bar(page).getByRole("link", { name: "Add agent" }).click();
+  await expect(
+    page.getByRole("region", { name: "Workspace agents" }),
+  ).toContainText(prompt);
+  await expect(requestBox(page)).toBeFocused();
+  await expect(requestBox(page)).toBeInViewport();
+  await capture(page, info, "narrow-detail", false);
+  await fits();
+  const openNavigation = page.getByRole("button", { name: "Open navigation" });
+  const shortcut = page.getByRole("button", {
+    name: "Agents in Checkout flows",
+  });
+  await openNavigation.click();
+  await expect(shortcut).toBeVisible();
+  await expectSeparateProjectLinks(page);
+  await projectLink(page, "Conversations").click();
+  await expect(
+    page.getByRole("heading", { name: "Conversations", exact: true }),
+  ).toBeVisible();
+  await openNavigation.click();
+  await expectSeparateProjectLinks(page);
+  await expect(projectLink(page, "Conversations")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(shortcut).toHaveCount(0);
+  expect(f.errors).toEqual([]);
+});
+
+test("group a previous software chat without starting a run or offering a teammate’s thread", async ({
+  page,
+}) => {
+  const f = await factory(page);
+  const past = {
+    project_id: "A",
+    kind: "software",
+    workspace_id: "ws_one",
+    file_space: "worktree",
+    state: "awaiting_review",
+    specification_path: "work-requests/earlier.md",
+    created_at: now,
+    updated_at: now,
+  };
+  f.work.push(
+    {
+      ...past,
+      id: "work_1",
+      chat_access: "owner",
+      latest_attempt_id: "attempt_1",
+    },
+    {
+      ...past,
+      id: "work_2",
+      chat_access: "outputs",
+      latest_attempt_id: "attempt_2",
+    },
+  );
+  f.instructions.set("work_1", "Earlier investigation");
+  const privateReads: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/work-items/work_2/instruction"))
+      privateReads.push(request.url());
+  });
+  await page.goto("/app/projects/A/build");
+  const recent = page.getByRole("region", { name: "Recent work" });
+  await expect(
+    recent.getByRole("link", { name: /^Earlier investigation #41/ }),
+  ).toHaveAttribute("href", /work=work_1.*view=workspace/);
+  await expect(recent.locator('a[href*="work=work_2"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Add existing chat" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("option")).toHaveCount(2);
+  await expect(dialog.getByRole("combobox")).toContainText(
+    "Earlier investigation",
+  );
+  await dialog.getByRole("combobox").selectOption("work_1");
+  await dialog.getByLabel("Private workspace name").fill("Returns");
+  await dialog.getByRole("button", { name: "Add to workspace" }).click();
+  await expect(page.getByRole("heading", { name: "Returns" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Workspace agents" })
+      .getByRole("link", { name: "Review" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add existing chat" }),
+  ).toHaveCount(0);
+  expect(f.posts.map((p) => p.path)).toEqual(["/projects/A/build-spaces"]);
+  expect(f.spaces[0].work_ids).toEqual(["work_1"]);
+  await projectLink(page, "Workspaces").click();
+  await expect(
+    page.getByRole("region", { name: "Your workspaces" }),
+  ).toContainText("Returns");
+  await expect(recent).toHaveCount(0);
+  await projectLink(page, "Conversations").click();
+  await page
+    .getByLabel("Filter by workspace")
+    .selectOption({ label: "Returns" });
+  await expect(page.getByText("Earlier investigation").first()).toBeVisible();
+  expect(privateReads).toEqual([]);
+  expect(f.errors).toEqual([]);
+});
+
+test("an existing chat can join a workspace in place without losing a draft or sending a run", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  const past = {
+    id: "work_1",
+    project_id: "A",
+    kind: "software",
+    workspace_id: "ws_one",
+    file_space: "worktree",
+    state: "awaiting_review",
+    chat_access: "owner",
+    latest_attempt_id: "attempt_1",
+    specification_path: "work-requests/earlier.md",
+    created_at: now,
+    updated_at: now,
+  };
+  f.work.push(past);
+  f.instructions.set(past.id, "Investigate duplicate orders");
+  f.spaces.push({ id: "billing", name: "Billing", work_ids: [] });
+  await page.goto("/app/projects/A/build");
+  const recent = page.getByRole("region", { name: "Recent work" });
+  await expect(recent).toContainText("Investigate duplicate orders");
+  await capture(page, info, "recent");
+  await recent.getByRole("link", { name: "Chat" }).click();
+  await expect(projectLink(page, "Workspaces")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(
+    page
+      .getByRole("group", { name: "Agent view" })
+      .getByRole("button", { name: "Chat", pressed: true }),
+  ).toBeVisible();
+  const composer = page.getByRole("textbox", { name: "Message to your agent" });
+  await composer.fill("Check the retry first");
+  await bar(page).getByRole("button", { name: "Add to workspace" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Agent chat")).toHaveCount(0);
+  await dialog
+    .getByRole("combobox", { name: "Workspace", exact: true })
+    .selectOption("billing");
+  expect(f.posts).toEqual([]);
+  await dialog.getByRole("button", { name: "Add to workspace" }).click();
+  await expect(bar(page)).toContainText("Billing");
+  await expectWorkspaceContext(page);
+  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await expect(composer).toHaveValue("Check the retry first");
+  expect(f.posts).toEqual([
+    {
+      path: "/projects/A/build-spaces",
+      body: { id: "billing", work: "work_1" },
+    },
+  ]);
+  expect(f.errors).toEqual([]);
+});
+
+test("use an idle worker with a required model while the Project Agent runs", async ({
+  page,
+}) => {
+  const f = await factory(page);
+  f.workers[0].active_runs = 1;
+  f.workers.push({
+    ...f.workers[0],
+    id: "ws_spare",
+    name: "Billing worker",
+    active_runs: 0,
+    project_agent: false,
+  });
+  await page.route("**/ui-api/**/capabilities*", (r) =>
+    r.fulfill({ json: { can_start: true, requires_agent_selection: true } }),
+  );
+  const selected = { provider: "codex", model: "example-model" };
+  await page.route("**/ui-api/workspaces/ws_spare/models*", (r) =>
+    r.fulfill({ json: { workspace_id: "ws_spare", items: [selected] } }),
+  );
+  await page.goto("/app/projects/A/build");
+  await requestBox(page).fill(prompt);
+  await expect(build(page)).toBeDisabled();
+  await page.getByRole("button", { name: "Use Billing worker" }).click();
+  const model = page.getByRole("combobox", { name: "Model", exact: true });
+  await expect(model).toBeEnabled();
+  await model.selectOption({ index: 1 });
+  await build(page).click();
+  await expect(bar(page)).toBeVisible();
+  expect(f.posts.map((p) => p.path)).toEqual([
+    "/work-items",
+    "/projects/A/build-spaces",
+    "/work-items/work_1/continue",
+  ]);
+  expect(f.posts[0].body).toMatchObject({
+    ...selected,
+    workspace_id: "ws_spare",
+  });
+  expect(f.posts[2].body.selection).toMatchObject(selected);
+  expect(f.errors).toEqual([]);
+});
+
+test("switch among workspaces without mixing unsent prompts", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  const names = [
+    "Guest checkout",
+    "Order cancellation",
+    "Stock reservations",
+    "Refunds",
+    "Receipt delivery",
+    "Payment retries",
+    "Delivery tracking",
+  ];
+  for (const [i, name] of names.entries()) {
+    const id = "work_" + i;
+    f.spaces.push({ id: "space_" + i, name, work_ids: [id] });
+    const updated_at = new Date(
+      Date.now() - (i * 8 + 2) * 60 * 1000,
+    ).toISOString();
+    const task = {
+      id,
+      project_id: "A",
+      kind: "software",
+      workspace_id: "ws_one",
+      file_space: "worktree",
+      state: i === 0 ? "running" : i % 2 ? "awaiting_review" : "completed",
+      specification_path: "work-requests/earlier.md",
+      created_at: updated_at,
+      updated_at,
+      chat_access: "owner",
+      latest_attempt_id: "attempt_" + i,
+    };
+    f.work.push(task);
+    f.instructions.set(id, "Check the " + name + " API");
+  }
+  await page.setViewportSize({ width: 1360, height: 962 });
+  await page.goto("/app/projects/A/build");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  const list = page.getByRole("region", { name: "Your workspaces" });
+  await expect(list.getByRole("link")).toHaveCount(7);
+  await expect(list.getByRole("link").nth(1)).toContainText(
+    "1 awaiting review",
+  );
+  await expect(
+    page.getByRole("link", { name: "All workspaces (7)" }),
+  ).toBeVisible();
+  await capture(page, info, "overview");
+  await requestBox(page).fill("New project request");
+  await page.getByLabel("Find a workspace").fill("delivery tracking");
+  await expect(list.getByRole("link")).toHaveCount(1);
+  await list.getByRole("link").click();
+  await expect(requestBox(page)).toHaveValue("");
+  await requestBox(page).fill("Resume delivery");
+  const sidebar = page.getByRole("navigation", { name: "Project navigation" });
+  await sidebar.getByRole("link", { name: /Guest checkout/ }).click();
+  await expect(requestBox(page)).toHaveValue("");
+  await page.goBack();
+  await expect(requestBox(page)).toHaveValue("Resume delivery");
+  await page
+    .locator("main")
+    .getByRole("link", { name: "All workspaces" })
+    .click();
+  await expect(requestBox(page)).toHaveValue("New project request");
+  expect(f.posts).toEqual([]);
+  expect(f.errors).toEqual([]);
+});
+
+test("the agent picker stays within a four-service workspace and drops the previous run", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  const space = {
+    id: "cancellations",
+    name: "Cancel a paid order",
+    work_ids: [] as string[],
+  };
+  f.spaces.push(space);
+  const goals = [
+    "Orders · cancel a paid order",
+    "Billing · refund the payment",
+    "Stock · release the reservation",
+    "Mail · send a cancellation receipt",
+    "Delivery · track a package",
+    "Teammate's orders chat",
+  ];
+  for (const [i, title] of goals.entries()) {
+    const id = "work_" + i;
+    const task = {
+      id,
+      project_id: "A",
+      kind: "software",
+      file_space: "worktree",
+      workspace_id: "ws_one",
+      state: "running",
+      updated_at: now,
+      created_at: now,
+      specification_path: "work-requests/" + id + ".md",
+      chat_access: i === 5 ? "outputs" : "owner",
+      latest_attempt_id: "attempt_" + i,
+    };
+    f.work.push(task);
+    f.instructions.set(id, title);
+    if (i < 4) space.work_ids.push(id);
+  }
+  f.spaces.push({ id: "delivery", name: "Tracking", work_ids: ["work_4"] });
+  await page.goto(
+    "/app/projects/A/work?work=work_0&attempt=attempt_0&view=files",
+  );
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  const sidebar = page.getByRole("navigation", { name: "Project navigation" });
+  await sidebar.getByRole("link", { name: /Billing.*#42/ }).click();
+  await expect(page).toHaveURL(/work=work_1.*view=files/);
+  await expect(page).not.toHaveURL(/attempt=/);
+  await page
+    .getByRole("group", { name: "Agent view" })
+    .getByRole("button", { name: "Chat" })
+    .click();
+  await bar(page)
+    .getByRole("button", { name: /4 agents/ })
+    .click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem")).toHaveCount(4);
+  await expect(
+    menu.getByRole("menuitem", { name: /Billing.*#42/ }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(menu).toContainText("release the reservation");
+  await expect(menu).not.toContainText("Delivery");
+  await expect(menu).not.toContainText("Teammate");
+  await capture(page, info, "agents");
+  await menu.getByRole("menuitem", { name: /Mail.*#44/ }).click();
+  await expect(page).toHaveURL(/work=work_3.*view=conversation/);
+  await expectWorkspaceContext(page);
+  await expect(bar(page)).toContainText(space.name);
+  expect(f.posts).toEqual([]);
+  expect(f.errors).toEqual([]);
+});

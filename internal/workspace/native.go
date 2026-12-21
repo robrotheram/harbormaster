@@ -6,6 +6,7 @@ import (
 	"agent-workbench/internal/workspace/setup"
 	"agent-workbench/internal/workspacetools"
 	"context"
+	"os"
 	"time"
 )
 
@@ -81,5 +82,12 @@ func (m *Manager) runNativeTask(ctx context.Context, provider, instruction, task
 	if desktops > 0 || workKind == shared.WorkKindDesktop {
 		cfg.DesktopEnv = workspacetools.DesktopEnvironment()
 	}
-	return nativeagent.Run(ctx, cfg, provider, workInstruction(instruction, workKind, true), &nativeEvents{m: m, source: provider, task: taskID}, &nativeEvents{m: m, source: provider, task: taskID})
+	before := readOOMKills()
+	memoryMax, _ := os.ReadFile("/sys/fs/cgroup/memory.max")
+	instruction = buildGuidance(string(memoryMax)) + workInstruction(instruction, workKind, true)
+	result, code = nativeagent.Run(ctx, cfg, provider, instruction, &nativeEvents{m: m, source: provider, task: taskID}, &nativeEvents{m: m, source: provider, task: taskID})
+	if code == "AGENT_KILLED" && readOOMKills().increasedSince(before) {
+		code = "WORKER_OUT_OF_MEMORY"
+	}
+	return result, code
 }

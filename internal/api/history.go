@@ -155,7 +155,7 @@ func (s *Server) registerHistory(mux *shared.ManagementMux) {
 }
 
 func (s *Server) getWorkspaceHistory(w http.ResponseWriter, r *http.Request) {
-	ws, ok := s.workspace(w, r)
+	ws, ok := s.privateWorkspace(w, r)
 	if !ok {
 		return
 	}
@@ -166,7 +166,7 @@ func (s *Server) postWorkspaceHistoryPurpose(w http.ResponseWriter, r *http.Requ
 	if !s.admin(w, r) {
 		return nil
 	}
-	ws, ok := s.workspace(w, r)
+	ws, ok := s.privateWorkspace(w, r)
 	if !ok {
 		return nil
 	}
@@ -204,7 +204,7 @@ func (s *Server) postWorkspaceHistoryFeedback(w http.ResponseWriter, r *http.Req
 	if !s.admin(w, r) {
 		return nil
 	}
-	ws, ok := s.workspace(w, r)
+	ws, ok := s.privateWorkspace(w, r)
 	if !ok {
 		return nil
 	}
@@ -236,7 +236,7 @@ func (s *Server) postWorkspaceHistoryFeedback(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) getWorkspaceHistoryExport(w http.ResponseWriter, r *http.Request) error {
-	ws, ok := s.workspace(w, r)
+	ws, ok := s.privateWorkspace(w, r)
 	if !ok {
 		return nil
 	}

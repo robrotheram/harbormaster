@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { request } from "@/shared/http";
 import {
   ErrorNotice,
@@ -8,9 +9,10 @@ import {
   Modal,
 } from "@/shared/components";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { UserPlus } from "lucide-react";
+import { Link2, UserPlus } from "lucide-react";
 import { keys } from "@/shared/query-keys";
 import { useUserSession } from "@/features/auth/session";
 
@@ -22,6 +24,64 @@ type Member = {
   status: string;
   revision: number;
 };
+
+function InvitationActions({
+  project,
+  children,
+}: {
+  project: string;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  const [result, setResult] = useState<"copied" | "manual">();
+  const path = router.buildLocation({
+    to: "/projects/$projectId/$section",
+    params: { projectId: project, section: "team" },
+    search: {},
+    hash: "",
+  }).publicHref;
+  const link = new URL(path, window.location.origin).href;
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <TooltipButton
+          aria-label="Copy project link"
+          size="icon"
+          variant="ghost"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(link);
+              setResult("copied");
+            } catch {
+              setResult("manual");
+            }
+          }}
+        >
+          <Link2 aria-hidden />
+        </TooltipButton>
+        {children}
+      </div>
+      {result && (
+        <span role="status" className="w-full text-xs text-muted-foreground">
+          {result === "copied" && "Link copied. "}
+          Invitees must sign in with their invited email and accept the
+          invitation.
+        </span>
+      )}
+      {result === "manual" && (
+        <label className="grid w-full gap-1">
+          <span role="alert">Copy the project link manually</span>
+          <Input
+            readOnly
+            value={link}
+            onFocus={(event) => event.target.select()}
+          />
+        </label>
+      )}
+    </>
+  );
+}
+
 export function ProjectMembers({ project }: { project: string }) {
   const client = useQueryClient();
   const queryKey = ["project", project, "members"];
@@ -62,16 +122,18 @@ export function ProjectMembers({ project }: { project: string }) {
           Project members
         </h2>
         {canManage && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              save.reset();
-              setInviting(true);
-            }}
-          >
-            <UserPlus /> Invite member
-          </Button>
+          <InvitationActions project={project} key={project}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                save.reset();
+                setInviting(true);
+              }}
+            >
+              <UserPlus /> Invite member
+            </Button>
+          </InvitationActions>
         )}
       </div>
       <QueryErrorNotice query={roster} />
@@ -190,7 +252,13 @@ export function ProjectMembers({ project }: { project: string }) {
     </section>
   );
 }
-export function ProjectInvitations() {
+export function ProjectInvitations({
+  project,
+  children,
+}: {
+  project?: string;
+  children?: ReactNode;
+}) {
   const session = useUserSession();
   const client = useQueryClient();
   const queryKey = ["project-invitations"];
@@ -212,13 +280,20 @@ export function ProjectInvitations() {
       ]);
     },
   });
-  if (session.status !== "authenticated") return null;
+  if (session.status !== "authenticated") return children ?? null;
+  const visible = invitations.data?.items.filter(
+    (m) => !project || m.project_id === project,
+  );
+  if (project && invitations.isPending)
+    return <p role="status">Checking for an invitation…</p>;
+  if (project && !visible?.length && !invitations.isError) return children;
   return (
     <section className="space-y-3" aria-label="Project invitations">
       <QueryErrorNotice query={invitations} />
-      {accept.isError && <ErrorNotice error={accept.error} />}{" "}
-      {!!invitations.data?.items.length && <h2>Project invitations</h2>}
-      {invitations.data?.items.map((m) => (
+      {accept.isError && <ErrorNotice error={accept.error} />}
+      {!!visible?.length &&
+        (project ? <h1>Project invitation</h1> : <h2>Project invitations</h2>)}
+      {visible?.map((m) => (
         <div
           key={m.project_id}
           className="flex flex-wrap items-center justify-between gap-3 rounded border p-4"
@@ -231,6 +306,7 @@ export function ProjectInvitations() {
           </Button>
         </div>
       ))}
+      {!visible?.length && children}
     </section>
   );
 }

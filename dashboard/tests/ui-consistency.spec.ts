@@ -103,6 +103,8 @@ const pages = [
   ],
   ...[
     ["board", "Overview"],
+    ["build", "Workspaces"],
+    ["conversations", "Conversations"],
     ["work", "Project work"],
     ["files", "Project files"],
     ["datasets", "Datasets"],
@@ -138,6 +140,11 @@ for (const [key, path, title] of pages) {
         overflow.width,
       );
       await expect(page.locator("main h1")).toHaveCount(1);
+      await expect(
+        page.locator(
+          'main :is(input, select, textarea, [role="checkbox"]):visible:not([data-slot])',
+        ),
+      ).toHaveCount(0);
       if (key === "work" || key === "files") {
         const main = page.locator("main");
         await expect(main).toHaveCSS("padding", "0px");
@@ -149,10 +156,10 @@ for (const [key, path, title] of pages) {
           (await main.boundingBox())!.width,
         );
       } else {
-        const heading = page.locator("main .page-title h1");
+        const heading = page.locator("main h1");
         await expect(heading).toHaveCSS("font-family", /Geist Variable/);
         await expect(heading).toHaveCSS("font-size", "22px");
-        if (key !== "worker-detail") {
+        if (!["worker-detail", "build", "conversations"].includes(key)) {
           const gutter = width === 1440 ? 24 : 16;
           expect((await heading.boundingBox())!.x).toBe(
             (await page.locator("main").boundingBox())!.x + gutter,

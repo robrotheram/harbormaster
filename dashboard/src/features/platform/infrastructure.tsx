@@ -27,10 +27,19 @@ import { openWorkerRow } from "@/features/workspaces/row-navigation";
 import { runtimeName } from "@/features/workspaces/worker-runtime-details";
 import { workspaceOptions } from "@/features/workspaces/api";
 import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableBody,
+  TableHead,
+  TableCell,
+} from "@/components/ui/table";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ErrorNotice, State } from "@/shared/components";
-import { bytes } from "@/shared/format";
+import { bytes, workerActivityState } from "@/shared/format";
 import type { Project } from "@/shared/types";
 
 export function Infrastructure({ projects }: { projects: Project[] }) {
@@ -124,9 +133,13 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
           Worker inventory unavailable for{" "}
           {failures.map((p) => p.name).join(", ")}. Counts exclude these
           projects.{" "}
-          <button className="underline" onClick={refresh}>
+          <Button
+            variant="link"
+            className="px-0 text-current underline"
+            onClick={refresh}
+          >
             Retry
-          </button>
+          </Button>
         </div>
       )}
       <section
@@ -134,31 +147,33 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
         aria-label="Global worker inventory"
       >
         <div className="queue-heading">
-          <h2>
-            <Boxes size={14} />
-            Workers
-            <span>
-              {pending ? "…" : workers.length}
-              {failures.length ? "+" : ""}
-            </span>
-          </h2>
-          <div className="flex items-center gap-3">
-            <span className="text-[11px] text-muted-foreground">
-              {failures.length || pending
-                ? "Partial inventory"
-                : `Across ${projects.length} projects`}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8"
-              onClick={refresh}
-              disabled={refreshing}
-            >
-              <RefreshCw className={refreshing ? "loading-refresh" : ""} />
-              Refresh
-            </Button>
-          </div>
+          <p className="text-xs text-muted-foreground">
+            {pending ? "…" : workers.length}
+            {failures.length ? "+" : ""}{" "}
+            {workers.length === 1 && !failures.length && !pending
+              ? "worker"
+              : "workers"}
+            {failures.length || pending ? (
+              <>
+                {" "}
+                · <span>Partial inventory</span>
+              </>
+            ) : (
+              ` across ${projects.length} ${projects.length === 1 ? "project" : "projects"}`
+            )}
+          </p>
+          <TooltipButton
+            variant="outline"
+            size="icon"
+            aria-label="Refresh workers"
+            onClick={refresh}
+            disabled={refreshing}
+          >
+            <RefreshCw
+              aria-hidden
+              className={refreshing ? "loading-refresh" : ""}
+            />
+          </TooltipButton>
         </div>
         <div className="infra-filters">
           <div className="compact-search">
@@ -231,116 +246,118 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
           onChange={setChecked}
           onAction={setBatch}
         />
-        <div className="work-table-wrap">
-          <table className="work-table infra-table">
-            <thead>
-              <tr>
-                <th className="worker-select-cell">
-                  <SelectAllWorkers
-                    visible={visible}
-                    checked={checked}
-                    onChange={setChecked}
-                  />
-                </th>
-                <th className="infra-worker-cell">Worker</th>
-                <th>Project</th>
-                <th>Runtime</th>
-                <th>Status</th>
-                <th>Activity</th>
-                <th>Allocation</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((w) => (
-                <Fragment key={w.id}>
-                  <tr
-                    className="worker-link-row"
-                    onClick={openWorkerRow}
-                    data-selected={checked.has(w.id)}
-                  >
-                    <td className="worker-select-cell">
-                      <WorkerCheckbox
-                        label={`Select worker ${w.name || w.id}`}
-                        checked={checked.has(w.id)}
-                        onChange={() =>
-                          setChecked((current) => {
-                            const next = new Set(current);
-                            if (next.has(w.id)) next.delete(w.id);
-                            else next.add(w.id);
-                            return next;
-                          })
-                        }
-                      />
-                    </td>
-                    <td className="infra-worker-cell">
-                      <div className="work-name">
-                        <div className="min-w-0">
-                          <Link
-                            data-worker-link=""
-                            to="/projects/$projectId/workspaces/$workerId"
-                            params={{
-                              projectId: owningProject(w),
-                              workerId: w.id,
-                            }}
-                            title={w.name || w.id}
-                          >
-                            {w.name || w.id}
-                          </Link>
-                          <span>
-                            {w.agent_kind || "Agent"}
-                            {w.branch && ` / ${w.branch}`}
-                          </span>
-                        </div>
+        <Table
+          aria-label="Platform workers"
+          containerProps={{ className: "work-table-wrap" }}
+          className="work-table infra-table text-[11px]"
+        >
+          <TableHeader className="[&_th]:h-8 [&_th]:font-normal [&_th]:text-muted-foreground">
+            <TableRow>
+              <TableHead className="worker-select-cell">
+                <SelectAllWorkers
+                  visible={visible}
+                  checked={checked}
+                  onChange={setChecked}
+                />
+              </TableHead>
+              <TableHead className="infra-worker-cell">Worker</TableHead>
+              <TableHead>Project</TableHead>
+              <TableHead>Runtime</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Activity</TableHead>
+              <TableHead>Allocation</TableHead>
+              <TableHead>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="[&_td]:whitespace-normal">
+            {visible.map((w) => (
+              <Fragment key={w.id}>
+                <TableRow
+                  className="worker-link-row"
+                  onClick={openWorkerRow}
+                  data-selected={checked.has(w.id)}
+                >
+                  <TableCell className="worker-select-cell">
+                    <WorkerCheckbox
+                      label={`Select worker ${w.name || w.id}`}
+                      checked={checked.has(w.id)}
+                      onChange={() =>
+                        setChecked((current) => {
+                          const next = new Set(current);
+                          if (next.has(w.id)) next.delete(w.id);
+                          else next.add(w.id);
+                          return next;
+                        })
+                      }
+                    />
+                  </TableCell>
+                  <TableCell className="infra-worker-cell">
+                    <div className="work-name">
+                      <div className="min-w-0">
+                        <Link
+                          data-worker-link=""
+                          to="/projects/$projectId/workspaces/$workerId"
+                          params={{
+                            projectId: owningProject(w),
+                            workerId: w.id,
+                          }}
+                          title={w.name || w.id}
+                        >
+                          {w.name || w.id}
+                        </Link>
+                        <span>
+                          {w.agent_kind || "Agent"}
+                          {w.branch && ` / ${w.branch}`}
+                        </span>
                       </div>
-                    </td>
-                    <td className="infra-project-cell">
-                      <Link
-                        to="/projects/$projectId/$section"
-                        params={{
-                          projectId: owningProject(w),
-                          section: "work",
-                        }}
-                        className="worker-project-link"
-                      >
-                        {projects.find((p) => p.id === owningProject(w))
-                          ?.name || owningProject(w)}
-                      </Link>
-                    </td>
-                    <td className="infra-runtime-cell">
-                      <span className="runtime-label">
-                        {runtimeName(w.runtime_type)}
-                      </span>
-                    </td>
-                    <td className="infra-status-cell">
-                      <State value={w.state} />
-                    </td>
-                    <td className="infra-activity-cell text-muted-foreground">
-                      {w.active_runs < 0 || w.background_jobs < 0
-                        ? "Unknown"
-                        : `${w.active_runs} runs / ${w.background_jobs} jobs`}
-                    </td>
-                    <td className="infra-allocation-cell text-muted-foreground">
-                      {w.cpu_limit} CPU / {bytes(w.memory_limit_bytes)}
-                    </td>
-                    <td className="infra-inspect-cell">
-                      <WorkerPower
-                        compact
-                        worker={w}
-                        project={owningProject(w)}
-                      />
-                    </td>
-                  </tr>
-                  <WorkerPowerErrorRow worker={w} columns={8} />
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="infra-project-cell">
+                    <Link
+                      to="/projects/$projectId/$section"
+                      params={{
+                        projectId: owningProject(w),
+                        section: "work",
+                      }}
+                      className="worker-project-link"
+                    >
+                      {projects.find((p) => p.id === owningProject(w))?.name ||
+                        owningProject(w)}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="infra-runtime-cell">
+                    <span className="runtime-label">
+                      {runtimeName(w.runtime_type)}
+                    </span>
+                  </TableCell>
+                  <TableCell className="infra-status-cell">
+                    <State value={workerActivityState(w)} />
+                  </TableCell>
+                  <TableCell className="infra-activity-cell text-muted-foreground">
+                    {w.active_runs < 0 || w.background_jobs < 0
+                      ? "Unknown"
+                      : `${w.active_runs} runs / ${w.background_jobs} jobs`}
+                  </TableCell>
+                  <TableCell className="infra-allocation-cell text-muted-foreground">
+                    {w.cpu_limit} CPU / {bytes(w.memory_limit_bytes)}
+                  </TableCell>
+                  <TableCell className="infra-inspect-cell">
+                    <WorkerPower
+                      compact
+                      worker={w}
+                      project={owningProject(w)}
+                    />
+                  </TableCell>
+                </TableRow>
+                <WorkerPowerErrorRow worker={w} columns={8} />
+              </Fragment>
+            ))}
+          </TableBody>
+        </Table>
         {!visible.length && (
           <div className="work-empty">
             <Boxes size={25} />
-            <h3>
+            <h2 className="text-sm font-medium">
               {pending
                 ? "Loading workers…"
                 : workers.length
@@ -348,17 +365,17 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
                   : failures.length
                     ? "Worker inventory unavailable"
                     : "No workers provisioned"}
-            </h3>
-            <p>
-              {workers.length
-                ? "Try a different project, runtime, or search."
-                : "Create a work item in a project to provision its first worker."}
-            </p>
+            </h2>
+            {!pending && !!workers.length && (
+              <p>Try a different project, runtime, or search.</p>
+            )}
             {!workers.length && !pending && !failures.length && (
-              <Link to="/" className="factory-action-link">
-                Open projects
-                <ArrowUpRight size={14} />
-              </Link>
+              <Button asChild variant="outline">
+                <Link to="/">
+                  Open projects
+                  <ArrowUpRight aria-hidden />
+                </Link>
+              </Button>
             )}
           </div>
         )}
@@ -371,7 +388,7 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
                 ? " / partial inventory"
                 : ` / ${workers.length} total`}
           </span>
-          <span>Resource values are allocations, not live utilization</span>
+          <span>Resources show allocated capacity.</span>
         </div>
       </section>
       {batch && (

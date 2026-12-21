@@ -1,3 +1,4 @@
+import { EditCheckout } from "./edit-checkout";
 import { FileEditor, type useFileTabs } from "./file-tabs";
 import { PathBrowser } from "./path-tree";
 import { useContext, useEffect, useMemo, type ReactNode } from "react";
@@ -8,6 +9,8 @@ import {
   GitBranch,
   GitCommitHorizontal,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useQuery } from "@tanstack/react-query";
 import { boardOptions } from "@/features/delivery/board-api";
 import { workOptions } from "@/features/work/api";
@@ -16,6 +19,7 @@ import { privateContentOptions } from "@/shared/private-content";
 import { ProjectUploads, UploadedPreview, uploadKey } from "./project-uploads";
 import { decodeBase64File } from "@/shared/file-content";
 import { FilePreview } from "./browser-layout";
+import { ServiceCheckouts } from "./service-checkouts";
 
 export type Checkout = { id: string; label: string };
 
@@ -50,6 +54,7 @@ export function CheckoutFiles({
   onSelectFile,
   latestCommit,
   onLatestCommit,
+  serviceNames,
   repository = "",
   nested = false,
   uploadsOnly = false,
@@ -66,6 +71,7 @@ export function CheckoutFiles({
   latestCommit?: { id: string; subject: string };
   onLatestCommit: () => void;
   repository?: string;
+  serviceNames: string[];
   nested?: boolean;
   uploadsOnly?: boolean;
 }) {
@@ -141,10 +147,12 @@ export function CheckoutFiles({
     const hasCheckout = checkoutPaths.has(selectedPath);
     const sourcePicker =
       copies.length + Number(hasCheckout) > 1 ? (
-        <label className="flex items-center gap-2 border-b px-4 py-1.5 text-xs">
+        <label className="flex min-w-0 items-center gap-2 border-b px-4 py-1.5 text-xs whitespace-nowrap">
           File source
-          <select
-            className="rounded border bg-background px-2 py-1"
+          <NativeSelect
+            size="sm"
+            wrapperClassName="w-auto"
+            className="truncate text-xs"
             value={path}
             onChange={(e) => select(e.target.value, path === tabs.beside)}
           >
@@ -156,7 +164,7 @@ export function CheckoutFiles({
                   : "Upload · " + item.entry.path}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
       ) : undefined;
     return uploaded ? (
@@ -219,13 +227,6 @@ export function CheckoutFiles({
                 className="checkout-overview"
                 aria-label="Repository overview"
               >
-                <div className="editor-caption">
-                  <BookMarked />
-                  {uploadsOnly
-                    ? "Project files"
-                    : repository || "Project repository"}
-                  <span>/</span>Overview
-                </div>
                 <div className="checkout-cover">
                   <div className="checkout-identity">
                     <span className="checkout-emblem" aria-hidden="true">
@@ -255,9 +256,10 @@ export function CheckoutFiles({
                       </p>
                     ) : overviewPaths.length ? (
                       <>
-                        <h3>Open a file</h3>
+                        <h3 className="sr-only">Open a file</h3>
                         {overviewPaths.slice(0, 4).map((item) => (
-                          <button
+                          <Button
+                            variant="ghost"
                             key={item}
                             className="overview-link"
                             onClick={() => openFile(item)}
@@ -267,27 +269,27 @@ export function CheckoutFiles({
                               {item}
                             </span>
                             <ArrowUpRight />
-                          </button>
+                          </Button>
                         ))}
                       </>
                     ) : (
-                      <>
-                        <h3>
-                          {uploadsOnly
-                            ? "No project files yet"
-                            : "This checkout is empty"}
-                        </h3>
-                        <p>
-                          {checkout === "main"
-                            ? "Use Upload files to add a project file."
-                            : "Files created in this worktree will appear here."}
-                        </p>
-                      </>
+                      <h3>
+                        {uploadsOnly
+                          ? "No project files yet"
+                          : "This checkout is empty"}
+                      </h3>
+                    )}
+                    {!uploadsOnly && checkout === "main" && (
+                      <ServiceCheckouts
+                        project={project}
+                        names={serviceNames}
+                      />
                     )}
                     {latestCommit && (
                       <div className="overview-revision">
                         <h3>Latest commit</h3>
-                        <button
+                        <Button
+                          variant="ghost"
                           className="overview-link"
                           onClick={onLatestCommit}
                         >
@@ -297,7 +299,7 @@ export function CheckoutFiles({
                           </span>
                           <code>{latestCommit.id.slice(0, 8)}</code>
                           <ArrowUpRight />
-                        </button>
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -329,6 +331,18 @@ function CheckoutPreview({
     <FilePreview
       path={path}
       file={file.data}
+      action={
+        checkout !== "main" &&
+        file.data?.text != null && (
+          <EditCheckout
+            key={repoPath}
+            project={project}
+            checkout={checkout}
+            path={repoPath}
+            file={{ text: file.data.text, blob: file.data.blob }}
+          />
+        )
+      }
       sourcePicker={sourcePicker}
       loading={file.isPending}
       error={file.error}

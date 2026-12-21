@@ -233,10 +233,12 @@ test("filter changes clear selection and select-all affects only visible workers
     page.getByRole("button", { name: "Start selected workers", exact: true }),
   ).toHaveCount(0);
   await page.getByLabel("Select worker Worker one", { exact: true }).check();
-  await expect(
-    page.getByLabel("Select all visible workers", { exact: true }),
-  ).toHaveJSProperty("indeterminate", true);
-  await page.getByLabel("Select all visible workers", { exact: true }).check();
+  const all = page.getByRole("checkbox", {
+    name: "Select all visible workers",
+  });
+  await expect(all).toHaveAttribute("aria-checked", "mixed");
+  await all.press("Space");
+  await expect(all).toBeChecked();
   await page
     .getByRole("button", { name: "Start selected workers", exact: true })
     .click();

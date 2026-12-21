@@ -54,7 +54,28 @@ test("project administrators invite and revoke with exact revision payloads", as
     }
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto("/app/projects/A/settings");
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text: string) => {
+          if (sessionStorage.getItem("copied-link")) throw new Error("Denied");
+          sessionStorage.setItem("copied-link", text);
+        },
+      },
+    });
+  });
+  await page.goto("/app/projects/A/settings?work=private&attempt=one#private");
+  const copy = page.getByRole("button", { name: "Copy project link" });
+  await copy.click();
+  await expect(page.getByText(/Link copied/)).toBeVisible();
+  const projectLink = new URL("/app/projects/A/team", page.url()).href;
+  expect(await page.evaluate(() => sessionStorage.getItem("copied-link"))).toBe(
+    projectLink,
+  );
+  await copy.click();
+  await expect(page.getByLabel("Copy the project link manually")).toHaveValue(
+    projectLink,
+  );
   await page
     .getByRole("button", { name: "Invite member", exact: true })
     .click();
@@ -137,6 +158,54 @@ test("an invited user explicitly accepts before the project appears", async ({
   await expect(
     page.getByRole("heading", { name: "Product", exact: true }),
   ).toBeVisible();
+});
+
+test("a project link offers only the matching invitation before opening Overview", async ({
+  page,
+}) => {
+  let accepted = false;
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        status: "authenticated",
+        user: { id: "bob", email: "bob@example.com", name: "Bob" },
+      },
+    }),
+  );
+  await page.route("**/ui-api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/ui-api/projects")
+      return route.fulfill({
+        json: { items: accepted ? [{ id: "A", name: "Product" }] : [] },
+      });
+    if (path === "/ui-api/project-invitations")
+      return route.fulfill({
+        json: {
+          items: (accepted ? ["B"] : ["B", "A"]).map((project_id) => ({
+            project_id,
+            role: "member",
+            status: "invited",
+            revision: 2,
+          })),
+        },
+      });
+    if (path.endsWith("/accept-invitation")) {
+      expect(path).toBe("/ui-api/projects/A/accept-invitation");
+      expect(route.request().postDataJSON()).toEqual({ revision: 2 });
+      accepted = true;
+      return route.fulfill({ json: { accepted: true } });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/app/projects/A/team");
+  await expect(page.getByText("A · Invited as member")).toBeVisible();
+  await expect(page.getByText("B · Invited as member")).toHaveCount(0);
+  expect(accepted).toBe(false);
+  await page.getByRole("button", { name: "Accept invitation" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/projects\/A\/team$/);
 });
 
 test("an assigned reviewer requests revision without dispatching the controller's agent", async ({

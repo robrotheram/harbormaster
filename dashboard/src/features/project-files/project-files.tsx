@@ -1,9 +1,11 @@
+import { useSearch } from "@tanstack/react-router";
 import { OpenFilesProvider } from "./file-tabs";
 import { ExplorerSources } from "./explorer-frame";
 import { UploadFilesDialog } from "./upload-files";
 import { useMemo, useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -59,7 +61,8 @@ export function ProjectFiles({
   const repositories = useQuery(repositoryOptions(project));
   const remotes = repositories.data?.items ?? [];
   const remote = remotes.find((item) => choice === `remote/${item.id}`);
-  const [tree, selectTree] = useState("main");
+  const { work } = useSearch({ strict: false });
+  const [tree, selectTree] = useState(work || "main");
   const checkoutChoices = local.checkouts.length
     ? local.checkouts
     : [{ id: "main", label: "Main checkout" }];
@@ -176,7 +179,7 @@ export function ProjectFiles({
       }}
     >
       <h1 className="sr-only">Project files</h1>
-      <input
+      <Input
         ref={picker}
         type="file"
         multiple
@@ -229,18 +232,17 @@ export function ProjectFiles({
               value={{
                 active: location,
                 uploadAction: (
-                  <Button
+                  <TooltipButton
                     ref={uploadButton}
                     variant="ghost"
                     size="icon-sm"
                     className="explorer-upload"
                     aria-label="Upload files"
-                    title="Upload files"
                     data-upload-folder={destination}
                     onClick={() => picker.current?.click()}
                   >
-                    <Upload />
-                  </Button>
+                    <Upload aria-hidden="true" />
+                  </TooltipButton>
                 ),
                 navOpen,
                 setNavOpen,
@@ -286,6 +288,7 @@ export function ProjectFiles({
                   project={project}
                   projectName={projectName}
                   repository={source.name}
+                  serviceNames={definitions?.map((item) => item.name) ?? []}
                   nested={nested}
                   checkout={checkout}
                   checkouts={checkoutChoices}

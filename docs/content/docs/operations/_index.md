@@ -158,7 +158,7 @@ Both choices use one image. The first start for each provider launches a short-l
 
 Workers in the same deployment mount the provider cache read-only. Subsequent starts use the local copy, even offline. A new CLI digest needs a fresh download. Budget disk space for each cached version and for a temporary archive during installation. If the first start times out, the installer can continue for up to five minutes. Retry the start to use the completed download.
 
-The worker starts desktop apps and web previews on demand. The desktop supports Wayland and software-rendered X11. Apps that require GLX or GPU acceleration need a different runtime.
+The worker starts desktop apps and web previews on demand. The desktop supports Wayland and software-rendered X11. The standard images omit the Mesa graphics stack. Apps that depend on EGL, GLX or GPU acceleration need a runtime with the required graphics libraries and drivers.
 
 The built-in analysis tools can inspect, query and preview CSV and Parquet files offline. For extra libraries, use a project environment with access to the Python package index. For example, run these commands in the worker terminal to keep DuckDB available alongside pandas and Matplotlib.
 
@@ -170,6 +170,16 @@ python3 -m venv --system-site-packages .venv
 Use worker setup to pin other tool versions with mise. Downloading new tools requires network access to their publishers. Choose the full worker for T3 or switching providers. Existing workers keep their template. Branches created from the dashboard inherit the parent's template.
 
 Compose sets `WORKSPACE_TASK_IMAGE` on the Docker runtime controller. For other Docker deployments, load this image on the runtime host and set that variable to offer both templates. The full image remains `WORKSPACE_IMAGE`.
+
+### Diagnose an interrupted agent run
+
+In the worker’s **Activity** view, **Background activity** means processes are still running after the last agent task ended. An open desktop or web preview can keep the worker running. The activity log records changes between this state and an active run. The live counters show process counts.
+
+- **Execution timeout** means the native agent reached its 10-minute deadline. Review the changes and continue with a smaller task.
+- **Worker out of memory** means the agent received `SIGKILL` and the worker’s [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) `oom_kill` counter increased during the run. The worker also records a memory event when a build or preview process is killed. Check the host kernel log for the process name.
+- **Agent killed** means the agent received `SIGKILL` without a confirmed increase in that counter. Check host logs for the cause. Some runtimes do not expose per-worker cgroup counters.
+
+On a small worker, try a single build job and stop unused previews. For a Rust development build that can omit debug symbols, use [Cargo’s environment overrides](https://doc.rust-lang.org/cargo/reference/config.html) for one command, such as `CARGO_PROFILE_DEV_DEBUG=0 cargo build -j1`. If the build still runs out of memory, review worker allocation and the deployment budget together.
 
 ### Fit more workers on a Compose host
 

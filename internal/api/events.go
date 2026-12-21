@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 )
 
@@ -46,9 +45,14 @@ func (s *Server) captureEvents(ctx context.Context, ws shared.Workspace, body []
 			}
 		}
 	}
-	state := fmt.Sprintf("%s/%d/%d", ws.State, ws.ActiveRuns, ws.BackgroundJobs)
+	// Process counts fluctuate during builds. Record the visible transition,
+	// including a desktop staying open after the last agent run finishes.
+	state := ws.State
+	if state == "BUSY" && ws.ActiveRuns == 0 && ws.BackgroundJobs > 0 {
+		state = "BACKGROUND_ACTIVITY"
+	}
 	if cache.state != state {
-		batch = append(batch, shared.ActivityEvent{ID: shared.NewID("evt_"), At: s.now(), Source: "workspace", Kind: "workspace.state", Status: ws.State})
+		batch = append(batch, shared.ActivityEvent{ID: shared.NewID("evt_"), At: s.now(), Source: "workspace", Kind: "workspace.state", Status: state})
 	}
 	// Native task metadata provides baseline history for older guest images.
 	if !list.Supported {

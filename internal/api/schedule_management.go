@@ -25,7 +25,7 @@ func (i *scheduleInput) valid() bool {
 	if i.Provider == "" {
 		i.Provider = "codex"
 	}
-	return shared.ValidID(i.WorkspaceID) && shared.ValidKey(i.Key) && i.Name != "" && len(i.Name) <= 80 && shared.ValidProjectFile(i.InstructionPath) && i.Provider == "codex" && !i.RunAt.IsZero() && i.Interval >= 0 && (i.Interval == 0 || i.Interval >= 60) && i.Interval <= 31536000 && i.Revision >= 0
+	return shared.ValidID(i.WorkspaceID) && shared.ValidKey(i.Key) && i.Name != "" && len(i.Name) <= 80 && transferableFile(i.InstructionPath) && i.Provider == "codex" && !i.RunAt.IsZero() && i.Interval >= 0 && (i.Interval == 0 || i.Interval >= 60) && i.Interval <= 31536000 && i.Revision >= 0
 }
 
 func (s *Server) registerScheduleManagement(mux *shared.ManagementMux) {
@@ -58,7 +58,7 @@ func (s *Server) postScheduleUpdate(w http.ResponseWriter, r *http.Request) erro
 		return nil
 	}
 	ws, err := s.Store.Workspace(r.Context(), input.WorkspaceID)
-	if err != nil || !s.workspaceInProject(ws, current.ProjectID) {
+	if err != nil || !s.workspaceInProject(ws, current.ProjectID) || !privateChatTarget(principalFrom(r), ws) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}

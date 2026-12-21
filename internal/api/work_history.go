@@ -31,6 +31,11 @@ func (s *Server) workHistory(repo orchestration.Repository, live bool) http.Hand
 			workFailure.write(w, err)
 			return
 		}
+		if !s.canReadWorkChat(r, project, attempt) {
+			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
 		if !shared.ValidID(attempt.TaskID) || !shared.ValidID(attempt.WorkspaceID) {
 			shared.Error(w, 409, "HISTORY_UNAVAILABLE")
 			return

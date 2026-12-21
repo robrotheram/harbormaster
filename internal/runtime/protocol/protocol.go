@@ -153,6 +153,9 @@ func AgentQuery(method, path, raw string) (string, error) {
 }
 
 func AgentBodyLimit(path string) int64 {
+	if strings.HasPrefix(path, "/v1/worktrees/") && strings.HasSuffix(path, "/repository") && AllowedAgentPath("POST", path) {
+		return shared.RepositoryQueryWireLimit
+	}
 	if path == "/v1/design-question" {
 		return 256 << 10
 	}

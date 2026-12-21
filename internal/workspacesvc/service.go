@@ -7,6 +7,7 @@ import (
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"context"
+	"errors"
 
 	"log/slog"
 	"time"
@@ -35,6 +36,9 @@ type Service struct {
 	Now         func() time.Time
 	Coordinator *Coordinator
 	BeforeStop  func(context.Context, shared.Workspace)
+	// ReviewCapacity may yield at most one idle worker in this project. A
+	// readiness probe passes release=false and must remain read-only.
+	ReviewCapacity func(ctx context.Context, requested shared.Workspace, release bool) bool
 }
 
 type Coordinator = shared.WorkspaceLocks
@@ -133,10 +137,21 @@ func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, update
 	w.StartupReason = ""
 	w.UpdatedAt = s.Now()
 	e := s.Store.ReserveWorkspace(ctx, w, s.Config.Limits)
+	if opened && s.canUseReviewCapacity(*w, e) && s.ReviewCapacity(ctx, *w, true) {
+		// Another start can win this slot. The store always arbitrates admission.
+		e = s.Store.ReserveWorkspace(ctx, w, s.Config.Limits)
+	}
 	if e != nil {
 		return e
 	}
 	return s.startReserved(ctx, w, updateImage || (w.AutoUpdateImage && w.WorkerImage != nil))
+}
+
+func (s *Service) canUseReviewCapacity(w shared.Workspace, err error) bool {
+	var limit shared.WorkspaceLimitError
+	return s.ReviewCapacity != nil && s.Config.SharedWorkspaceID == "" &&
+		w.PersonalAgent() && !w.Shared && errors.As(err, &limit) &&
+		(limit.Scope == "global_cpu" || limit.Scope == "global_memory")
 }
 
 // Update starts a retained worker on the controller-approved image. The caller

@@ -19,3 +19,11 @@ Begin with the [development guide](development/_index.md) for local setup, code 
 ## Install and operate
 
 Use the [deployment guide](deployment.md) to choose a runtime and install it. The [operations guide](operations/_index.md) covers configuration, validation, and recovery after installation.
+
+## Project administration
+
+[Connect a repository](repository-connections.md) to import issues, [set up agent credentials](subscription-agents.md), or [schedule work with an external agent](project-workbench.md). To investigate a run, check the [activity logs](workspace-logging.md) and [agent history](workspace-history.md).
+
+## API reference
+
+Start with the [service contracts](architecture/contracts.md) or go directly to [guest execution and artifacts](architecture/guest-execution.md), the [analysis API](architecture/analysis-api.md), or the [assistant exchange transport](architecture/assistant-exchanges.md).

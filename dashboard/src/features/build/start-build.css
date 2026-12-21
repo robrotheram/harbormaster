@@ -1,0 +1,136 @@
+.build-launch {
+  min-width: 0;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+}
+
+.build-prompt {
+  border: 1px solid var(--input);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 2px 6px #00000006;
+}
+.build-prompt:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 60%, var(--foreground));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.build-prompt .build-request {
+  display: block;
+  border: none;
+  min-height: 4.75rem;
+  max-height: 45dvh;
+  resize: vertical;
+  padding: 14px 14px 8px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--foreground);
+  background: transparent;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.build-brief,
+.build-toolbar,
+.build-target,
+.build-busy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.build-prompt .build-brief {
+  margin: 0;
+  padding: 2px 18px 10px;
+  font-weight: normal;
+}
+.build-toolbar {
+  padding: 8px 10px 10px 14px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.build-target {
+  font-weight: 500;
+  max-width: 100%;
+}
+.build-target svg {
+  flex: none;
+}
+.build-target span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.build-target span + span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.build-send {
+  margin-left: auto;
+  padding-inline: 16px;
+}
+.build-settings:not([hidden]) {
+  order: 1;
+  flex-basis: 100%;
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  padding: 14px 0 2px;
+  margin-top: 4px;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+}
+.build-settings > label {
+  flex: 1 1 220px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+.build-settings > label > :is(input, div) {
+  min-width: 0;
+  width: 100%;
+}
+.build-toolbar .conversation-model-picker {
+  max-width: 100%;
+  gap: 6px;
+}
+.build-toolbar [data-slot="native-select-wrapper"] {
+  max-width: 100%;
+  min-width: 0;
+}
+.build-toolbar select {
+  width: 100%;
+}
+.build-busy {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+@container (width < 590px) {
+  .build-target {
+    flex-basis: 100%;
+  }
+  .build-toolbar {
+    padding: 10px;
+    gap: 6px;
+  }
+  .build-prompt .build-request {
+    padding: 14px 12px;
+  }
+  .build-brief {
+    font-size: 12px;
+  }
+  .build-toolbar .conversation-model-picker {
+    flex-basis: 100%;
+  }
+  .build-toolbar .conversation-model-picker > div {
+    flex: 1 1 136px;
+  }
+  .build-send {
+    padding-inline: 10px;
+  }
+}

@@ -45,6 +45,7 @@ func (r Repository) RunWorkWithSelection(ctx context.Context, project, id, key, 
 
 // WorkRevision contains private file references, never conversational content.
 type WorkRevision struct {
+	ChatOwnerID                     string
 	AutomaticWorker                 bool
 	ExpectedAttemptID, Path, Digest string
 	WorkspaceID                     string
@@ -151,6 +152,7 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 		}
 	}
 	if revision != nil {
+		item.ChatOwnerID = revision.ChatOwnerID
 		item.SpecificationPath, item.SpecificationDigest = revision.Path, revision.Digest
 		if revision.WorkspaceID != "" {
 			item.WorkspaceID = revision.WorkspaceID
@@ -167,7 +169,7 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 			fileSpace = "auto"
 		}
 	}
-	a = shared.WorkAttempt{FileSpace: fileSpace, Provider: item.Provider, Model: item.Model, ReasoningEffort: item.ReasoningEffort, SelectionRecorded: true, ID: shared.NewID("attempt_"), WorkItemID: id, WorkspaceID: item.WorkspaceID, SpecificationPath: item.SpecificationPath, SpecificationDigest: item.SpecificationDigest, State: "queued", Artifacts: []shared.WorkArtifact{}, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}
+	a = shared.WorkAttempt{ChatOwnerID: item.ChatOwnerID, FileSpace: fileSpace, Provider: item.Provider, Model: item.Model, ReasoningEffort: item.ReasoningEffort, SelectionRecorded: true, ID: shared.NewID("attempt_"), WorkItemID: id, WorkspaceID: item.WorkspaceID, SpecificationPath: item.SpecificationPath, SpecificationDigest: item.SpecificationDigest, State: "queued", Artifacts: []shared.WorkArtifact{}, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}
 	if revision != nil {
 		a.ParentAttemptID = revision.ExpectedAttemptID
 	}
@@ -178,6 +180,7 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 		}
 		return a, err
 	}
+	item.Approval = nil
 	item.LatestAttemptID = a.ID
 	item.State = "queued"
 	item.UpdatedAt = now.UTC()
@@ -237,7 +240,11 @@ func (r Repository) ReviewRevisionBy(ctx context.Context, project, id, decision,
 	if err != nil {
 		return item, err
 	}
-	if actor != "" && item.ReviewerID != "" && item.ReviewerID != actor {
+	if item.FileSpace == "worktree" && decision == "accepted" {
+		return item, ErrConflict
+	}
+	discard := decision == "closed" && item.FileSpace == "worktree" && (actor == "operator" || item.ControllerID == actor)
+	if !discard && actor != "" && item.ReviewerID != "" && item.ReviewerID != actor {
 		return item, ErrConflict
 	}
 	if item.LatestAttemptID != expected {
@@ -257,6 +264,7 @@ func (r Repository) ReviewRevisionBy(ctx context.Context, project, id, decision,
 		return item, ErrConflict
 	}
 	old, _ := json.Marshal(item)
+	item.Approval = nil
 	item.State = target
 	item.UpdatedAt = now.UTC()
 	tx, err := r.DB.BeginTx(ctx, nil)

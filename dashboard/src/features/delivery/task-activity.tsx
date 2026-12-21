@@ -1,6 +1,8 @@
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Responsibility } from "@/features/work/responsibility";
+import { activeAttempt } from "@/features/work/conversation-api";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/shared/components";
 import { APIError } from "@/shared/http";
@@ -8,7 +10,12 @@ import { workApi, workKeys } from "@/features/work/api";
 import { workFinished } from "@/features/work/stages";
 import type { BoardCard } from "./board-api";
 import { taskReference } from "./task-controls";
-import { activityTone, pendingDependencies, teamActivity } from "./team-state";
+import {
+  activityTone,
+  blocksStart,
+  pendingDependencies,
+  teamActivity,
+} from "./team-state";
 
 const laneWidth = 258;
 const nodeWidth = 214;
@@ -173,39 +180,35 @@ export function TaskRunDetails({
   });
   const attempt = attempts.data?.find((item) => item.id === latest_attempt_id);
   const error = workFinished(state) ? undefined : attempt?.error_code;
-  const review = reviewer_id || state === "awaiting_review";
-  if (
-    !controller_id &&
-    !review &&
-    !error &&
-    !attempt?.review_feedback &&
-    !card.source?.error
-  )
-    return null;
-
   return (
     <section className="task-run-details" aria-label="Execution">
-      <h3>Execution</h3>
-      {(controller_id || review) && (
-        <dl>
-          {controller_id && (
-            <div>
-              <dt>Agent controller</dt>
-              <dd>{memberLabel(controller_id) || "Assigned member"}</dd>
-            </div>
-          )}
-          {review && (
-            <div>
-              <dt>Reviewer</dt>
-              <dd>
-                {reviewer_id
-                  ? memberLabel(reviewer_id) || "Assigned member"
-                  : "Unassigned"}
-              </dd>
-            </div>
-          )}
-        </dl>
-      )}
+      <div className="flex items-center justify-between">
+        <h3>Execution</h3>
+        <Responsibility
+          item={card.work}
+          running={activeAttempt(state) || state === "submitting"}
+        />
+      </div>
+      <dl>
+        <div>
+          <dt>Agent controller</dt>
+          <dd>
+            {controller_id
+              ? memberLabel(controller_id) || "Assigned member"
+              : latest_attempt_id
+                ? "Unassigned"
+                : "First person to start work"}
+          </dd>
+        </div>
+        <div>
+          <dt>Required reviewer</dt>
+          <dd>
+            {reviewer_id
+              ? memberLabel(reviewer_id) || "Assigned member"
+              : "Any project member"}
+          </dd>
+        </div>
+      </dl>
       {error && <ErrorNotice error={new APIError(error, 409)} />}
       {attempt?.review_feedback && (
         <p className="activity-review-feedback">{attempt.review_feedback}</p>
@@ -258,9 +261,14 @@ export function DependencyGraph({
         const card = index.get(id);
         return (
           <li key={id}>
-            <button type="button" onClick={() => selectRelated(id)}>
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto min-w-0 max-w-full shrink justify-start whitespace-normal p-0 text-inherit"
+              onClick={() => selectRelated(id)}
+            >
               {card?.title || "Unavailable task"}
-            </button>
+            </Button>
             <small>
               {card
                 ? `${status(card)} · ${card.owner || "Unassigned"}`
@@ -323,8 +331,9 @@ export function DependencyGraph({
                 const blocked =
                   card && pendingDependencies(card, index).length > 0;
                 return (
-                  <button
-                    className="activity-map-node"
+                  <Button
+                    variant="ghost"
+                    className="activity-map-node whitespace-normal"
                     key={id}
                     type="button"
                     aria-pressed={activeId === id}
@@ -361,7 +370,7 @@ export function DependencyGraph({
                         />
                       )}
                     </small>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -405,8 +414,8 @@ export function DependencyGraph({
           {pending.size > 0 && (
             <p className="activity-map-warning">
               <AlertTriangle size={15} />
-              {active.require_dependencies
-                ? "Required dependencies must finish before work can start."
+              {blocksStart(active, index)
+                ? "A required decision is pending. Check dependencies before starting work."
                 : "Some dependencies are unfinished or unavailable."}
             </p>
           )}

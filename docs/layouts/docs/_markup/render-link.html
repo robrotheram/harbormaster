@@ -23,3 +23,4 @@
   {{- with $url.Fragment -}}{{- $href = printf "%s#%s" $href . -}}{{- end -}}
 {{- end -}}
 <a href="{{ $href }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text | safeHTML }}</a>
+{{- /* Keep the template newline out of inline prose. */ -}}

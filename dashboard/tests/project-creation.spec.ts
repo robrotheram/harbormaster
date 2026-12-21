@@ -103,7 +103,9 @@ test("large project portfolios remain searchable and keyboard reachable", async 
   expect(
     [...queriedProjects].every((id) => Number(id.replace("project_", "")) < 20),
   ).toBe(true);
-  await page.getByRole("button", { name: "Next page", exact: true }).click();
+  const next = page.getByRole("button", { name: "Next page", exact: true });
+  await expect(next).toHaveText("");
+  await next.press("Enter");
   await expect(
     page.getByRole("navigation", { name: "Project pages" }),
   ).toContainText("Showing 21–40 of 120 projects");
@@ -132,7 +134,7 @@ test("large project portfolios remain searchable and keyboard reachable", async 
   await search.press("Tab");
   await expect(page.locator(".project-inventory-row")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/projects\/project_119\/work/);
+  await expect(page).toHaveURL(/projects\/project_119\/team/);
   const switcher = page.getByRole("button", {
     name: "Switch project: Customer operations 120",
     exact: true,

@@ -66,6 +66,7 @@ export function WorkspaceSettings({
           : [],
   };
   const globalProfile = globals.data?.find((p) => p.id === globalID);
+  const sharedDestinations = globalProfile?.policy.destinations ?? [];
   const connections = globalProfile?.policy || localConnections;
   const needsStop = connectionChangeNeedsStop(workspace, connections);
   const mutation = useMutation({
@@ -97,20 +98,24 @@ export function WorkspaceSettings({
         role="group"
         aria-label="Worker settings sections"
       >
-        <button
+        <Button
+          variant="ghost"
+          className="rounded-none border-0 border-b-2 aria-pressed:border-primary"
           type="button"
           aria-pressed={section === "worker"}
           onClick={() => setSection("worker")}
         >
           General
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="ghost"
+          className="rounded-none border-0 border-b-2 aria-pressed:border-primary"
           type="button"
           aria-pressed={section === "subscriptions"}
           onClick={() => setSection("subscriptions")}
         >
           Subscriptions
-        </button>
+        </Button>
       </div>
       {section === "subscriptions" ? (
         <WorkerSubscriptions workspace={workspace} />
@@ -122,17 +127,12 @@ export function WorkspaceSettings({
         >
           <fieldset disabled={mutation.isPending} className="min-w-0 space-y-5">
             {onClose && <p>{workspace.name || workspace.id}</p>}
-            <section
-              className="settings-panel"
-              aria-labelledby="worker-idle-title"
-            >
-              <h2 id="worker-idle-title" className="settings-panel-title">
-                Idle shutdown
-              </h2>
+            <section className="settings-panel" aria-label="Idle shutdown">
               <label>
-                Automatic idle shutdown
+                <span className="settings-panel-title">
+                  Automatic idle shutdown
+                </span>
                 <NativeSelect
-                  aria-label="Automatic idle shutdown"
                   value={idle}
                   onChange={(e) => setIdle(Number(e.target.value))}
                 >
@@ -210,11 +210,26 @@ export function WorkspaceSettings({
                 </p>
               )}
               {globalID && globalProfile && (
-                <p>
-                  {globalProfile.description} Selected mode:{" "}
-                  {globalProfile.policy.mode}.{" "}
-                  {globalProfile.policy.destinations.join(", ")}
-                </p>
+                <>
+                  <p>
+                    {globalProfile.description} Selected mode:{" "}
+                    {globalProfile.policy.mode}.{" "}
+                    {sharedDestinations.length <= 3 &&
+                      sharedDestinations.join(", ")}
+                  </p>
+                  {sharedDestinations.length > 3 && (
+                    <details key={globalID}>
+                      <summary className="cursor-pointer text-sm">
+                        {sharedDestinations.length} allowed destinations
+                      </summary>
+                      <ul className="mt-2 max-h-40 overflow-y-auto break-all font-mono text-xs leading-5">
+                        {sharedDestinations.map((host, index) => (
+                          <li key={index}>{host}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
               )}
               {!globalID && (
                 <>

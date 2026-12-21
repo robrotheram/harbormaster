@@ -82,6 +82,8 @@ export type DesignTicket = {
 };
 export type DesignView = { id: string; title: string; source: string };
 export type DesignThread = {
+  owner_id?: string;
+  feature_id?: string;
   archived?: boolean;
   id: string;
   title: string;

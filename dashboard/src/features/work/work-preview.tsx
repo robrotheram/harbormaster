@@ -1,3 +1,5 @@
+import { TooltipButton } from "@/shared/tooltip-button";
+import { NativeSelect } from "@/components/ui/native-select";
 import {
   useEffect,
   useRef,
@@ -49,6 +51,7 @@ export function WorkPreview({
   onViewChange,
   onSelection,
   output,
+  progress,
   renderReview,
 }: {
   project: string;
@@ -59,6 +62,7 @@ export function WorkPreview({
   onViewChange: (view: PreviewView) => void;
   onSelection: (text: string) => void;
   output?: ReactNode;
+  progress?: ReactNode;
   renderReview?: (options: {
     frame: RefObject<HTMLIFrameElement | null>;
     origin: string;
@@ -317,8 +321,9 @@ export function WorkPreview({
       if (action === "open") popup.current?.close();
     },
   });
+  const result = output ?? progress;
   const showOutput =
-    !!output &&
+    !!result &&
     (view === "output" ||
       (!view &&
         !selected &&
@@ -328,8 +333,14 @@ export function WorkPreview({
         !detected.isPending));
   const tabs = [
     { id: "web", text: "Web", icon: Globe },
-    ...(output
-      ? [{ id: "output", text: "Output", icon: FileText } as const]
+    ...(result
+      ? [
+          {
+            id: "output",
+            text: output ? "Output" : "Progress",
+            icon: FileText,
+          } as const,
+        ]
       : []),
   ] as const satisfies readonly {
     id: PreviewView;
@@ -351,7 +362,9 @@ export function WorkPreview({
         ) : (
           <div className="visual-tabs" role="tablist" aria-label="Preview mode">
             {tabs.map((tab) => (
-              <button
+              <Button
+                variant="ghost"
+                className="h-auto rounded-none border-0"
                 key={tab.id}
                 type="button"
                 role="tab"
@@ -363,14 +376,17 @@ export function WorkPreview({
               >
                 <tab.icon size={14} />
                 {tab.text}
-              </button>
+              </Button>
             ))}
           </div>
         )}
         {!showOutput && (
           <>
             {(mode === "web" || active.length > 1) && (
-              <select
+              <NativeSelect
+                size="sm"
+                className="truncate text-xs"
+                wrapperClassName="flex-1"
                 aria-label="Preview application"
                 value={selected?.id || ""}
                 onChange={(e) => {
@@ -391,7 +407,7 @@ export function WorkPreview({
                     · {a.application.port}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             )}
             {selected?.ready &&
               url &&
@@ -402,7 +418,7 @@ export function WorkPreview({
                 service: selected.id,
               })}
             {(mode === "web" || selected) && (
-              <Button
+              <TooltipButton
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Reload preview"
@@ -410,7 +426,7 @@ export function WorkPreview({
                 onClick={() => setRefresh((v) => v + 1)}
               >
                 <RefreshCw size={14} />
-              </Button>
+              </TooltipButton>
             )}
             <FullscreenButton
               target={pane}
@@ -418,13 +434,13 @@ export function WorkPreview({
             />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button
+                <TooltipButton
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Preview options"
                 >
                   <MoreHorizontal size={16} />
-                </Button>
+                </TooltipButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 align="end"
@@ -507,7 +523,6 @@ export function WorkPreview({
                     variant="ghost"
                     size="sm"
                     aria-label="Application logs"
-                    title="Application logs"
                     disabled={!apps.length}
                     onClick={() => setLogs(true)}
                   >
@@ -536,7 +551,7 @@ export function WorkPreview({
           </>
         )}
       </div>
-      {showOutput && output}
+      {showOutput && result}
       <div className="preview-surface" hidden={showOutput}>
         {!selected && !query.isError && mode === "web" && forward.isError && (
           <div className="visual-hint">

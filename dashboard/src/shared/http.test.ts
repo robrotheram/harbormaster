@@ -48,3 +48,14 @@ it.each([401, 403, 429, 503])(
     );
   },
 );
+
+it.each([
+  ["WORKER_OUT_OF_MEMORY", "more memory"],
+  ["EXECUTION_TIMEOUT", "10-minute"],
+  ["AGENT_KILLED", "host logs"],
+  ["NATIVE_AGENT_FAILED", "worker activity"],
+])("explains %s without assuming a subscription problem", (code, hint) => {
+  const message = new APIError(code, 409).message;
+  expect(message).toContain(hint);
+  expect(message).not.toContain("subscription");
+});

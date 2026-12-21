@@ -372,3 +372,108 @@ func TestReviewFileSides(t *testing.T) {
 	file("before", v, first)
 	read(shared.WorktreeReviewRequest{Action: "approval-preview", Version: v, Path: path, FileSide: "after"}, 409)
 }
+
+func TestIntegrationReceiptsSurvivePartialMergeAndLostReply(t *testing.T) {
+	t.Parallel()
+	project, repos, checkout := reviewCheckout(t)
+	preview := func() shared.WorktreeReview {
+		t.Helper()
+		res := httptest.NewRecorder()
+		BrowseProjectMode(project, "project-browse-read", shared.ProjectBrowseRequest{
+			Checkout: "work_example", Repositories: repos, Action: "repository",
+			Query: shared.RepositoryQuery{Review: &shared.WorktreeReviewRequest{Action: "approval-preview"}},
+		}, res)
+		var view shared.RepositoryView
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &view) != nil || view.Review == nil || len(view.Review.Repositories) != 3 {
+			t.Fatal(res.Code, res.Body)
+		}
+		return *view.Review
+	}
+	publish := func(version string, status int) {
+		t.Helper()
+		runThreadReview(t, project, repos, "work_example", shared.WorktreeReviewRequest{Action: "integrate", Version: version, Attempt: "attempt_recovery"}, status)
+	}
+	web, research := filepath.Join(project, "main/web"), filepath.Join(project, "main/research")
+	beforeWeb := gitValue(t, web, "rev-parse", "HEAD")
+	beforeResearch := gitValue(t, research, "rev-parse", "HEAD")
+	writeReviewFile(t, checkout.Name(), "web/order.md", "new design")
+	writeReviewFile(t, checkout.Name(), "research/fixture.md", "test data")
+	first := preview()
+	// An untracked file is invisible to the tracked-file preflight. Git
+	// refuses to overwrite it when publishing the second repository.
+	writeReviewFile(t, research, "fixture.md", "do not overwrite")
+	publish(first.Version, 409)
+	afterWeb := gitValue(t, web, "rev-parse", "HEAD")
+	if afterWeb == beforeWeb || gitValue(t, research, "rev-parse", "HEAD") != beforeResearch {
+		t.Fatal("expected only the first repository to integrate")
+	}
+	got := preview()
+	one, two := got.Repositories[1], got.Repositories[2]
+	if one.Name != "web" || one.ExpectedHead != beforeWeb || one.IntegratedHead != afterWeb || one.Pending ||
+		two.Name != "research" || two.ExpectedHead != beforeResearch || two.IntegratedHead != "" || !two.Pending || got.Version == first.Version {
+		t.Fatalf("incorrect partial result: %+v", got.Repositories)
+	}
+	if data, err := os.ReadFile(filepath.Join(research, "fixture.md")); err != nil || string(data) != "do not overwrite" {
+		t.Fatal("lost the user's untracked file", err)
+	}
+	if err := os.Remove(filepath.Join(research, "fixture.md")); err != nil {
+		t.Fatal(err)
+	}
+	publish(first.Version, 409)
+	publish(got.Version, 200)
+	// The caller missed the successful reply. Refresh and reconcile with
+	// current refs instead of applying either change a second time.
+	publish(got.Version, 409)
+	final := preview()
+	one, two = final.Repositories[1], final.Repositories[2]
+	if one.IntegratedHead != afterWeb || one.ExpectedHead != beforeWeb || one.Target != afterWeb || two.ExpectedHead != beforeResearch || two.IntegratedHead != two.Target || two.IntegratedHead == "" || one.Pending || two.Pending || len(final.Files) > 0 {
+		t.Fatalf("lost or replayed a merge: %+v", final.Repositories)
+	}
+	writeReviewFile(t, web, "unrelated.md", "new work")
+	gitValue(t, web, "add", "unrelated.md")
+	gitValue(t, web, "commit", "-m", "Independent change")
+	if r := preview().Repositories[1]; r.Target == afterWeb || r.IntegratedHead != afterWeb {
+		t.Fatalf("lost original result when Main moved: %+v", r)
+	}
+	writeReviewFile(t, checkout.Name(), "web/order.md", "another design")
+	for _, r := range preview().Repositories {
+		if r.ExpectedHead != "" || r.IntegratedHead != "" {
+			t.Fatalf("stale receipt on a new candidate: %+v", r)
+		}
+	}
+}
+
+func TestApprovalFileProgressUsesModesAndBlobPair(t *testing.T) {
+	t.Parallel()
+	project, repos, checkout := reviewCheckout(t)
+	preview := func() (string, string) {
+		t.Helper()
+		review := runThreadReview(t, project, repos, "work_example", shared.WorktreeReviewRequest{Action: "approval-preview"}, 200)
+		if len(review.Files) != 1 || review.Files[0].Fingerprint == "" || review.Files[0].Status != "A" {
+			t.Fatal("missing file identity", review)
+		}
+		return review.Version, review.Files[0].Fingerprint
+	}
+	writeReviewFile(t, checkout.Name(), "web/pay.sh", "run")
+	v1, f1 := preview()
+	other := filepath.Join(project, "main/research")
+	writeReviewFile(t, other, "sample.txt", "other work")
+	gitValue(t, other, "add", "sample.txt")
+	gitValue(t, other, "commit", "-m", "Unrelated change")
+	v2, f2 := preview()
+	if v1 == v2 || f1 != f2 {
+		t.Fatal("other repo changed file progress or failed to invalidate candidate", v1, v2, f1, f2)
+	}
+	if err := checkout.Chmod("web/pay.sh", 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, f3 := preview()
+	if f2 == f3 {
+		t.Fatal("mode change did not reset progress")
+	}
+	writeReviewFile(t, checkout.Name(), "web/pay.sh", "run and test")
+	_, f4 := preview()
+	if f3 == f4 {
+		t.Fatal("content change did not reset progress")
+	}
+}

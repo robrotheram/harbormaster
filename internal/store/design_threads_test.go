@@ -32,6 +32,8 @@ func TestDesignThreads(t *testing.T) {
 }
 
 func testDesignThreads(t *testing.T, s *Store) {
+	t.Run("private main", func(t *testing.T) { testPrivateDesignMain(t, s) })
+	t.Run("feature discussion", func(t *testing.T) { testFeatureDesignThreads(t, s) })
 	ctx := t.Context()
 	const project = "prj_branchtest"
 	if err := s.CreateProject(ctx, shared.Project{ID: project, Name: "Ideas"}, "thread-project"); err != nil {

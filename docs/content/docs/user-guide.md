@@ -19,17 +19,18 @@ If your project is missing, check that you signed in with the invited email addr
 
 Everything you do with an agent belongs to a project. The project name in the sidebar tells you which project is open.
 
-![The sample project's Overview with Workspace, Overview, Workers, and Settings in the sidebar and planned tasks in the main area.](../../static/screenshots/overview.png)
+![The sample project's Overview with planned tasks.](../../static/screenshots/overview.png)
 
 | Page | What you can do |
 | --- | --- |
-| **Overview** | Add tasks to the project plan, check progress, or open an existing task. |
-| **Design room** | Sketch with the team, discuss designs, publish project documentation, and review implementation tickets. |
-| **Workspace** | Start a thread, give an agent instructions, and review its reply and files. |
+| **Overview** | See which features need you, where services overlap, and what to test next. Switch to **Tasks** for individual work items. |
+| **Conversations** | Find chats across workspaces and Design, see what needs your attention, or follow a feature. |
+| **Workspaces** | Start building, resume recent work, or switch agents to chat, inspect files and review changes. |
+| **Design room** | Edit the shared whiteboard, publish documentation, and turn proposals into tasks. |
 | **Project files** | Browse project and task checkouts or save a file version for offline review. |
 | **Datasets** | [Upload and preview CSV or Parquet files](data-science-workbench.md) for everyone in the project. |
 | **Agents** | Start a thread with the Project Agent or manage execution environments. |
-| **Settings** | Change project settings and, if you have permission, manage members. |
+| **Settings** | Change project settings. Project administrators can manage members and audit conversations. |
 
 The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
 
@@ -37,15 +38,69 @@ The bottom of the sidebar has **Projects** and **Connections**. Platform operato
 
 | Term | Meaning |
 | --- | --- |
+| Feature | A customer outcome, acceptance example, owner and test history shared by one or more software tasks. |
+| Candidate | The proposed combination of task worktrees and project Main commits prepared for testing. |
 | Project Agent | The default agent for new threads, unassigned tasks and design requests. |
-| Worker | The environment where the agent runs and stores its files. The API calls it a workspace. |
-| Workspace | The project page where you open a thread and review the agent’s work. |
+| Workspace | A private place to work with one or more agents on the same goal. Each agent has its own chat and checkout. |
+| Worker | The environment where an agent runs. Different threads in a workspace can use different workers. The runtime API calls a worker a workspace. |
 | Thread | A conversation that keeps your instructions, the agent’s replies, and revisions together. |
 | Task | A unit of work you can plan, assign, and review on the project board. |
 
+## Start building
+
+1. In **Overview** or **Conversations**, select **Start building**. You can also open **Workspaces** in the sidebar.
+2. Describe what you want the agent to build. For example, "Let a customer cancel a paid order before it ships."
+3. To name your workspace or choose a worker, select the sliders icon (**Advanced options**). The default workspace name comes from the first line of your request.
+4. Select **Build**. Harbormaster creates the task and opens **Preview**. Use **Chat** to talk to the agent, **Files** to inspect its changes and **Review** to discuss or approve a revision.
+
+If the request fails after Harbormaster creates the thread, select **Retry build** to reuse it. Select **Open draft** to check the thread first.
+
+### Work with several agents
+
+Select **Add agent** to start a separate checkout in the same workspace. If the first worker is busy, choose another worker or select **Create parallel worker** when available. To continue the same checkout, send the original agent a follow-up instead.
+
+Open **Workspaces** to see all your workspaces in this project. The expanded sidebar shows recent workspaces while you’re working here. Expand a workspace or use the agent count above the chat to switch agents. If you’re looking at **Files**, you’ll see the next agent’s files. Each chat keeps its own unsent draft in this tab. Select the workspace name or **Workspace overview** to see all its agents or [create a shared feature](issue-board.md#create-a-feature-from-a-workspace).
+
+Under **Workspaces**, **Recent work** lists your active software chats that don’t belong to a named workspace. Open one and select **Add to workspace** to group it without changing the checkout or starting a run. You can also select **Add existing chat** on the workspace page. Chats that use a worker’s own files stay separate.
+
+Your workspace name and chats stay private. The team can review task outputs. Project administrators can audit recorded messages.
+
+## Find a conversation
+
+Open **Conversations** in the project sidebar. Each person has a separate list in each project. Opening a software conversation takes you to **Chat** with that agent in **Workspaces**. Select **New agent** to choose a work profile and retained files, or **New design** to discuss a design.
+
+**Activity** starts with **Needs your attention** when you have a decision or a problem to investigate. Select **Review changes** to inspect a revision or **Test the example** to open the feature for testing. A review assigned to you can appear here even when a teammate controls the task. The link opens their shared outputs.
+
+**Running** shows your active runs. A task marked **Ready to start** has no agent running yet. **Waiting for capacity** means the dispatcher will retry automatically. Check the task number, worker and model before sending a follow-up. If the next message will use another worker, the thread shows **Next message goes to** above the composer.
+
+### Follow a feature
+
+Select **By feature** to see related work across services. For example, expand **Guest checkout** to see the Orders and Payments tasks together. The running count includes linked tasks from teammates. If some belong to others, the heading also shows how many are yours.
+
+1. Select **Private chat** in the feature heading, on the feature page or in the brief inside a task. This opens your own Design conversation for that feature. You can also reopen it from the thread list.
+2. Ask about the architecture or what needs testing. Suggested questions fill the message box so you can edit them before sending. The assistant uses the shared brief, your responsibilities and current task statuses. It cannot dispatch work or accept changes.
+3. Select **Linked tasks** to continue in **Your chat**, inspect **Shared outputs**, or open **Task details** for planned work. Send directions to each agent in its own thread.
+4. Select **Open feature** to record a shared decision, test result or acceptance.
+
+Reopening an archived feature chat keeps it archived until you select **Restore**. After deletion, **Private chat** starts a new conversation. A fork keeps earlier exchanges through the fork point and continues as a separate Design discussion.
+
+### Find a thread again
+
+- Search by feature, service, contract, title, task number, workspace or agent. Search includes titles derived from the first message and skips the rest of the transcript. If the dashboard cannot load a title, select **Retry titles**.
+- Choose **Needs attention** for actions assigned to you. Under **All workspaces**, select a named workspace or a worker. The **Design** filter includes feature chats and forks.
+- Select **Pin thread** to keep it in **Pinned** in Activity. An urgent pinned thread stays in **Needs your attention** until you resolve it. In **By feature**, pinned threads stay with their feature.
+- Select **Archived** to find older threads. Use **Show more threads** to see more matches or **Clear filters** to reset the list.
+- Select **Unsent drafts** to find text you started in another thread. The tab keeps unsent messages in memory as you switch threads. Copy important drafts before you reload, close the tab, switch projects, or sign out.
+
+### Choose what to share
+
+Your instructions, agent replies, and Design discussions are private. Project administrators can read recorded messages in [Settings under Audit](workspace-history.md#audit-a-project). A thread link gives another member no extra access.
+
+Use **Overview** to find a teammate's task. Open **Outputs** to inspect shared files or **Review** to inspect worktree changes and discuss them with the team. Put decisions the team needs in the task description, a review comment, or a published design document. Check the text for private details before you share it.
+
 ## Talk to an assistant
 
-Use the microphone in a **Workspace** thread or the **Design room** message field. These share your voice settings. In Design room you can ask a question in **Conversation**, request a diagram change in **Whiteboard**, or dictate a document request in **Documentation**.
+Use the microphone in an agent thread or the **Design room** message field. These share your voice settings. In Design room you can ask a question in **Conversation**, request a diagram change in **Whiteboard**, or dictate a document request in **Documentation**.
 
 Tap the microphone once and allow microphone access if your browser asks. When the waveform appears, ask a question such as “Which decisions are still open?” You can begin speaking while the local dictation model loads.
 
@@ -105,17 +160,19 @@ The wiki shows Markdown files under `docs/` in **Project files**. For example, p
 
 ## Design together before implementation
 
-1. Open **Design room** in the project sidebar. Share the page URL with project members to work on the same board. Use the links under **Design room** to switch between **Whiteboard**, **Conversation**, and **Documentation**. The message field sits below the board, conversation, and design document. Press Enter to send or Shift+Enter for a new line.
+1. Open **Design room** in the project sidebar. Select **Whiteboard** to work on the same diagram as your teammates. The message field below the board sends a private request to your agent. Press Enter to send or Shift+Enter for a new line.
 2. Describe what you want to design in the message field. The assistant chooses a diagram format for your question. You can also ask for a specific view, such as a sequence diagram or a C4 container diagram. Select a component to focus the conversation. To edit the Mermaid text directly, select **Edit source** beside **Notes**.
 3. Review the preview and select **Publish diagram**. Other open rooms receive the shared revision. Independent line edits merge into open drafts. If edits overlap, compare the shared source before publishing yours.
 4. Type your request in the message field. The Design room starts your personal Project Agent as needed and reuses your model choice when available. Use the model picker to change it. Use **Update whiteboard** to ask the assistant to revise the drawing. To convert the current board, name the format in your request. For example, “Show the components inside the review API as a C4 component diagram.”
 5. Open **Conversation** to ask a question about the design. Open **Documentation** to read the shared plan with its diagrams.
 
-In **Conversation**, select **New thread** to start a new discussion. The first message supplies its title. Use the pencil beside the title to rename it. To branch at an exchange, hover or focus the message and select **Fork from here**. Touch devices show the fork icon beside the speaker. The fork includes messages through that exchange and appears below its source in the thread list. On wide screens, **Hide thread panel** collapses the list to a rail of thread icons. Select an icon to open its conversation, or use **Show thread panel** to restore the names and search field. Drag the panel edge to resize it. On smaller screens, **Switch thread** opens the list in a drawer. Share a thread’s URL to bring a teammate into the discussion. Each thread has its own discussion and design brief. Diagrams and published documents are shared across the project.
+Select **New design** in **Conversations** to start a separate design brief. The first message supplies its title. Use the pencil beside the title to rename it. To branch at an exchange, select **Fork from here** beside the message. The fork inherits your messages through that exchange. Look for **Fork of** in the thread list.
 
-Hover over a thread in the list to show its archive icon. With a keyboard, focus the thread and press Tab to reach the icon. On a touchscreen, tap the icon beside the thread. To restore a thread, choose **Archived threads** and select its restore icon. To delete the open thread, select **Delete current thread** below the expanded thread list. Deletion requires confirmation. Existing forks keep their inherited messages. Archiving or deleting **Main conversation** starts a fresh main conversation.
+Each person has their own **Main conversation**. Your design brief, exchanges, and proposals stay in your thread. The team sees changes to shared diagrams, notes, published documents, and tasks you create.
 
-The original drawing is **Overview**. To keep several views of the same system, ask the assistant to add a separate diagram, or use **New diagram** to name a blank view and describe it in the message field. For example, ask “Keep the overview and add separate diagrams for the checkout sequence and the order data model.” Select a diagram name in the whiteboard toolbar to switch views. To rename the active diagram, select the pencil beside its name, enter the new name, and press Enter. Each teammate can look at a different diagram. Source edits, notes, and laser pointers belong to the selected diagram. The design conversation, brief, and tickets are shared across views.
+With a Design conversation open, hover over a Design thread in the list to show its archive icon. With a keyboard, focus the thread and press Tab to reach the icon. On a touchscreen, tap the icon beside the thread. To restore a thread, filter the list to archived threads and select **Restore thread**. To delete the open thread, select **Delete current thread** below the expanded thread list. Deletion requires confirmation. Existing forks keep their inherited messages. Archiving or deleting **Main conversation** gives you a fresh main conversation. If you archive a pinned main conversation, the pin stays with the archived thread.
+
+The original drawing is **Overview**. To keep several views of the same system, ask the assistant to add a separate diagram, or use **New diagram** to name a blank view and describe it in the message field. For example, ask “Keep the overview and add separate diagrams for the checkout sequence and the order data model.” Select a diagram name in the whiteboard toolbar to switch views. To rename the active diagram, select the pencil beside its name, enter the new name, and press Enter. Each teammate can look at a different diagram. Source edits, notes, and laser pointers belong to the selected diagram. Switching diagrams keeps your current design thread.
 
 To delete a diagram, select its tab and choose the **Delete diagram** trash icon beside the pencil. Confirm the diagram name to remove the drawing and its pinned notes. Documents that reference the drawing will show that the diagram is unavailable.
 
@@ -125,20 +182,26 @@ Your laser pointer and new notes share a personal color. Use the toolbar swatch 
 
 While writing a design plan or wiki page, place the cursor where you want a figure. Select **Insert diagram** and choose a published whiteboard diagram or **Create diagram**. To create one, name the drawing, edit the Mermaid source and check the preview. **Create and insert** publishes the diagram to the shared whiteboard immediately and inserts its reference at the cursor. To paste the reference elsewhere, use its **Copy Markdown** button. The figure follows changes to the drawing and its title. The design plan lists the remaining drawings under **Architecture diagrams**, in whiteboard order. **Export** downloads a PDF or standalone HTML file with the drawings. The Markdown download includes their editable Mermaid source.
 
-On an empty design plan, select **Draft from room** to draft a Markdown document using the shared brief, diagrams and discussion. To request a particular focus, use the message field. For example, ask “Explain how recovery works and how we’ll test it.” The draft opens for review. Select **Write** to edit it. Use the formatting tools above the document, then select **Preview** to review your changes or **Save** to share them. To request a revision to a saved document, describe the change in the message field.
+On an empty design plan, select **Draft from room** to draft a Markdown document using your thread's brief and discussion alongside the shared diagrams. To request a particular focus, use the message field. For example, ask “Explain how recovery works and how we’ll test it.” The draft opens for review. Select **Write** to edit it. Use the formatting tools above the document, then select **Preview** to review your changes or **Save** to share them. To request a revision to a saved document, describe the change in the message field.
 
 Select **Write document** to start without a worker. The outline covers scope, architecture and data flows, decisions, security, operations, rollout, verification and open questions. Record what the team knows, what it plans to test, and what still needs a decision.
 
 ### Review an existing proposal
 
-Older conversations can contain task proposals. Select **Reply** to discuss one or **Create task** to add it to the project plan. **Open task in Overview** takes you to the planned task. Its **Design source** links back to the proposal and the design plan.
+Open a proposal in your design thread and select **Reply** to discuss it privately. Check the title and description before you select **Create task**. The team can then read the planned task in **Overview**. The **Design source** link back to your private proposal appears only for you.
+
+## Deliver a feature
+
+Opening a project takes you to **Overview**. Choose **New feature** to describe the outcome and the example that would convince you it works. From a published Design room plan, **Start feature** opens the same form with a copy of the selected passage when it matches the saved Markdown, or the whole plan. Check the attached text and revision before saving. To attach or update a plan on an existing feature, select **Edit brief**, expand **Published design** and select **Use this design**. Saving keeps the previous version in **Previous briefs**.
+
+Open the feature and select **Start building** to start an agent with the brief. Use **Add task** to plan work for another controller or a later start. A task can change several services. When the combined work is ready, send one test request from the feature. See [Plan and test a feature](issue-board.md#plan-and-test-a-feature) for the steps from assignment to release.
 
 ## Plan a task
 
-1. In **Overview**, select **Create task**.
+1. In **Overview**, switch to **Tasks** if the project has features. Select **Create task**.
 2. Give the task a short title. In the description, say what you want and what you will check before accepting it.
 3. Choose a work profile and save the task. Open it to set priority, assignees, or dependencies.
-4. Select **Start work** when you are ready to assign the task to an agent. To give an agent work without creating a board task first, open **Workspace** and start a thread. [Run your first agent task](work-conversations.md)
+4. Select **Start work** when you are ready to assign the task to an agent. To give an agent work directly, open **Conversations** and select **New agent**. See [Run your first agent task](work-conversations.md).
 
 For more space to read or edit the description, drag the left edge of **Task details**. You can also focus the divider and use the left and right arrow keys. Double-click the divider or press Enter to restore the default width.
 
@@ -156,23 +219,23 @@ Checkout and linked repository files support reads and downloads up to 16 MiB. M
 
 Each task starts from the current main checkout commit in **every repository**. Each repository has its own `task/WORK_ID` branch. Workers that mount the project volume can resume all of those branches and their uncommitted edits. Earlier tasks that started in a worker's private directory continue to use that directory.
 
-The worker terminal opens in `/project/main`. With multiple repositories, change into the service directory before running `git worktree list`.
+For a small correction, open **Checkout files** from the feature, choose an existing UTF-8 text file up to 16 KiB and select **Edit file**. Only the controller of a task awaiting review can save edits here. **Save to worktree** checks the file is unchanged since you opened it. If someone else saved first, copy your draft before closing and compare it with the refreshed file. A new edit needs another review.
+
+The ordinary worker terminal opens in `/project/main`. From an idle feature task, an authorized controller with terminal access can choose **Open terminal** to start in the task checkout. The shell can reach the rest of the mounted project. Confirm the directory before running a command. Keep upstream branch protections in place.
 
 ### Approve thread changes
 
 Open the thread’s **Review** tab. Scroll through the diffs or select a path in the file tree. Mark files **Viewed** to fold them and track your progress. Use **Discussion** to see all comments. Review includes changes from every project repository.
 
-Select **Finish review** and then **Approve and complete task**. Harbormaster commits pending files and merges the thread’s commits into **Main checkout** before completing the task. You can enter a commit message or leave it blank. If all changes are already in Main, approval completes the task without creating another commit.
+For a linked feature, open its example and confirm the tester has accepted the current candidate. Use **Discussion** to ask questions without starting a run. Mark a comment **Block integration** if the change must wait for a response.
 
-If a merge fails, the task stays open. Resolve the reported issue, refresh **Review**, and approve again. If another person controls the thread, they must merge pending changes before you approve. For threads that use private worker files, use **Open thread files** to inspect the output.
-
-To recover work from a previously completed thread, open the thread under **Done**. In **Review**, select **Finish review** and then **Merge changes into Main**.
+Select **Finish review** and then **Approve revision**. This records the decision for the current version. The controller can then select **Integrate** and **Merge into local Main**, or **Complete task** when no changes remain. If some repositories merged before a failure, check **Partially integrated** before retrying. See [Review a task](reviews.md#decide-the-revision).
 
 Open **Review options** (the three dots) for archive and discard actions. **Archive thread** hides the thread and keeps its files. To bring it back, open the archived thread and select **Restore thread** in **Review options**. To abandon a task with a project worktree, select **Discard work…**. Check the affected files and unmerged commits across all repositories, then select **Discard work and close task**. This restores edited files, removes new files, and closes the task without approval.
 
 Use the pencil beside the thread title to rename it.
 
-The thread controller can commit and merge. If Review lists conflicts, resolve them in the thread worktree and select **Refresh review**.
+If Review lists conflicts, resolve them in the thread worktree and select **Refresh review**.
 
 ### Configure a remote
 
@@ -196,19 +259,21 @@ Git browsing reads from the linked forge without starting a worker. Publish work
 
 ## Manage a worker
 
-Every project has a **Project Agent**. Select **Agents → Workers → New thread** or start a task from **Overview**. Harbormaster creates the agent’s worker on first use and starts it when you send work or request the model list. **On demand** means the agent can start when needed. Opening the project or planning a task uses no worker capacity.
+Every project has a **Project Agent**. Open **Conversations** and select **New agent** or start a task from **Overview**. Harbormaster creates the agent’s worker on first use and starts it when you send work or request the model list. **On demand** means the agent can start when needed. Opening the project or planning a task uses no worker capacity.
 
 Each signed-in member gets a separate worker in each project. Your tasks reuse your running worker until it goes idle. The default idle timeout is one hour. If you use a subscription, choose your default account for each provider in **Connections → Agent subscriptions**.
 
-Each task has its own checkout on project storage. The project also keeps instructions, screenshots, replies, change summaries and published artifacts. When you continue a saved task after a worker replacement or controller handoff, the Project Agent uses the current controller’s worker and the existing checkout. Live processes, native sessions and files outside the checkout stay with the original worker.
+If a personal worker start would exceed CPU or memory limits, Harbormaster can stop one idle personal worker in the same project early and retry the start once. Every open review on that worker must be saved in project storage and readable independently. Active work, terminals, retained previews and workers with idle stopping disabled are protected. The workspace history records the early stop. You can continue reviewing saved changes and start the worker again when you need it.
+
+For tasks with a project worktree, the team can inspect the checkout, change summaries, and published artifacts. If you [hand control to a teammate](reviews.md#hand-a-task-to-another-controller), they continue on their own worker with the same checkout and a fresh private conversation. Live processes, native sessions, and files outside the checkout stay on the original worker.
 
 Older threads can still show the name of a deleted worker. Send your next message as usual. The Project Agent uses the saved conversation to continue on your worker. Files kept only on the deleted worker do not transfer. If you retry an older request, Harbormaster checks that its saved text matches the original before running it.
 
-Use **Advanced options** to choose another model or a manually created worker. Single shared workspace installations still use one environment across projects and cannot use personal subscriptions.
+Use **Advanced options** to choose another model or a worker you created. Single shared workspace installations still use one environment across projects and cannot use personal subscriptions.
 
-1. Open **Agents**. Select a worker row to open its terminal, settings, or activity.
+1. Open **Agents** and select your worker to see its settings and activity. Project administrators can also open a terminal on their own workers.
 2. To start a stopped worker, select **Start** in the list or **Check & start** on the worker page. Resolve any failed readiness checks. Select **Start worker**. You can leave the page while the worker starts.
-3. When the worker is ready, return to the task in **Workspace**. For interactive work, use [Open T3 or connect the desktop app](interactive-workspaces.md).
+3. When the worker is ready, return to the task in **Conversations**. For interactive work, use [Open T3 or connect the desktop app](interactive-workspaces.md).
 
 When a Kubernetes worker has a newer image available, select **Update available** in the worker list. Open **Update worker** to compare the installed and available images. Select **Update and start** for a stopped worker or **Update and restart** for a running worker. Finish active tasks and close worker terminals before restarting. The worker keeps its ID, files on its retained volume, and connection policy.
 
@@ -230,9 +295,13 @@ For example, if two workers are running and the project worker limit is two, sta
 
 If the task needs a repository or another external service, ask your project administrator which [connection profile](architecture/security.md#workspace-connection-profiles) to use. In **Agents**, open the worker and select **Settings** to see the applied profile. Some changes require a stop and start.
 
+Workers start with **Blocked** by default. To fetch public dependencies, select **Development allowlist** under **Global connection profile**, inspect the allowed destinations and save. The built-in list includes GitHub and package indexes and download hosts for npm, PyPI, Cargo, Go modules, Maven, Gradle, NuGet, RubyGems, Packagist and other ecosystems.
+
+If a package redirects to an unlisted mirror or uses a private registry, the worker will still be blocked from that host. Ask a platform operator to review the destination under **Platform** → **Network profiles**. The built-in Development list uses all 64 entries. To add a host, replace an unused entry or create a narrower profile for the project.
+
 ## Invite someone to your project
 
-If you can manage membership, open **Settings**, then **General**. Under **Project members**, select **Invite member**. Enter the person’s sign-in email and choose **Member** or **Administrator**. Select **Invite member** to save the invitation. Ask them to sign in with that address and select **Accept invitation** in **Projects**.
+If you can manage membership, open **Settings**, then **General**. Under **Project members**, select **Invite member**. Enter the person’s sign-in email and choose **Member** or **Administrator**. Select **Invite member** to save the invitation. Select **Copy project link** to share the project address. Ask them to sign in with that email and select **Accept invitation** on the project link or in **Projects**. The link gives no access by itself.
 
 ## Choose your next task
 

@@ -65,6 +65,14 @@ async function fixture(page: Page) {
           background_jobs: 0,
           items: [
             {
+              id: "event2",
+              at: "2026-11-14T12:00:02Z",
+              source: "workspace",
+              kind: "workspace.oom_kill",
+              project_id: "audit",
+              workspace_id: "ws_0",
+            },
+            {
               id: "event1",
               at: "2026-11-14T12:00:00Z",
               source: "codex",
@@ -155,6 +163,16 @@ async function open(page: Page, item: string) {
     .click();
   await page.getByRole("button", { name: item, exact: true }).click();
 }
+
+test("worker activity explains memory kills without attributing them to a task", async ({
+  page,
+}) => {
+  await fixture(page);
+  await open(page, "Activity logs");
+  await expect(
+    page.getByRole("log").getByText(/worker ran out of memory/),
+  ).toBeVisible();
+});
 
 test("log failures never claim there is no activity and retry preserves filters", async ({
   page,

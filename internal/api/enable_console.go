@@ -17,7 +17,7 @@ func (s *Server) postWorkspaceEnableT3(w http.ResponseWriter, r *http.Request) e
 	}
 	unlock := s.operations.Lock(r.PathValue("id"))
 	defer unlock()
-	ws, ok := s.workspace(w, r)
+	ws, ok := s.privateWorkspace(w, r)
 	if !ok {
 		return nil
 	}

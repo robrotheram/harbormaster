@@ -58,6 +58,18 @@ async function fixture(page: Page) {
                     revision: 1,
                     policy: { mode: "blocked", destinations: [] },
                   },
+                  {
+                    id: "custom",
+                    name: "Development allowlist",
+                    revision: 2,
+                    policy: {
+                      mode: "allowlist",
+                      destinations: Array.from(
+                        { length: 64 },
+                        (_, i) => `registry-${i}.example.org:443`,
+                      ),
+                    },
+                  },
                 ],
               },
             },
@@ -79,6 +91,19 @@ async function action(page: Page, name: string, worker = "Stopped worker") {
   if (name !== "Settings")
     await page.getByRole("button", { name, exact: true }).click();
 }
+
+test("workers can inspect a large registry allowlist before saving", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  await action(page, "Settings");
+  await page.getByLabel("Global connection profile").selectOption("custom");
+  const last = page.getByText("registry-63.example.org:443");
+  await expect(last).toBeHidden();
+  await page.getByText("64 allowed destinations").click();
+  await expect(last).toBeVisible();
+  expect(state.writes).toEqual([]);
+});
 
 test("worker creation guards empty names and preserves its draft during pending failure", async ({
   page,

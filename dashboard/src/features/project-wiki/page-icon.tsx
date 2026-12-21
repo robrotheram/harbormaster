@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Popover } from "radix-ui";
 import { FileText, SmilePlus, X } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useFullscreenPortal } from "@/shared/fullscreen";
@@ -82,17 +83,19 @@ export function PageIconPicker({
       }}
     >
       <Popover.Trigger asChild>
-        <Button
-          type="button"
+        <TooltipButton
           variant={creating ? "outline" : "ghost"}
           size={creating ? "icon" : "icon-sm"}
           aria-label={label}
-          title={label}
           disabled={disabled}
           className="wiki-icon-trigger"
         >
-          {creating && !icon ? <SmilePlus /> : <PageIcon icon={icon} />}
-        </Button>
+          {creating && !icon ? (
+            <SmilePlus aria-hidden="true" />
+          ) : (
+            <PageIcon icon={icon} />
+          )}
+        </TooltipButton>
       </Popover.Trigger>
       <Popover.Portal container={portal}>
         <Popover.Content
@@ -118,7 +121,10 @@ export function PageIconPicker({
           </div>
           <div className="wiki-icon-grid">
             {choices.map(([emoji, name]) => (
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-auto"
                 key={emoji}
                 type="button"
                 title={name}
@@ -127,7 +133,7 @@ export function PageIconPicker({
                 onClick={() => select(emoji)}
               >
                 {emoji}
-              </button>
+              </Button>
             ))}
           </div>
           <form

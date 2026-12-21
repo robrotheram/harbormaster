@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,6 +69,8 @@ export function DesignPlan({
   refresh: () => Promise<unknown>;
 }) {
   const { project } = navigation;
+  const navigate = useNavigate();
+  const client = useQueryClient();
   const saved = room.report ?? "",
     revision = room.report_revision ?? 0;
   const [saving, setSaving] = useState(false);
@@ -137,7 +141,27 @@ export function DesignPlan({
       editLabel={saved ? "Edit Markdown" : "Write document"}
       edit={busy || locked ? undefined : () => edit(saved || newDocument(room))}
       actions={
-        !saved && (
+        saved ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!!draft}
+            onClick={() => {
+              const selected = window.getSelection()?.toString().trim();
+              client.setQueryData(["feature-design", project], {
+                design: selected && saved.includes(selected) ? selected : saved,
+                design_revision: revision,
+              });
+              void navigate({
+                to: "/projects/$projectId/$section",
+                params: { projectId: project, section: "team" },
+                search: { feature: "new", page: "design" },
+              });
+            }}
+          >
+            Start feature
+          </Button>
+        ) : (
           <Button
             size="sm"
             variant="ghost"

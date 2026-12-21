@@ -42,6 +42,7 @@ func migrateDesignDiscussion(ctx context.Context, tx *sql.Tx) error {
 }
 
 type DesignRoom struct {
+	FeatureID        string                  `json:"-"`
 	MainHasContent   bool                    `json:"main_has_content"`
 	MainGeneration   int                     `json:"main_generation,omitempty"`
 	OverviewTitle    string                  `json:"overview_title"`
@@ -70,7 +71,7 @@ func (s *Store) DesignThreadRoom(ctx context.Context, project, thread string, kn
           OR EXISTS(SELECT 1 FROM design_tickets WHERE project_id=$1 AND thread_id='')
           OR EXISTS(SELECT 1 FROM design_ticket_comments WHERE project_id=$1 AND thread_id='')),
         overview_title,brief,architecture,report,report_revision,revision,CASE WHEN revision=$2 THEN '[]' ELSE scene END,COALESCE((SELECT MAX(revision) FROM design_handoffs WHERE project_id=$1),0),COALESCE((SELECT work_id FROM design_handoffs WHERE project_id=$1 ORDER BY revision DESC LIMIT 1),'') FROM design_rooms WHERE project_id=$1`, project, knownRevision).Scan(&room.MainGeneration, &room.MainHasContent, &room.OverviewTitle, &room.Brief, &diagram, &room.Report, &room.ReportRevision, &room.Revision, &scene, &room.ApprovedRevision, &room.WorkID)
-	if errors.Is(err, sql.ErrNoRows) && thread == "" {
+	if errors.Is(err, sql.ErrNoRows) && (thread == "" || personalMain(thread)) {
 		room.Elements = json.RawMessage("[]")
 		return room, nil
 	}
@@ -78,7 +79,11 @@ func (s *Store) DesignThreadRoom(ctx context.Context, project, thread string, kn
 		return room, err
 	}
 	if thread != "" {
-		err = s.DB.QueryRowContext(ctx, designLineage+`SELECT COALESCE((SELECT d.brief FROM lineage l JOIN design_turns d ON d.project_id=l.project_id AND d.thread_id=l.id AND d.revision<l.ceiling WHERE d.brief<>'' ORDER BY d.revision DESC LIMIT 1),'') FROM design_threads WHERE project_id=$1 AND id=$2 AND state<>'deleted'`, project, thread, room.Revision+1).Scan(&room.Brief)
+		room.Brief = ""
+		err = s.DB.QueryRowContext(ctx, designLineage+`SELECT COALESCE((SELECT d.brief FROM lineage l JOIN design_turns d ON d.project_id=l.project_id AND d.thread_id=l.id AND d.revision<l.ceiling WHERE d.brief<>'' ORDER BY d.revision DESC LIMIT 1),''),feature_id FROM design_threads WHERE project_id=$1 AND id=$2 AND state<>'deleted'`, project, thread, room.Revision+1).Scan(&room.Brief, &room.FeatureID)
+		if personalMain(thread) && errors.Is(err, sql.ErrNoRows) {
+			err = nil
+		}
 		if err != nil {
 			return room, err
 		}
@@ -116,61 +121,36 @@ func (s *Store) SaveDesignRoom(ctx context.Context, project string, revision int
 	return rows == 1, err
 }
 
-// Apply the pending edit and its conversation receipt at the same revision.
-func (s *Store) ApplyDesignDiagram(ctx context.Context, project string, revision int, scene json.RawMessage) (shared.DesignExchange, error) {
-	var turn shared.DesignExchange
+// Pending diagrams from older rooms are shared outputs. Applying one must
+// not read or rewrite the latest exchange, which may belong to another user.
+func (s *Store) ApplyDesignDiagram(ctx context.Context, project string, revision int, scene json.RawMessage) (int, error) {
 	var previous string
 	err := s.DB.QueryRowContext(ctx, "SELECT scene FROM design_rooms WHERE project_id=$1 AND revision=$2 AND architecture<>'null'", project, revision).Scan(&previous)
 	if err != nil {
-		return turn, err
+		return 0, err
 	}
 	if scene == nil {
 		var raw string
 		err = s.DB.QueryRowContext(ctx, "SELECT architecture FROM design_rooms WHERE project_id=$1 AND revision=$2 AND architecture<>'null'", project, revision).Scan(&raw)
 		if err != nil {
-			return turn, err
+			return 0, err
 		}
 		var patch shared.DesignDiagram
 		if err = json.Unmarshal([]byte(raw), &patch); err != nil {
-			return turn, err
+			return 0, err
 		}
 		updated, err := editDesignScene(previous, &patch)
 		if err != nil {
-			return turn, err
+			return 0, err
 		}
 		scene = json.RawMessage(updated)
 	}
-	change, err := boardChanges([]byte(previous), scene)
-	if err != nil {
-		return turn, err
+	if _, err := boardChanges([]byte(previous), scene); err != nil {
+		return 0, err
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return turn, err
-	}
-	defer tx.Rollback()
 	var next int
-	err = tx.QueryRowContext(ctx, "UPDATE design_rooms SET revision=revision+1,scene=$1,architecture='null' WHERE project_id=$2 AND revision=$3 AND architecture<>'null' RETURNING revision", string(scene), project, revision).Scan(&next)
-	if err != nil {
-		return turn, err
-	}
-	var raw string
-	err = tx.QueryRowContext(ctx, "SELECT exchange FROM design_turns WHERE project_id=$1 ORDER BY revision DESC LIMIT 1", project).Scan(&raw)
-	if err != nil {
-		return turn, err
-	}
-	if err = json.Unmarshal([]byte(raw), &turn); err != nil {
-		return turn, err
-	}
-	turn.Board = change
-	data, err := json.Marshal(turn)
-	if err != nil {
-		return turn, err
-	}
-	if _, err = tx.ExecContext(ctx, "UPDATE design_turns SET exchange=$1 WHERE project_id=$2 AND revision=$3", string(data), project, turn.Revision); err != nil {
-		return turn, err
-	}
-	return turn, tx.Commit()
+	err = s.DB.QueryRowContext(ctx, "UPDATE design_rooms SET revision=revision+1,scene=$1,architecture='null' WHERE project_id=$2 AND revision=$3 AND architecture<>'null' RETURNING revision", string(scene), project, revision).Scan(&next)
+	return next, err
 }
 
 // Bound labels belong to their shape or arrow. Exclude collaboration metadata
@@ -306,7 +286,7 @@ func (s *Store) SaveDesignViewTurn(ctx context.Context, project string, base int
 	}
 	defer tx.Rollback()
 	var scene, overviewTitle string
-	err = tx.QueryRowContext(ctx, `INSERT INTO design_rooms(project_id,revision,scene,brief,architecture) VALUES($1,1,'[]',$2,$3)
+	err = tx.QueryRowContext(ctx, `INSERT INTO design_rooms(project_id,revision,scene,brief,architecture) VALUES($1,1,'[]',CASE WHEN $4='' THEN $2 ELSE '' END,$3)
  ON CONFLICT(project_id) DO UPDATE SET revision=design_rooms.revision+1,brief=CASE WHEN $4='' THEN excluded.brief ELSE design_rooms.brief END,architecture=CASE WHEN excluded.architecture='null' THEN design_rooms.architecture ELSE excluded.architecture END RETURNING revision,scene,overview_title`, project, reply.Brief, string(diagram), thread).Scan(&turn.Revision, &scene, &overviewTitle)
 	if err != nil {
 		return turn, err
@@ -314,6 +294,7 @@ func (s *Store) SaveDesignViewTurn(ctx context.Context, project string, base int
 	var newerDiscussion bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM design_rooms WHERE project_id=$1 AND $3='' AND main_generation>$2
+        UNION ALL SELECT 1 FROM design_threads WHERE project_id=$1 AND created_revision>$2 AND id=$3
         UNION ALL SELECT 1 FROM design_turns WHERE project_id=$1 AND revision>$2 AND thread_id=$3
 		UNION ALL SELECT 1 FROM design_ticket_comments WHERE project_id=$1 AND revision>$2 AND thread_id=$3
 	)`, project, base, thread).Scan(&newerDiscussion); err != nil {
@@ -393,6 +374,9 @@ func (s *Store) PostDesignComment(ctx context.Context, project, author, message,
 }
 
 func insertDesignExchange(ctx context.Context, tx *sql.Tx, project, thread, brief string, turn shared.DesignExchange) error {
+	if err := ensureMainThread(ctx, tx, project, turn.Author, thread); err != nil {
+		return err
+	}
 	data, err := json.Marshal(turn)
 	if err != nil {
 		return err

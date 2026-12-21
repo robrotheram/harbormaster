@@ -20,7 +20,7 @@ function PowerError({ worker, error }: { worker: Workspace; error: unknown }) {
         worker.ready &&
         error instanceof APIError &&
         error.code === "WORKSPACE_BUSY"
-          ? "Stop requires an idle worker. Check its activity, close any open worker terminals, and try again."
+          ? "Stop requires an idle worker. Check its activity, stop previews and close open terminals before retrying."
           : undefined
       }
     />
@@ -106,6 +106,11 @@ export function WorkerPower({
         variant={compact || worker.ready ? "outline" : "default"}
         size={compact ? "sm" : "default"}
         disabled={!enabled}
+        title={
+          worker.ready && worker.active_runs === 0 && worker.background_jobs > 0
+            ? "Stop previews and close terminals before stopping the worker."
+            : undefined
+        }
         onClick={() => (worker.ready ? submit("stop") : setReview(true))}
       >
         <Icon className={busy ? "loading-spinner" : undefined} />

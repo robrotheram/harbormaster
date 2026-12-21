@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -94,7 +95,7 @@ func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	shared.JSON(w, createStatus(created), newBoardCard(b, work))
+	shared.JSON(w, createStatus(created), newBoardCard(b, workForReader(principalFrom(r), work)))
 	return nil
 }
 
@@ -109,7 +110,11 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) error {
 		shared.Error(w, 400, "PROJECT_REQUIRED")
 		return nil
 	}
-	work, err := s.workItemsForViewer(r, repo, project)
+	after, ok := workCursor(r)
+	if !ok {
+		return invalidRequest
+	}
+	work, next, err := s.workItemsForViewer(r, repo, project, after)
 	if err != nil {
 		return workFailure.wrap(err)
 	}
@@ -121,7 +126,10 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) error {
 		}
 		cards = append(cards, newBoardCard(b, item))
 	}
-	shared.JSON(w, 200, map[string]any{"items": cards})
+	shared.JSON(w, 200, struct {
+		Items []boardCard `json:"items"`
+		Next  string      `json:"next,omitempty"`
+	}{cards, next})
 	return nil
 }
 
@@ -144,6 +152,13 @@ func (s *Server) updateBoard(w http.ResponseWriter, r *http.Request) {
 	work, err := repo.Work(r.Context(), in.ProjectID, r.PathValue("id"))
 	if err != nil {
 		workFailure.write(w, err)
+		return
+	}
+	if visible, err := s.visibleWork(r, work); err != nil {
+		storageFailure.write(w, err)
+		return
+	} else if !visible {
+		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return
 	}
 	b, err := s.Store.BoardItem(r.Context(), in.ProjectID, work.ID)
@@ -185,29 +200,30 @@ func (s *Server) updateBoard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		b.Revision = in.Revision + 1
-		shared.JSON(w, 200, newBoardCard(b.Effective(work), work))
+		shared.JSON(w, 200, newBoardCard(b, workForReader(principalFrom(r), work)))
 		return
 	}
 	// Repository metadata cannot undo a local review outcome either.
 	b = b.Effective(work)
 	if save() {
-		shared.JSON(w, 200, newBoardCard(b, work))
+		shared.JSON(w, 200, newBoardCard(b, workForReader(principalFrom(r), work)))
 	}
 }
 
 type boardUpdate struct {
-	OwnerID             *string   `json:"owner_id"`
-	Owner               *string   `json:"owner"`
-	Priority            *string   `json:"priority"`
-	RequireDependencies *bool     `json:"require_dependencies"`
-	Dependencies        *[]string `json:"dependencies"`
-	DiscardLocal        bool      `json:"discard_local"`
-	ProjectID           string    `json:"project_id"`
-	Revision            int       `json:"revision"`
-	Stage               string    `json:"stage"`
-	Title               *string   `json:"title"`
-	Description         *string   `json:"description"`
-	Direction           string    `json:"direction"`
+	OwnerID             *string            `json:"owner_id"`
+	Owner               *string            `json:"owner"`
+	Priority            *string            `json:"priority"`
+	RequireDependencies *bool              `json:"require_dependencies"`
+	Dependencies        *[]string          `json:"dependencies"`
+	DependencyModes     *map[string]string `json:"dependency_modes"`
+	DiscardLocal        bool               `json:"discard_local"`
+	ProjectID           string             `json:"project_id"`
+	Revision            int                `json:"revision"`
+	Stage               string             `json:"stage"`
+	Title               *string            `json:"title"`
+	Description         *string            `json:"description"`
+	Direction           string             `json:"direction"`
 }
 
 func (s *Server) editBoardCard(w http.ResponseWriter, r *http.Request, b *store.BoardItem, in boardUpdate, work shared.WorkItem, repo orchestration.Repository) bool {
@@ -362,6 +378,20 @@ func (s *Server) updateBoardDependencies(w http.ResponseWriter, r *http.Request,
 			seen[id] = true
 		}
 		b.Dependencies = *in.Dependencies
+		for id := range b.DependencyModes {
+			if !seen[id] {
+				delete(b.DependencyModes, id)
+			}
+		}
+	}
+	if in.DependencyModes != nil {
+		for id, mode := range *in.DependencyModes {
+			if !slices.Contains(b.Dependencies, id) || (mode != "decision" && mode != "integrated" && mode != "related") {
+				shared.Error(w, 400, "INVALID_DEPENDENCIES")
+				return false
+			}
+		}
+		b.DependencyModes = *in.DependencyModes
 	}
 	return true
 }

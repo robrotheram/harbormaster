@@ -1,3 +1,5 @@
+import { TooltipButton } from "@/shared/tooltip-button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   useCallback,
   useEffect,
@@ -22,6 +24,7 @@ import {
   type WorktreeReview,
 } from "@/features/project-files/api";
 import { usePersonalWork } from "./personal-work";
+import { useUserSession } from "../auth/session";
 import { workKeys } from "./api";
 import { boardKey } from "@/features/delivery/board-api";
 import { FileCode, type LineReference } from "../file-viewer/file-code";
@@ -63,8 +66,15 @@ import {
   useFileSettings,
 } from "../file-viewer/controls";
 import { ReviewSource } from "./review-source";
-import { reviewSuggestions, type Thread } from "./review-context";
+import {
+  featureReviewHold,
+  reviewSuggestions,
+  type Thread,
+} from "./review-context";
 import { ReviewBrief } from "./review-brief";
+import { RepositoryResults } from "./repository-results";
+import { featureKey, useFeatures } from "@/features/delivery/feature-api";
+import { FeatureReview } from "@/features/delivery/feature-detail";
 import "./thread-review.css";
 
 const statuses: Record<string, string> = {
@@ -136,6 +146,9 @@ function ReviewFile({
   const code = !!content && !binary;
   const note = (thread: Thread) => (
     <div className="review-inline" key={thread.id}>
+      {thread.blocking && (
+        <strong className="review-blocker">Blocks integration</strong>
+      )}
       <ThreadMessages
         thread={thread}
         roster={roster}
@@ -174,8 +187,9 @@ function ReviewFile({
       aria-label={path}
     >
       <header className="review-filename">
-        <button
-          className="review-file-toggle"
+        <Button
+          variant="ghost"
+          className="review-file-toggle shrink justify-start px-0 aria-expanded:bg-transparent"
           aria-expanded={!collapsed}
           onClick={onCollapse}
           title={path}
@@ -186,39 +200,36 @@ function ReviewFile({
             <span>{path.slice(0, cut)}</span>
             <span>{path.slice(cut)}</span>
           </span>
-        </button>
+        </Button>
         <span className="review-kind" data-status={status}>
           {statuses[status] ?? status}
         </span>
         <div ref={setHost} className="review-tools" />
         {code && !collapsed && (
-          <Button
+          <TooltipButton
             size="icon-xs"
             variant="ghost"
-            title="Open full file"
             aria-label={"Open full file " + path}
             onClick={() => setInspect(true)}
           >
             <FileText />
-          </Button>
+          </TooltipButton>
         )}
         {attempt && !code && !collapsed && (
-          <Button
+          <TooltipButton
             size="icon-xs"
             variant="ghost"
-            title="Comment on file"
-            aria-label="Comment on file"
+            aria-label={"Comment on file " + path}
             onClick={() => comment()}
           >
             <MessageSquare />
-          </Button>
+          </TooltipButton>
         )}
         <label className="review-viewed">
-          <input
-            type="checkbox"
+          <Checkbox
             aria-label={"Viewed " + path}
             checked={viewed}
-            onChange={onView}
+            onCheckedChange={onView}
           />
           <span>Viewed</span>
         </label>
@@ -308,11 +319,11 @@ type Props = {
   controls: boolean;
   running: boolean;
   finishAttempt?: string;
+  discussionRequest?: number;
   onFiles: () => void;
   onSettings: () => void;
   requestText: string;
   handoff: string;
-  onDraft?: (question: string) => void;
   onRequestChanges?: (suggestions: string[]) => void;
   onComplete?: () => void;
   completing: boolean;
@@ -328,11 +339,11 @@ export function ThreadReview({
   controls,
   running,
   finishAttempt,
+  discussionRequest = 0,
   onFiles,
   onSettings,
   requestText,
   handoff,
-  onDraft,
   onRequestChanges,
   onComplete,
   completing,
@@ -351,16 +362,54 @@ export function ThreadReview({
   const [filter, setFilter] = useState("");
   const { fileReviews, setFileReview } = usePersonalWork();
   const viewed = fileReviews[work];
-  const [pane, setPane] = useState<"files" | "diff" | "discussion">("diff");
+  const session = useUserSession();
+  const identity =
+    session.status === "authenticated" ? session.user.id : session.status;
+  const progressKey = JSON.stringify([
+    "harbormaster.viewed",
+    identity,
+    project.id,
+    work,
+  ]);
+  const [savedFingerprints] = useState(() => {
+    try {
+      const entries = JSON.parse(sessionStorage.getItem(progressKey) || "[]");
+      if (Array.isArray(entries)) return new Set<string>(entries);
+    } catch {
+      // Session storage is optional. Review still works in a private session.
+    }
+    return new Set<string>();
+  });
+  const [pane, setPane] = useState<"files" | "diff" | "discussion">(
+    discussionRequest ? "discussion" : "diff",
+  );
+  const [resolved, setResolved] = useState(false);
+  useEffect(() => {
+    if (discussionRequest) {
+      setResolved(false);
+      setPane("discussion");
+    }
+  }, [discussionRequest]);
   const [target, setTarget] = useState<Target>();
   const discussion = useDiscussion(item);
   const tree = item.file_space === "worktree";
   const data = tree ? status.data : undefined;
   const files = data?.files ?? [];
   const version = data?.version;
-  const checked = viewed && viewed.version === version ? viewed.paths : [];
+  // Previous workers do not report fingerprints. Keep their conservative
+  // whole-version behavior while retaining unchanged files on newer workers.
+  const checked = files
+    .filter((f) =>
+      viewed
+        ? viewed[f.path] === (f.fingerprint || version)
+        : f.fingerprint && savedFingerprints.has(f.fingerprint),
+    )
+    .map((f) => f.path);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const attempt = item.latest_attempt_id;
   const open = discussion.threads.filter((t) => !t.resolved_by);
+  const discussionCount = discussion.query.isSuccess ? open.length : undefined;
+  const previousFeedback = item.state !== "changes_requested";
   const jump = (path: string, line?: LineReference) => {
     setSelection({ path, line: line ? { ...line } : undefined, version });
     setPane("diff");
@@ -376,24 +425,46 @@ export function ThreadReview({
   };
   const toggle = (path: string) => {
     if (!version) return;
-    setFileReview(work, {
-      version,
-      paths: checked.includes(path)
-        ? checked.filter((p) => p !== path)
-        : [...checked, path],
-    });
+    const paths = new Set(checked);
+    if (paths.has(path)) paths.delete(path);
+    else paths.add(path);
+    const selected = files.filter((f) => paths.has(f.path));
+    setFileReview(
+      work,
+      Object.fromEntries(
+        selected.map((f) => [f.path, f.fingerprint || version]),
+      ),
+    );
+    // Only persist path-and-content digests. A file name or a source line must
+    // never be written into browser storage as part of personal progress.
+    try {
+      sessionStorage.setItem(
+        progressKey,
+        JSON.stringify(
+          selected.flatMap((f) =>
+            f.fingerprint && /^[a-f0-9]{64}$/.test(f.fingerprint)
+              ? [f.fingerprint]
+              : [],
+          ),
+        ),
+      );
+    } catch {
+      // Keep the in-memory state if storage is full or disabled.
+    }
   };
-  const filtered = files.filter((f) =>
-    f.path.toLowerCase().includes(filter.trim().toLowerCase()),
+  const filtered = files.filter(
+    (f) =>
+      (!unreadOnly || !checked.includes(f.path)) &&
+      f.path.toLowerCase().includes(filter.trim().toLowerCase()),
   );
   const reviewer = memberName(roster, item.reviewer_id);
   const change = useMutation({
-    mutationFn: async (action: "merge-all" | "approve") => {
+    mutationFn: async (action: "integrate" | "approve") => {
       if (!data) throw new Error("Refresh the review before continuing.");
       await request(url, {
         review: {
           action,
-          attempt: action === "approve" ? finishAttempt : undefined,
+          attempt,
           version: data.version,
           message: message.trim() || undefined,
         },
@@ -401,6 +472,8 @@ export function ThreadReview({
     },
     onError: () => {
       void status.refetch();
+      void discussion.query.refetch();
+      void client.invalidateQueries({ queryKey: featureKey(project.id) });
     },
     onMutate: () => setNotice(""),
     onSuccess: async (_, action) => {
@@ -409,16 +482,13 @@ export function ThreadReview({
       setMessage("");
       setNotice(
         action === "approve"
-          ? "Approved and completed the task."
-          : "Merged into Main checkout.",
+          ? ""
+          : "Integrated into local Main. Task complete.",
       );
       await Promise.all([
-        ...(action === "approve"
-          ? [
-              client.invalidateQueries({ queryKey: workKeys.list(project.id) }),
-              client.invalidateQueries({ queryKey: boardKey(project.id) }),
-            ]
-          : []),
+        client.invalidateQueries({ queryKey: workKeys.list(project.id) }),
+        client.invalidateQueries({ queryKey: boardKey(project.id) }),
+        client.invalidateQueries({ queryKey: featureKey(project.id) }),
         client.invalidateQueries({ queryKey: [url] }),
         client.invalidateQueries({
           queryKey: [repositoryEndpoint(project.id, "main")],
@@ -430,19 +500,52 @@ export function ThreadReview({
     },
   });
   const pendingChanges = !!(data?.uncommitted || data?.commits_ahead);
+  const reviewable =
+    tree &&
+    !!version &&
+    !running &&
+    !status.isError &&
+    (item.state === "awaiting_review" ||
+      (item.state === "completed" && pendingChanges));
+  const blockers = open.filter((t) => t.blocking).length;
+  const blockingLabel =
+    blockers === 1 ? "1 blocking comment" : blockers + " blocking comments";
   const busy = change.isPending || status.isFetching;
 
   const actionBusy = tree && busy;
+  const features = useFeatures(project.id);
+  const linked = features.data?.items?.find((f) =>
+    f.work_ids.includes(item.id),
+  );
+  const testProblem = featureReviewHold(linked, work, attempt, version);
   const blocked =
     busy ||
     running ||
     !!data?.conflicts?.length ||
-    (!controls && pendingChanges);
+    blockers > 0 ||
+    !discussion.query.isSuccess ||
+    discussion.post.isPending ||
+    !!testProblem ||
+    features.isPending ||
+    features.isError;
+  const approval =
+    item.approval?.attempt === attempt ? item.approval : undefined;
+  const pendingApproval =
+    approval && !approval.integrated_at ? approval : undefined;
+  const reviewerLeft =
+    !!pendingApproval &&
+    pendingApproval.reviewer !== "operator" &&
+    !!roster?.items &&
+    !roster.items.some(
+      (m) => m.user_id === pendingApproval.reviewer && m.status === "active",
+    );
+  const approved =
+    !!pendingApproval && !reviewerLeft && pendingApproval.version === version;
+  const canIntegrate = approved && controls && item.state === "awaiting_review";
+  const canApprove =
+    reviewable && !approved && !!finishAttempt && finishAttempt === attempt;
   const decision =
-    tree &&
-    data &&
-    !status.isError &&
-    (finishAttempt || (pendingChanges && controls));
+    tree && !!data && !status.isError && (canApprove || canIntegrate);
   const { split, wrap } = useFileSettings();
   const [sidebar, setSidebar] = useState(true);
   const [finish, setFinish] = useState(false);
@@ -454,7 +557,8 @@ export function ThreadReview({
     setFolds({});
     setFinish(false);
     setActive("");
-  }, [version]);
+    setMessage("");
+  }, [version, attempt, approved]);
 
   const compose = useCallback((value?: Target) => {
     setTarget(value);
@@ -464,6 +568,11 @@ export function ThreadReview({
   const count = files.length;
   const toggleDiscussion = () =>
     setPane(showDiscussion ? "diff" : "discussion");
+  const openBlockers = () => {
+    setFinish(false);
+    setResolved(false);
+    setPane("discussion");
+  };
   const header = running
     ? "Run in progress"
     : data?.uncommitted
@@ -483,6 +592,10 @@ export function ThreadReview({
     byPath.set(t.path, group);
   }
   const canFinish = decision || onRequestChanges || onComplete;
+  const askTeam =
+    attempt && version
+      ? (question: string) => compose({ question, attempt, version })
+      : undefined;
   return (
     <section
       aria-label="Worktree review"
@@ -494,17 +607,17 @@ export function ThreadReview({
       <header className="review-toolbar">
         <div className="review-row review-state">
           {tree && (
-            <Button
+            <TooltipButton
               variant="ghost"
               size="icon-sm"
               aria-label="Toggle file tree"
-              title="Toggle file tree"
+
               className="review-tree-toggle"
               aria-pressed={sidebar}
               onClick={() => setSidebar(!sidebar)}
             >
               <PanelLeft />
-            </Button>
+            </TooltipButton>
           )}
           <h3>
             {tree && count
@@ -531,10 +644,10 @@ export function ThreadReview({
               <WrapControl className="review-wrap" />
             </>
           )}
-          <Button
+          <TooltipButton
             variant="ghost"
             size="icon-sm"
-            title="Refresh review"
+
             aria-label="Refresh review"
             disabled={actionBusy || discussion.query.isFetching}
             onClick={() => {
@@ -550,10 +663,11 @@ export function ThreadReview({
                 });
               }
               if (attempt) void discussion.query.refetch();
+              void features.refetch();
             }}
           >
             <RefreshCw className={actionBusy ? "animate-spin" : ""} />
-          </Button>
+          </TooltipButton>
           <Button
             className="review-show-discussion"
             size="sm"
@@ -562,7 +676,10 @@ export function ThreadReview({
             onClick={toggleDiscussion}
           >
             <MessagesSquare />
-            Discussion <span className="review-total">{open.length}</span>
+            Discussion{" "}
+            {discussionCount !== undefined && (
+              <span className="review-total">{discussionCount}</span>
+            )}
           </Button>
           {canFinish && (
             <Button
@@ -570,35 +687,105 @@ export function ThreadReview({
               size="sm"
               onClick={() => setFinish(true)}
             >
-              Finish review
+              {canIntegrate ? "Integrate" : "Finish review"}
               <ChevronDown />
             </Button>
           )}
-          <Button
+          <TooltipButton
             variant="ghost"
             size="icon-sm"
-            title="Review options"
+
             aria-label="Review options"
             onClick={() => setMenu(true)}
           >
             <Ellipsis />
-          </Button>
+          </TooltipButton>
         </div>
       </header>
+      <FeatureReview projectId={project.id} workId={item.id} />
+      {blockers > 0 && (
+        <Button
+          variant="ghost"
+          className="review-warning h-auto justify-start whitespace-normal rounded-none"
+          onClick={openBlockers}
+        >
+          {blockingLabel} · Open discussion
+        </Button>
+      )}
+      {reviewable &&
+        testProblem &&
+        (linked?.freshness || linked?.stage === "accepted") && (
+          <p className="review-warning" role="status">
+            {testProblem}
+          </p>
+        )}
+      {tree &&
+        data &&
+        !status.isError &&
+        pendingApproval &&
+        !blockers &&
+        !testProblem &&
+        features.isSuccess &&
+        discussion.query.isSuccess &&
+        !data.conflicts?.length && (
+          <p
+            className={approved ? "review-notice" : "review-warning"}
+            role="status"
+          >
+            {approved
+              ? "Approved by " +
+                memberName(roster, pendingApproval.reviewer) +
+                ". " +
+                (controls
+                  ? "Ready to integrate into local Main."
+                  : "Waiting for " +
+                    memberName(roster, item.controller_id) +
+                    " to integrate.")
+              : reviewerLeft
+                ? "The reviewer left the project. A current member must approve this revision."
+                : "The candidate or Main changed after approval. Review and approve the new version."}
+          </p>
+        )}
+      {tree &&
+        data &&
+        !status.isError &&
+        !pendingApproval &&
+        !canApprove &&
+        !testProblem &&
+        !blockers &&
+        discussion.query.isSuccess &&
+        item.state === "awaiting_review" &&
+        item.reviewer_id && (
+          <p className="review-awaiting">
+            Waiting for {reviewer} to approve this revision.
+          </p>
+        )}
       {notice && (
         <p className="review-notice" role="status">
           {notice}
         </p>
       )}
-      {latest?.review_feedback && !showDiscussion && (
-        <button className="review-warning" onClick={toggleDiscussion}>
-          Changes requested · Read feedback
-        </button>
-      )}
+      {latest?.review_feedback &&
+        (!tree || previousFeedback) &&
+        !showDiscussion && (
+          <Button
+            variant="ghost"
+            className="review-warning h-auto justify-start whitespace-normal rounded-none"
+            onClick={toggleDiscussion}
+          >
+            {previousFeedback
+              ? "Read previous feedback"
+              : "Changes requested · Read feedback"}
+          </Button>
+        )}
       {discussion.query.isError && !showDiscussion && (
-        <button className="review-warning" onClick={toggleDiscussion}>
+        <Button
+          variant="ghost"
+          className="review-warning h-auto justify-start whitespace-normal rounded-none"
+          onClick={toggleDiscussion}
+        >
           Could not load discussions. Show details
-        </button>
+        </Button>
       )}
       {!!data?.conflicts?.length && (
         <div className="review-warning" role="status">
@@ -608,42 +795,66 @@ export function ThreadReview({
       )}
       <div className="review-mobile" role="group" aria-label="Review panels">
         {tree && (
-          <button
+          <Button
+            size="sm"
+            variant="ghost"
             aria-pressed={pane === "files"}
             onClick={() => setPane("files")}
           >
             <Files /> Files {count}
-          </button>
+          </Button>
         )}
-        <button aria-pressed={pane === "diff"} onClick={() => setPane("diff")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-pressed={pane === "diff"}
+          onClick={() => setPane("diff")}
+        >
           <FileCode2 />
           {tree ? "Diff" : "Files"}
-        </button>
-        <button aria-pressed={showDiscussion} onClick={toggleDiscussion}>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-pressed={showDiscussion}
+          onClick={toggleDiscussion}
+        >
           <MessagesSquare />
-          Discussion {open.length}
-        </button>
+          Discussion {discussionCount}
+        </Button>
       </div>
       <div className="review-body">
         {tree && (
           <aside className="review-file-rail" aria-label="Changed files">
             <div className="review-search">
               <Search />
-              <input
+              <Input
+                className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
                 aria-label="Filter changed files"
                 placeholder="Filter files…"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               />
               {filter && (
-                <button
+                <TooltipButton
+                  size="icon-xs"
+                  variant="ghost"
                   aria-label="Clear file filter"
                   onClick={() => setFilter("")}
                 >
                   <X />
-                </button>
+                </TooltipButton>
               )}
             </div>
+            {!!count && (
+              <label className="review-unread-filter">
+                <Checkbox
+                  checked={unreadOnly}
+                  onCheckedChange={(checked) => setUnreadOnly(checked === true)}
+                />
+                Unviewed files only ({count - checked.length})
+              </label>
+            )}
             <div className="review-file-list">
               {groupFiles(filtered).map(([dir, entries]) => {
                 const rows = entries.map(({ path, status: code }) => {
@@ -656,7 +867,9 @@ export function ThreadReview({
                         ? FileText
                         : FileCode2;
                   return (
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       key={path}
                       className="review-file"
                       title={path}
@@ -676,7 +889,7 @@ export function ThreadReview({
                       <span data-status={code} title={statuses[code]}>
                         {code}
                       </span>
-                    </button>
+                    </Button>
                   );
                 });
                 return dir ? (
@@ -716,6 +929,44 @@ export function ThreadReview({
             if (first) setActive(first.dataset.file ?? "");
           }}
         >
+          {tree && data && !status.isError && (
+            <>
+              <RepositoryResults data={data} />
+              {approval && (
+                <details className="review-receipt">
+                  <summary>
+                    {approval.integrated_at
+                      ? "Integrated locally"
+                      : "Approval record"}{" "}
+                    · {approval.version.slice(0, 8)}
+                  </summary>
+                  <p>
+                    {memberName(roster, approval.reviewer)} approved this
+                    version on {new Date(approval.at).toLocaleString()}.
+                  </p>
+                  {approval.note && <p>{approval.note}</p>}
+                  {approval.integrated_at && (
+                    <p>
+                      {memberName(roster, approval.integrated_by)} integrated
+                      into local Main on{" "}
+                      {new Date(approval.integrated_at).toLocaleString()}.
+                      Deployment is separate.
+                    </p>
+                  )}
+                </details>
+              )}
+              {(!!count || item.state === "awaiting_review") && (
+                <ReviewBrief
+                  request={requestText}
+                  handoff={handoff}
+                  onAsk={askTeam}
+                  files={files}
+                  viewed={checked}
+                  onJump={jump}
+                />
+              )}
+            </>
+          )}
           {!tree ? (
             <div className="review-empty">
               <Files />
@@ -738,14 +989,6 @@ export function ThreadReview({
             </p>
           ) : count && data ? (
             <>
-              <ReviewBrief
-                request={requestText}
-                handoff={handoff}
-                onDraft={onDraft}
-                files={files}
-                viewed={checked}
-                onJump={jump}
-              />
               {files.map((file) => {
                 const { path } = file;
                 const viewed = checked.includes(path);
@@ -799,9 +1042,13 @@ export function ThreadReview({
           onJump={jump}
           onClose={() => setPane("diff")}
           latest={latest}
+          previousFeedback={previousFeedback}
+          resolved={resolved}
+          setResolved={setResolved}
           roster={roster}
           version={version}
           attempt={attempt}
+          canBlock={reviewable}
           paths={files.map((f) => f.path)}
         />
       </div>
@@ -823,32 +1070,95 @@ export function ThreadReview({
       )}
       {finish && canFinish && (
         <Modal
-          title="Finish review"
+          title={canIntegrate ? "Integrate into local Main" : "Finish review"}
           onClose={() => setFinish(false)}
           closeDisabled={change.isPending}
         >
           <div className="review-decision">
             {discussion.query.error && (
-              <ErrorNotice error={discussion.query.error} />
-            )}
-            {pendingChanges && (
-              <p>
-                {controls
-                  ? finishAttempt
-                    ? "Approval saves these changes and merges them into Main."
-                    : "Merge the changes from this thread into Main."
-                  : "The controller must merge changes before approval."}
-              </p>
-            )}
-            {!!count && (
-              <div className="review-row">
-                <CheckCheck />
-                {checked.length} of {count} viewed <MessagesSquare />
-                {open.length} open{" "}
-                {open.length === 1 ? "discussion" : "discussions"}
+              <div role="alert">
+                <p>
+                  Could not check for blocking comments. Approval and
+                  integration are paused.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={discussion.query.isFetching}
+                  onClick={() => void discussion.query.refetch()}
+                >
+                  Retry discussion
+                </Button>
               </div>
             )}
-            {decision && data?.uncommitted && controls && (
+            {features.error && <ErrorNotice error={features.error} />}
+            {testProblem && (
+              <div role="status">
+                {testProblem}
+                <FeatureReview projectId={project.id} workId={item.id} />
+              </div>
+            )}
+            {blockers > 0 && (
+              <div>
+                <p role="status">
+                  Resolve {blockingLabel} in Discussion before approving or
+                  integrating.
+                </p>
+                <Button variant="outline" size="sm" onClick={openBlockers}>
+                  Show blocking comments
+                </Button>
+              </div>
+            )}
+            {tree && data && (
+              <>
+                <p>
+                  Candidate <code>{data.version.slice(0, 8)}</code>
+                </p>
+                {!blocked && (
+                  <p>
+                    {canIntegrate
+                      ? pendingChanges
+                        ? "Commit pending files and merge the approved changes into local Main. This completes the task without deploying."
+                        : "No files need merging. Confirm the approved revision to complete the task."
+                      : approved
+                        ? "Approved. The controller can now integrate this version."
+                        : "Approval records your decision. The controller integrates this version separately."}
+                  </p>
+                )}
+                {decision && !canIntegrate && (
+                  <label>
+                    What did you verify? (optional)
+                    <Input
+                      value={message}
+                      maxLength={500}
+                      disabled={busy}
+                      placeholder="Record the behavior you observed"
+                      onChange={(e) => setMessage(e.target.value)}
+                    />
+                  </label>
+                )}
+              </>
+            )}
+            {(!!count || !!attempt) && (
+              <div className="review-row">
+                {!!count && (
+                  <>
+                    <CheckCheck />
+                    {checked.length} of {count} viewed
+                  </>
+                )}
+                <MessagesSquare />
+                {discussionCount !== undefined
+                  ? discussionCount +
+                    (discussionCount === 1
+                      ? " open discussion"
+                      : " open discussions")
+                  : discussion.query.isError
+                    ? "Discussion unavailable"
+                    : "Checking discussions…"}
+              </div>
+            )}
+            {decision && data?.uncommitted && canIntegrate && (
               <label>
                 Commit message (optional)
                 <Input
@@ -895,17 +1205,19 @@ export function ThreadReview({
                 <Button
                   disabled={blocked}
                   onClick={() =>
-                    change.mutate(finishAttempt ? "approve" : "merge-all")
+                    change.mutate(canIntegrate ? "integrate" : "approve")
                   }
                 >
-                  {pendingChanges ? <GitMerge /> : <Check />}
-                  {finishAttempt
+                  {canIntegrate && pendingChanges ? <GitMerge /> : <Check />}
+                  {canIntegrate
                     ? change.isPending
-                      ? "Approving…"
-                      : "Approve and complete task"
+                      ? "Integrating…"
+                      : pendingChanges
+                        ? "Merge into local Main"
+                        : "Complete task"
                     : change.isPending
-                      ? "Merging…"
-                      : "Merge changes into Main"}
+                      ? "Approving…"
+                      : "Approve revision"}
                 </Button>
               )}
             </div>

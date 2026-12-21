@@ -40,6 +40,10 @@ func TestDesignAssistantFollowsSelectedThread(t *testing.T) {
 			if len(prompt.History) != 1 || prompt.History[0].Question != "First idea" || strings.Contains(prompt.Scene, "Prior decision") {
 				t.Error("wrong fork history", prompt)
 			}
+		case "Review our decision":
+			if len(prompt.History) != 2 || !strings.Contains(prompt.Scene, "Prior decision") || strings.Contains(payload.Messages[1].Content, "private to Alice") {
+				t.Error("another user's generation entered the prompt", prompt)
+			}
 		}
 		reply, _ := json.Marshal(shared.DesignReply{Proposal: prompt.Question, Brief: prompt.Question})
 		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, reply)
@@ -84,5 +88,13 @@ func TestDesignAssistantFollowsSelectedThread(t *testing.T) {
 	post("/thread-state", `{"id":"branch","state":"active","revision":7}`)
 	post("/thread-state", `{"id":"branch","state":"deleted","revision":8}`)
 	checkStatus(t, request(t, s, "GET", path+"?thread=branch", ""), 404)
-
+	main, err := s.Store.ResolveDesignThread(t.Context(), "default", "alice", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Store.SaveDesignViewTurn(t.Context(), "default", 9, "alice", "private to Alice", shared.DesignReply{Brief: "private to Alice"}, false, "", nil, main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask(10, "", "Review our decision")
 }

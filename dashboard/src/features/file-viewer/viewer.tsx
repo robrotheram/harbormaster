@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Download, FileCode2 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { imageFileType, previewExcerpt } from "@/shared/file-content";
 import { BinaryPreview, useBlobURL } from "./binary-preview";
@@ -178,12 +179,16 @@ export function FileViewer({
           )}
         {action}
         {download && (
-          <Button asChild variant="ghost" size="sm">
+          <TooltipButton
+            asChild
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Download"
+          >
             <a href={download} download={name}>
               <Download aria-hidden="true" />
-              Download
             </a>
-          </Button>
+          </TooltipButton>
         )}
       </header>
       {sourcePicker}

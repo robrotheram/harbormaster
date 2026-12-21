@@ -7,6 +7,7 @@ import {
   FolderPlus,
   X,
 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -117,27 +118,26 @@ export function FolderForm({
         <div className="wiki-name-row">
           <Folder aria-hidden="true" />
           {field}
-          <Button
+          <TooltipButton
             type="submit"
             size="icon-xs"
             variant="ghost"
             aria-label="Create folder"
-            title="Create folder (Enter)"
+            tooltip="Create folder (Enter)"
             disabled={invalid}
           >
-            <Check />
-          </Button>
-          <Button
-            type="button"
+            <Check aria-hidden="true" />
+          </TooltipButton>
+          <TooltipButton
             size="icon-xs"
             variant="ghost"
             aria-label="Cancel folder creation"
-            title="Cancel (Esc)"
+            tooltip="Cancel (Esc)"
             disabled={saving}
             onClick={close}
           >
-            <X />
-          </Button>
+            <X aria-hidden="true" />
+          </TooltipButton>
         </div>
         {feedback}
       </form>

@@ -164,14 +164,25 @@ test("import only selected repository issues", async ({ page }) => {
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto("/app/projects/board_project/board");
-  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const openImport = page.getByRole("button", { name: "Import", exact: true });
+  await openImport.focus();
+  await expect(page.getByRole("tooltip")).toHaveText(
+    "Import repository issues",
+  );
+  await openImport.press("Enter");
+  await expect(openImport).toHaveAttribute("aria-expanded", "true");
   await page.getByLabel("Repository to import from").selectOption("forge_one");
-  await page.getByRole("checkbox", { name: /First issue/ }).check();
+  const first = page.getByRole("checkbox", { name: /First issue/ });
+  await first.press("Space");
+  await expect(first).toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: /Second issue/ }),
+  ).not.toBeChecked();
   await page
     .getByRole("button", { name: "Import selected (1)", exact: true })
     .click();
   await expect.poll(() => imported).toEqual([1]);
-  await expect(page.getByRole("status")).toContainText("1 issues added");
+  await expect(page.getByRole("status")).toContainText("1 issue added");
 });
 
 test("create a standalone issue without a repository", async ({ page }) => {
@@ -289,9 +300,7 @@ test("create a standalone issue without a repository", async ({ page }) => {
     .getByRole("textbox", { name: "Task description", exact: true })
     .fill("");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
-  await expect(
-    page.getByText("No description yet. Select Edit to add one."),
-  ).toBeVisible();
+  await expect(page.getByText("No description yet.")).toBeVisible();
 });
 
 test("mobile task filters support keyboard and never change tasks", async ({
@@ -357,12 +366,12 @@ test("board load failure offers retry without claiming there are no issues", asy
   await page.goto("/app/projects/recover/board");
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(
-    page.getByText("Create a task to plan your next piece of work."),
+    page.getByRole("button", { name: "Plan a feature" }),
   ).toHaveCount(0);
   unavailable = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(
-    page.getByText("Create a task to plan your next piece of work."),
+    page.getByRole("button", { name: "Plan a feature" }),
   ).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

@@ -1,3 +1,4 @@
+import { TooltipButton } from "@/shared/tooltip-button";
 import { useRef, useState } from "react";
 import { Table2 } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -34,16 +35,15 @@ export function InsertTable({
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <Button
+        <TooltipButton
           type="button"
           variant="ghost"
           size="icon-sm"
           aria-label="Insert table"
-          title="Insert table"
           disabled={disabled}
         >
           <Table2 />
-        </Button>
+        </TooltipButton>
       </Popover.Trigger>
       <Popover.Portal container={portal}>
         <Popover.Content
@@ -68,7 +68,9 @@ export function InsertTable({
               const x = (index % width) + 1,
                 y = Math.floor(index / width) + 1;
               return (
-                <button
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
                   type="button"
                   key={index}
                   tabIndex={size === index ? 0 : -1}
@@ -107,7 +109,7 @@ export function InsertTable({
                         : "bg-muted/50")
                     }
                   />
-                </button>
+                </Button>
               );
             })}
           </div>

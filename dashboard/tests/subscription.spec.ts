@@ -170,8 +170,11 @@ test("manage multiple personal accounts and independently select worker provider
   });
   await page
     .getByRole("article", { name: "Work ChatGPT", exact: true })
-    .getByRole("button", { name: "Edit" })
-    .click();
+    .getByRole("button", {
+      name: "Edit subscription Work ChatGPT",
+      exact: true,
+    })
+    .press("Enter");
   const edit = page.getByRole("dialog", { name: "Edit subscription" });
   await expect(edit.getByLabel("Provider", { exact: true })).toBeDisabled();
   await edit.getByLabel("Name", { exact: true }).fill("Company ChatGPT");

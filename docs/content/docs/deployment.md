@@ -32,6 +32,14 @@ See [support status](operations/_index.md#support-status) for network policies a
 
 PostgreSQL and the runtime controller use private Compose networks. Keep the default host publications on loopback. If you change `CONTROL_PORT`, set `CONTROLPLANE_URL` to the new URL when you run the operator CLI or `make smoke`.
 
+### Prepare a team pilot
+
+Use distinct [hosted sign-ins](authkit.md) for the team. A shared operator login cannot demonstrate that a second person tested a critical change. Give each service its own project repository, enable project worktrees and invite the eight developers. Test access using a regular member account, including opening a feature candidate without access to the author's worker.
+
+Size the worker pool for simultaneous runs. The Compose defaults reserve up to four CPUs and 4 GiB across workers. Four workers at one CPU and 1 GiB each use that entire allowance. Reading the board and planning a fifth feature do not need another worker. If a fifth worker must run at once, check host capacity, worker reservations, `CPU_QUOTA_MILLICORES`, `MEMORY_QUOTA_BYTES` and the per-project and per-user worker limits. Leave resources for builds, the control plane, repository readers and testing. Rehearse a conflicting edit and a failed retest before scaling up.
+
+Upgrade the dashboard, control plane, runtime controller and worker images together. The review protocol now separates approval from local integration. Older clients that try a direct merge cannot complete the new sequence.
+
 ## Configure inference and credentials
 
 - Personal Project Agent tasks require project worktrees and the project file object store. Compose enables both by default. Keep `PROJECT_WORKTREES=true` and configure `PROJECT_FILES_ENDPOINT`, the bucket and the storage credentials. Include the checkout volume and the entire bucket in project backups. The control plane stores immutable task records under each project’s `work/` prefix outside the editable file index.

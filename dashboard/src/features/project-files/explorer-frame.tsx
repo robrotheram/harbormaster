@@ -16,6 +16,7 @@ import {
   Cloud,
   Settings2,
 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { DialogTrigger } from "@/components/ui/dialog";
 
@@ -93,19 +94,22 @@ export function ExplorerFrame({
           <div
             className={`explorer-heading-controls ${previewOpen ? "max-md:hidden" : ""}`}
           >
-            <Button
+            <TooltipButton
               size="icon-sm"
               variant="ghost"
               aria-label={
                 sources.navOpen ? "Collapse Explorer" : "Expand Explorer"
               }
-              title={sources.navOpen ? "Collapse Explorer" : "Expand Explorer"}
               aria-expanded={sources.navOpen}
               aria-controls={navId}
               onClick={() => sources.setNavOpen(!sources.navOpen)}
             >
-              {sources.navOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
-            </Button>
+              {sources.navOpen ? (
+                <PanelLeftClose aria-hidden="true" />
+              ) : (
+                <PanelLeftOpen aria-hidden="true" />
+              )}
+            </TooltipButton>
             {sources.navOpen && <h2>Explorer</h2>}
           </div>
           {sources.uploadAction}
@@ -115,15 +119,14 @@ export function ExplorerFrame({
             </div>
           )}
           <DialogTrigger asChild>
-            <Button
+            <TooltipButton
               size="icon-sm"
               variant="ghost"
               className={previewOpen ? "max-md:hidden" : undefined}
               aria-label="Repository settings"
-              title="Repository settings"
             >
-              <Settings2 />
-            </Button>
+              <Settings2 aria-hidden="true" />
+            </TooltipButton>
           </DialogTrigger>
         </header>
         <div

@@ -90,7 +90,7 @@ func (s *Server) registerProjectAudit(mux *shared.ManagementMux) {
 
 func (s *Server) getProjectAuditHistory(w http.ResponseWriter, r *http.Request) error {
 	project := r.PathValue("id")
-	if !s.AuthorizeProject(w, r, project) || (s.cfg.SharedWorkspaceID != "" && !s.admin(w, r)) {
+	if !s.AuthorizeProject(w, r, project) || !s.projectAdmin(w, r, project) || (s.cfg.SharedWorkspaceID != "" && !s.admin(w, r)) {
 		return nil
 	}
 	q := r.URL.Query()
@@ -103,7 +103,11 @@ func (s *Server) getProjectAuditHistory(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
+	workers, err := s.Store.ProjectAuditWorkers(r.Context(), project, s.cfg.SharedWorkspaceID)
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	shared.JSON(w, 200, map[string]any{"project_id": project, "items": items, "next_before": next})
+	shared.JSON(w, 200, map[string]any{"project_id": project, "items": items, "workers": workers, "next_before": next})
 	return nil
 }

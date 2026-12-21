@@ -185,6 +185,52 @@ func TestWorkConversationRecoversPrivatePublicationAndRefusesActiveRevision(t *t
 	}
 }
 
+func TestFirstInstructionRecoversFromRetryAfterWorkerStops(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	project := domainProject(t, s, "retry-title")
+	item := createWork(t, s, `{"project_id":"`+project.ID+`","instruction":"Original title after retry","kind":"research","idempotency_key":"retry-title"}`, 201)
+	root := "/v1/work-items/" + item.ID
+	checkStatus(t, request(t, s, "POST", root+"/run", `{"project_id":"`+project.ID+`","idempotency_key":"retry"}`), 202)
+	item = waitWorkReview(t, s, project.ID, item.ID)
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces/"+item.WorkspaceID+"/stop", `{"idempotency_key":"stop"}`), 200)
+	s.cfg.ProjectFiles = nil // Legacy threads only have the worker and its cached history.
+	repo := s.workRepository()
+	retry, err := repo.Attempt(t.Context(), project.ID, item.ID, item.LatestAttemptID)
+	if err != nil || retry.TaskID == "" {
+		t.Fatal(retry, err)
+	}
+	// An earlier dispatch failed before the worker assigned a task ID.
+	failed := retry
+	failed.ID, failed.State, failed.TaskID = "attempt_failed", "failed", ""
+	failed.CreatedAt = retry.CreatedAt.Add(-time.Minute)
+	insert := func(a shared.WorkAttempt) {
+		t.Helper()
+		data, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = repo.DB.ExecContext(t.Context(), `INSERT INTO work_attempts(id,work_item_id,project_id,workspace_id,delivery_key,metadata) VALUES($1,$2,$3,$4,$1,$5)`, a.ID, item.ID, project.ID, a.WorkspaceID, string(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(failed)
+	starts := rt.starts
+	url := root + "/instruction?project_id=" + project.ID + "&revision=first"
+	got := request(t, s, "GET", url, "")
+	if got.Code != 200 || !strings.Contains(got.Body.String(), "Original title after retry") || !strings.Contains(got.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal(got.Code, got.Body.String())
+	}
+	// A different original request must not borrow the later message as its title.
+	failed.ID, failed.SpecificationDigest = "attempt_older", strings.Repeat("a", 64)
+	failed.CreatedAt = failed.CreatedAt.Add(-time.Minute)
+	insert(failed)
+	checkStatus(t, request(t, s, "GET", url, ""), 409)
+	if rt.starts != starts {
+		t.Fatal("title lookup started a worker")
+	}
+}
+
 func TestMoveWorkConversationFromStoppedWorker(t *testing.T) {
 	t.Parallel()
 	s, rt := setup(t)

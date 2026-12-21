@@ -17,9 +17,10 @@ func migrateReviewDiscussion(ctx context.Context, tx *sql.Tx) error {
 }
 
 type ReviewMessage struct {
-	Author string    `json:"author"`
-	Text   string    `json:"text"`
-	At     time.Time `json:"at"`
+	Author     string    `json:"author"`
+	Text       string    `json:"text"`
+	At         time.Time `json:"at"`
+	Resolution bool      `json:"resolution,omitempty"`
 }
 type ReviewLine struct {
 	Side  string `json:"side"`
@@ -29,6 +30,7 @@ type ReviewLine struct {
 type ReviewThread struct {
 	ID         string          `json:"id"`
 	Attempt    string          `json:"attempt"`
+	Blocking   bool            `json:"blocking,omitempty"`
 	Version    string          `json:"version,omitempty"`
 	Path       string          `json:"path,omitempty"`
 	Line       *ReviewLine     `json:"line,omitempty"`
@@ -47,8 +49,18 @@ func (s *Store) ReviewDiscussion(ctx context.Context, project, work string) ([]R
 		return nil, 0, err
 	}
 	var threads []ReviewThread
-	err = json.Unmarshal([]byte(data), &threads)
-	return threads, rev, err
+	if err = json.Unmarshal([]byte(data), &threads); err != nil {
+		return nil, 0, err
+	}
+	if threads == nil {
+		return nil, 0, errors.New("missing review discussion")
+	}
+	for _, thread := range threads {
+		if thread.ID == "" || len(thread.Messages) == 0 || thread.Messages[0].Author == "" {
+			return nil, 0, errors.New("incomplete review thread")
+		}
+	}
+	return threads, rev, nil
 }
 
 var ErrDiscussionFull = errors.New("review discussion full")
@@ -59,7 +71,15 @@ func (s *Store) SaveReviewDiscussion(ctx context.Context, project, work string, 
 	if err != nil {
 		return false, err
 	}
-	if len(data) > 512<<10 {
+	// Leave room for a short, attributed resolution for every open blocker.
+	// Replies must never make the last available action impossible.
+	size := len(data)
+	for _, thread := range threads {
+		if thread.Blocking && thread.ResolvedBy == "" {
+			size += 1024
+		}
+	}
+	if size > 512<<10 {
 		return false, ErrDiscussionFull
 	}
 	var result sql.Result

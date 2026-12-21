@@ -12,10 +12,11 @@ import (
 const documentInstructions = `Draft a standalone technical design document for engineering and operations reviewers. Return the complete Markdown document in proposal, beginning with a descriptive H1 title. Keep the draft within 6000 UTF-8 bytes. Write substantive sections covering purpose, users, goals and scope; architecture, dependencies and data flows; decisions, alternatives and rationale; security, access and sensitive data; failure modes, operations and recovery; rollout, rollback and verification; and unresolved risks and questions. Tailor the sections to the project. For verification, pair important design claims with a concrete check and the evidence reviewers would expect. Distinguish agreed decisions, proposed work and unknowns. Never invent approvals, implemented safeguards, test results, owners or evidence. Preserve existing document content and decisions when revising. Follow the team's requested focus. Use the brief, diagrams, discussion and existing document as source material. Do not add a compliance framework or a control checklist unless explicitly requested. Explain the actual design shown in the named views. Keep existing harbormaster-diagram fenced references in their sections when revising unless the team asks to move or remove them. The report appends the remaining published diagrams automatically. Omit new placeholders and Mermaid source. Do not edit the board. Set source and diagram to null.`
 
 func (s *Server) draftDesignDocument(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.projectHumanActor(w, r); !ok {
+	actor, ok := s.designActor(w, r)
+	if !ok {
 		return
 	}
-	in, scene, ok := s.designAction(w, r, false)
+	in, scene, ok := s.designAction(w, r, actor, false)
 	if !ok {
 		return
 	}

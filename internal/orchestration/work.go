@@ -87,7 +87,20 @@ func InsertPlannedWork(ctx context.Context, tx *sql.Tx, work shared.WorkItem, ke
 }
 
 func (r Repository) WorkItems(ctx context.Context, project string) ([]shared.WorkItem, error) {
-	return jsonmetadata.Query[shared.WorkItem](ctx, r.DB, `SELECT metadata FROM work_items WHERE project_id=$1 ORDER BY id LIMIT 200`, project)
+	items, _, err := r.WorkItemsPage(ctx, project, "")
+	return items, err
+}
+
+// Thread activity can change while the caller pages through a project. Use
+// the immutable work ID as the cursor and read one extra row to detect more.
+func (r Repository) WorkItemsPage(ctx context.Context, project, after string) ([]shared.WorkItem, string, error) {
+	const limit = 200
+	items, err := jsonmetadata.Query[shared.WorkItem](ctx, r.DB, `SELECT metadata FROM work_items
+		WHERE project_id=$1 AND id>$2 ORDER BY id LIMIT $3`, project, after, limit+1)
+	if err != nil || len(items) <= limit {
+		return items, "", err
+	}
+	return items[:limit], items[limit-1].ID, nil
 }
 
 // SetWorkArchived changes thread visibility using the authorized snapshot.

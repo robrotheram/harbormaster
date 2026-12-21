@@ -13,11 +13,27 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { workKeys, type WorkItem } from "./api";
+import { boardKey } from "../delivery/board-api";
 export type Roster = {
   items: { user_id: string; email: string; status: string; role: string }[];
   user_id: string;
   can_manage: boolean;
 };
+
+// A local operator may correct an unassigned checkout. Named work stays
+// under the controller's identity, including when an admin is viewing it.
+export function canCorrectCheckout(work?: WorkItem, roster?: Roster) {
+  return !!(
+    work?.latest_attempt_id &&
+    work.file_space === "worktree" &&
+    (work.state === "awaiting_review" || work.state === "changes_requested") &&
+    roster &&
+    (work.controller_id
+      ? work.controller_id === roster.user_id
+      : !roster.user_id && roster.can_manage)
+  );
+}
+
 export const memberOptions = (project: string) => ({
   queryKey: ["project", project, "members"],
   queryFn: () =>
@@ -60,6 +76,7 @@ export function Responsibility({
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: workKeys.list(item.project_id) }),
+        client.invalidateQueries({ queryKey: boardKey(item.project_id) }),
         client.invalidateQueries({
           queryKey: workKeys.detail(item.project_id, item.id),
         }),
@@ -74,6 +91,7 @@ export function Responsibility({
     (roster.data.can_manage ||
       roster.data.user_id === item.controller_id ||
       !item.controller_id);
+  const fixedReviewer = !!item.reviewer_id && !roster.data?.can_manage;
   return (
     <>
       <Button
@@ -152,7 +170,7 @@ export function Responsibility({
                     <NativeSelect
                       aria-label="Required reviewer"
                       value={reviewer}
-                      disabled={running || change.isPending}
+                      disabled={running || change.isPending || fixedReviewer}
                       onChange={(e) => setReviewer(e.target.value)}
                     >
                       <option value="">Any project member</option>
@@ -163,6 +181,21 @@ export function Responsibility({
                       ))}
                     </NativeSelect>
                   </label>
+                  {fixedReviewer && (
+                    <p className="thread-settings-hint">
+                      Ask a project administrator to replace the required
+                      reviewer.
+                    </p>
+                  )}
+                  {item.approval &&
+                    !item.approval.integrated_at &&
+                    (controller !== (item.controller_id || "") ||
+                      reviewer !== (item.reviewer_id || "")) && (
+                      <p className="thread-settings-hint">
+                        Changing responsibility requires a fresh approval before
+                        integration.
+                      </p>
+                    )}
                   <Button
                     size="sm"
                     disabled={

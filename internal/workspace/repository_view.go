@@ -15,11 +15,17 @@ import (
 
 func (m *Manager) repositoryView(w http.ResponseWriter, r *http.Request) {
 	var q shared.RepositoryQuery
-	if !shared.Decode(w, r, &q, 4096) {
+	if !shared.Decode(w, r, &q, shared.RepositoryQueryWireLimit) {
 		return
 	}
 	if !q.Valid() {
 		shared.Error(w, 400, "INVALID_REQUEST")
+		return
+	}
+	if q.Candidate != nil {
+		if err := withReviewSession(r.Context(), true, func(ctx context.Context) { m.featureCandidate(w, ctx, *q.Candidate) }); err != nil {
+			writeReviewFailure(w, err)
+		}
 		return
 	}
 	if q.Review != nil || q.Commit != "" {
@@ -36,6 +42,10 @@ func (m *Manager) serveRepositoryView(w http.ResponseWriter, r *http.Request, q 
 	id := r.PathValue("work")
 	ctx, cancel := context.WithTimeout(r.Context(), gitSnapshotTimeout)
 	defer cancel()
+	if q.Review != nil && q.Review.Action == "edit" {
+		m.editWorktreeFile(w, ctx, id, *q.Review)
+		return
+	}
 	tree, err := m.taskCheckout(ctx, id, false)
 	if err != nil {
 		writeCheckoutError(w, err)

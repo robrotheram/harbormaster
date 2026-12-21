@@ -1,3 +1,4 @@
+import type { FeatureFilters } from "@/features/delivery/feature-board";
 import type { ReviewArea } from "@/features/delivery/review-preview-markup";
 import type { ReviewScreenshot } from "@/features/delivery/review-screenshot-editor";
 import { useUserSession } from "@/features/auth/session";
@@ -55,12 +56,18 @@ function createDrafts() {
 // Private text lives only for this mounted project/session, including route changes.
 function usePersonalState() {
   const [drafts] = useState(createDrafts);
+  const [threadFilters, setThreadFilters] = useState({
+    term: "",
+    stage: "all",
+    workspace: "",
+    limit: 20,
+  });
+  const [byFeature, setByFeature] = useState(false);
+  const threadOrder = useRef(new Map<string, number>());
+  const [folded, setFolded] = useState(new Set<string>());
   const [reportDrafts, setReportDraft] = useDrafts<ReportDraft>();
   const [editRevisions, setEditRevision] = useDrafts<VisualizationRevision>();
-  const [fileReviews, setFileReview] = useDrafts<{
-    version: string;
-    paths: string[];
-  }>();
+  const [fileReviews, setFileReview] = useDrafts<Record<string, string>>();
   const [reviewScreenshots, setReviewScreenshots] = useDrafts<{
     shots: ReviewScreenshot[];
     key: string;
@@ -69,6 +76,15 @@ function usePersonalState() {
     areas: ReviewArea[];
     key: string;
   }>();
+  const featureFilters = useRef<FeatureFilters | null>(null);
+  const overview = useRef<{
+    owner: string;
+    search: string;
+    scope: string;
+    sort: string;
+    flagged: boolean;
+    archived: boolean;
+  } | null>(null);
   const wikiImport = useRef<{ title: string; text: string } | null>(null);
   const focusComposer = useRef("");
   const titles = useRef(new Map<string, string>());
@@ -82,10 +98,19 @@ function usePersonalState() {
     reviewScreenshots,
     setReviewScreenshots,
     drafts,
+    threadFilters,
+    setThreadFilters,
+    byFeature,
+    setByFeature,
+    threadOrder,
+    folded,
+    setFolded,
     reportDrafts,
     setReportDraft,
     editRevisions,
     setEditRevision,
+    overview,
+    featureFilters,
     wikiImport,
     focusComposer,
     titles,

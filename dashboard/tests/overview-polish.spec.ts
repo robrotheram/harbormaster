@@ -215,7 +215,10 @@ test("Overview edits, assigns, links dependencies and launches the same task", a
   await expect(
     dialog.getByRole("combobox", { name: "Assignee", exact: true }),
   ).toHaveText("bob@example.com");
-  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+  const edit = dialog.getByRole("button", { name: "Edit", exact: true });
+  await edit.focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Edit task");
+  await edit.press("Enter");
   await expect(dialog.getByLabel("Task title", { exact: true })).toBeVisible();
   await expect(
     dialog.getByLabel("Task description", { exact: true }),
@@ -270,6 +273,12 @@ test("Overview edits, assigns, links dependencies and launches the same task", a
       exact: true,
     }),
   ).toBeVisible();
+  const rule = dialog.getByRole("combobox", { name: "Dependency rule for #3" });
+  const start = dialog.getByRole("button", { name: "Start work" });
+  await rule.selectOption("decision");
+  await expect(start).toBeDisabled();
+  await rule.selectOption("integrated");
+  await expect(start).toBeEnabled();
   await dialog
     .getByRole("button", { name: "Remove dependency #3", exact: true })
     .click();
@@ -299,15 +308,15 @@ test("Import explains access without forbidden requests, and the task pane reflo
   await page.goto("/app/projects/A/team");
   await page.getByRole("button", { name: "Import", exact: true }).click();
   await expect(
-    page.getByRole("heading", {
-      name: "Ask a platform operator to import issues",
-    }),
+    page.getByText(/Ask a platform operator to import GitHub or GitLab issues/),
   ).toBeVisible();
   expect(fixture.requests.some((p) => p.includes("forge-connections"))).toBe(
     false,
   );
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await page.getByRole("button", { name: "Back to tasks" }).click();
+  const panel = page.getByRole("region", { name: "Import repository issues" });
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
   await page
     .getByRole("button", { name: "Build a welcome page", exact: true })
     .click();
@@ -380,6 +389,13 @@ test("all open tasks stay discoverable and actions fit at desktop and phone size
   ).toHaveCount(4);
   for (const width of [1440, 1280, 1024, 320, 390]) {
     await page.setViewportSize({ width, height: 1000 });
+    for (const name of ["Activity", "Archive", "Import"]) {
+      const icon = page
+        .getByRole("button", { name, exact: true })
+        .locator("svg");
+      await expect(icon).toBeVisible();
+      await expect(icon).toBeInViewport();
+    }
     for (const row of await rows.all()) {
       const button = row.getByRole("button", {
         name: "Start work",
@@ -391,6 +407,15 @@ test("all open tasks stay discoverable and actions fit at desktop and phone size
       expect(start!.x + start!.width).toBeLessThanOrEqual(width);
     }
     if (width <= 390) {
+      const actions = page.locator(".overview-create");
+      const create = await actions
+        .getByRole("button", { name: "Create task" })
+        .boundingBox();
+      const build = await actions
+        .getByRole("link", { name: "Start building" })
+        .boundingBox();
+      expect(build!.y).toBe(create!.y);
+      expect(build!.height).toBeGreaterThanOrEqual(40);
       const assignee = rows.getByText(longOwner, { exact: true });
       await expect(assignee).toBeVisible();
       expect(
@@ -856,4 +881,299 @@ test("resizes the task description without disturbing a draft", async ({
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(grip).toBeHidden();
   await expect(details).toHaveCSS("width", "390px");
+});
+
+test("eight members can see four service scopes, overlapping contracts, decisions and retests", async ({
+  page,
+}) => {
+  const people = ["maya", "sam", "jo", "lena", "ali", "eva"];
+  const cards = overviewCards();
+  Object.assign(cards[0].work, {
+    state: "awaiting_review",
+    file_space: "worktree",
+    controller_id: "maya",
+    reviewer_id: "sam",
+    latest_attempt_id: "attempt_one",
+  });
+  Object.assign(cards[1].work, {
+    state: "awaiting_review",
+    file_space: "worktree",
+    controller_id: "ali",
+    reviewer_id: "sam",
+    latest_attempt_id: "attempt_two",
+  });
+  await overview(page, true, "sam", cards, people);
+  const repositories = ["Orders", "Stock", "Billing", "Mail"].map((name) => ({
+    name,
+  }));
+  const common = {
+    project_id: "A",
+    revision: 1,
+    brief: 1,
+    example: "Confirm expected behavior",
+    risk: "shared",
+    history: [],
+    updated_at: new Date(Date.now() - 45 * 60000).toISOString(),
+    stage: "building",
+    work_ids: [] as string[],
+    test_services: [] as string[],
+    contracts: [] as string[],
+  };
+  const features = [
+    {
+      ...common,
+      id: "f1",
+      title: "Cancel an order",
+      owner: "maya",
+      reviewer: "sam",
+      services: ["Orders", "Billing"],
+      test_services: ["Stock", "Mail"],
+      contracts: ["OrderStatusChanged.v1"],
+      work_ids: [cards[0].id],
+      stage: "testing",
+      snapshot: {
+        number: 1,
+        brief: 1,
+        versions: { [cards[0].id]: "v1" },
+        attempts: { [cards[0].id]: "attempt_one" },
+        repositories: ["Billing", "Orders"].map((name) => ({
+          name,
+          tree: "tree-" + name,
+          target: "main",
+          changed: true,
+        })),
+        test_plan: "Cancel an order and check inventory and billing",
+      },
+      changed_services: ["Billing", "Orders"],
+    },
+    {
+      ...common,
+      id: "f2",
+      title: "Split a shipment",
+      owner: "jo",
+      reviewer: "lena",
+      services: ["Orders", "Stock"],
+      test_services: ["Mail"],
+      contracts: ["OrderStatusChanged.v1"],
+    },
+    {
+      ...common,
+      id: "f3",
+      title: "Retry a payment",
+      owner: "ali",
+      reviewer: "sam",
+      services: ["Billing"],
+      test_services: ["Orders"],
+      work_ids: [cards[1].id],
+      stage: "changes_requested",
+      changed_services: ["Stock"],
+    },
+    {
+      ...common,
+      id: "f4",
+      title: "Resend a receipt",
+      owner: "eva",
+      services: ["Mail"],
+      test_services: ["Billing"],
+      stage: "draft",
+    },
+  ];
+  await page.route("**/ui-api/projects", (r) =>
+    r.fulfill({ json: { items: [{ id: "A", name: "Shop", repositories }] } }),
+  );
+  await page.route("**/ui-api/projects/A/features", (r) =>
+    r.fulfill({ json: { items: features } }),
+  );
+  await page.goto("/app/projects/A/team");
+  const table = page.getByRole("table", {
+    name: "Service changes and next actions",
+  });
+  const rows = table.locator(".feature-row");
+  await expect(rows).toHaveCount(4);
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "Feature and owner",
+    "Orders",
+    "Stock",
+    "Billing",
+    "Mail",
+    "Next action",
+  ]);
+  const cancel = rows.filter({ hasText: "Cancel an order" });
+  await expect(cancel).toContainText("Test the example");
+  await expect(cancel).toContainText("You");
+  await expect(
+    cancel.locator('[data-service="Orders"] [data-overlap=true]'),
+  ).toContainText("Changed");
+  await expect(rows.filter({ hasText: "Retry a payment" })).toContainText(
+    "Unplanned",
+  );
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(table).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    expect(await table.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const audit = await new AxeBuilder({ page })
+    .include(".feature-board")
+    .analyze();
+  expect(audit.violations).toEqual([]);
+  await page.getByRole("button", { name: /^Needs me/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(cancel).toBeVisible();
+  await expect(page.locator(".contract-overlap")).toContainText(
+    "Split a shipment",
+  );
+  const contracts = page.locator(".contract-overlap");
+  await contracts.locator("summary").press("Enter");
+  await expect(
+    contracts.getByRole("button", { name: /Split a shipment/ }),
+  ).toBeVisible();
+  await page.getByText("Service key", { exact: true }).press("Enter");
+  await expect(page.getByText("Unplanned · Outside scope")).toBeVisible();
+  await page
+    .getByRole("button", { name: "1 task for Cancel an order" })
+    .click();
+  await expect(
+    table.getByRole("link", { name: "View review", exact: true }),
+  ).toHaveAttribute("href", /view=review/);
+  await page.getByRole("button", { name: /^Watching/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Retry a payment");
+  await page.getByRole("button", { name: /^Unclaimed/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Resend a receipt");
+  await page.getByRole("button", { name: /^Open / }).click();
+  await page
+    .getByRole("searchbox", { name: "Find features" })
+    .fill("OrderStatusChanged");
+  await expect(rows).toHaveCount(2);
+  await page
+    .getByRole("navigation", { name: "Overview views" })
+    .getByRole("button", { name: /Tasks/ })
+    .click();
+  await page.getByRole("button", { name: /^For me/ }).click();
+  await expect(page.locator(".team-table tbody tr")).toHaveCount(1);
+  await page.getByRole("link", { name: "View review", exact: true }).click();
+  await expect(page).toHaveURL(/work\?work=work_search&view=review/);
+  await expect(
+    page.getByRole("region", { name: "Thread review" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("button", { name: /^For me/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("an abandoned decision stays blocked, but a dependency can explicitly allow work before integration", async ({
+  page,
+}) => {
+  const fixture = await overview(page);
+  const [search, , dependency] = fixture.cards;
+  dependency.work.state = "closed";
+  dependency.stage = "done";
+  Object.assign(search, { dependency_modes: { [dependency.id]: "decision" } });
+  await page.goto("/app/projects/A/team?work=" + search.id);
+  const dialog = page.getByRole("dialog", { name: "Task details" });
+  await expect(
+    dialog.getByRole("button", { name: "Start work" }),
+  ).toBeDisabled();
+  await expect(
+    dialog.getByText(/Waiting for a required decision/),
+  ).toBeVisible();
+  await dialog.getByLabel("Dependency rule for #1").selectOption("integrated");
+  await expect(
+    dialog.getByRole("button", { name: "Start work" }),
+  ).toBeEnabled();
+  expect(fixture.edits.at(-1)).toMatchObject({
+    dependency_modes: { [dependency.id]: "integrated" },
+  });
+});
+
+test("a private-file review opens files while planning changes stay separate from the last instruction", async ({
+  page,
+}) => {
+  const fixture = await overview(page);
+  const card = fixture.cards[0];
+  Object.assign(card.work, {
+    state: "awaiting_review",
+    latest_attempt_id: "attempt_one",
+    controller_id: "alice",
+    file_space: "worker",
+    specification_path: "work-requests/saved.md",
+  });
+  await page.route("**/ui-api/work-items/*/instruction?*", (r) =>
+    r.fulfill({
+      json: {
+        project_id: "A",
+        work_item_id: card.id,
+        instruction: "Inspect the original sample.",
+      },
+    }),
+  );
+  await page.goto("/app/projects/A/team");
+  await expect(
+    page.getByRole("link", { name: "Review", exact: true }),
+  ).toHaveAttribute("href", /view=files/);
+  await page.getByRole("button", { name: card.title, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Task details" });
+  await dialog.getByText("Last instruction sent to the agent").click();
+  await expect(dialog.getByText("Inspect the original sample.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(dialog.getByText(/Edits update the plan only/)).toBeVisible();
+  expect(fixture.starts()).toBe(0);
+});
+
+test("an untitled team task never uses private messages as the title or description", async ({
+  page,
+}) => {
+  const { cards } = await overview(page);
+  const card = cards[0];
+  Object.assign(card, { title: "", description: undefined });
+  Object.assign(card.work, {
+    state: "awaiting_review",
+    latest_attempt_id: "attempt_one",
+    controller_id: "alice",
+    chat_access: "owner",
+    specification_path: "work-requests/saved.md",
+  });
+  const reads: string[] = [];
+  await page.route("**/ui-api/work-items/*/instruction?*", (r) => {
+    reads.push(r.request().url());
+    return r.fulfill({
+      json: {
+        project_id: "A",
+        work_item_id: card.id,
+        instruction: "Private investigation notes",
+      },
+    });
+  });
+  await page.goto("/app/projects/A/team?work=" + card.id);
+  const dialog = page.getByRole("dialog", { name: "Task details" });
+  await expect(
+    dialog.getByRole("heading", { name: "Untitled task" }),
+  ).toBeVisible();
+  await expect(dialog.getByText("No description yet.")).toBeVisible();
+  expect(reads).toEqual([]);
+  await dialog
+    .getByText("Last instruction sent to the agent · Private")
+    .click();
+  await expect(dialog.getByText("Private investigation notes")).toBeVisible();
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(dialog.getByLabel("Task title", { exact: true })).toHaveValue(
+    "",
+  );
+  await expect(
+    dialog.getByLabel("Task description", { exact: true }),
+  ).toHaveValue("");
+  await expect(
+    dialog.getByRole("button", { name: "Save changes" }),
+  ).toBeDisabled();
 });

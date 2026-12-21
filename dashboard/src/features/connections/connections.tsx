@@ -19,9 +19,7 @@ export function Connections({
   return (
     <div className="min-w-0">
       <div className="page-title">
-        <div>
-          <h1>Connections</h1>
-        </div>
+        <h1>Connections</h1>
       </div>
       <Tabs.Root
         value={selected}

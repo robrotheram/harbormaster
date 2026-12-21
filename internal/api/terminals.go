@@ -2,8 +2,8 @@ package api
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
+	"strings"
 
 	"agent-workbench/internal/shared"
 )
@@ -27,11 +27,35 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
 		}
 		path += "/" + id + "/" + action
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, shared.APIBodyLimit(r.Pattern)))
-	if err != nil {
-		requestFailure.write(w, invalidRequest)
+	var in shared.TerminalInput
+	if !decodeRouteBody(w, r, &in) {
 		return
 	}
+	if in.Checkout != "" {
+		if !shared.ValidID(in.Checkout) || !strings.HasPrefix(in.Checkout, "work_") {
+			requestFailure.write(w, invalidRequest)
+			return
+		}
+		// Recheck control on every exchange. Allow closing the shell even if
+		// the work has since moved to someone else or resumed execution.
+		if r.PathValue("action") != "close" {
+			unlock := s.operations.Lock("work:" + in.Checkout)
+			defer unlock()
+			item, err := s.workRepository().Work(r.Context(), ws.ProjectID, in.Checkout)
+			if err != nil || ws.Shared || !ws.ProjectWorktrees || item.FileSpace != "worktree" {
+				shared.Error(w, 404, "WORKTREE_UNAVAILABLE")
+				return
+			}
+			if !s.checkWorkController(w, r, item) {
+				return
+			}
+			if shared.Active(item.State) || item.State == "dispatching" || item.State == "blocked" {
+				shared.Error(w, 409, "WORKTREE_RUN_ACTIVE")
+				return
+			}
+		}
+	}
+	body, _ := json.Marshal(in)
 	// Never start compute as a side effect of opening or polling a terminal.
 	if r.PathValue("terminal") == "" {
 		observation, err := s.Runtime.Inspect(r.Context(), ws.ID)
@@ -53,7 +77,7 @@ func (s *Server) terminalRoute(w http.ResponseWriter, r *http.Request) {
 		var failure shared.APIError
 		_ = json.Unmarshal(out, &failure)
 		switch failure.Code {
-		case "INVALID_REQUEST", "WORKSPACE_STOPPING", "TERMINAL_EXPIRED", "TERMINAL_LIMIT", "TERMINAL_UNAVAILABLE":
+		case "INVALID_REQUEST", "WORKSPACE_STOPPING", "WORKTREE_UNAVAILABLE", "TERMINAL_EXPIRED", "TERMINAL_LIMIT", "TERMINAL_UNAVAILABLE":
 			shared.Error(w, status, failure.Code)
 		default:
 			shared.Error(w, 503, "TERMINAL_UNAVAILABLE")

@@ -284,16 +284,8 @@
   }
 }
 @container (max-width: 32rem) {
-  .annotation-tool-name {
-    display: none;
-  }
   .annotation-tools {
     gap: 0.45rem;
-  }
-}
-@container (max-width: 23rem) {
-  .board-source-label {
-    display: none;
   }
 }
 .note-tinted {

@@ -17,20 +17,21 @@ import {
 export function RenameThread({
   project,
   id,
-  title,
   onClose,
 }: {
   project: string;
   id: string;
-  title?: string;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState(title ?? "");
+  const [draft, setDraft] = useState<string>();
   const client = useQueryClient();
   const options = boardOptions(project);
   const board = useQuery(options);
   const card = board.data?.items.find((item) => item.id === id);
-  const name = draft.trim();
+  // The conversation heading may contain the first line of a private
+  // instruction. Only an existing shared name belongs in the board editor.
+  const value = draft ?? card?.title ?? "";
+  const name = value.trim();
   const tooLong = new TextEncoder().encode(name).length > 256;
   const save = useMutation({
     mutationFn: (current: BoardCard) => boardApi.save(current, undefined, name),
@@ -46,10 +47,11 @@ export function RenameThread({
     },
     onSettled: () => client.invalidateQueries({ queryKey: options.queryKey }),
   });
-  const canSave = !!card && !!name && !tooLong && !save.isPending;
+  const canSave =
+    !!card && !!name && name !== card.title && !tooLong && !save.isPending;
   return (
     <Modal
-      title="Rename thread"
+      title="Edit shared task title"
       onClose={onClose}
       closeDisabled={save.isPending}
     >
@@ -59,15 +61,19 @@ export function RenameThread({
         }}
       >
         <label>
-          Thread title
+          Shared task title
           <Input
             autoFocus
-            value={draft}
+            value={value}
+            aria-describedby="shared-title-hint"
             onFocus={(event) => event.target.select()}
             onChange={(event) => setDraft(event.target.value)}
             disabled={save.isPending}
           />
         </label>
+        <p className="text-sm text-muted-foreground" id="shared-title-hint">
+          Everyone in this project can see this title on the task board.
+        </p>
         {tooLong && (
           <p role="alert">Shorten the title to fit within 256 bytes.</p>
         )}

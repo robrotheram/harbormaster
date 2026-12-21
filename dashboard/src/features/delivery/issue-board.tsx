@@ -1,5 +1,18 @@
+import { BuildLink } from "@/features/build/space-navigation";
+import { usePersonalWork } from "@/features/work/personal-work";
+import { FeatureBoard } from "./feature-board";
+import { FeatureDetail } from "./feature-detail";
+import { useFeatures } from "./feature-api";
+import {
+  currentApproval,
+  linkedTasks,
+  needsNewCandidate,
+  reviewAction,
+  reviewActivity,
+  reviewRoute,
+  updatedAgo,
+} from "./feature-queue";
 import { PanelResize } from "@/features/work/panel-resize";
-import { useThreadTitles } from "@/features/work/thread-titles";
 import { memberOptions } from "@/features/work/responsibility";
 import { capabilityOptions } from "./capabilities";
 import { useState, useEffect, useRef } from "react";
@@ -7,7 +20,8 @@ import { Link, useSearch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
-  ArrowDownToLine,
+  ArrowLeft,
+  Import,
   AlertTriangle,
   Search,
   Plus,
@@ -19,6 +33,8 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableHeader } from "@/components/ui/table";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
@@ -46,14 +62,14 @@ import { startsInWorkspace } from "@/features/work/profiles";
 import { boardApi, boardKey, boardOptions, type BoardCard } from "./board-api";
 import {
   activityTone,
-  teamActivity,
+  blocksStart,
   needsAttention,
   pendingDependencies,
   taskIsForMember,
   inTaskScope,
   assigneeKey,
 } from "./team-state";
-import { taskReference, PriorityPill } from "./task-controls";
+import { WorkTitle, taskReference, PriorityPill } from "./task-controls";
 import { TaskDetails, type TaskChange, type TaskEntry } from "./task-details";
 import { NewIssue } from "./new-issue";
 import { IssueImport } from "./issue-import";
@@ -67,15 +83,17 @@ function Board({ project }: { project: Project }) {
     route = useSearch({ strict: false });
   const board = useQuery(boardOptions(project.id)),
     capabilities = useQuery(capabilityOptions(project.id));
-  const rawCards = board.data?.items || [];
-  const { titles } = useThreadTitles(
-    project.id,
-    rawCards.map((c) => c.work),
-  );
-  const cards = rawCards.map((c) => ({
-    ...c,
-    title: c.title || titles.get(c.id),
-  }));
+  const featureQuery = useFeatures(project.id);
+  const features = featureQuery.data?.items || [];
+  const showFeatures =
+    features.length > 0 && route.view !== "tasks" && !route.work;
+  const { overview } = usePersonalWork();
+  const cards = board.data?.items || [];
+  const firstFeature =
+    featureQuery.isSuccess &&
+    board.isSuccess &&
+    !cards.length &&
+    !features.length;
   const roster = useQuery(memberOptions(project.id));
   const members = roster.data?.items || [];
   const me = members.find((member) => member.user_id === roster.data?.user_id);
@@ -92,8 +110,7 @@ function Board({ project }: { project: Project }) {
       : members.find((member) => member.user_id === id)?.email;
   const cardsById = new Map(cards.map((card) => [card.id, card]));
   const requiresReadyDependencies = (card: BoardCard) =>
-    !!card.require_dependencies &&
-    pendingDependencies(card, cardsById).length > 0;
+    blocksStart(card, cardsById);
   const canStartTask = (card: BoardCard) =>
     capabilities.data?.can_start === true &&
     !requiresReadyDependencies(card) &&
@@ -102,20 +119,36 @@ function Board({ project }: { project: Project }) {
       roster.data?.user_id === card.work.controller_id);
   const startReason = (card: BoardCard) =>
     requiresReadyDependencies(card)
-      ? "Finish the required dependencies before starting this task."
+      ? "Waiting for a required decision. Check the task dependencies."
       : capabilities.data?.can_start && !canStartTask(card)
         ? `Ask ${memberLabel(card.work.controller_id || "") || "the current controller"} to transfer agent control before you start this task.`
         : capabilities.data?.start_reason;
-  const [search, setSearch] = useState(""),
-    [owner, setOwner] = useState(""),
-    [scope, setScope] = useState("open"),
-    [flagged, setFlagged] = useState(false),
-    [archived, setArchived] = useState(false),
+  const [search, setSearch] = useState(overview.current?.search ?? ""),
+    [owner, setOwner] = useState(overview.current?.owner ?? ""),
+    [scope, setScope] = useState(overview.current?.scope ?? "open"),
+    [flagged, setFlagged] = useState(overview.current?.flagged ?? false),
+    [archived, setArchived] = useState(overview.current?.archived ?? false),
     [creating, setCreating] = useState(false),
     [importing, setImporting] = useState(false),
     [taskEntry, setTaskEntry] = useState<TaskEntry>("details"),
     [selected, setSelected] = useState(route.work || "");
-  const [sort, setSort] = useState("priority");
+  const [sort, setSort] = useState(overview.current?.sort ?? "priority");
+  useEffect(() => {
+    overview.current = { search, owner, scope, flagged, archived, sort };
+  }, [overview, search, owner, scope, flagged, archived, sort]);
+  const openFeature = (id?: string) =>
+    void navigate({
+      to: "/projects/$projectId/$section",
+      params: { projectId: project.id, section: "team" },
+      search: { feature: id },
+      replace: true,
+    });
+  const openTasks = () =>
+    void navigate({
+      to: "/projects/$projectId/$section",
+      params: { projectId: project.id, section: "team" },
+      search: { view: "tasks" },
+    });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterCount =
     Number(!!owner) + Number(flagged) + Number(sort !== "priority");
@@ -129,7 +162,10 @@ function Board({ project }: { project: Project }) {
     void navigate({
       to: "/projects/$projectId/$section",
       params: { projectId: project.id, section: "team" },
-      search: id ? { work: id } : {},
+      search: {
+        work: id || undefined,
+        view: route.view === "tasks" ? "tasks" : undefined,
+      },
       replace: true,
     });
   };
@@ -152,6 +188,9 @@ function Board({ project }: { project: Project }) {
             ? { require_dependencies: edit.require_dependencies }
             : {}),
           ...(edit.dependencies ? { dependencies: edit.dependencies } : {}),
+          ...(edit.dependency_modes
+            ? { dependency_modes: edit.dependency_modes }
+            : {}),
         },
       ),
     onSettled: refresh,
@@ -207,9 +246,27 @@ function Board({ project }: { project: Project }) {
   const current = cards.find((c) => c.id === selected);
   const scopes = ["open", "active", "planned", "completed"];
   if (me?.user_id) scopes.splice(1, 0, "for-me");
+  const byTask = new Map(
+    features.flatMap((f) => f.work_ids.map((id) => [id, f] as const)),
+  );
+  const withheldReviews = new Set(
+    features
+      .filter(
+        (f) =>
+          (f.stage !== "accepted" && f.stage !== "testing") ||
+          needsNewCandidate(f, linkedTasks(f, cardsById)),
+      )
+      .flatMap((f) => f.work_ids),
+  );
   const matchesScope = (card: BoardCard, value: string) =>
     value === "for-me"
-      ? taskIsForMember(card, me?.user_id || "", me?.email || "")
+      ? taskIsForMember(
+          card,
+          me?.user_id || "",
+          me?.email || "",
+          !withheldReviews.has(card.id) &&
+            !currentApproval(card, byTask.get(card.id)),
+        )
       : inTaskScope(card, value);
   const priorityRank = (c: BoardCard) =>
     ({ high: 0, normal: 1, low: 2 })[c.priority || "normal"] ?? 1;
@@ -235,47 +292,138 @@ function Board({ project }: { project: Project }) {
       className="task-reference-link"
       to="/projects/$projectId/$section"
       params={{ projectId: project.id, section: "team" }}
-      search={{ work: card.id }}
+      search={{
+        work: card.id,
+        view: route.view === "tasks" ? "tasks" : undefined,
+      }}
     >
       {taskReference(card)}
     </Link>
   );
   const error = change.error || sync.error || start.error;
   const busy = change.isPending || sync.isPending || start.isPending;
-  return (
-    <div className="issue-board-page overview-page">
+  const boardHeader = (
+    <>
       <header className="page-title">
-        <div>
+        <div className="overview-heading">
           <h1>Overview</h1>
-          <p>Tasks, owners, and the next step.</p>
+          {!!features.length && (
+            <nav className="overview-views" aria-label="Overview views">
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={showFeatures}
+                onClick={() => openFeature()}
+              >
+                Features <span>{features.length}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={!showFeatures}
+                onClick={openTasks}
+              >
+                Tasks <span>{cards.length}</span>
+              </Button>
+            </nav>
+          )}
         </div>
         <div className="overview-header-actions">
-          <Button
-            variant="ghost"
-            disabled={!cards.some((card) => card.stage !== "archived")}
-            onClick={() => {
-              const first =
-                visible.find((card) => card.stage !== "archived") ||
-                cards.find((card) => card.stage !== "archived");
-              if (first) select(first.id, "project");
-            }}
-          >
-            <GitBranch size={15} /> Activity
-          </Button>
-          <Button variant="ghost" onClick={() => setArchived(!archived)}>
-            <Archive size={15} />
-            {archived ? "Back to overview" : "Archive"}
-          </Button>
-          <Button variant="outline" onClick={() => setImporting(!importing)}>
-            <ArrowDownToLine size={15} />
-            Import
-          </Button>
-          <Button onClick={() => setCreating(true)}>
-            <Plus size={16} />
-            Create task
-          </Button>
+          {!showFeatures && (
+            <div className="overview-tools">
+              <TooltipButton
+                variant="ghost"
+                size="icon"
+                aria-label="Activity"
+                tooltip="Project activity"
+                disabled={!cards.some((card) => card.stage !== "archived")}
+                onClick={() => {
+                  const first =
+                    visible.find((card) => card.stage !== "archived") ||
+                    cards.find((card) => card.stage !== "archived");
+                  if (first) select(first.id, "project");
+                }}
+              >
+                <GitBranch aria-hidden />
+              </TooltipButton>
+              <TooltipButton
+                size="icon"
+                variant={archived ? "secondary" : "ghost"}
+                aria-label={archived ? "Back to overview" : "Archive"}
+                tooltip={archived ? "Back to overview" : "Archived tasks"}
+                onClick={() => setArchived(!archived)}
+              >
+                {archived ? <ArrowLeft aria-hidden /> : <Archive aria-hidden />}
+              </TooltipButton>
+              <TooltipButton
+                size="icon"
+                variant={importing ? "secondary" : "ghost"}
+                aria-label="Import"
+                tooltip="Import repository issues"
+                aria-expanded={importing}
+                onClick={() => setImporting(!importing)}
+              >
+                <Import aria-hidden />
+              </TooltipButton>
+            </div>
+          )}
+          <div className="overview-create">
+            {!showFeatures && (
+              <Button variant="outline" onClick={() => setCreating(true)}>
+                <Plus size={16} />
+                Create task
+              </Button>
+            )}
+            {(showFeatures || !features.length) && (
+              <Button variant="outline" onClick={() => openFeature("new")}>
+                <Plus size={16} />
+                New feature
+              </Button>
+            )}
+            <BuildLink project={project.id} />
+          </div>
         </div>
       </header>
+      <QueryErrorNotice
+        query={featureQuery}
+        message={
+          featureQuery.dataUpdatedAt
+            ? "Unable to refresh features. Showing the last available results."
+            : "Unable to load features. You can still open tasks."
+        }
+      />
+      <QueryErrorNotice query={board} />
+      {route.feature && (
+        <FeatureDetail
+          key={route.feature}
+          project={project}
+          featureId={route.feature}
+          cards={cards}
+          onClose={() => openFeature()}
+          onTask={(id) => select(id)}
+        />
+      )}
+    </>
+  );
+  if (showFeatures)
+    return (
+      <div className="issue-board-page overview-page">
+        {boardHeader}
+        <FeatureBoard
+          project={project}
+          features={features}
+          cards={cardsById}
+          memberLabel={memberLabel}
+          me={me?.user_id}
+          myEmail={me?.email}
+          openFeature={openFeature}
+          openTask={select}
+        />
+      </div>
+    );
+  return (
+    <div className="issue-board-page overview-page">
+      {boardHeader}
       <div className="overview-toolbar">
         <div className="board-search">
           <Search size={16} />
@@ -294,7 +442,8 @@ function Board({ project }: { project: Project }) {
           aria-controls="overview-filters"
           onClick={() => setFiltersOpen(!filtersOpen)}
         >
-          <SlidersHorizontal /> Filters{filterCount > 0 && ` (${filterCount})`}
+          <SlidersHorizontal /> Filters
+          {filterCount > 0 && ` (${filterCount})`}
         </Button>
         <div
           id="overview-filters"
@@ -392,7 +541,6 @@ function Board({ project }: { project: Project }) {
           </div>
         </div>
       )}
-      <QueryErrorNotice query={board} />
       {board.isPending ? (
         <p role="status">Loading tasks…</p>
       ) : (
@@ -426,9 +574,12 @@ function Board({ project }: { project: Project }) {
               {visible.length} {visible.length === 1 ? "task" : "tasks"}
             </span>
           </div>
-          <div className="dashboard-panel team-table-scroll">
-            <table className="team-table">
-              <thead>
+          <div className="dashboard-panel">
+            <Table
+              className="team-table"
+              containerProps={{ className: "team-table-scroll" }}
+            >
+              <TableHeader>
                 <tr>
                   <th>Task ID</th>
                   <th>Task</th>
@@ -437,13 +588,11 @@ function Board({ project }: { project: Project }) {
                   <th>Activity</th>
                   <th>Actions</th>
                 </tr>
-              </thead>
-              <tbody>
+              </TableHeader>
+              <TableBody>
                 {visible.map((card) => {
-                  const awaitingReview = card.work.state === "awaiting_review";
-                  const revising = card.work.state === "changes_requested";
-                  const reviewer = card.work.reviewer_id;
-                  const controller = card.work.controller_id;
+                  const feature = byTask.get(card.id);
+                  const activity = reviewActivity(card, feature);
                   const pending = pendingDependencies(card, cardsById).length;
                   const firstRun =
                     !card.work.latest_attempt_id &&
@@ -473,20 +622,12 @@ function Board({ project }: { project: Project }) {
                       <td className="task-id-cell">{taskLink(card)}</td>
                       <td className="task-title-cell">
                         <div className="task-row-title">
-                          <button
-                            className="team-work-title"
-                            aria-haspopup="dialog"
-                            onClick={() => select(card.id)}
-                          >
+                          <WorkTitle onClick={() => select(card.id)}>
                             {card.title || "Untitled task"}
-                          </button>
+                          </WorkTitle>
                         </div>
                         <small>
-                          Updated{" "}
-                          {new Date(card.work.updated_at).toLocaleDateString(
-                            undefined,
-                            { month: "short", day: "numeric" },
-                          )}
+                          Updated {updatedAgo(card.work.updated_at)}
                           {card.source
                             ? ` · ${card.source.repository} #${card.source.number}`
                             : ""}
@@ -510,19 +651,20 @@ function Board({ project }: { project: Project }) {
                         </span>
                       </td>
                       <td data-label="Activity">
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
+                          size="xs"
                           className={`task-pill activity-trigger activity-${activityTone(card)}${pending > 0 ? " has-dependency-warning" : ""}`}
-                          aria-label={`${teamActivity(card)}${pending > 0 ? ", dependency warning" : ""}. View activity for ${card.title || taskReference(card)}`}
+                          aria-label={`${activity}${pending > 0 ? ", dependency warning" : ""}. View activity for ${card.title || taskReference(card)}`}
                           aria-haspopup="dialog"
                           onClick={() => select(card.id, "activity")}
                         >
                           <i />
-                          {teamActivity(card)}
+                          {activity}
                           {pending > 0 && (
                             <AlertTriangle size={13} aria-hidden="true" />
                           )}
-                        </button>
+                        </Button>
                       </td>
                       <td className="task-row-actions">
                         <div className="task-action-group">
@@ -560,22 +702,9 @@ function Board({ project }: { project: Project }) {
                                   projectId: project.id,
                                   section: "work",
                                 }}
-                                search={{
-                                  work: card.id,
-                                  view: awaitingReview
-                                    ? "workspace"
-                                    : undefined,
-                                }}
+                                search={reviewRoute(card)}
                               >
-                                {awaitingReview
-                                  ? !reviewer || reviewer === me?.user_id
-                                    ? "Review"
-                                    : "View review"
-                                  : revising &&
-                                      controller &&
-                                      controller === me?.user_id
-                                    ? "Revise"
-                                    : "Open thread"}
+                                {reviewAction(card, me?.user_id, feature)}
                               </Link>
                             </Button>
                           ) : null}
@@ -584,23 +713,28 @@ function Board({ project }: { project: Project }) {
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
             {!board.isError && !visible.length && (
               <div className="overview-empty">
-                <h2>
-                  {archived ? "No archived tasks" : "No tasks in this view"}
+                <h2 className="mb-3">
+                  {firstFeature
+                    ? "What should someone be able to do?"
+                    : search || owner || flagged
+                      ? "No tasks match these filters"
+                      : archived
+                        ? "No archived tasks"
+                        : scope === "completed"
+                          ? "No completed tasks"
+                          : "No tasks in this view"}
                 </h2>
-                <p>
-                  {search || owner || flagged
-                    ? "No tasks match these filters."
-                    : scope === "completed"
-                      ? "Completed tasks will appear here after work is finished."
-                      : "Create a task to plan your next piece of work."}
-                </p>
                 <Button
                   variant="outline"
                   onClick={() => {
+                    if (firstFeature) {
+                      openFeature("new");
+                      return;
+                    }
                     if (!cards.length) {
                       setCreating(true);
                       return;
@@ -612,7 +746,11 @@ function Board({ project }: { project: Project }) {
                     setScope("open");
                   }}
                 >
-                  {cards.length ? "Show open tasks" : "Create task"}
+                  {firstFeature
+                    ? "Plan a feature"
+                    : cards.length
+                      ? "Show open tasks"
+                      : "Create task"}
                 </Button>
               </div>
             )}
@@ -620,7 +758,7 @@ function Board({ project }: { project: Project }) {
         </>
       )}
       <Sheet
-        open={!!current}
+        open={!!current && !route.feature}
         onOpenChange={(open) => {
           if (!open && !busy) select("");
         }}
@@ -655,14 +793,14 @@ function Board({ project }: { project: Project }) {
               Description, responsibility, and dependencies.
             </SheetDescription>
             <SheetClose asChild>
-              <Button
+              <TooltipButton
                 variant="ghost"
                 size="icon"
                 aria-label="Close"
                 disabled={busy}
               >
-                <X size={18} />
-              </Button>
+                <X aria-hidden />
+              </TooltipButton>
             </SheetClose>
             <PanelResize panel="description" />
           </SheetHeader>

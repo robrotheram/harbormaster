@@ -90,7 +90,7 @@ func (s *Server) getWorkItemAttemptResult(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	if !a.ProjectSaved {
+	if !a.ProjectSaved || !s.canReadWorkChat(r, project, a) {
 		return notFound
 	}
 	data, err := projectfiles.ReadArchive(r.Context(), s.cfg.ProjectFiles, attemptKey(project, a)+"result")

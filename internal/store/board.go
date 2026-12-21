@@ -14,25 +14,39 @@ var ErrBoardConflict = errors.New("board revision conflict")
 // BoardItem stores user-visible planning metadata separately from execution.
 // Mutable ticket descriptions are separate from immutable execution instructions.
 type BoardItem struct {
-	DesignThreadDeleted bool         `json:"design_thread_deleted,omitempty"`
-	DesignThreadID      string       `json:"design_thread_id,omitempty"`
-	DesignTicketID      string       `json:"design_ticket_id,omitempty"`
-	Number              int          `json:"number,omitempty"`
-	OwnerID             string       `json:"owner_id,omitempty"`
-	Owner               string       `json:"owner,omitempty"`
-	Priority            string       `json:"priority,omitempty"`
-	RequireDependencies bool         `json:"require_dependencies,omitempty"`
-	Dependencies        []string     `json:"dependencies,omitempty"`
-	Description         *string      `json:"description,omitempty"`
-	ArchivedFrom        string       `json:"archived_from,omitempty"`
-	ID                  string       `json:"id"`
-	ProjectID           string       `json:"project_id"`
-	Revision            int          `json:"revision"`
-	Stage               string       `json:"stage"`
-	ExecutionState      string       `json:"execution_state"`
-	Title               string       `json:"title,omitempty"`
-	Source              *BoardSource `json:"source,omitempty"`
+	DesignThreadDeleted bool              `json:"design_thread_deleted,omitempty"`
+	DesignThreadID      string            `json:"design_thread_id,omitempty"`
+	DesignTicketID      string            `json:"design_ticket_id,omitempty"`
+	Number              int               `json:"number,omitempty"`
+	OwnerID             string            `json:"owner_id,omitempty"`
+	Owner               string            `json:"owner,omitempty"`
+	Priority            string            `json:"priority,omitempty"`
+	RequireDependencies bool              `json:"require_dependencies,omitempty"`
+	Dependencies        []string          `json:"dependencies,omitempty"`
+	DependencyModes     map[string]string `json:"dependency_modes,omitempty"`
+	Description         *string           `json:"description,omitempty"`
+	ArchivedFrom        string            `json:"archived_from,omitempty"`
+	ID                  string            `json:"id"`
+	ProjectID           string            `json:"project_id"`
+	Revision            int               `json:"revision"`
+	Stage               string            `json:"stage"`
+	ExecutionState      string            `json:"execution_state"`
+	Title               string            `json:"title,omitempty"`
+	Source              *BoardSource      `json:"source,omitempty"`
 }
+
+// Old required links gate dispatch. Explicit modes can instead allow an
+// implementation against a stub and wait for the dependency at integration.
+func (b BoardItem) DependencyMode(id string) string {
+	if mode := b.DependencyModes[id]; mode != "" {
+		return mode
+	}
+	if b.RequireDependencies {
+		return "decision"
+	}
+	return "related"
+}
+
 type BoardSource struct {
 	Description  *string `json:"description,omitempty"`
 	ConnectionID string  `json:"connection_id"`
@@ -92,17 +106,34 @@ func (b BoardItem) RemoteState() string {
 func (b BoardItem) Dirty() bool {
 	return b.Source != nil && (b.Title != b.Source.Title || b.RemoteState() != b.Source.State || (b.Description != nil && (b.Source.Description == nil || *b.Description != *b.Source.Description)))
 }
+func (s *Store) HasBoardItem(ctx context.Context, project, id string) (bool, error) {
+	var published bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM board_items WHERE project_id=$1 AND id=$2)`, project, id).Scan(&published)
+	return published, err
+}
+
 func (s *Store) BoardItem(ctx context.Context, project, id string) (BoardItem, error) {
 	var item BoardItem
 	var metadata []byte
-	var ticketID, thread string
+	var ticketID, thread, owner string
 	var deleted bool
-	err := s.DB.QueryRowContext(ctx, `SELECT b.metadata,COALESCE(t.id,''),COALESCE(t.thread_id,''),COALESCE(d.state='deleted',false) FROM board_items b
+	err := s.DB.QueryRowContext(ctx, `SELECT b.metadata,COALESCE(t.id,''),COALESCE(t.thread_id,''),COALESCE(d.state='deleted',false),COALESCE(d.owner_id,'operator') FROM board_items b
 		LEFT JOIN design_tickets t ON t.project_id=b.project_id AND t.work_id=b.id AND t.work_id<>''
 		LEFT JOIN design_threads d ON d.project_id=t.project_id AND d.id=t.thread_id
-		WHERE b.project_id=$1 AND b.id=$2`, project, id).Scan(&metadata, &ticketID, &thread, &deleted)
+		WHERE b.project_id=$1 AND b.id=$2`, project, id).Scan(&metadata, &ticketID, &thread, &deleted, &owner)
 	if err == nil {
 		err = json.Unmarshal(metadata, &item)
+		// The task is a shared output. Its source link can identify a private
+		// conversation and belongs only on the author's board.
+		viewer, scoped := ctx.Value(workspaceViewerKey{}).(string)
+		if !scoped || viewer == shared.SubscriptionIdentity("local", "operator") {
+			viewer = "operator"
+		}
+		if owner == "" || owner != viewer {
+			ticketID, thread, deleted = "", "", false
+		} else if personalMain(thread) {
+			thread = ""
+		}
 		item.DesignTicketID = ticketID
 		item.DesignThreadID = thread
 		item.DesignThreadDeleted = deleted

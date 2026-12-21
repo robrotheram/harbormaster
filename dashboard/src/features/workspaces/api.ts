@@ -4,7 +4,7 @@ import {
   refocusUnlessBlocked,
 } from "@/shared/query-policy";
 import { request, requireProject } from "@/shared/http";
-import { label } from "@/shared/format";
+import { label, workerActivityState } from "@/shared/format";
 import { keys } from "@/shared/query-keys";
 import type { Workspace, StartResult, Pairing } from "@/shared/types";
 export type WorkspaceCreate = {
@@ -134,6 +134,8 @@ export function workspaceOptions(project: string) {
 
 export function projectAgentStatus(agent?: Workspace) {
   if (!agent || agent.state === "STOPPED") return "On demand";
-  if (agent.active_runs || agent.state === "BUSY") return "Working";
+  if (workerActivityState(agent) === "BACKGROUND_ACTIVITY") return "Idle";
+  if (agent.active_runs > 0 || agent.state === "BUSY") return "Working";
+  if (agent.state === "UNKNOWN") return "Unknown";
   return agent.ready ? "Ready" : label(agent.state);
 }

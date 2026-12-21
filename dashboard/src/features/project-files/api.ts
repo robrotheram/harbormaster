@@ -6,9 +6,20 @@ export function repositoryEndpoint(project: string, checkout: string) {
   return `/projects/${encodeURIComponent(project)}/checkouts/${encodeURIComponent(checkout)}/repository`;
 }
 
+export type RepositoryResult = {
+  name: string;
+  head: string;
+  target: string;
+  tree: string;
+  pending: boolean;
+  expected_head?: string;
+  integrated_head?: string;
+};
+
 export type WorktreeReview = {
   version: string;
-  files?: { path: string; status: string }[];
+  files?: { path: string; status: string; fingerprint?: string }[];
+  repositories?: RepositoryResult[];
   conflicts?: string[];
   uncommitted?: boolean;
   commits_ahead?: number;

@@ -1,6 +1,6 @@
 <aside class="sidebar">
   <details data-expand="(min-width: 900px)" open>
-    <summary>Browse documentation</summary>
+    <summary>Browse documentation {{ partial "icon.html" "chevron" }}</summary>
     <nav aria-label="Documentation">
       {{ range $group := site.Data.navigation.groups }}
         {{ $active := false }}
@@ -10,7 +10,11 @@
           {{ end }}
         {{ end }}
         <details class="nav-group"{{ if $active }} open{{ end }}>
-          <summary>{{ .title }}</summary>
+          <summary>
+            {{ partial "guide-icon.html" .icon }}
+            {{ .title }}
+            {{ partial "icon.html" "chevron" }}
+          </summary>
           <ul>
             {{ range .pages }}
               {{ $label := index . 1 }}

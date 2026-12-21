@@ -6,25 +6,64 @@ export function teamScope(card: BoardCard) {
   if (["draft", "planned"].includes(card.work.state)) return "planned";
   return "active";
 }
+export function awaitingIntegration({ work }: BoardCard) {
+  return (
+    work.state === "awaiting_review" &&
+    !!work.approval &&
+    work.approval.attempt === work.latest_attempt_id &&
+    !work.approval.integrated_at
+  );
+}
+
 export function teamActivity(card: BoardCard) {
+  if (awaitingIntegration(card)) return "Awaiting integration";
   if (["draft", "planned"].includes(card.work.state)) return "Not started";
   if (card.work.state === "in_progress") return "Ready to start";
   return label(workStatus(card.work.state));
 }
+export type DependencyMode = NonNullable<BoardCard["dependency_modes"]>[string];
+
+export function dependencyMode(card: BoardCard, id: string): DependencyMode {
+  return (
+    card.dependency_modes?.[id] ??
+    (card.require_dependencies ? "decision" : "related")
+  );
+}
+
+function satisfied(dependency: BoardCard | undefined, mode: DependencyMode) {
+  if (!dependency) return false;
+  const { work } = dependency;
+  const accepted = work.state === "completed" || work.state === "accepted";
+  if (mode === "integrated")
+    return (
+      accepted &&
+      work.file_space === "worktree" &&
+      !!work.approval?.integrated_at &&
+      work.approval.attempt === work.latest_attempt_id
+    );
+  return accepted || awaitingIntegration(dependency);
+}
+
+export function blocksStart(
+  card: BoardCard,
+  cards: ReadonlyMap<string, BoardCard>,
+) {
+  return (card.dependencies ?? []).some(
+    (id) =>
+      dependencyMode(card, id) === "decision" &&
+      !satisfied(cards.get(id), "decision"),
+  );
+}
+
 export function pendingDependencies(
   card: BoardCard,
   cards: ReadonlyMap<string, BoardCard>,
 ) {
   return (card.dependencies || []).filter((id) => {
-    const dependency = cards.get(id);
-    return (
-      !dependency ||
-      !(
-        dependency.stage === "done" ||
-        dependency.archived_from === "done" ||
-        workFinished(dependency.work.state)
-      )
-    );
+    // Preserve the advisory warning on older links until a person chooses
+    // an explicit mode. Related links never block either action.
+    if (card.dependency_modes?.[id] === "related") return false;
+    return !satisfied(cards.get(id), dependencyMode(card, id));
   });
 }
 
@@ -49,6 +88,7 @@ export function taskIsForMember(
   card: BoardCard,
   userId: string,
   email: string,
+  reviewRequested = !awaitingIntegration(card),
 ) {
   return (
     !!userId &&
@@ -56,7 +96,8 @@ export function taskIsForMember(
     (card.owner_id === userId ||
       (!card.owner_id && assigneeKey(card) === email.toLowerCase()) ||
       card.work.controller_id === userId ||
-      (card.work.state === "awaiting_review" &&
+      (reviewRequested &&
+        card.work.state === "awaiting_review" &&
         card.work.reviewer_id === userId))
   );
 }

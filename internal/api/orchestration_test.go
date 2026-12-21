@@ -111,8 +111,8 @@ func TestSchedulerProjectCredentialsFenceCreateListsAndActions(t *testing.T) {
 	s, rt := schedulerSetup(t)
 	a, b := domainProject(t, s, "scheduler-A"), domainProject(t, s, "scheduler-B")
 	s.cfg.ProjectTokens = map[string]string{"project-A-access": a.ID, "project-B-access": b.ID}
-	wa := domainWorkspace(t, s, "control-token", a.ID, "wa")
-	wb := domainWorkspace(t, s, "control-token", b.ID, "wb")
+	wa := domainWorkspace(t, s, "project-A-access", a.ID, "wa")
+	wb := domainWorkspace(t, s, "project-B-access", b.ID, "wb")
 	future := s.now().Add(time.Hour)
 	sa := createSchedule(t, s, "project-A-access", a.ID, wa.ID, "same-key", future)
 	sb := createSchedule(t, s, "project-B-access", b.ID, wb.ID, "same-key", future)

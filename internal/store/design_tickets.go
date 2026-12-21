@@ -53,7 +53,24 @@ func migrateDesignTicketReview(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (s *Store) DesignTickets(ctx context.Context, project string) ([]DesignTicket, error) {
-	return s.readDesignTickets(ctx, "", project)
+	return s.OwnedDesignTickets(ctx, project, "operator")
+}
+
+// The discussion attached to a proposal stays in the originating private
+// thread. Only promotion creates a project-visible task.
+const ownedDesignTickets = `WITH lineage(id) AS (
+	SELECT id FROM design_threads WHERE project_id=$1 AND owner_id=$2 AND owner_id<>'' AND state<>'deleted'
+	UNION ALL SELECT '' WHERE $2='operator'
+) `
+
+func (s *Store) OwnedDesignTickets(ctx context.Context, project, actor string) ([]DesignTicket, error) {
+	return s.readDesignTickets(ctx, ownedDesignTickets, project, actor)
+}
+
+func ownsDesignTicket(ctx context.Context, tx *sql.Tx, project, actor, id string) error {
+	var one int
+	return tx.QueryRowContext(ctx, ownedDesignTickets+`SELECT 1 FROM design_tickets t JOIN lineage l ON t.thread_id=l.id
+	WHERE t.project_id=$1 AND t.id=$3`, project, actor, id).Scan(&one)
 }
 
 func (s *Store) ThreadTickets(ctx context.Context, project, thread string, before int) ([]DesignTicket, error) {
@@ -63,12 +80,12 @@ func (s *Store) ThreadTickets(ctx context.Context, project, thread string, befor
 func (s *Store) readDesignTickets(ctx context.Context, prefix string, args ...any) ([]DesignTicket, error) {
 	query := prefix + `SELECT t.id,t.title,t.description,t.work_id,t.author,t.section,t.version,c.id,c.author,c.body
         FROM design_tickets t LEFT JOIN design_ticket_comments c ON c.project_id=t.project_id AND c.ticket_id=t.id `
-	if prefix != "" {
-		query += ` AND EXISTS(SELECT 1 FROM lineage WHERE id=c.thread_id AND c.revision<ceiling) `
-	}
-	query += " WHERE t.project_id=$1 "
-	if prefix != "" {
-		query += ` AND EXISTS(SELECT 1 FROM lineage WHERE id=t.thread_id AND t.created_revision<ceiling AND (t.created_revision>0 OR id=$2)) `
+	if prefix == ownedDesignTickets {
+		query += ` AND c.thread_id IN (SELECT id FROM lineage)
+			WHERE t.project_id=$1 AND t.thread_id IN (SELECT id FROM lineage) `
+	} else {
+		query += ` AND EXISTS(SELECT 1 FROM lineage WHERE id=c.thread_id AND c.revision<ceiling)
+			WHERE t.project_id=$1 AND EXISTS(SELECT 1 FROM lineage WHERE id=t.thread_id AND t.created_revision<ceiling AND (t.created_revision>0 OR id=$2)) `
 	}
 	rows, err := s.DB.QueryContext(ctx, query+" ORDER BY t.position,t.id,c.revision", args...)
 	if err != nil {
@@ -102,6 +119,10 @@ func insertDesignTicket(ctx context.Context, tx *sql.Tx, project, thread string,
 
 // All review writes lock the room first, in the same order as promotion.
 func (s *Store) SaveDesignProposal(ctx context.Context, project string, proposal DesignTicket) error {
+	return s.SaveOwnedDesignProposal(ctx, project, "operator", proposal)
+}
+
+func (s *Store) SaveOwnedDesignProposal(ctx context.Context, project, actor string, proposal DesignTicket) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -116,15 +137,22 @@ func (s *Store) SaveDesignProposal(ctx context.Context, project string, proposal
 		err = tx.QueryRowContext(ctx, `SELECT title,description,section,author FROM design_tickets WHERE project_id=$1 AND id=$2`, project, proposal.ID).Scan(&existing.Title, &existing.Description, &existing.Section, &existing.Author)
 		if err == nil {
 			if existing.Title == proposal.Title && existing.Description == proposal.Description && existing.Author == proposal.Author && existing.Section == proposal.Section {
-				return nil
+				return ownsDesignTicket(ctx, tx, project, actor, proposal.ID)
 			}
 			return sql.ErrNoRows
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		err = insertDesignTicket(ctx, tx, project, "", proposal)
+		thread := mainDesignID(actor)
+		if err := ensureMainThread(ctx, tx, project, actor, thread); err != nil {
+			return err
+		}
+		err = insertDesignTicket(ctx, tx, project, thread, proposal)
 	} else {
+		if err := ownsDesignTicket(ctx, tx, project, actor, proposal.ID); err != nil {
+			return err
+		}
 		var version int
 		err = tx.QueryRowContext(ctx, `UPDATE design_tickets SET title=$3,description=$4,section=$5,version=version+1
 			WHERE project_id=$1 AND id=$2 AND version=$6 AND work_id='' RETURNING version`, project, proposal.ID, proposal.Title, proposal.Description, proposal.Section, proposal.Version).Scan(&version)
@@ -162,14 +190,25 @@ func (s *Store) CommentDesignTicket(ctx context.Context, project, id string, c D
 	return tx.Commit()
 }
 
-// Serialize with refreshes and other team members creating the same ticket.
+// Legacy operator callers can still record a separate author for the task.
 func (s *Store) CreateDesignTicket(ctx context.Context, project, id, actor string, now time.Time, expected *int) (string, error) {
+	return s.createDesignTicket(ctx, project, id, "operator", actor, now, expected)
+}
+
+func (s *Store) CreateOwnedDesignTicket(ctx context.Context, project, id, actor string, now time.Time, expected *int) (string, error) {
+	return s.createDesignTicket(ctx, project, id, actor, actor, now, expected)
+}
+
+func (s *Store) createDesignTicket(ctx context.Context, project, id, owner, actor string, now time.Time, expected *int) (string, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `UPDATE design_rooms SET revision=revision+1 WHERE project_id=$1`, project); err != nil {
+		return "", err
+	}
+	if err := ownsDesignTicket(ctx, tx, project, owner, id); err != nil {
 		return "", err
 	}
 	in := shared.BoardCreate{ProjectID: project, Kind: "software", IdempotencyKey: "design/ticket/" + id}

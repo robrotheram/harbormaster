@@ -109,7 +109,12 @@ func (s *Service) StartReadiness(ctx context.Context, w shared.Workspace) StartR
 					message = fmt.Sprintf("Starting this worker would exceed the platform memory budget of %g MiB.", exceeded.Limit/(1<<20))
 				}
 			}
-			add("capacity", "Platform capacity", "blocked", "QUOTA_EXCEEDED", message+" Stop an idle worker and check again.")
+			if s.canUseReviewCapacity(w, err) && s.ReviewCapacity(ctx, w, false) {
+				add("capacity", "Platform capacity", "warning", "REVIEW_CAPACITY_AVAILABLE",
+					"Starting will try to release an idle project agent after checking that its work can still be reviewed.")
+			} else {
+				add("capacity", "Platform capacity", "blocked", "QUOTA_EXCEEDED", message+" Stop an idle worker and check again.")
+			}
 		} else {
 			add("capacity", "Platform capacity", "unknown", "STORAGE_UNAVAILABLE", "Could not read current allocations. Check Platform services, then check again.")
 		}

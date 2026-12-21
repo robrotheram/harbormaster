@@ -16,6 +16,7 @@ import { AgentReview } from "@/features/delivery/agent-review";
 import { RecordedChanges } from "@/features/delivery/review-viewer";
 import { workApi, type Attempt, type WorkItem } from "./api";
 import { activeAttempt } from "./conversation-api";
+import { outputsOnlyFor } from "./thread-context";
 import type { LineReference } from "../file-viewer/file-code";
 import { FileInspector, type ReviewFile } from "./file-inspector";
 import { WorkspaceFile } from "./workspace-file";
@@ -39,6 +40,7 @@ export function WorkFiles({
   canReview,
   canRequest,
   onAsk,
+  outputsOnly = false,
 }: {
   project: string;
   item: WorkItem;
@@ -49,11 +51,15 @@ export function WorkFiles({
   canReview: boolean;
   canRequest: boolean;
   onAsk: (message: string) => void;
+  outputsOnly?: boolean;
 }) {
+  // Retained outputs are available separately from the owner's worker root.
+  const canBrowse = !outputsOnly || item.file_space === "worktree";
   const completedRuns = attempts
     .filter(
       (run) =>
         run.task_id &&
+        (item.file_space === "worktree" || !outputsOnlyFor(run)) &&
         !activeAttempt(run.state) &&
         run.workspace_id === item.workspace_id,
     )
@@ -71,7 +77,7 @@ export function WorkFiles({
     ...privateContentOptions,
     queryKey: [...checkoutKey, completedRun],
     queryFn: ({ signal }) => workApi.files(project, item.id, signal),
-    enabled: !!item.workspace_id,
+    enabled: !!item.workspace_id && canBrowse,
     placeholderData: (previous, query) =>
       checkoutKey.every((part, i) => query?.queryKey[i] === part)
         ? previous
@@ -106,12 +112,13 @@ export function WorkFiles({
       }
       return null;
     },
-    enabled: candidates.length > 0,
+    enabled: canBrowse && candidates.length > 0,
     placeholderData: (previous, query) =>
       !pinnedAttempt && query?.queryKey[5] === undefined ? previous : undefined,
   });
-  const captured = changes.data?.captured;
-  const bothListsFailed = !running && changes.isError && workspace.isError;
+  const captured = canBrowse ? changes.data?.captured : undefined;
+  const bothListsFailed =
+    canBrowse && !running && changes.isError && workspace.isError;
   const diffRun = changes.data?.run;
   const [filter, setFilter] = useState("");
   const [selection, setSelection] = useState<{ path: string; group: string }>();
@@ -137,9 +144,11 @@ export function WorkFiles({
       { title: "Changed files", files: all.filter((file) => file.status) },
       {
         title: workspaceFilesTitle,
-        files: (workspace.data?.paths ?? []).map((path): ReviewFile => ({
-          path,
-        })),
+        files: (canBrowse ? (workspace.data?.paths ?? []) : []).map(
+          (path): ReviewFile => ({
+            path,
+          }),
+        ),
       },
       {
         title: "Saved files",
@@ -152,6 +161,7 @@ export function WorkFiles({
     ];
   }, [
     captured,
+    canBrowse,
     workspace.data,
     attempt?.artifacts,
     sources,
@@ -194,7 +204,7 @@ export function WorkFiles({
           );
         }
       : undefined;
-  const editPanel = panel === "edits" && attempt?.task_id;
+  const editPanel = !outputsOnly && panel === "edits" && attempt?.task_id;
   const agentPanel = panel === "agent" && canReview && !!attempt;
   return (
     <section className="work-files" aria-label="Task files">
@@ -225,7 +235,7 @@ export function WorkFiles({
           )}
           {matches.map(
             (group, i) =>
-              (i < 2 || group.files.length > 0) && (
+              ((canBrowse && i < 2) || group.files.length > 0) && (
                 <section key={group.title} aria-label={group.title}>
                   <h4>
                     {group.title} <span>{groups[i].files.length}</span>
@@ -271,7 +281,9 @@ export function WorkFiles({
                     <ul>
                       {group.files.map((file) => (
                         <li key={file.path}>
-                          <button
+                          <Button
+                            variant="ghost"
+                            className="file-explorer-item h-auto justify-start whitespace-normal font-normal"
                             type="button"
                             aria-label={
                               file.status
@@ -304,7 +316,7 @@ export function WorkFiles({
                                 {file.status}
                               </abbr>
                             )}
-                          </button>
+                          </Button>
                         </li>
                       ))}
                     </ul>
@@ -316,30 +328,32 @@ export function WorkFiles({
             <p role="status">No files match this filter.</p>
           )}
         </div>
-        <div className="file-explorer-tools">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" size="sm" variant="ghost">
-                Review tools <ChevronDown />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {attempt?.task_id && (
-                <DropdownMenuItem onSelect={() => setPanel("edits")}>
-                  Recorded edits
+        {!outputsOnly && (
+          <div className="file-explorer-tools">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" size="sm" variant="ghost">
+                  Review tools <ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {attempt?.task_id && (
+                  <DropdownMenuItem onSelect={() => setPanel("edits")}>
+                    Recorded edits
+                  </DropdownMenuItem>
+                )}
+                {canReview && (
+                  <DropdownMenuItem onSelect={() => setPanel("agent")}>
+                    Agent review
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => setPanel("details")}>
+                  Technical details
                 </DropdownMenuItem>
-              )}
-              {canReview && (
-                <DropdownMenuItem onSelect={() => setPanel("agent")}>
-                  Agent review
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onSelect={() => setPanel("details")}>
-                Technical details
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
       </aside>
       <div className="file-inspector">
         {canReview && attempt && (
@@ -400,6 +414,7 @@ export function WorkFiles({
             truncated={!!captured?.truncated && !!selected.status}
             project={project}
             attempt={selectedAttempt}
+            outputsOnly={outputsOnly}
             onAsk={ask}
             onAskAboutContent={canRequest ? onAsk : undefined}
           />
@@ -411,7 +426,9 @@ export function WorkFiles({
                 ? "Clear or change the filter to find a file."
                 : changes.isLoading || workspace.isLoading
                   ? "Loading files…"
-                  : "No files to show."}
+                  : outputsOnly
+                    ? "No files have been shared for this run."
+                    : "No files to show."}
             </p>
           </div>
         )}

@@ -9,7 +9,15 @@ import {
 import { WorkerRow } from "./worker-row";
 import { WorkspaceForm } from "./workspace-form";
 import { projectAgentStatus, workspaceOptions } from "./api";
-import { Bot, MessageSquarePlus, Plus, Search, RefreshCw } from "lucide-react";
+import {
+  Bot,
+  MessageSquarePlus,
+  Plus,
+  Search,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -82,19 +90,24 @@ export function Workspaces({ project }: { project: Project }) {
             <p className="mt-1 text-sm text-muted-foreground">
               {sharedWorkspace
                 ? "All projects share this worker, its files, history and connection settings."
-                : "Your worker starts on demand and stays warm between tasks until it goes idle. Task files stay in project storage."}
+                : "Starts on demand and stops when idle. Task files stay in project storage."}
             </p>
           </div>
           {agent && (
-            <Button variant="outline" asChild>
+            <TooltipButton
+              variant="outline"
+              size="icon"
+              aria-label="Worker settings"
+              asChild
+            >
               <Link
                 to="/projects/$projectId/workspaces/$workerId"
                 params={{ projectId: project.id, workerId: agent.id }}
                 search={{ panel: "settings" }}
               >
-                Worker settings
+                <Settings2 aria-hidden />
               </Link>
-            </Button>
+            </TooltipButton>
           )}
           <Button asChild>
             <Link
@@ -109,7 +122,7 @@ export function Workspaces({ project }: { project: Project }) {
         </section>
       )}
       <div className="my-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Execution environments</h2>
+        <h2 className="text-sm font-semibold">Workers</h2>
         {!sharedWorkspace && (
           <Button disabled={blocked} onClick={() => setCreate(true)}>
             <Plus className="size-4" />
@@ -173,18 +186,18 @@ export function Workspaces({ project }: { project: Project }) {
                 }}
               />
             </div>
-            <Button
+            <TooltipButton
               variant="outline"
               size="icon"
-              className="size-8"
               aria-label="Refresh workers"
               disabled={query.isFetching}
               onClick={() => refresh()}
             >
               <RefreshCw
+                aria-hidden
                 className={cn("size-4", query.isFetching && "loading-refresh")}
               />
-            </Button>
+            </TooltipButton>
           </div>
         </div>
       )}
@@ -210,8 +223,7 @@ export function Workspaces({ project }: { project: Project }) {
         </div>
       ) : !query.data ? null : workspaces.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Create a thread or start a task to use the Project Agent. You can also
-          create a separate worker for a custom environment.
+          Create a worker for a custom environment.
         </p>
       ) : (
         <div className="dashboard-panel workspace-inventory overflow-hidden">

@@ -71,6 +71,8 @@ func TestPostgresMetadataContract(t *testing.T) {
 	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != len(s.migrationSteps()) || version != count {
 		t.Fatal("PostgreSQL migration count and version", count, version, err)
 	}
+	t.Run("feature links", func(t *testing.T) { testFeatureStore(t, s) })
+	t.Run("build spaces", func(t *testing.T) { testBuildSpaces(t, s) })
 	t.Run("workspace admission", func(t *testing.T) { testWorkspaceAdmission(t, s, u.String()) })
 	t.Run("design thread forks", func(t *testing.T) { testDesignThreads(t, s) })
 	t.Run("task observations", func(t *testing.T) { testObservedTasks(t, s) })

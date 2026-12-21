@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import "./viewer.css";
 import { Download, ZoomIn } from "lucide-react";
-import { Button } from "@/components/ui/button";
-
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Modal } from "@/shared/components";
 import { imageFileType } from "@/shared/file-content";
 
@@ -76,16 +75,16 @@ export function BinaryPreview({
               }) + " KiB"}
         </span>
         {label && download && (
-          <Button variant="ghost" size="icon-xs" asChild>
-            <a
-              href={download}
-              download={name}
-              title="Download"
-              aria-label={"Download " + path + suffix}
-            >
-              <Download />
+          <TooltipButton
+            variant="ghost"
+            size="icon-xs"
+            asChild
+            aria-label={"Download " + path + suffix}
+          >
+            <a href={download} download={name}>
+              <Download aria-hidden="true" />
             </a>
-          </Button>
+          </TooltipButton>
         )}
       </figcaption>
       {type && !failed

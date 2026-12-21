@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"agent-workbench/internal/orchestration"
@@ -68,7 +70,8 @@ func (s *Server) browseCheckout(w http.ResponseWriter, r *http.Request, ws share
 }
 
 func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo orchestration.Repository, in shared.ProjectBrowseRequest) {
-	if _, ok := s.projectHumanActor(w, r); !ok {
+	actor, ok := s.projectHumanActor(w, r)
+	if !ok {
 		return
 	}
 	project, id := r.PathValue("id"), r.PathValue("checkout")
@@ -77,56 +80,159 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 		return
 	}
 	review := in.Query.Review
-	writeReview := review != nil && review.Action != "status" && review.Action != "discard-preview" && review.Action != "approval-preview"
-	decision := ""
-	if review != nil {
-		switch review.Action {
-		case "discard":
-			decision = "closed"
-		case "merge-complete", "approve", "complete-clean":
-			decision = "accepted"
-		}
+	if review != nil && id == "main" {
+		requestFailure.write(w, invalidRequest)
+		return
 	}
-	actor := principalFrom(r)
-	if writeReview {
-		unlock := s.operations.Lock("work:" + id)
-		defer unlock()
-	}
+	var item shared.WorkItem
 	if id != "main" {
-		item, err := repo.Work(r.Context(), project, id)
+		if review != nil && !in.ReadOnly() {
+			unlock := s.operations.Lock("work:"+id, "feature:"+project)
+			defer unlock()
+		}
+		var err error
+		item, err = repo.Work(r.Context(), project, id)
 		if err != nil {
 			workFailure.write(w, err)
 			return
-		}
-		if decision != "" {
-			if item.State != "awaiting_review" || item.LatestAttemptID != review.Attempt {
-				shared.Error(w, 409, "WORK_STATE_CONFLICT")
-				return
-			}
-			if item.ReviewerID != "" && actor.human.ID != item.ReviewerID && !actor.admin {
-				shared.Error(w, 403, "ASSIGNED_REVIEWER_REQUIRED")
-				return
-			}
-		}
-		if writeReview {
-			if review.Action == "approve" && !workController(actor, item) {
-				// Reviewers may complete an already merged task. Only its controller can publish files.
-				review.Action = "complete-clean"
-			}
-			if review.Action != "complete-clean" && !s.checkWorkController(w, r, item) {
-				return
-			}
-			if shared.Active(item.State) || item.State == "dispatching" || item.State == "blocked" {
-				shared.Error(w, 409, "WORKTREE_RUN_ACTIVE")
-				return
-			}
 		}
 		if item.FileSpace != "worktree" {
 			shared.Error(w, 404, "WORKTREE_UNAVAILABLE")
 			return
 		}
 	}
-	s.browseProjectCheckout(w, r, in, decision, repo)
+	if review != nil && !in.ReadOnly() {
+		// Hosted administrators act under their own identity. Platform access
+		// cannot substitute for the named controller or project membership.
+		if principalFrom(r).human.ID != "" {
+			if review.Action != "approve" && item.ControllerID != actor {
+				shared.Error(w, 403, "AGENT_CONTROLLER_REQUIRED")
+				return
+			}
+			if _, err := s.Store.MemberRole(r.Context(), project, actor); err != nil {
+				shared.Error(w, 403, "ACTIVE_MEMBER_REQUIRED")
+				return
+			}
+		}
+		if shared.Active(item.State) || item.State == "dispatching" || item.State == "blocked" {
+			shared.Error(w, 409, "WORKTREE_RUN_ACTIVE")
+			return
+		}
+		reviewable := item.State == "awaiting_review" ||
+			(item.State == "completed" && review.Action == "approve") ||
+			(item.State == "changes_requested" && review.Action == "edit")
+		if review.Attempt != "" && (review.Attempt != item.LatestAttemptID || !reviewable) {
+			shared.Error(w, 409, "WORK_STATE_CONFLICT")
+			return
+		}
+		switch review.Action {
+		case "edit":
+			// An unnamed local operator may edit unassigned local work only.
+			if item.ControllerID != principalFrom(r).human.ID {
+				shared.Error(w, 403, "AGENT_CONTROLLER_REQUIRED")
+				return
+			}
+			if item.State == "changes_requested" && fmt.Sprintf("%x", sha256.Sum256([]byte(review.Message))) == review.Version {
+				shared.Error(w, 409, "WORKTREE_EDIT_UNCHANGED")
+				return
+			}
+		case "approve":
+			if item.ReviewerID != "" && actor != item.ReviewerID {
+				shared.Error(w, 403, "ASSIGNED_REVIEWER_REQUIRED")
+				return
+			}
+			if !s.checkReviewDiscussion(w, r, item) || !s.checkFeatureReview(w, r, item, *review) {
+				return
+			}
+			// Approval reads the proposed trees under the project lock. Never
+			// forward it as the worker's historical commit-and-merge action.
+			in.Query.Review = &shared.WorktreeReviewRequest{Action: "approval-preview"}
+		case "discard":
+			// Only the controller can abandon the task. Discard never writes
+			// Main or counts as an approval.
+		case "integrate":
+			a := item.Approval
+			if a == nil || a.IntegratedAt != nil || a.Attempt != review.Attempt || a.Version != review.Version || a.Reviewer == "" || (item.ReviewerID != "" && a.Reviewer != item.ReviewerID) {
+				shared.Error(w, 409, "WORKTREE_APPROVAL_REQUIRED")
+				return
+			}
+			if a.Reviewer != "operator" {
+				if _, err := s.Store.MemberRole(r.Context(), project, a.Reviewer); err != nil {
+					shared.Error(w, 409, "WORKTREE_REVIEWER_INACTIVE")
+					return
+				}
+			}
+			if !s.checkReviewDiscussion(w, r, item) || !s.checkIntegrationDependencies(w, r, repo, project, id) || !s.checkFeatureReview(w, r, item, *review) {
+				return
+			}
+			// The worker verifies the approved version again under its Git lock.
+			integrate := *review
+			integrate.Action = "approve"
+			in.Query.Review = &integrate
+		case "commit":
+			// Local commits affect only this task. A changed tree or head
+			// invalidates the approval at the next version check.
+		default:
+			// Legacy per-repository and merge-all routes cannot publish without
+			// an approved, versioned, whole-thread decision.
+			shared.Error(w, 409, "WORKTREE_APPROVAL_REQUIRED")
+			return
+		}
+		if review.Action != "approve" {
+			// A partial integration can move Main even if the final write fails.
+			defer s.featureChecks.invalidate(project)
+		}
+	}
+	s.browseProjectCheckout(w, r, in, func(data []byte) {
+		if review != nil && review.Action == "edit" {
+			var result shared.RepositoryView
+			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(review.Message)))
+			if json.Unmarshal(data, &result) != nil || result.Review == nil || result.Review.Version != digest {
+				shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
+				return
+			}
+			if err := s.reopenCandidate(r.Context(), item, actor, "edited_file", review.Path); err != nil {
+				storageFailure.write(w, err)
+				return
+			}
+			updated := item
+			updated.Approval = nil
+			// Keep feedback on the original attempt. The corrected tree needs
+			// a fresh decision but does not require another agent run.
+			updated.State = "awaiting_review"
+			updated.UpdatedAt = s.now().UTC()
+			if err := repo.ReplaceWork(r.Context(), item, updated); err != nil {
+				workFailure.write(w, err)
+				return
+			}
+		}
+		if review != nil && (review.Action == "approve" || review.Action == "integrate" || review.Action == "discard") {
+			var result shared.RepositoryView
+			if json.Unmarshal(data, &result) != nil || result.Review == nil || result.Review.Version == "" {
+				shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
+				return
+			}
+			if result.Review.Version != review.Version || (item.State == "completed" && !result.Review.Uncommitted && result.Review.CommitsAhead == 0) {
+				shared.Error(w, 409, "WORKTREE_REVIEW_CHANGED")
+				return
+			}
+			if review.Action == "approve" && len(result.Review.Conflicts) > 0 {
+				shared.Error(w, 409, "WORKTREE_MERGE_CONFLICT")
+				return
+			}
+			var err error
+			if review.Action == "discard" {
+				_, err = repo.ReviewRevisionBy(r.Context(), project, id, "closed", review.Attempt, actor, "", s.now())
+			} else {
+				err = repo.RecordWorktreeDecision(r.Context(), item, *review, *result.Review, actor, s.now())
+			}
+			if err != nil {
+				workFailure.write(w, err)
+				return
+			}
+		}
+		writeProjectCheckout(w, in, data)
+	})
 }
 
 func (s *Server) tryProjectReader(w http.ResponseWriter, r *http.Request, project string, in shared.ProjectBrowseRequest, hasWorker bool, respond func([]byte)) bool {
@@ -201,7 +307,7 @@ func writeReviewError(w http.ResponseWriter, in shared.ProjectBrowseRequest, dat
 		return false
 	}
 	switch problem.Code {
-	case "WORKTREE_STAGED_CHANGES", "WORKTREE_DISCARD_UNAVAILABLE", "WORKTREE_REVIEW_CHANGED", "WORKTREE_MERGE_CONFLICT", "WORKTREE_MAIN_DIRTY", "WORKTREE_REVIEW_UNAVAILABLE":
+	case "WORKTREE_STAGED_CHANGES", "WORKTREE_DISCARD_UNAVAILABLE", "WORKTREE_EDIT_UNAVAILABLE", "WORKTREE_REVIEW_CHANGED", "WORKTREE_MERGE_CONFLICT", "WORKTREE_MAIN_DIRTY", "WORKTREE_REVIEW_UNAVAILABLE":
 		shared.Error(w, 409, problem.Code)
 		return true
 	}
@@ -233,8 +339,11 @@ func (s *Server) browseWorkFiles(w http.ResponseWriter, r *http.Request) error {
 		s.browseProjectWorkFiles(w, r)
 		return nil
 	}
+	if item.FileSpace != "worktree" && (!workChatOwner(principalFrom(r), item) || !ownsSpecification(principalFrom(r), item)) {
+		return notFound
+	}
 	ws, err := s.Store.Workspace(ctx, item.WorkspaceID)
-	if err != nil || !s.workspaceInProject(ws, project) {
+	if err != nil || !s.workspaceInProject(ws, project) || (item.FileSpace != "worktree" && !privateChatTarget(principalFrom(r), ws)) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
@@ -286,7 +395,7 @@ func (s *Server) postProjectCheckoutRepository(w http.ResponseWriter, r *http.Re
 	if !decodeRouteBody(w, r, &query) {
 		return nil
 	}
-	if !query.Valid() {
+	if query.Candidate != nil || !query.Valid() {
 		return invalidRequest
 	}
 	if query.Remote != nil && !s.projectAdmin(w, r, r.PathValue("id")) {
@@ -296,16 +405,11 @@ func (s *Server) postProjectCheckoutRepository(w http.ResponseWriter, r *http.Re
 	return nil
 }
 
-func (s *Server) browseProjectCheckout(w http.ResponseWriter, r *http.Request, in shared.ProjectBrowseRequest, decision string, repo orchestration.Repository) {
+func (s *Server) browseProjectCheckout(w http.ResponseWriter, r *http.Request, in shared.ProjectBrowseRequest, respond func([]byte)) {
 	project, id := r.PathValue("id"), r.PathValue("checkout")
-	review := in.Query.Review
 	meta, err := s.Store.Project(r.Context(), project)
 	if err != nil {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-		return
-	}
-	if review != nil && review.Action == "merge-complete" && len(meta.Repositories) > 1 {
-		requestFailure.write(w, invalidRequest)
 		return
 	}
 	in.Checkout = id
@@ -313,25 +417,6 @@ func (s *Server) browseProjectCheckout(w http.ResponseWriter, r *http.Request, i
 	if !in.Valid() {
 		requestFailure.write(w, invalidRequest)
 		return
-	}
-	respond := func(data []byte) {
-		if decision != "" {
-			var result shared.RepositoryView
-			if json.Unmarshal(data, &result) != nil || result.Review == nil || result.Review.Version != review.Version {
-				shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
-				return
-			}
-			actor := principalFrom(r)
-			reviewer := actor.human.ID
-			if actor.admin {
-				reviewer = ""
-			}
-			if _, err := repo.ReviewRevisionBy(r.Context(), project, id, decision, review.Attempt, reviewer, "", s.now()); err != nil {
-				workFailure.write(w, err)
-				return
-			}
-		}
-		writeProjectCheckout(w, in, data)
 	}
 	items, err := s.Store.Workspaces(r.Context())
 	if err != nil {
@@ -372,6 +457,11 @@ func (s *Server) browseWorkerCheckout(w http.ResponseWriter, r *http.Request, wo
 	unlock := s.operations.Lock(worker.ID)
 	defer unlock()
 	if err := s.Service.ObserveTask(r.Context(), worker); err != nil {
+		// The worker may have been released while this read waited for its
+		// lock. Project storage remains available for saved worktree reviews.
+		if !triedReader && !in.Query.Compare && in.ReadOnly() && s.tryProjectReader(w, r, project, in, true, respond) {
+			return
+		}
 		shared.Error(w, 503, "WORKSPACE_UNAVAILABLE")
 		return
 	}

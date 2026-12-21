@@ -1,0 +1,208 @@
+package workspace
+
+import (
+	"archive/zip"
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"agent-workbench/internal/shared"
+)
+
+// Assemble the proposed result in the read-only review session's temporary
+// object store. Neither Main nor a contributor's index is changed.
+func (m *Manager) featureCandidate(w http.ResponseWriter, ctx context.Context, q shared.FeatureCandidateQuery) {
+	ctx, cancel := context.WithTimeout(ctx, gitSnapshotTimeout)
+	defer cancel()
+	var source bytes.Buffer
+	archive := zip.NewWriter(&source)
+	result := shared.FeatureCandidate{Inputs: map[string]string{}, Versions: map[string]string{}}
+	var conflicts []string
+	var conflictRepo, conflictTarget string
+	digests, inputs := map[string]hash.Hash{}, map[string]hash.Hash{}
+	for _, id := range q.WorkIDs {
+		digests[id] = sha256.New()
+		inputs[id] = sha256.New()
+	}
+	err := withProjectLock(ctx, m.project, func() error {
+		remaining := int64(shared.FileReviewLimit)
+		for n, repo := range m.reviewRepositories() {
+			rel := m.repositoryDirectory(repo.Name)
+			var combined string
+			var target reviewGit
+			var tree shared.FeatureTree
+			for i, id := range q.WorkIDs {
+				task := filepath.Join("worktrees", id, rel)
+				main, branch, err := m.reviewCheckouts(ctx, filepath.Join("main", rel), task)
+				if err != nil {
+					return err
+				}
+				target = main
+				p := approvalRepository{main: main, task: branch, ref: "refs/heads/task/" + id}
+				var nested []shared.ProjectRepository
+				if len(m.cfg.Repositories) > 1 && rel == "" {
+					nested = m.cfg.Repositories
+				}
+				mainRef, err := p.prepare(filepath.Join(reviewTemp(ctx, ""), fmt.Sprintf("candidate-%d-%d", n, i)), nested)
+				if err != nil {
+					return err
+				}
+				p.writeVersion(digests[id], task, mainRef)
+				fmt.Fprintf(inputs[id], "%s\x00%s\x00%s\x00%s\x00", task, p.head, mainRef, p.tree)
+				if i == 0 {
+					combined = p.target
+					tree = shared.FeatureTree{Name: repo.Name, Target: p.target}
+				} else if tree.Target != p.target {
+					return errReviewChanged
+				}
+				if len(p.changed) == 0 && p.ahead == 0 {
+					continue
+				}
+				head := p.head
+				if len(p.changed) > 0 {
+					head, err = branch.value("commit-tree", p.tree, "-p", p.head, "-m", "Preview feature")
+					if err != nil {
+						return err
+					}
+				}
+				merged, paths, err := main.mergeTree(combined, head)
+				if err != nil {
+					return err
+				}
+				if len(paths) > 0 {
+					conflictRepo, conflictTarget = tree.Name, tree.Target
+					for _, path := range paths[:min(16, len(paths))] {
+						conflicts = append(conflicts, filepath.Join(rel, path))
+					}
+					return errMergeConflict
+				}
+				combined, err = main.value("commit-tree", merged, "-p", combined, "-p", head, "-m", "Preview combined feature")
+				if err != nil {
+					return err
+				}
+				tree.Changed = true
+			}
+			var err error
+			tree.Tree, err = target.value("rev-parse", combined+"^{tree}")
+			if err != nil {
+				return err
+			}
+			result.Repositories = append(result.Repositories, tree)
+			if q.Source {
+				if err := writeFeatureTree(archive, target, tree.Tree, rel, &remaining); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, errReviewFileTooLarge) {
+		shared.Error(w, 413, "FEATURE_SOURCE_TOO_LARGE")
+		return
+	}
+	if errors.Is(err, errMergeConflict) {
+		shared.JSON(w, 409, struct {
+			shared.APIError
+			Conflicts  []string `json:"conflicts"`
+			Repository string   `json:"repository"`
+			Target     string   `json:"target"`
+		}{shared.NewAPIError(409, "WORKTREE_MERGE_CONFLICT"), conflicts, conflictRepo, conflictTarget})
+		return
+	}
+	if err != nil {
+		writeReviewFailure(w, err)
+		return
+	}
+	for id, h := range digests {
+		result.Inputs[id] = fmt.Sprintf("%x", inputs[id].Sum(nil))
+		result.Versions[id] = fmt.Sprintf("%x", h.Sum(nil))
+	}
+	if q.Source {
+		if err := archive.Close(); err != nil || source.Len() > shared.FileReviewLimit {
+			shared.Error(w, 413, "FEATURE_SOURCE_TOO_LARGE")
+			return
+		}
+		result.Source = source.Bytes()
+	}
+	shared.JSON(w, 200, result)
+}
+
+// Batch the exact blobs to avoid attribute substitutions, links and tree
+// traversal during export. Do not include private worker or request paths.
+func writeFeatureTree(archive *zip.Writer, g reviewGit, tree, dir string, remaining *int64) error {
+	entries, err := g.paths("ls-tree", "-r", "-z", tree)
+	if err != nil {
+		return err
+	}
+	var batch strings.Builder
+	type file struct {
+		name, oid  string
+		executable bool
+	}
+	var files []file
+	for _, entry := range entries {
+		meta, name, ok := strings.Cut(entry, "\t")
+		if !ok {
+			return errReviewUnavailable
+		}
+		if !reviewableProjectPath(name) {
+			continue
+		}
+		f := strings.Fields(meta)
+		if len(f) != 3 || f[1] != "blob" || f[0] != "100644" && f[0] != "100755" {
+			return errReviewUnavailable
+		}
+		files = append(files, file{filepath.Join(dir, name), f[2], f[0] == "100755"})
+		batch.WriteString(f[2] + "\n")
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	data, err := g.run([]byte(batch.String()), int(*remaining)+len(files)*100, "cat-file", "--batch")
+	if err != nil {
+		return err
+	}
+	if data.Overflow {
+		return errReviewFileTooLarge
+	}
+	r := bufio.NewReader(bytes.NewReader(data.Data))
+	for _, f := range files {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(line, f.oid+" blob ")), 10, 64)
+		if err != nil || n < 0 {
+			return errReviewUnavailable
+		}
+		*remaining -= n
+		if *remaining < 0 {
+			return errReviewFileTooLarge
+		}
+		hdr := &zip.FileHeader{Name: f.name, Method: zip.Deflate}
+		hdr.SetMode(0644)
+		if f.executable {
+			hdr.SetMode(0755)
+		}
+		dst, err := archive.CreateHeader(hdr)
+		if err != nil {
+			return err
+		}
+		if _, err := io.CopyN(dst, r, n); err != nil {
+			return err
+		}
+		if b, err := r.ReadByte(); err != nil || b != '\n' {
+			return errReviewUnavailable
+		}
+	}
+	return nil
+}

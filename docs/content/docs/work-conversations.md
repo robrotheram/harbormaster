@@ -5,12 +5,14 @@ description = "Create a thread, send the agent a small task, inspect the output 
 
 In this walkthrough, you ask an agent to run a small Python test and write a report. You will inspect the report and decide whether to approve it.
 
+For a software request, **Start building** lets you [launch an agent in a workspace](user-guide.md#start-building) with one prompt. This exercise uses **New agent** so you can specify which output file to keep before the first run.
+
 You need access to a project and a configured model. Check with your operator if you only have a default local Compose installation. Its synthetic mode can verify the platform with a [CLI smoke test](getting-started.md).
 
 ## Create a thread
 
-1. Open your project and select **Workspace** in the project sidebar.
-2. Select **New thread**. Choose **Web Development** for this exercise.
+1. Open your project and select **Conversations** in the sidebar.
+2. Select **New agent**. Choose **Software** for this exercise.
 3. Keep **Project Agent** and the default model. If your installation requires a model, select **Start agent to choose a model** when prompted, then choose a model. Open **Advanced options** to select a different worker.
 4. Expand **Keep specific output files** and enter `outputs/report.md`. Harbormaster can keep a copy of that file with this revision.
 5. Select **Create thread**. The new thread opens with an empty message box. Sending your first message wakes the worker if needed.
@@ -27,16 +29,19 @@ command and the number of passing tests. First, write a Python function
 that adds two numbers and run four tests using the standard library.
 ```
 
-The thread displays progress as Harbormaster records it. Expand a tool action to see the command or result. You can switch pages while it runs. To request cancellation, open the thread and select **Stop task**.
+Expand a tool action to see the command or result. You can leave the thread while the agent runs. To return, open **Conversations** and select **In progress** or **Needs review**. Check the worker and task number on the thread. Select **Stop task** to request cancellation.
+
+Your messages and the agent's reply are private, with [audit access for project administrators](workspace-history.md). Teammates can review the task's shared outputs, including the report you keep with the revision. Put any instructions they need in the task description or a review comment.
 
 ![The Conversation view showing the user's task, tool activity, and the agent's reply. The Workspace button is beside Conversation.](../../static/screenshots/conversation.png)
 
 ## Inspect and approve the report
 
-1. When the agent replies, select **Workspace** at the top of the thread. This opens the tools for the current thread.
-2. Select **Files**, then open **outputs/report.md**. Check that it names the command and reports the number of passing tests. Compare it with the tool activity in **Conversation**.
+1. When the agent replies, select **Files** at the top of the chat. On a phone, open the view menu to select **Files**.
+2. Open **outputs/report.md**. Check that it names the command and reports the number of passing tests. Compare it with the tool activity in **Chat**.
 3. If you want changes, send a follow-up message in the same thread. For example, ask for a test with negative numbers. The agent starts another run and can use files on the same worker.
-4. When the output meets the request, open **Review** and select **Approve and complete task** for a project worktree. For private worker files, select **Approve this revision** in task settings. The task moves to **Done**.
+4. When the output meets the request, open **Review**. For a project worktree, select **Finish review**, then **Approve revision**. For private worker files, select **Approve this revision** in task settings to complete the task.
+5. For an approved worktree, the controller selects **Integrate**. Choose **Merge into local Main** to apply the changes, or **Complete task** if Main already contains them. The task moves to **Done**.
 
 ![The Workspace Files pane showing outputs/report.md, the test report preview, and Approve this revision.](../../static/screenshots/review.png)
 
@@ -50,4 +55,4 @@ The thread displays progress as Harbormaster records it. Expand a tool action to
 | The report is missing | Check the output path and ask the agent to write `outputs/report.md`. |
 | A stopped thread prompts you to load its history | Select **Start worker to load history** if you need messages that are not already available. |
 
-For a web or desktop project, [open an application preview](application-previews.md) to review the running app. For a planned task, see [how to track work on the project board](issue-board.md).
+For a web or desktop project, [open an application preview](application-previews.md) to review the running app. For a planned task, see [how to track work on the project board](issue-board.md). See [Find a conversation](user-guide.md#find-a-conversation) to pin this thread or switch to a Design discussion.

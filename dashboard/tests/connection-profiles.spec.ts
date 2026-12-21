@@ -40,7 +40,15 @@ test("connection profile deletion confirms, displays errors, and refreshes the l
   await expect(
     page.getByRole("button", { name: "Delete profile", exact: true }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
+  const edit = page.getByRole("button", {
+    name: "Edit profile Team access",
+    exact: true,
+  });
+  await edit.focus();
+  await expect(
+    page.getByRole("tooltip", { name: "Edit profile Team access" }),
+  ).toBeVisible();
+  await edit.press("Enter");
   const dialog = page.getByRole("dialog");
   await dialog
     .getByRole("textbox", { name: "Profile name", exact: true })

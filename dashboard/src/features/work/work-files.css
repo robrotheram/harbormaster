@@ -62,7 +62,7 @@
   font-size: 12px;
 }
 
-.file-explorer-list button:not([data-slot]) {
+.file-explorer-list .file-explorer-item {
   display: flex;
   width: 100%;
   min-height: 34px;
@@ -83,7 +83,7 @@
   color: var(--muted-foreground);
 }
 
-.file-explorer-list button:not([data-slot]):hover,
+.file-explorer-list .file-explorer-item:hover,
 .file-explorer-list [aria-current="true"] {
   background: var(--muted);
 }

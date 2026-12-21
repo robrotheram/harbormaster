@@ -17,7 +17,7 @@
     {{ if .Fragments.Headings }}
       <aside class="outline">
         <details data-expand="(min-width: 1200px)" open>
-          <summary>On this page</summary>
+          <summary>On this page {{ partial "icon.html" "chevron" }}</summary>
           {{ .TableOfContents }}
         </details>
       </aside>

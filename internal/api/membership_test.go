@@ -108,15 +108,21 @@ func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)
 	work := boardWork(t, s)
-	if err := s.Store.Create(t.Context(), shared.Workspace{ID: work.WorkspaceID, ProjectID: "default", HomeID: "home_board", AgentKind: "codex", State: "STOPPED"}, "board"); err != nil {
-		t.Fatal(err)
-	}
 	root := "/v1/work-items/" + work.ID
 	for _, email := range []string{"alice@example.com", "bob@example.com"} {
 		got := request(t, s, "POST", "/v1/projects/default/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email))
 		checkStatus(t, got, 200)
 		got = humanRequest(t, s, email, "POST", "/v1/projects/default/accept-invitation", `{"revision":1}`)
 		checkStatus(t, got, 200)
+	}
+	created := humanRequest(t, s, "bob@example.com", "POST", "/v1/workspaces", `{"project_id":"default","idempotency_key":"bob"}`)
+	checkStatus(t, created, 201)
+	var worker shared.Workspace
+	decodeResponse(t, created, &worker)
+	initial := work
+	work.WorkspaceID = worker.ID
+	if err := s.workRepository().ReplaceWork(t.Context(), initial, work); err != nil {
+		t.Fatal(err)
 	}
 	claim := `{"project_id":"default","controller_id":"user_alice_example_com","reviewer_id":"user_alice_example_com","expected_controller_id":"","expected_reviewer_id":"","expected_attempt_id":""}`
 	if got := humanRequest(t, s, "alice@example.com", "POST", root+"/responsibility", claim); got.Code != 200 {
@@ -136,12 +142,25 @@ func TestControllerHandoffAndAssignedReviewerAreEnforced(t *testing.T) {
 		t.Fatal(got.Code, got.Body)
 	}
 	got := humanRequest(t, s, "bob@example.com", "POST", root+"/run", `{"project_id":"default","idempotency_key":"new-controller"}`)
+	checkStatus(t, got, 403)
+	// The legacy file has no known author. Publish a shared board description
+	// and start a new run from that description.
+	board := "/v1/board/" + work.ID
+	checkStatus(t, humanRequest(t, s, "bob@example.com", "POST", board, `{"project_id":"default","title":"Verify files","description":"Check archive integrity","revision":0}`), 200)
+	got = humanRequest(t, s, "bob@example.com", "POST", board+"/start", `{"project_id":"default","revision":1}`)
 	checkStatus(t, got, 202)
 	var attempt shared.WorkAttempt
 	decodeResponse(t, got, &attempt)
 	// Simulate recorded worker completion without involving a live runtime.
-	itemResponse := request(t, s, "GET", root+"?project_id=default", "")
-	decodeResponse(t, itemResponse, &work)
+	repo := s.workRepository()
+	work, err := repo.Work(t.Context(), "default", work.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt, err = repo.Attempt(t.Context(), "default", work.ID, attempt.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	work.State = "awaiting_review"
 	attempt.State = "awaiting_review"
 	raw, _ := json.Marshal(work)

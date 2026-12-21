@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Columns2, Rows2, WrapText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 
 // Share display preferences across open tabs and views. Never store file data.
 let settings = { wrap: false, split: false };
@@ -21,35 +22,32 @@ export function useFileSettings() {
 export function WrapControl({ className }: { className?: string }) {
   const { wrap } = useFileSettings();
   return (
-    <Button
-      type="button"
+    <TooltipButton
       variant={wrap ? "secondary" : "ghost"}
       size="icon-sm"
       className={className}
-      title="Wrap lines"
       aria-label="Wrap lines"
       aria-pressed={wrap}
       onClick={() => update({ wrap: !wrap })}
     >
-      <WrapText />
-    </Button>
+      <WrapText aria-hidden="true" />
+    </TooltipButton>
   );
 }
 export function LayoutControl({ compact = false }: { compact?: boolean }) {
   const { split } = useFileSettings();
   if (compact)
     return (
-      <Button
-        type="button"
+      <TooltipButton
         size="icon-sm"
         variant="ghost"
-        title={split ? "Use unified diff" : "Use split diff"}
+        tooltip={split ? "Use unified diff" : "Use split diff"}
         aria-label="Split diff"
         aria-pressed={split}
         onClick={() => update({ split: !split })}
       >
-        {split ? <Rows2 /> : <Columns2 />}
-      </Button>
+        {split ? <Rows2 aria-hidden="true" /> : <Columns2 aria-hidden="true" />}
+      </TooltipButton>
     );
   return (
     <div
@@ -57,22 +55,26 @@ export function LayoutControl({ compact = false }: { compact?: boolean }) {
       role="group"
       aria-label="Diff layout"
     >
-      <button
+      <Button
+        size="sm"
+        variant="ghost"
         type="button"
         aria-pressed={!split}
         onClick={() => update({ split: false })}
       >
         <Rows2 />
         Unified
-      </button>
-      <button
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
         type="button"
         aria-pressed={split}
         onClick={() => update({ split: true })}
       >
         <Columns2 />
         Split
-      </button>
+      </Button>
     </div>
   );
 }

@@ -20,7 +20,7 @@ func (c *Controller) registerProjectBrowse(mux *http.ServeMux) {
 			shared.Error(w, 404, "WORKTREE_UNAVAILABLE")
 			return
 		}
-		if !shared.Decode(w, r, &in, 32768) {
+		if !shared.Decode(w, r, &in, shared.RepositoryQueryWireLimit+32768) {
 			return
 		}
 		if !in.Valid() {
@@ -105,7 +105,7 @@ func (c *Controller) runProjectReader(ctx context.Context, id, vol, mode string,
 		Body   json.RawMessage
 	}
 	limit := int64(2 << 20)
-	if in.Action == "inspect" || in.Query.Review != nil && in.Query.Review.FileSide != "" {
+	if in.Action == "inspect" || in.Query.Candidate != nil && in.Query.Candidate.Source || in.Query.Review != nil && in.Query.Review.FileSide != "" {
 		limit = shared.FileReviewWireLimit
 	}
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&result) != nil || result.Status < 200 || result.Status > 599 || !json.Valid(result.Body) {

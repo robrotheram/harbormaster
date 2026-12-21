@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { GitBranch, Plus, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
+import { NativeSelect } from "@/components/ui/native-select";
 import type { BoardCard } from "./board-api";
 import { SearchPicker, taskReference } from "./task-controls";
 import type { TaskChange, TaskEntry } from "./task-details";
-import { pendingDependencies, teamActivity } from "./team-state";
+import {
+  dependencyMode,
+  type DependencyMode,
+  pendingDependencies,
+  teamActivity,
+} from "./team-state";
 import { DependencyGraph } from "./task-activity";
 
 export function TaskDependencies({
@@ -56,16 +62,19 @@ export function TaskDependencies({
       <header className="task-section-heading">
         <h3 id="task-dependencies-heading">Dependencies</h3>
         {!hasDependencies && (
-          <Button
-            variant={showGraph ? "secondary" : "outline"}
-            size="sm"
+          <TooltipButton
+            variant={showGraph ? "secondary" : "ghost"}
+            size="icon"
+            aria-label={showGraph ? "Hide graph" : "View graph"}
+            tooltip={
+              showGraph ? "Hide dependency graph" : "View dependency graph"
+            }
             aria-expanded={showGraph}
             aria-controls="task-dependency-graph"
             onClick={() => setShowOptionalGraph(!showOptionalGraph)}
           >
-            <GitBranch size={15} />
-            {showGraph ? "Hide graph" : "View graph"}
-          </Button>
+            <GitBranch aria-hidden />
+          </TooltipButton>
         )}
       </header>
       <div id="task-dependency-graph" hidden={!showGraph}>
@@ -97,7 +106,13 @@ export function TaskDependencies({
                 label: `${taskReference(item)} ${item.title || "Untitled task"}`,
               }))}
             onSelect={(id) =>
-              void onSave({ dependencies: [...dependencies, id] })
+              void onSave({
+                dependencies: [...dependencies, id],
+                dependency_modes: {
+                  ...card.dependency_modes,
+                  [id]: card.require_dependencies ? "decision" : "related",
+                },
+              })
             }
             placeholder="Find a task by title or #…"
           />
@@ -106,14 +121,21 @@ export function TaskDependencies({
           <ul>
             {dependencies.map((id) => {
               const dependency = cardsById.get(id);
+              const mode = dependencyMode(card, id);
               return (
                 <TaskRelationship
                   key={id}
                   card={dependency}
-                  status={
-                    pending.has(id) && dependency
-                      ? teamActivity(dependency)
-                      : "Done"
+                  status={dependency ? teamActivity(dependency) : ""}
+                  mode={mode}
+                  pending={pending.has(id)}
+                  onChangeMode={(value) =>
+                    void onSave({
+                      dependency_modes: {
+                        ...card.dependency_modes,
+                        [id]: value,
+                      },
+                    })
                   }
                   onRemove={() =>
                     void onSave({
@@ -141,6 +163,7 @@ export function TaskDependencies({
               <TaskRelationship
                 key={dependent.id}
                 card={dependent}
+                mode={dependencyMode(dependent, card.id)}
                 status={
                   dependent.stage === "archived"
                     ? "Archived"
@@ -159,11 +182,17 @@ function TaskRelationship({
   card,
   status,
   onRemove,
+  mode,
+  pending,
+  onChangeMode,
   busy,
 }: {
   card?: BoardCard;
   status: string;
   onRemove?: () => void;
+  mode: DependencyMode;
+  pending?: boolean;
+  onChangeMode?: (value: DependencyMode) => void;
   busy?: boolean;
 }) {
   return (
@@ -189,7 +218,7 @@ function TaskRelationship({
       </div>
       {card && <span className="task-dependency-status">{status}</span>}
       {onRemove && (
-        <Button
+        <TooltipButton
           variant="ghost"
           size="icon-sm"
           disabled={busy}
@@ -200,9 +229,43 @@ function TaskRelationship({
           }
           onClick={onRemove}
         >
-          <X size={14} />
-        </Button>
+          <X aria-hidden />
+        </TooltipButton>
       )}
+      <div className="col-span-full flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pb-1">
+        {onChangeMode && card && (
+          <NativeSelect
+            size="sm"
+            className="text-xs"
+            wrapperClassName="max-w-full"
+            value={mode}
+            disabled={busy}
+            aria-label={`Dependency rule for ${taskReference(card)}`}
+            onChange={(event) =>
+              onChangeMode(event.target.value as DependencyMode)
+            }
+          >
+            <option value="related">Related</option>
+            <option value="decision">Needs decision</option>
+            <option value="integrated">Needs integration</option>
+          </NativeSelect>
+        )}
+        <span className="text-xs text-muted-foreground">
+          {mode === "related"
+            ? "For context only"
+            : mode === "decision"
+              ? "Acceptance required before starting"
+              : "Local integration required before merging"}
+          {mode !== "related" &&
+            pending &&
+            card?.work.state === "closed" &&
+            " Closed without acceptance. Replan this dependency."}
+          {mode === "integrated" &&
+            card?.work.file_space === "worker" &&
+            onChangeMode &&
+            " This task uses private files. Choose Needs decision instead."}
+        </span>
+      </div>
     </li>
   );
 }

@@ -18,6 +18,10 @@ func (s *Server) workspaceForAdmin(w http.ResponseWriter, r *http.Request) (shar
 	} else {
 		ok = s.projectAdmin(w, r, ws.ProjectID)
 	}
+	if ok && !privateChatTarget(principalFrom(r), ws) {
+		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
+		return ws, false
+	}
 	if ok && r.URL.RawQuery != "" {
 		requestFailure.write(w, invalidRequest)
 		return ws, false

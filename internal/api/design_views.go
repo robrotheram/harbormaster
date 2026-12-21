@@ -15,7 +15,7 @@ func (s *Server) saveNamedDiagram(w http.ResponseWriter, r *http.Request, revisi
 }
 
 func (s *Server) deleteDesignDiagram(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.projectHumanActor(w, r); !ok {
+	if _, ok := s.designActor(w, r); !ok {
 		return
 	}
 	var in struct {

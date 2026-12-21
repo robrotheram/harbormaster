@@ -1,10 +1,11 @@
 import { logsOptions, type Logs } from "./logs-api";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Pause, Play, RefreshCw } from "lucide-react";
 
 import { Modal, QueryErrorNotice, Observation } from "@/shared/components";
-import { label } from "@/shared/format";
-import { Button } from "@/components/ui/button";
+import { label, workerActivityState } from "@/shared/format";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { Project, Workspace } from "@/shared/types";
 
@@ -39,6 +40,9 @@ export function eventText(
     "response.completed": "Response prepared",
     "response.failed": "Response failed",
     "workspace.state": "Worker state",
+    "workspace.review_released": "Released capacity for project work",
+    "workspace.oom_kill":
+      "The worker ran out of memory and Linux killed a process",
     "agent.state": "Agent state",
   };
   return (
@@ -102,16 +106,27 @@ export function WorkspaceLogs({
             </option>
           ))}
         </NativeSelect>
-        <Button variant="outline" onClick={() => setLive((v) => !v)}>
-          {live ? "Pause updates" : "Resume updates"}
-        </Button>
-        <Button
+        <TooltipButton
           variant="outline"
+          size="icon"
+          aria-label={live ? "Pause updates" : "Resume updates"}
+          onClick={() => setLive((v) => !v)}
+        >
+          {live ? <Pause aria-hidden /> : <Play aria-hidden />}
+        </TooltipButton>
+        <TooltipButton
+          variant="outline"
+          size="icon"
+          aria-label="Refresh"
+          tooltip="Refresh activity logs"
           disabled={query.isFetching}
           onClick={() => query.refetch()}
         >
-          Refresh
-        </Button>
+          <RefreshCw
+            aria-hidden
+            className={query.isFetching ? "loading-refresh" : ""}
+          />
+        </TooltipButton>
       </div>
       <p className="text-xs text-muted-foreground">
         {live ? "Live updates every 2 seconds." : "Updates paused."} Showing up
@@ -129,7 +144,7 @@ export function WorkspaceLogs({
           <div className="rounded-lg border p-3 text-sm space-y-1">
             {onClose && (
               <p>
-                {label(query.data.state || "unknown")} ·{" "}
+                {label(workerActivityState(query.data))} ·{" "}
                 {query.data.active_runs ?? "—"}{" "}
                 {query.data.active_runs === 1 ? "run" : "runs"} ·{" "}
                 {query.data.background_jobs ?? "—"} background{" "}
@@ -159,7 +174,7 @@ export function WorkspaceLogs({
           <p className="p-4 text-sm text-muted-foreground">
             {source
               ? "No recorded events match this source. Choose All sources to see other activity."
-              : "No activity recorded yet. Events appear as agents work; opening this view does not start a worker."}
+              : "No activity recorded yet. Viewing logs does not start a worker."}
           </p>
         ) : items.length ? (
           <table className="block w-full text-left text-sm sm:table">

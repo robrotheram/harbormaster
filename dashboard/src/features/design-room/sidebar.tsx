@@ -34,47 +34,49 @@ export function DesignRoomLinks({
   if (!host.element) return null;
   return createPortal(
     <ul className="design-view-links" aria-label="Design room views">
-      {views.map(({ id, label, icon: Icon }) => (
-        <li key={id}>
-          <SidebarTooltip label={label} enabled={host.tooltips}>
-            <Link
-              to="/projects/$projectId/$section"
-              params={{ projectId: project, section: "design" }}
-              search={{
-                view: id === "board" ? undefined : id,
-                page,
-                thread,
-              }}
-              resetScroll={false}
-              activeOptions={{ exact: true, explicitUndefined: true }}
-              aria-label={label}
-              aria-current={id === current ? "page" : undefined}
-              className={
-                id === current
-                  ? "factory-nav design-view-link is-active"
-                  : "factory-nav design-view-link"
-              }
-              onClick={(event) => {
-                if (!(
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                ))
-                  host.close();
-              }}
-            >
-              <span className="relative inline-flex">
-                <Icon size={15} aria-hidden="true" />
-                {unread && id === "conversation" && (
-                  <span className="thread-unread-dot" aria-hidden="true" />
-                )}
-              </span>
-              <span className="rail-label">{label}</span>
-            </Link>
-          </SidebarTooltip>
-        </li>
-      ))}
+      {views
+        .filter(({ id }) => id !== "conversation" || current !== "conversation")
+        .map(({ id, label, icon: Icon }) => (
+          <li key={id}>
+            <SidebarTooltip label={label} enabled={host.tooltips}>
+              <Link
+                to="/projects/$projectId/$section"
+                params={{ projectId: project, section: "design" }}
+                search={{
+                  view: id === "board" ? undefined : id,
+                  page,
+                  thread,
+                }}
+                resetScroll={false}
+                activeOptions={{ exact: true, explicitUndefined: true }}
+                aria-label={label}
+                aria-current={id === current ? "page" : undefined}
+                className={
+                  id === current
+                    ? "factory-nav design-view-link is-active"
+                    : "factory-nav design-view-link"
+                }
+                onClick={(event) => {
+                  if (!(
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  ))
+                    host.close();
+                }}
+              >
+                <span className="relative inline-flex">
+                  <Icon size={15} aria-hidden="true" />
+                  {unread && id === "conversation" && (
+                    <span className="thread-unread-dot" aria-hidden="true" />
+                  )}
+                </span>
+                <span className="rail-label">{label}</span>
+              </Link>
+            </SidebarTooltip>
+          </li>
+        ))}
     </ul>,
     host.element,
   );

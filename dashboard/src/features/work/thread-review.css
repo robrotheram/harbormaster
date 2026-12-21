@@ -199,7 +199,7 @@
   border: 1px solid var(--review-border);
   border-radius: 7px;
   margin: 16px 12px 10px;
-  padding: 6px 10px;
+  padding: 2px 6px 2px 10px;
   color: var(--muted-foreground);
 }
 .review-search input {
@@ -411,12 +411,7 @@
   font-size: 12px;
   flex-shrink: 0;
 }
-.review-viewed input {
-  accent-color: var(--review-green);
-  width: 14px;
-  height: 14px;
-}
-.review-viewed:has(:checked) {
+.review-viewed:has([data-state="checked"]) {
   color: var(--review-green);
 }
 .review-diff .file-code {
@@ -545,6 +540,12 @@
 .review-location:disabled {
   color: var(--muted-foreground);
 }
+.review-post small + .review-location {
+  margin-inline-start: 8px;
+}
+.review-post:has(.review-blocker) {
+  box-shadow: inset 3px 0 var(--review-red);
+}
 .review-compose {
   border-top: 1px solid var(--border);
   padding: 12px 14px;
@@ -559,8 +560,34 @@
   background: var(--background);
   border-radius: 6px;
 }
+.review-objection {
+  max-height: 6em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-left: 2px solid var(--review-red);
+  padding-left: 8px;
+}
+.review-objection strong {
+  white-space: normal;
+}
 .review-compose .review-row {
   justify-content: space-between;
+  flex-wrap: wrap;
+}
+.review-compose .review-row small {
+  flex: 1 1 90px;
+  overflow-wrap: anywhere;
+}
+.review-blocker {
+  display: block;
+  color: var(--review-red);
+  font-size: 12px;
+}
+.review-block-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
 }
 .review-avatar {
   text-align: center;
@@ -584,6 +611,7 @@
 .review-decision .review-row {
   color: var(--muted-foreground);
   font-size: 13px;
+  flex-wrap: wrap;
 }
 .review-decisions {
   justify-content: end;
@@ -811,4 +839,41 @@
   .review-brief summary svg:nth-child(2) {
     display: none;
   }
+}
+
+.review-awaiting,
+.review-receipt {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--review-border);
+}
+.review-receipt {
+  margin-bottom: 12px;
+  padding-inline: 0;
+}
+.review-receipt summary {
+  cursor: pointer;
+  color: var(--review-blue);
+}
+.review-receipt p {
+  padding-top: 6px;
+}
+.review-question,
+.review-unread-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.review-unread-filter {
+  padding: 0 14px 10px;
+  font-size: 12px;
+}
+.review-question {
+  margin-top: 8px;
+}
+.review-question button {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  text-align: left;
 }

@@ -119,7 +119,7 @@ func (s *Server) postSchedules(w http.ResponseWriter, r *http.Request) error {
 	unlock := s.operations.Lock("schedule-create:" + input.ProjectID)
 	defer unlock()
 	ws, err := s.Store.Workspace(r.Context(), input.WorkspaceID)
-	if err != nil || !s.workspaceInProject(ws, input.ProjectID) {
+	if err != nil || !s.workspaceInProject(ws, input.ProjectID) || !privateChatTarget(principalFrom(r), ws) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
@@ -163,7 +163,7 @@ func (s *Server) orchestrationAction(repo orchestration.Repository, action strin
 		}
 		if action != "disable" {
 			ws, err := s.Store.Workspace(r.Context(), schedule.WorkspaceID)
-			if err != nil || !s.workspaceInProject(ws, schedule.ProjectID) {
+			if err != nil || !s.workspaceInProject(ws, schedule.ProjectID) || !privateChatTarget(principalFrom(r), ws) {
 				shared.Error(w, 409, "SCHEDULE_WORKSPACE_UNAVAILABLE")
 				return nil
 			}

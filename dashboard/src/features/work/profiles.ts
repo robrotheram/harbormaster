@@ -1,7 +1,7 @@
 import type { WorkItem } from "./api";
 
 export const workProfiles = [
-  { kind: "software", label: "Web Development" },
+  { kind: "software", label: "Software" },
   { kind: "desktop", label: "Desktop App Development" },
   { kind: "data-science", label: "Research / Data Science" },
 ] as const satisfies readonly { kind: WorkItem["kind"]; label: string }[];

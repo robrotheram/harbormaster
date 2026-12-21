@@ -27,12 +27,20 @@ The controller is trusted to manage host compute. Workers can run agent-supplied
 - Workspace grants are derived from a controller-held secret and a container generation. Gateways validate them against currently running, deployment-owned containers. The controller rejects new requests using a stopped container's grant.
 - Separate processes handle inference and certificate-backed operations. Provider credentials and certificate keys stay in trusted services. Gateways accept named destinations and operations.
 - The inference gateway resolves the personal Project Agent owner’s default for Codex or Claude. A manually created private worker can use an explicit binding belonging to its owner. Shared and ownerless workers cannot resolve personal accounts. It enforces provider, model, and destination allowlists. Workers receive a separate generation grant for each audience. A grant accepted by the inference gateway cannot authorize broker, egress, or workspace API requests. Active inference streams recheck authorization and stop after revocation. See [subscription credentials](../subscription-agents.md).
-- The dashboard read credential grants access to the allowlisted operational snapshot. Hosted project routes use separate signed human claims. The [history cache](../workspace-history.md) contains private recorded content and requires project authorization.
+- The dashboard read credential grants access to the allowlisted operational snapshot. Hosted project routes use separate signed human claims. The conversation list and pins belong to one user in one project. Local operator sessions share a single identity.
 - MCP and the management API require provisioned credentials. Local mode uses one operator identity. Hosted project operations also check project membership.
 - The local launcher uses workspace-specific browser origins and scoped, one-use connection tickets. It forwards native T3 HTTP/WebSocket traffic to that workspace, with native credentials held by the workspace supervisor. The local dashboard requires Basic authentication and carries local operator authority.
 - Desktop attachment uses a separate `desktop-ws-….localhost` origin with native T3 pairing, token exchange and client authorization. Management-hop credentials never substitute for desktop authority. Foreign web Origins and cross-workspace native tokens are rejected. The loopback launcher may issue a pairing link under its existing operator authority; keep the link private.
-- File handoffs authorize both workspaces, accept only bounded project-relative paths, read confined regular files and atomically create a new destination without replacement. Content stays out of platform metadata/logs. Copies are explicit handoffs, not a cross-workspace mount or credential-sharing channel.
+- File handoffs require the caller to own both workers. They copy a bounded regular file within the project and create the destination without replacing an existing file. Worker file exports and handoffs exclude private requests under `work-requests/`.
 - Stop uses a workspace quiesce handshake, atomically refusing new tasks before stopping an idle runtime. Unknown activity blocks automatic stop. Transport disconnect does not cancel accepted tasks.
+
+## Conversation access
+
+Project members share the task board, project worktrees, published artifacts, review discussions, whiteboard diagrams, and published documentation. Check outputs for private text before you publish them. A controller change keeps the worktree and starts a new private exchange for the next controller. Their agent receives no transcript from the previous controller.
+
+Project administrators can read recorded messages in [Settings under Audit](../workspace-history.md#audit-a-project). Ordinary task and Design pages use the signed-in user's access, including for administrators. The audit view grants no access to another person's live shell or worker history export.
+
+A named user can send private instructions only to a worker they own. Automation uses workers created with a project credential for the same project. The local operator keeps access to legacy workers with no recorded owner. For older automation that targeted an operator worker, create a dedicated worker with the project credential and update the job's worker ID.
 
 ## Worker egress
 
@@ -72,7 +80,12 @@ starting new VMs. The controller rejects grants issued by the previous version.
 
 ## Workspace connection profiles
 
-Workspace Settings select Blocked, GitHub only, Custom allowlist or Fully open.
+Workspace settings default to Blocked. The optional Development allowlist
+permits GitHub and public package indexes, archives and shared download hosts
+on TCP port 443. This grants access to the entire listed host, including other
+content served by a shared CDN. Use a smaller custom allowlist for projects
+that need fewer destinations.
+
 GitHub only allows `github.com:443`. Custom rules contain exact
 public hostname/IP and TCP port pairs (maximum 64); no wildcard, URL, or guest DNS
 fallback. HTTP and HTTPS use the trusted egress proxy, which resolves destinations,

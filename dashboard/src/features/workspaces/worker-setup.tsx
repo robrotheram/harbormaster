@@ -96,8 +96,8 @@ export function WorkerSetup({
         <>
           {isBusy && (
             <p className="text-sm text-muted-foreground">
-              Finish active work and close terminals before changing the
-              environment.
+              Finish active tasks, stop previews and close terminals before
+              changing the environment.
             </p>
           )}
 

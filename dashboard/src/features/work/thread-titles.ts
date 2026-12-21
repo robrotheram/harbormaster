@@ -1,6 +1,6 @@
-import { boardOptions } from "@/features/delivery/board-api";
+import { boardOptions, type BoardCard } from "@/features/delivery/board-api";
 import { usePersonalWork } from "./personal-work";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { workApi, type WorkItem } from "./api";
 import { privateContentOptions } from "@/shared/private-content";
@@ -8,15 +8,29 @@ import { conversationTitle } from "./conversation-title";
 
 const batchSize = 4;
 
+export function useThreadBoard(project: string) {
+  const board = useQuery(boardOptions(project));
+  const cards = useMemo(
+    () => new Map(board.data?.items.map((card) => [card.id, card])),
+    [board.data],
+  );
+  return { board, cards };
+}
+
 // Request text stays private and is discarded when these observers unmount.
 // A digest identifies immutable content. Separate title keys prevent ordinary
 // work-list invalidation from rereading every private file during a search.
-export function useThreadTitles(project: string, items: WorkItem[]) {
-  const board = useQuery(boardOptions(project));
+export function useThreadTitles(
+  project: string,
+  items: WorkItem[],
+  cards: ReadonlyMap<string, BoardCard>,
+) {
   const { titles: cache } = usePersonalWork();
-  const cards = new Map(board.data?.items.map((card) => [card.id, card]));
   const missing = items.filter(
-    (item) => item.specification_path !== "" && !cards.get(item.id)?.title,
+    (item) =>
+      (!item.chat_access || item.chat_access === "owner") &&
+      !!item.specification_path &&
+      !cards.get(item.id)?.title,
   );
   const scope = JSON.stringify(
     missing.map((item) => [item.id, item.specification_digest]),
@@ -69,13 +83,13 @@ export function useThreadTitles(project: string, items: WorkItem[]) {
     for (const [id, title] of titles) cache.current.set(id, title);
   }, [titles, cache]);
   return {
-    cards,
     titles: new Map(
       items.map((item) => [
         item.id,
         titles.get(item.id) ??
-          cache.current.get(item.id) ??
-          conversationTitle(item),
+          (item.chat_access && item.chat_access !== "owner"
+            ? "Task outputs"
+            : (cache.current.get(item.id) ?? conversationTitle(item))),
       ]),
     ),
     pending: missing.length - queries.length + waiting,

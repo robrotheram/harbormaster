@@ -170,10 +170,11 @@ export function AnalysisVisualizations({
                     data-selected={key === selectedKey}
                     className="flex items-center hover:bg-muted/50 data-[selected=true]:bg-muted"
                   >
-                    <button
+                    <Button
+                      variant="ghost"
                       type="button"
                       aria-pressed={key === selectedKey}
-                      className="flex min-w-0 flex-1 self-stretch items-center gap-2 px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:font-medium"
+                      className="flex h-auto min-w-0 flex-1 self-stretch items-center justify-start gap-2 whitespace-normal px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:font-medium"
                       onClick={() => {
                         setSelection(key);
                       }}
@@ -187,7 +188,7 @@ export function AnalysisVisualizations({
                           </span>
                         )}
                       </span>
-                    </button>
+                    </Button>
                     {canDelete && item.worker_id === worker && item.type && (
                       <Button
                         type="button"

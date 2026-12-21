@@ -55,7 +55,7 @@ Open T3 mints a one-use, one-minute connection ticket after workspace start. The
 
 `POST /ui-api/workspaces/{id}/desktop-pair` accepts a lifecycle idempotency key, starts the workspace, then requests a fresh native T3 pairing credential. Each call mints a fresh credential even when the start key repeats. The response is `{pairing_url,expires_at}` with a fragment-only token and `Cache-Control: no-store`. Links are issued by T3 and expire according to its policy. Native `desktop-ws-<id>.localhost` requests follow a separate authenticated management path to `/v1/t3-desktop/{path...}`. The ingress overwrites `X-Workbench-Native-Authorization` with the original client Authorization header. The supervisor removes that header, restores native client authority, and never injects its browser token. T3 verifies pairing/token exchange, client credentials, DPoP and WebSocket tickets. Only matching HTTP Origins or the exact installed native renderer Origins are accepted. These routes remain loopback-only.
 
-`POST /v1/file-handoffs` (also available through `/ui-api/file-handoffs`) takes `{source_id,source_path,destination_id,destination_path}`. Both workspaces are authorized before observation or content access, must be running/ready/idle, and remain separate volumes. The source file is read through confined `POST /v1/files/read`; the destination uses `POST /v1/files/write-new`. Content is base64-encoded JSON internally, bounded to 1 MiB, and never persisted by platform services. Writes stage a complete file and publish it with an exclusive hard link; existing paths return `DESTINATION_EXISTS`. Paths are project-relative, excluding Git metadata and named credential/configuration paths. A successful handoff returns HTTP 201 `{copied:true,bytes}`. Handoffs do not have exactly-once retry semantics; a lost response requires checking the destination before retrying.
+`POST /v1/file-handoffs` (also available through `/ui-api/file-handoffs`) takes `{source_id,source_path,destination_id,destination_path}`. The caller must own both workers in the same project. Both workers must be running, ready, and idle. The API checks ownership before reading either worker. The source file is read through confined `POST /v1/files/read`; the destination uses `POST /v1/files/write-new`. Content is base64-encoded JSON internally, bounded to 1 MiB, and never persisted by platform services. Writes stage a complete file and publish it with an exclusive hard link; existing paths return `DESTINATION_EXISTS`. Project-relative paths exclude `work-requests/`, Git metadata, and reserved credential paths. A successful handoff returns HTTP 201 `{copied:true,bytes}`. Handoffs do not have exactly-once retry semantics; a lost response requires checking the destination before retrying.
 
 ## Project files
 
@@ -85,6 +85,10 @@ The inference gateway and credential broker are separate services. Each uses por
 
 ## Shared design room
 
+The whiteboard, notes, and published documents belong to the project. Each signed-in user has a separate main conversation, named threads, forks, design briefs, and proposals. Sharing a thread ID does not grant access. A request for another user's thread returns HTTP 404.
+
+`GET /v1/projects/{id}/design-room/threads` returns the caller's thread index in `items`, including archived threads. The index omits message bodies. A project administrator can request `/threads?audit=1` and read an indexed conversation through `/discussion?audit=1&thread=ID&before=REVISION`. The audit view includes older discussions without a known owner. Audit access is read-only.
+
 Project members read the current Mermaid `source` and revision from `GET /v1/projects/{id}/design-room`. A full snapshot also includes `templates`, each with an ID, label, and editable source. Incremental reads omit this catalog. Publishing `{revision, source}` to the same path replaces the document if the revision still matches. A stale publish returns HTTP 409. Existing drawings expose a flowchart projection until a member publishes Mermaid.
 
 Design questions and drafts use the Project Agent when `workspace_id` is empty. They start the selected worker on demand and require project isolation. Post the room revision, optional worker selection and optional drafting instruction in `question` to `/v1/projects/{id}/design-room/draft-document`. The response contains Markdown and the document’s base revision. Drafting does not change the room. Publish a reviewed draft through the existing report route with that base revision.
@@ -95,15 +99,19 @@ Post `{revision,diagram_id}` to `/v1/projects/{id}/design-room/delete-diagram` t
 
 The `/live` WebSocket sends a connection count when room membership or the shared revision changes. Clients fetch the authorized snapshot on notification and reconnect. A room counts open connections, including multiple tabs. Clients opting in with `/live?presence=1` may send `{type:"laser",point:{x,y}}` with an optional hex `color`, or `point:null` to release. A pointer without a valid color uses the default red. Pointer coordinates are normalized to the diagram or the board and may name a diagram element. The control-plane instance relays them to other opted-in connections for that project. Pointers are ephemeral.
 
-The room snapshot includes saved overview `notes` and named-view `diagram_notes` on both full and incremental reads. Posting `{id,version:0,point,text}` to `/notes` adds a note. The arrow ends at `point`. An optional `label_point` positions the note independently and can be updated with the note’s version. A label point positions the center of the paper by default. With `from_corner:true`, the paper extends from that point toward the inside of the board. The optional `color` is an RGB hex string such as `#438bc7`, with an optional alpha byte for paper opacity (`#438bc780`). New notes default to yellow (`#f3c969`). Updates can include any combination of `text`, `point`, `label_point`, and `color`. Omitted fields keep their saved values. Use the current version to retarget an arrow, edit text, or set `remove:true`. Stale note writes return HTTP 409. Each note has its own version independent of the diagram revision. Posting `{message}` to `/discussion` appends a team comment. The `/ask` and `/approve` actions accept `board_format: "mermaid"` and optional focus IDs. An assistant source revision and its conversation reply commit together.
+The room snapshot includes saved overview `notes` and named-view `diagram_notes` on both full and incremental reads. Posting `{id,version:0,point,text}` to `/notes` adds a note. The arrow ends at `point`. An optional `label_point` positions the note independently and can be updated with the note’s version. A label point positions the center of the paper by default. With `from_corner:true`, the paper extends from that point toward the inside of the board. The optional `color` is an RGB hex string such as `#438bc7`, with an optional alpha byte for paper opacity (`#438bc780`). New notes default to yellow (`#f3c969`). Updates can include any combination of `text`, `point`, `label_point`, and `color`. Omitted fields keep their saved values. Use the current version to retarget an arrow, edit text, or set `remove:true`. Stale note writes return HTTP 409. Each note has its own version independent of the diagram revision. Posting `{message}` to `/discussion` appends a message to the caller's selected thread. The `/ask` and `/approve` actions accept `board_format: "mermaid"` and optional focus IDs. An assistant source revision and its conversation reply commit together.
 
-The project’s original conversation uses an empty thread ID. To create a named conversation, post `{id,title}` to `/v1/projects/{id}/design-room/threads`. Reuse the same client-generated ID and payload to retry. To fork at a specific exchange, also send `parent_id` and the inclusive `fork_revision`. The exchange must belong to the parent’s visible history. Omit the title to let the first exchange name the thread. The room snapshot lists threads and their current display titles in `threads`. Post `{id,previous_title,title}` to `/v1/projects/{id}/design-room/rename-thread` to rename a thread. A stale previous title returns HTTP 409. Pass `?thread=ID` when reading the snapshot or paging through `/discussion`. Pass `thread_id` on assistant requests, human messages, and replies to existing proposals. The selected thread determines the history and brief. Whiteboards, published documents, and the project task board remain shared.
+The caller's main conversation uses an empty thread ID. To create a named conversation, post `{id,title}` to `/v1/projects/{id}/design-room/threads`. Reuse the same client-generated ID and payload to retry. To fork at a specific exchange, also send `parent_id` and the inclusive `fork_revision`. The exchange must belong to the parent’s visible history. Omit the title to let the first exchange name the thread. The room snapshot lists threads and their current display titles in `threads`. Post `{id,previous_title,title}` to `/v1/projects/{id}/design-room/rename-thread` to rename a thread. A stale previous title returns HTTP 409. Pass `?thread=ID` when reading the snapshot or paging through `/discussion`. Pass `thread_id` on assistant requests, human messages, and replies to existing proposals. The selected thread determines the history and brief. Whiteboards, published documents, and the project task board remain shared.
 
-Post `{id,state,revision}` to `/v1/projects/{id}/design-room/thread-state` to archive, restore, or delete a thread. Valid states are `archived`, `active`, and `deleted`. A stale room revision returns HTTP 409. Archived threads have `archived: true` in the snapshot. Deleted threads return HTTP 404 on snapshot reads. Forks retain their inherited exchanges. An explicit empty `id` archives or deletes the main conversation and advances `main_generation` to the new revision. Archiving main gives its history a new thread ID.
+To open a private feature conversation, post `{id,feature_id}` to the same threads endpoint. Supply a new client-generated thread ID and a feature from this project. Omit the title and fork fields. Use the returned `id`, which can differ from the proposed ID. Concurrent requests from one user return the same thread. Other users get independent threads. The response, room snapshot and thread index include `feature_id` for the linked thread. Its initial title comes from the feature. Renaming it only changes the thread title. Archiving preserves the association and deletion releases it. Forks have no live feature association.
 
-The design room snapshot includes proposals, attributed comments, and links to created tickets in `tickets`. Clients can also read these records from `GET /v1/projects/{id}/design-room/tickets` in the `items` field. Earlier exchanges can include proposal IDs in `suggested_tasks`.
+For each assistant request on a linked thread, the server adds a bounded summary of the current shared brief, public task titles and states, the caller’s roles and any available candidate check. It excludes other conversations and private instructions. Ordinary feature discussion discards proposed diagram mutations. An explicit whiteboard edit requires `edit_board: true`. Feature decisions still use the project features endpoint.
 
-Post `{id, version, title, description, section}` to `/save-proposal`. Use a client-generated ID with version zero to share a new proposal, or the current proposal version to edit it. Post `{id, comment_id, text}` to `/ticket-comment` to add a comment. Reuse the same comment ID on retry. Room history and `/discussion` include comments at their original revision with a `reply_to_task` reference containing the proposal ID and title. Post `{id, version}` to `/create-ticket` to create a planned task from the reviewed version. Repeating the promotion returns the same `work_id`. Each change notifies connected clients.
+Post `{id,state,revision}` to `/v1/projects/{id}/design-room/thread-state` to archive, restore, or delete a thread. Valid states are `archived`, `active`, and `deleted`. A stale room revision returns HTTP 409. Archived threads have `archived: true` in the snapshot. Deleted threads return HTTP 404 on snapshot reads. Forks retain their inherited exchanges. An explicit empty `id` archives or deletes the main conversation and advances `main_generation` to the new revision. Archiving main gives its history a new thread ID. A personal pin on the main conversation follows the archived thread. Deleting a thread removes its pin.
+
+The design room snapshot includes the caller's proposals, attributed comments, and links to created tickets in `tickets`. Clients can also read these records from `GET /v1/projects/{id}/design-room/tickets` in the `items` field. Earlier exchanges can include proposal IDs in `suggested_tasks`.
+
+Post `{id, version, title, description, section}` to `/save-proposal`. Use a client-generated ID with version zero to save a new private proposal, or the current proposal version to edit it. Post `{id, comment_id, text}` to `/ticket-comment` to add a comment. Reuse the same comment ID on retry. Room history and `/discussion` include comments at their original revision with a `reply_to_task` reference containing the proposal ID and title. Post `{id, version}` to `/create-ticket` to create a shared planned task from the reviewed version. Only the proposal owner sees the link back to the private conversation. Repeating the promotion returns the same `work_id`. Each change notifies connected clients.
 
 ## MCP
 
@@ -160,6 +168,8 @@ those settings first. Deleted built-in profiles are not seeded again on restart.
 Names are bounded to 80 bytes, descriptions to 500, policies use existing rules.
 
 Profiles persist in PostgreSQL metadata, seeded once without replacing edits.
+The package registry migration updates only the original, unedited revision
+of Development allowlist. It leaves deleted profiles and worker snapshots alone.
 Workspace creation/settings accept `connection_profile_id`; workspace metadata
 stores `connection_profile_revision` plus an applied `connections` snapshot.
 Explicit starts/opens or saving workspace settings resolve the latest version.
@@ -223,11 +233,35 @@ Enable/run-now reject a missing worker with `SCHEDULE_WORKSPACE_UNAVAILABLE`;
 disabling, editing to a replacement worker, and deletion remain available. The
 same-origin UI proxy permits only the exact POST update/delete routes.
 
+## Personal workspaces
+
+`GET /v1/projects/{id}/build-spaces` returns the caller's groups of software threads in `items`. Each group contains `id`, `name`, and `work_ids`. The human identity or local operator and project determine the list. Project credentials have no access. A group ID is independent of the runtime worker's `workspace_id`.
+
+POST to the same path to update a group. The response contains the updated group.
+
+| Body | Effect |
+| --- | --- |
+| `{id, name, work}` | Create a group with a client-generated ID and attach the caller's software thread. Retrying preserves any later rename. |
+| `{id, work}` | Attach a thread to an existing group. Repeating the same attachment succeeds. A different group for that thread returns HTTP 409 with `BUILD_SPACE_CONFLICT`. |
+| `{id, name}` | Rename an existing group. The trimmed name must contain 1 to 100 Unicode characters and no control characters. |
+
+The server checks current thread ownership on reads and writes. After a handoff, the thread disappears from the former controller's list. The new controller does not inherit the group name.
+
+**Start building** creates an empty software thread, attaches it to the group, then sends the first request through `/continue`. When launched from a feature, the dashboard sends `action: "link"` with the task ID in `work` before dispatch. A failed attachment or link leaves the draft available for retry.
+
 ## Work conversations
+
+`GET /v1/work-items?project_id=ID` and `GET /v1/board?project_id=ID` return up to 200 entries in work ID order. If the response includes `next`, pass it as `after` with the same project ID. Each item or attempt can carry `chat_access`. The value `owner` allows the caller's private conversation. The value `outputs` limits the response to shared work and review data. Check each attempt separately because the controller can change. A task's shared outputs include its project worktree, published artifacts, and review discussion. An unstarted conversation without a published board task is visible only to its owner.
+
+Project administrators can use `GET /v1/projects/{id}/audit-history` to inspect cached agent events. The response includes a `workers` list with each recorded worker’s ID and, where available, name and owner ID. Audit access does not grant permission to use a worker or access its private files.
+
+`GET /v1/projects/{id}/conversation-preferences` returns `{"pins":[]}` for a user with no pins. POST `{"key":"work:work_123","pinned":true}` to the same path to pin one of the caller's threads. Replace `work_123` with the full work item ID. Use `design:THREAD_ID` for a named Design thread and `design:` for the caller's main conversation. Set `pinned` to `false` to remove a pin. Each response contains the current `pins` array. The server resolves the user from the authenticated session. Project credentials cannot read or change personal pins. The dashboard keeps unsent text in memory and sends no draft text to the preferences API.
+
+Work creation, execution, and continuation require a worker owned by the caller. A project credential can use workers created by project credentials in that project. Only the local operator can use legacy workers with no recorded owner. Manual specification paths and requested output paths exclude `work-requests/`.
 
 `POST /v1/board/{id}/start` accepts `project_id`, `revision`, optional `workspace_id` and agent `selection`. Omitting the worker keeps the task’s assignment or uses the Project Agent for an unassigned task. Deployments requiring explicit model selection still enforce it.
 
-`POST /v1/work-items` with `empty_thread: true` and no worker creates a draft bound to the same Project Agent without starting compute. The worker carries `project_agent: true` in workspace listings. Shared deployments use their existing shared workspace. Standalone API jobs retain their per-request allocation behaviour.
+`POST /v1/work-items` with `empty_thread: true` and no worker creates a draft bound to the same Project Agent without starting compute. The worker carries `project_agent: true` in workspace listings. In shared-worker mode the local operator uses the existing shared workspace. Standalone API jobs retain their per-request allocation behaviour.
 
 `GET /v1/work-items/{id}/instruction?project_id=...` reads the private saved
 specification from a ready worker and verifies its digest. If the worker is unavailable, it can return a cached user message from the latest attempt. Without a cached message, it returns `HISTORY_WORKSPACE_STOPPED`. The response uses `Cache-Control: private, no-store`. The request does not start a worker.
@@ -238,12 +272,12 @@ expected_attempt_id,idempotency_key}`, plus optional `workspace_id`, `selection`
 The response is the new attempt (202), or the already accepted attempt (200) for
 an identical retry. Changing a keyed request returns `IDEMPOTENCY_CONFLICT`.
 
-Each follow-up is an immutable private file referencing the prior specification.
-It starts a new native task on the selected worker. A move uses a bounded copy of cached conversation context and leaves project files on the original worker. Attempt metadata adds optional
-`specification_path`, `specification_digest`, `parent_attempt_id` and `review_state`;
-prior outputs and acceptance remain associated with their attempt. Each send starts a fresh native invocation. See [history caching](../workspace-history.md) for the recorded content the control plane retains.
+Each follow-up starts a fresh native invocation. If the same controller moves to another worker, the agent can use a bounded copy of the controller's cached conversation.
+A change of controller starts a fresh conversation. The new controller keeps the project worktree and shared review data. Private messages, worker-local files, and native sessions do not transfer to another person. Attempt metadata includes optional
+`specification_path`, `specification_digest`, `parent_attempt_id`, and `review_state`.
+Prior outputs and acceptance remain associated with their attempt. See [history caching](../workspace-history.md) for the recorded content the control plane retains.
 
-`GET /v1/workspaces/{id}/history` accepts an optional validated `episode` task ID,
+`GET /v1/workspaces/{id}/history` requires worker ownership and accepts an optional validated `episode` task ID,
 in addition to existing pagination cursors. Clients verify project, worker and
 record episode identities before displaying content. Conversation polling uses
 ascending `after` pages to retain activity across bursts, and descending `before`
@@ -274,6 +308,41 @@ in the browser. Version 1 chart objects contain `version`, `title`, `type`, `x`,
 are 2,000 rows, 2–32 columns and 1–6 numeric y columns; unknown chart settings are
 rejected. No executable configuration or external fetch instruction is supported.
 
+## Project features
+
+These endpoints require project access and a human identity or local operator. Project credentials cannot make a feature decision.
+
+| Request | Contract |
+| --- | --- |
+| `GET /v1/projects/{id}/features` | Returns `items` with current briefs, linked task IDs, service scope, candidate manifests, observations, history and candidate checks. |
+| `POST /v1/projects/{id}/features` | Send `action: "create"` with a brief and an idempotency key. Further actions send the feature `id` and current `revision`. A stale revision or conflicting work link returns HTTP 409. |
+| `GET /v1/projects/{id}/features/{feature}/source/{candidate}` | Rebuild and compare the current manifest before returning the combined ZIP. The candidate is the numeric snapshot number. |
+
+For `action: "create"`, omit task fields for a draft. To link existing tasks, supply either `work` for one ID or `work_ids` for 1 to 16 distinct IDs. The server checks each task's project, controller permissions, and eligibility. The array excludes private drafts with no attempt or published board task. Closed, completed, worker-local, and nonsoftware tasks are ineligible.
+
+The server saves the feature and all links in one transaction. A task can belong to one feature. A successful creation returns HTTP 201. Retrying with the same `idempotency_key` for that caller and project returns the existing feature with HTTP 200. Linking does not restart work or copy chat messages or workspace names into the brief.
+
+A brief includes `title`, `example`, `risk` (`local`, `shared` or `critical`) and arrays for `services`, `test_services` and `contracts`. The owner or administrator can edit the brief, create a linked task or link an existing one. Members can record a `decision`. A `ready` request supplies the test plan in `note` and an optional HTTPS `environment`. The nominated tester supplies an observation with `accept` or `fail`. A candidate records the brief number, attempts, task versions, independent source fingerprints and resulting trees for each repository. Only a matching accepted candidate permits a linked worktree approval or integration.
+
+For features in testing or accepted, the list reports `freshness` as `stale`, `conflict` or `unavailable` when the candidate needs attention. Optional `main_changes` lists repositories with `name`, `before` and `after` commit IDs. The `conflicts` array lists reviewable paths. A matching candidate can include `current_versions` for remaining tasks when another task has landed. Display checks can be cached for 30 seconds. Acceptance, approval, integration and source downloads check the live candidate directly.
+
+After the task integrations, the owner records `integrated`, `release` and `verify` separately. Each request includes a note. The `abandon` and `reopen` actions also retain the reason. These transitions do not publish a remote change.
+
+## Worktree approval and integration
+
+Project members use `POST /v1/projects/{id}/checkouts/{work_id}/repository` with a `review` object. The work item must use project worktrees.
+
+| Action | Required fields | Result |
+| --- | --- | --- |
+| `approval-preview` | None for the full change list | Returns the candidate version, changed files, conflicts and repository heads. Include `version` and `path` to inspect one file. |
+| `edit` | `attempt`, `path`, `version`, `message` | The controller replaces one existing UTF-8 file up to 16 KiB in `awaiting_review` or `changes_requested`. Use the original file’s SHA-256 digest as `version` and the complete new text as `message`. Unchanged content returns HTTP 409. A successful edit clears approval and returns the same attempt to review. |
+| `approve` | `attempt`, `version` | Records the eligible human reviewer's decision after a read-only preview. The optional `message` records an observation. The work stays in `awaiting_review`. |
+| `integrate` | `attempt`, `version` | The controller merges the approved candidate into local Main. The optional `message` supplies the commit message. Success marks the work `completed`. |
+
+The current work item's `approval` includes the reviewer, time, attempt, version and repository details. Successful integration adds `integrated_at` and `integrated_by`. The attempt retains previous decisions in `approvals`. The reviewer and controller can be different people.
+
+A task change request or a saved correction returns a linked feature in testing or accepted to `building` and preserves its history. Approval and integration check the current version and the accepted snapshot of any linked feature. Integration also checks required dependencies. A changed candidate or Main requires a fresh approval. The management endpoint rejects legacy merge actions. Only the authorized integration path can publish changes to Main through this endpoint.
+
 ## Task review discussion
 
 Project members can read and update a task's shared review discussion at
@@ -281,8 +350,9 @@ Project members can read and update a task's shared review discussion at
 return `{items: [...]}` with the discussion threads and their messages.
 The control plane records the authenticated author and time for each message.
 
-- POST `{action: "comment", attempt, text}` for the latest attempt. To anchor a comment to a changed file, include its `path` and the worktree review's `version`. An optional `line` contains one-based, inclusive `start` and `end` and a `side` of `before` or `after`.
+- POST `{action: "comment", attempt, text}` for the latest attempt. Include the worktree review's `version` to tie a question to that candidate. To anchor a comment to a changed file, also include its `path`. An optional `line` contains one-based, inclusive `start` and `end` and a `side` of `before` or `after`.
+- Include `blocking: true` on a new versioned comment to pause approval and integration. Both actions return HTTP 409 with `WORKTREE_REVIEW_BLOCKED` while any blocker on the task is open, including blockers on earlier attempts or versions.
 - POST `{action: "reply", thread, text}` to add a reply and reopen the thread.
-- POST `{action: "resolve", thread}` or `{action: "reopen", thread}` to change its status.
+- POST `{action: "resolve", thread, text}` to resolve a blocker. The original author, project administrator or operator must provide a reason. The server appends it as a message with `resolution: true`. Ordinary threads accept `{action: "resolve", thread}`. Project members can POST `{action: "reopen", thread}` for either kind.
 
 The discussion belongs to the project task and remains available across worker changes. These requests do not start workers. Each message is limited to 4,000 bytes. The serialized discussion is limited to 512 KiB per task.

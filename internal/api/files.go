@@ -12,7 +12,7 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 	if !decodeRouteBody(w, r, &input) {
 		return
 	}
-	if !shared.ValidID(input.SourceID) || !shared.ValidID(input.DestinationID) || input.SourceID == input.DestinationID || !shared.ValidProjectFile(input.SourcePath) || !shared.ValidProjectFile(input.DestinationPath) {
+	if !shared.ValidID(input.SourceID) || !shared.ValidID(input.DestinationID) || input.SourceID == input.DestinationID || !transferableFile(input.SourcePath) || !transferableFile(input.DestinationPath) {
 		shared.Error(w, 400, "INVALID_PROJECT_FILE")
 		return
 	}
@@ -22,7 +22,7 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 	var project string
 	for _, id := range []string{input.SourceID, input.DestinationID} {
 		ws, err := s.Store.Workspace(r.Context(), id)
-		if err != nil {
+		if err != nil || !privateChatTarget(principalFrom(r), ws) {
 			shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 			return
 		}

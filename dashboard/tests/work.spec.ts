@@ -793,7 +793,7 @@ test("conversation is scoped to the selected task and project and fits narrow sc
   ).toHaveCount(0);
   await expect(page.getByLabel("Message to your agent")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Create thread", exact: true }),
+    page.getByRole("button", { name: "New agent thread", exact: true }),
   ).toBeVisible();
   f.state.foreignHistory = true;
   await page.goto("/app/projects/A/work?work=work_one");
@@ -1629,9 +1629,10 @@ test("thread list shows types and can be hidden and restored", async ({
   ]) {
     const row = list.getByRole("button", { name });
     await expect(row).toBeVisible();
-    await expect(row).toHaveAccessibleDescription(`${type}. Draft`);
+    await expect(row).toHaveAccessibleName(/#.*Codex.*Draft/);
+    await expect(row).toHaveAccessibleDescription(type + ". Research worker");
     await expect(row.getByText(type, { exact: true })).toHaveCount(0);
-    await expect(row.getByText("Draft", { exact: true })).toHaveCount(0);
+    await expect(row.getByText("Draft", { exact: true })).toBeVisible();
     await expect(row.locator(".thread-state")).toBeVisible();
   }
   await expect(gallery.locator(".conversation-work-meta")).toHaveCount(0);
@@ -1974,10 +1975,10 @@ test("threads keep the first prompt as their title until renamed", async ({
   await expect(page.getByRole("heading", { name: firstPrompt })).toBeVisible();
   await page
     .locator(".conversation-heading-title")
-    .getByRole("button", { name: "Rename thread" })
+    .getByRole("button", { name: "Edit shared task title" })
     .click();
-  const input = page.getByRole("textbox", { name: "Thread title" });
-  await expect(input).toHaveValue(firstPrompt);
+  const input = page.getByRole("textbox", { name: "Shared task title" });
+  await expect(input).toHaveValue("");
   await input.fill("  ");
   await expect(page.getByRole("button", { name: "Save title" })).toBeDisabled();
   await input.fill("  Experiment results  ");
@@ -2606,7 +2607,7 @@ test("creates an empty thread after model selection and waits for the first mess
   await page.goto("/app/projects/A/work");
   await expect(page.getByLabel("Message to your agent")).toHaveCount(0);
   await expect(page.getByLabel("Work profile").locator("option")).toHaveText([
-    "Web Development",
+    "Software",
     "Desktop App Development",
     "Research / Data Science",
   ]);
@@ -2847,6 +2848,23 @@ test("catalog failure offers a retry without creating a thread", async ({
     model.getByRole("option", { name: "fresh-model · Codex" }),
   ).toHaveCount(1);
   expect(f.posts).toEqual([]);
+});
+
+test("failed runs explain the difference between memory and time limits", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page);
+  f.state.exists = true;
+  await page.goto("/app/projects/A/work?work=work_one");
+  await page.getByRole("button", { name: "Start task", exact: true }).click();
+  f.item.state = "failed";
+  f.attempts[0].state = "failed";
+  f.attempts[0].error_code = "WORKER_OUT_OF_MEMORY";
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("single build job");
+  f.attempts[0].error_code = "EXECUTION_TIMEOUT";
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("10-minute time limit");
 });
 
 test("retry is inside the task error and icon controls have accessible labels", async ({
@@ -3699,9 +3717,7 @@ test("opens Datasets from project navigation with no configured workers", async 
   await page.goto("/app/projects/A/work");
   await page.getByRole("link", { name: "Datasets", exact: true }).click();
   await expect(page).toHaveURL(/projects\/A\/datasets$/);
-  await expect(
-    page.getByText("Upload a file to explore its schema and rows."),
-  ).toBeVisible();
+  await expect(page.getByText("No datasets yet.")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Upload dataset" }),
   ).toBeEnabled();
@@ -5533,7 +5549,7 @@ test("renders the geographic aggregation and shape layers", async ({
   }
 });
 
-test("recovers files from a previously completed task with one merge", async ({
+test("recovers a completed task only after approving the recovered candidate", async ({
   page,
 }) => {
   const fixture = await conversationFixture(page);
@@ -5548,7 +5564,19 @@ test("recovers files from a previously completed task with one merge", async ({
     "**/ui-api/projects/A/checkouts/work_one/repository",
     async (route) => {
       const { review } = route.request().postDataJSON();
-      if (review.action === "merge-all") {
+      if (review.action === "approve") {
+        Object.assign(fixture.item, {
+          state: "awaiting_review",
+          approval: {
+            attempt: "attempt_1",
+            version: review.version,
+            reviewer: "operator",
+            at: fixture.item.updated_at,
+          },
+        });
+      }
+      if (review.action === "integrate") {
+        fixture.item.state = "completed";
         expect(review.message).toBeUndefined();
         expect(review.version).toBe("a".repeat(64));
         stage = 2;
@@ -5572,13 +5600,17 @@ test("recovers files from a previously completed task with one merge", async ({
   await expect(page).toHaveURL(/view=review/);
   await page.getByRole("button", { name: "report.md Added" }).click();
   await page.getByRole("button", { name: "Finish review" }).click();
+  await expect(page.getByLabel("Commit message (optional)")).toHaveCount(0);
+  await page.getByRole("button", { name: "Approve revision" }).click();
+  await page.getByRole("button", { name: "Integrate", exact: true }).click();
   await expect(page.getByLabel("Commit message (optional)")).toHaveValue("");
-  await page.getByRole("button", { name: "Merge changes into Main" }).click();
+  await page.getByRole("button", { name: "Merge into local Main" }).click();
   await expect(
     page.getByText("No changes waiting to commit or merge."),
   ).toBeVisible();
   expect(actions.filter((action) => action !== "approval-preview")).toEqual([
-    "merge-all",
+    "approve",
+    "integrate",
   ]);
   await page.getByRole("button", { name: "Workspace", exact: true }).click();
   await expect(
@@ -5608,7 +5640,7 @@ test("previews discard and closes the reviewed revision only after confirmation"
 }) => {
   const fixture = await conversationFixture(page);
   fixture.state.exists = true;
-  Object.assign(fixture.item, { file_space: "worktree" });
+  Object.assign(fixture.item, { file_space: "worktree", reviewer_id: "sam" });
   fixture.addRun();
   fixture.finish();
   const discarded: unknown[] = [];
@@ -5678,7 +5710,32 @@ test("finishes a review and keeps a failed approval open", async ({ page }) => {
             status: 409,
             json: { code: "WORKTREE_MAIN_DIRTY" },
           });
+        Object.assign(fixture.item, {
+          approval: {
+            attempt: "attempt_1",
+            version: review.version,
+            reviewer: "operator",
+            at: fixture.item.updated_at,
+          },
+        });
+      }
+      if (review.action === "integrate") {
+        expect(review).toEqual({
+          action: "integrate",
+          attempt: "attempt_1",
+          version: "a".repeat(64),
+        });
         finished = true;
+        Object.assign(fixture.item, {
+          approval: {
+            attempt: "attempt_1",
+            version: review.version,
+            reviewer: "operator",
+            at: fixture.item.updated_at,
+            integrated_at: fixture.item.updated_at,
+            integrated_by: "operator",
+          },
+        });
         fixture.item.state = "completed";
         fixture.attempts[0].review_state = "accepted";
       }
@@ -5707,14 +5764,175 @@ test("finishes a review and keeps a failed approval open", async ({ page }) => {
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Finish review" }).click();
   const approve = page.getByRole("button", {
-    name: "Approve and complete task",
+    name: "Approve revision",
   });
   await approve.click();
   await expect(page.getByText(/Main has local changes/)).toBeVisible();
   await expect(approve).toBeEnabled();
   await approve.click();
+  await expect(page.getByText(/Approved by Operator/)).toBeVisible();
+  expect(finished).toBe(false);
+  await page.getByRole("button", { name: "Integrate", exact: true }).click();
+  await page.getByRole("button", { name: "Merge into local Main" }).click();
   await expect(page.getByText("Task complete.", { exact: true })).toBeVisible();
   expect(finished).toBe(true);
+});
+
+test("Review waits for readable discussion and the current tested version", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  Object.assign(fixture.item, { file_space: "worktree", kind: "software" });
+  fixture.addRun();
+  fixture.finish();
+  let available = false;
+  let version = "a".repeat(64);
+  const tested = version;
+  await page.route("**/ui-api/projects/A/checkouts/work_one/discussion", (r) =>
+    available
+      ? r.fulfill({ json: { items: [] } })
+      : r.fulfill({ status: 503, json: { code: "STORAGE_UNAVAILABLE" } }),
+  );
+  await page.route("**/ui-api/projects/A/features", (r) =>
+    r.fulfill({
+      json: {
+        items: [
+          {
+            project_id: "A",
+            id: "feature_one",
+            title: "Retry one payment",
+            stage: "accepted",
+            work_ids: ["work_one"],
+            brief: 1,
+            snapshot: {
+              versions: { work_one: tested },
+              attempts: { work_one: "attempt_1" },
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/repository",
+    (r) => {
+      expect(r.request().postDataJSON().review.action).toBe("approval-preview");
+      return r.fulfill({
+        json: { review: { version, files: [], uncommitted: true } },
+      });
+    },
+  );
+  await page.goto("/app/projects/A/work?work=work_one&view=review");
+  const finish = page.getByRole("button", { name: "Finish review" });
+  await finish.click();
+  const dialog = page.getByRole("dialog", { name: "Finish review" });
+  const approve = dialog.getByRole("button", { name: "Approve revision" });
+  await expect(dialog).toContainText("Discussion unavailable");
+  await expect(dialog).not.toContainText("0 open discussions");
+  await expect(approve).toBeDisabled();
+  available = true;
+  await dialog.getByRole("button", { name: "Retry discussion" }).click();
+  await expect(approve).toBeEnabled();
+  await page.keyboard.press("Escape");
+  version = "b".repeat(64);
+  await page.getByRole("button", { name: "Refresh review" }).click();
+  await expect(page.getByText(/The code or Main changed/)).toBeVisible();
+  await finish.click();
+  await expect(approve).toBeDisabled();
+  await expect(dialog).toContainText("Prepare a new candidate");
+  expect(fixture.errors).toEqual([]);
+});
+
+test("a separate reviewer can approve without integration or an agent run", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  Object.assign(fixture.item, {
+    file_space: "worktree",
+    controller_id: "maya",
+    reviewer_id: "sam",
+  });
+  fixture.addRun();
+  fixture.finish();
+  await page.route("**/auth/session", (r) =>
+    r.fulfill({
+      json: {
+        status: "authenticated",
+        user: { id: "sam", email: "sam@example.com", name: "Sam" },
+      },
+    }),
+  );
+  await page.route("**/projects/A/members", (r) =>
+    r.fulfill({
+      json: {
+        user_id: "sam",
+        can_manage: false,
+        items: ["sam", "maya"].map((user_id) => ({
+          user_id,
+          status: "active",
+          role: "member",
+          email: user_id + "@example.com",
+        })),
+      },
+    }),
+  );
+  let version = "a".repeat(64);
+  const actions: string[] = [];
+  await page.route(
+    "**/ui-api/projects/A/checkouts/work_one/repository",
+    (r) => {
+      const { review } = r.request().postDataJSON();
+      if (review.action !== "approval-preview") {
+        actions.push(review.action);
+        expect(review).toEqual({
+          action: "approve",
+          version,
+          attempt: "attempt_1",
+          message: "One refund on retry",
+        });
+        Object.assign(fixture.item, {
+          approval: {
+            attempt: "attempt_1",
+            version,
+            reviewer: "sam",
+            at: fixture.item.updated_at,
+            note: review.message,
+          },
+        });
+      }
+      return r.fulfill({
+        json: {
+          review: {
+            version,
+            files: [{ path: "billing/refund.go", status: "M" }],
+            uncommitted: true,
+          },
+        },
+      });
+    },
+  );
+  await page.goto("/app/projects/A/work?work=work_one&view=review");
+  await page.getByRole("button", { name: "Finish review" }).click();
+  await page.getByLabel(/What did you verify/).fill("One refund on retry");
+  await page.getByRole("button", { name: "Approve revision" }).click();
+  await expect(
+    page.getByText(/Waiting for maya@example.com to integrate/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Integrate", exact: true }),
+  ).toHaveCount(0);
+  expect(fixture.item.state).toBe("awaiting_review");
+  expect(actions).toEqual(["approve"]);
+  version = "b".repeat(64);
+  await page.getByRole("button", { name: "Refresh review" }).click();
+  await expect(page.getByText(/changed after approval/)).toBeVisible();
+  await page.getByRole("button", { name: "Finish review" }).click();
+  await expect(
+    page.getByRole("button", { name: "Approve revision" }),
+  ).toBeEnabled();
+  expect(fixture.errors).toEqual([]);
 });
 
 test("a streamed answer stays mounted when the same text becomes the final reply", async ({
@@ -5817,7 +6035,7 @@ test("collaborative review links comments to a diff, preserves replies and track
   const files = [
     { path: "src/main.rs", status: "M" },
     { path: "Cargo.toml", status: "M" },
-    { path: "README.md", status: "A" },
+    { path: "README.md", status: "A", fingerprint: "c".repeat(64) },
     { path: ".gitignore", status: "A" },
     { path: "assets/kitten.png", status: "A" },
   ];
@@ -5907,7 +6125,12 @@ test("collaborative review links comments to a diff, preserves replies and track
   );
   const notes: {
     id: string;
-    messages: { text: string; author: string; at: string }[];
+    messages: {
+      text: string;
+      author: string;
+      at: string;
+      resolution?: boolean;
+    }[];
     resolved_by?: string;
   }[] = [];
   await page.route(
@@ -5920,10 +6143,15 @@ test("collaborative review links comments to a diff, preserves replies and track
           author: "operator",
           at: "2026-11-12T12:00:00Z",
         };
-        if (input.action === "comment") {
+        if (input.action === "comment" && !input.path) {
+          expect(input).toMatchObject({ attempt: "attempt_1", version });
+          expect(input.blocking).toBeUndefined();
+          notes.push({ ...input, id: "question", messages: [note] });
+        } else if (input.action === "comment") {
           expect(input).toMatchObject({
             path: "src/main.rs",
             line: { start: 4, end: 5, side: "after" },
+            blocking: true,
             attempt: "attempt_1",
             version,
           });
@@ -5931,9 +6159,14 @@ test("collaborative review links comments to a diff, preserves replies and track
         } else {
           expect(input.thread).toBe("comment_one");
           if (input.action === "reply") notes[0].messages.push(note);
-          else
+          else {
+            if (input.action === "resolve") {
+              expect(input.text).toBe("Verified the upper limit.");
+              notes[0].messages.push({ ...note, resolution: true });
+            }
             notes[0].resolved_by =
               input.action === "resolve" ? "operator" : undefined;
+          }
         }
       }
       return r.fulfill({ json: { items: notes } });
@@ -6007,6 +6240,11 @@ test("collaborative review links comments to a diff, preserves replies and track
   await page.getByRole("button", { name: "Unified", exact: true }).click();
   await page.getByLabel("Viewed README.md").check();
   await expect(page.getByText("1 of 5 viewed")).toBeVisible();
+  await page.getByLabel("Unviewed files only").check();
+  await expect(
+    page.getByRole("button", { name: "README.md Added" }),
+  ).toHaveCount(0);
+  await page.getByLabel("Unviewed files only").uncheck();
   await page.getByRole("button", { name: "Conversation", exact: true }).click();
   await page.getByRole("button", { name: "Review", exact: true }).click();
   await expect(page.getByLabel("Viewed README.md")).toBeChecked();
@@ -6036,7 +6274,9 @@ test("collaborative review links comments to a diff, preserves replies and track
   await page
     .getByLabel("Review comment", { exact: true })
     .fill("Can we test the upper limit here?");
+  await page.getByLabel("Block integration").check();
   await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByText("Blocks integration")).toBeVisible();
   await expect(
     page.getByText("Can we test the upper limit here?"),
   ).toBeVisible();
@@ -6061,6 +6301,10 @@ test("collaborative review links comments to a diff, preserves replies and track
   await expect(
     page.getByRole("dialog", { name: "Finish review" }),
   ).toBeVisible();
+  await expect(page.getByText(/Resolve 1 blocking comment/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Approve revision" }),
+  ).toBeDisabled();
   await page
     .getByRole("button", { name: "Request changes", exact: true })
     .click();
@@ -6075,26 +6319,45 @@ test("collaborative review links comments to a diff, preserves replies and track
   );
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Resolve", exact: true }).click();
-  await page.getByRole("button", { name: "Discussion 0" }).click();
+  const resolve = page.getByRole("button", { name: "Confirm resolution" });
+  await expect(resolve).toBeDisabled();
+  await page.getByLabel("Resolution reason").fill("Verified the upper limit.");
+  await resolve.click();
+  const blocker = page.getByRole("button", { name: /1 blocking comment/ });
+  await expect(blocker).toHaveCount(0);
   await page.getByRole("button", { name: "Resolved 1" }).click();
+  await expect(page.getByText("Verified the upper limit.")).toBeVisible();
   await page.getByRole("button", { name: "Reopen", exact: true }).click();
+  await expect(blocker).toBeVisible();
   version = "b".repeat(64);
   await page.getByRole("button", { name: "Refresh review" }).click();
   await expect(page.getByText("Earlier revision")).toBeVisible();
+  await expect(blocker).toBeVisible();
+  await expect(page.getByText("Blocks integration")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "View current diff" }),
+  ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: /src\/main.rs · L4/ }),
   ).toBeDisabled();
   await page.getByRole("button", { name: "Finish review" }).click();
+  await expect(
+    page.getByRole("button", { name: "Approve revision" }),
+  ).toBeDisabled();
   await page
     .getByRole("button", { name: "Request changes", exact: true })
     .click();
   await expect(draft).toBeVisible();
-  await expect(draft.getByRole("button", { name: /Can we test/ })).toHaveCount(
-    0,
-  );
+  await expect(
+    draft.getByRole("button", { name: /Earlier revision.*Can we test/ }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1000, height: 768 });
 
+  await expect(page.getByLabel("Viewed README.md")).toBeChecked();
+  files[2].fingerprint = "d".repeat(64);
+  version = "c".repeat(64);
+  await page.getByRole("button", { name: "Refresh review" }).click();
   await expect(page.getByLabel("Viewed README.md")).not.toBeChecked();
   await expect(
     page.getByRole("complementary", { name: "Review discussion" }),
@@ -6121,13 +6384,16 @@ test("collaborative review links comments to a diff, preserves replies and track
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
-  await brief.locator("summary").click();
   await brief
-    .getByRole("button", { name: "Draft a question about other changes" })
+    .getByRole("button", { name: "Ask the team about this revision" })
     .click();
-  const question = page.getByLabel("Message to your agent");
+  const question = page.getByLabel("Review comment", { exact: true });
   await expect(question).toHaveValue(/README.md.*assets\/kitten.png/);
   await expect(question).not.toHaveValue(/main.rs/);
+  await page.getByRole("button", { name: "Post question" }).click();
+  await expect(page.getByText(/Which checks did you run/)).toBeVisible();
+  await expect(page).toHaveURL(/view=review/);
+  expect(fixture.item.state).toBe("awaiting_review");
   expect(
     fixture.posts.filter((post) => post.path.endsWith("/continue")),
   ).toHaveLength(0);

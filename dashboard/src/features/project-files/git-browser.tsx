@@ -11,6 +11,7 @@ import { RepositoryRemoteSettings } from "./repository-explorer";
 import { CheckoutComparison } from "./checkout-comparison";
 import type { Checkout } from "./checkout-browser";
 import { GitBranch } from "lucide-react";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorNotice } from "@/shared/components";
@@ -89,7 +90,7 @@ export function ProjectRepositorySettings({
       {children}
       <DialogContent className="max-h-[90dvh] overflow-auto">
         <DialogTitle>Repository settings</DialogTitle>
-        <DialogDescription>
+        <DialogDescription className="sr-only">
           Configure Git remotes and linked repositories for this project.
         </DialogDescription>
         <Tabs.Root value={section} onValueChange={setSection}>
@@ -104,10 +105,10 @@ export function ProjectRepositorySettings({
           </Tabs.List>
           <Tabs.Content value="remote" className="grid gap-3">
             {localNames.length > 1 ? (
-              <label>
+              <label className="grid min-w-0 gap-1 text-sm">
                 Repository
-                <select
-                  className="rounded-md border bg-background p-2"
+                <NativeSelect
+                  className="truncate"
                   value={repository}
                   onChange={(e) => setRepository(e.target.value)}
                 >
@@ -116,7 +117,7 @@ export function ProjectRepositorySettings({
                       {name || "Project repository"}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
             ) : (
               <p className="text-sm font-medium">
@@ -164,8 +165,8 @@ export function ProjectRepositorySettings({
               <div className="flex flex-wrap items-end gap-2">
                 <label className="grid min-w-0 flex-1 gap-1 text-sm max-sm:basis-full">
                   Repository connection
-                  <select
-                    className="w-full min-w-0 truncate rounded-md border bg-background p-2"
+                  <NativeSelect
+                    className="truncate"
                     value={link}
                     onChange={(event) => setLink(event.target.value)}
                   >
@@ -180,7 +181,7 @@ export function ProjectRepositorySettings({
                           {item.repository} ({item.host})
                         </option>
                       ))}
-                  </select>
+                  </NativeSelect>
                 </label>
                 <Button
                   disabled={!link || update.isPending}
@@ -324,7 +325,7 @@ export function RepositoryTree({
               emptyHint={
                 tree.isSuccess && !tree.data.items.length
                   ? "This folder has no files on the selected branch."
-                  : "Choose a file to preview it or compare it with a local checkout."
+                  : "Select a file to preview or compare with a checkout."
               }
             />
           }

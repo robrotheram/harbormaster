@@ -52,6 +52,10 @@ func (s *Server) applicationsAction(w http.ResponseWriter, r *http.Request) erro
 	defer unlock()
 	var body []byte
 	if r.Method == "POST" {
+		// Starting an application can execute a command in the worker's home.
+		if !privateChatTarget(principalFrom(r), ws) {
+			return notFound
+		}
 		var in struct {
 			Application shared.ApplicationConfig `json:"application"`
 			Key         string                   `json:"idempotency_key"`

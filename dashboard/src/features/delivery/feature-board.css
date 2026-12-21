@@ -1,0 +1,398 @@
+.overview-heading,
+.overview-views,
+.feature-key,
+.feature-key span,
+.feature-identity > div,
+.feature-next > div,
+.feature-identity > div button,
+.feature-next button,
+.feature-task-list td > div,
+.contract-overlap summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.overview-heading {
+  gap: 1rem;
+}
+.overview-views {
+  padding: 3px;
+  background: var(--muted);
+  gap: 0;
+  border-radius: 8px;
+}
+.overview-views button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 5px 12px;
+  color: var(--muted-foreground);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.overview-views button[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--background);
+  box-shadow: 0 1px 2px rgb(0 0 0/0.08);
+}
+.overview-views span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.feature-board {
+  --service-blue: #204896;
+  --service-amber: #854d0e;
+  --service-green: #156344;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.dark .feature-board {
+  --service-blue: #a5c6ff;
+  --service-amber: #ffd385;
+  --service-green: #8de2b7;
+}
+.feature-board .overview-scope-bar {
+  flex-wrap: wrap-reverse;
+}
+.feature-board .team-scopes {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.feature-board .board-search {
+  flex: 1 1 245px;
+  max-width: 310px;
+}
+.contract-overlap {
+  font-size: 13px;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  line-height: 1.8;
+  padding-left: 4px;
+  overflow-wrap: anywhere;
+}
+.contract-overlap summary,
+.service-key summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.service-key summary {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+:is(.contract-overlap, .service-key)[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.feature-board .feature-risk,
+.contract-overlap svg:first-child,
+.feature-key svg {
+  color: var(--service-amber);
+}
+.contract-overlap code {
+  color: var(--muted-foreground);
+  margin-inline: 0.3rem 0.7rem;
+  font-size: 12px;
+}
+.contract-overlap button {
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--muted-foreground);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.contract-overlap button:hover,
+.feature-identity > div button:hover,
+.feature-next button:hover {
+  color: var(--service-blue);
+}
+.service-map {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  border-collapse: collapse;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.service-map th {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--muted) 25%, transparent);
+  color: var(--muted-foreground);
+  padding: 10px 6px;
+}
+.service-map th:first-child,
+.service-map th:last-child {
+  width: 30%;
+  text-align: left;
+  padding-inline: 16px;
+}
+.service-map th:last-child {
+  width: 23%;
+}
+.service-map td {
+  border-top: 1px solid var(--border);
+}
+.service-map .feature-row {
+  cursor: pointer;
+}
+.feature-row:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+.feature-identity,
+.feature-next {
+  padding: 14px 16px;
+}
+.feature-identity .team-work-title {
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.feature-identity > div,
+.feature-next > div,
+.feature-task-list,
+.feature-key {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  gap: 3px 9px;
+}
+.feature-identity > div,
+.feature-next > div {
+  margin-top: 3px;
+}
+.feature-identity > div span + span,
+.feature-next span + time {
+  border-left: 1px solid var(--border);
+  padding-left: 9px;
+}
+.feature-identity > div button {
+  gap: 1px;
+  min-height: 24px;
+}
+.feature-identity > div svg {
+  width: 14px;
+  height: 14px;
+}
+.feature-next button {
+  text-align: left;
+  gap: 4px;
+  font-weight: 550;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-wrap: anywhere;
+}
+.feature-next svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.feature-map-service {
+  padding: 3px;
+  text-align: center;
+  vertical-align: middle;
+}
+.feature-map-service > :is(span, button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 3px;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+.feature-map-service > button {
+  width: 100%;
+  min-height: 32px;
+}
+.feature-map-service > button:is(:hover, [aria-expanded="true"]) {
+  outline: 1px solid currentColor;
+}
+.feature-map-service [data-change="Test"] {
+  border: 1px dashed var(--border);
+}
+.feature-map-service [data-change="Edit"],
+.feature-map-service [data-change="Changed"] {
+  color: var(--service-blue);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.feature-map-service [data-change="Changed"] {
+  color: var(--service-green);
+}
+.feature-map-service [data-change="Unplanned"],
+.feature-map-service [data-overlap="true"] {
+  color: var(--service-amber);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.feature-task-list td {
+  padding: 4px 16px 4px 30px;
+  background: color-mix(in srgb, var(--muted) 22%, transparent);
+}
+.feature-task-list td > div {
+  padding: 6px 0;
+  gap: 10px;
+}
+.feature-task-list td > div + div {
+  border-top: 1px solid var(--border);
+}
+.feature-task-list .team-work-title {
+  flex: 1;
+  color: var(--foreground);
+  font-weight: 500;
+}
+.feature-task-list .task-inline-action {
+  display: inline-flex;
+  align-items: center;
+}
+.feature-key {
+  column-gap: 20px;
+}
+.feature-key span {
+  gap: 5px;
+}
+.feature-board .overview-empty h2 {
+  margin-bottom: 12px;
+}
+.service-map[data-many="true"] .feature-row,
+.service-map[data-many="true"] tbody,
+.service-map[data-many="true"] {
+  display: block;
+}
+.service-map[data-many="true"] .feature-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.service-map[data-many="true"] .feature-row td {
+  border: 0;
+  padding: 0;
+}
+.service-map[data-many="true"] .feature-row .feature-map-service {
+  width: 94px;
+}
+.service-map[data-many="true"] .feature-identity {
+  flex-basis: 28%;
+  flex-grow: 1;
+}
+.service-map[data-many="true"] .feature-next {
+  flex-basis: 22%;
+}
+.service-map[data-many="true"] .feature-map-service::before {
+  content: attr(data-service);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.service-map[data-many="true"] thead {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+@container overview (width < 830px) {
+  .feature-board .board-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .feature-board .overview-scope-bar {
+    gap: 4px;
+  }
+  .feature-board .team-scopes {
+    flex-wrap: nowrap;
+  }
+  .feature-board .service-map,
+  .feature-board
+    .service-map
+    :is(tbody, .feature-task-list, .feature-task-list td) {
+    display: block;
+  }
+  .feature-board .service-map thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .feature-board .service-map .feature-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(74px, 100%), 1fr));
+    gap: 7px 4px;
+    padding: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .feature-board .service-map .feature-row td {
+    border: 0;
+    padding: 0;
+    width: auto;
+    min-width: 0;
+  }
+  .feature-identity,
+  .feature-next {
+    grid-column: 1/-1;
+  }
+  .feature-next {
+    display: flex;
+    align-items: baseline;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+  }
+  .feature-next > div {
+    margin: 0;
+  }
+  .feature-map-service::before {
+    content: attr(data-service);
+    display: block;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    margin-bottom: 2px;
+  }
+  .feature-task-list td {
+    padding-inline: 14px;
+  }
+  .feature-task-list .team-work-title {
+    flex: 1 1 100%;
+  }
+}
+@container overview (width < 470px) {
+  .feature-board .service-map .feature-row {
+    padding: 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .feature-map-service > :is(span, button) {
+    font-size: 11px;
+    padding: 6px 1px;
+    gap: 1px;
+  }
+  .feature-map-service [data-change="Unplanned"] {
+    font-size: 10px;
+  }
+  .feature-board .team-scopes {
+    gap: 0;
+    width: 100%;
+  }
+  .feature-board .team-scopes button {
+    padding-inline: 5px;
+  }
+  .overview-heading {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .overview-views button {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+}

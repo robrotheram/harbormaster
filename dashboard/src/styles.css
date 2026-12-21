@@ -140,10 +140,7 @@
   label {
     @apply grid gap-2 text-sm font-medium;
   }
-  input[type="checkbox"] {
-    @apply size-4 accent-primary;
-  }
-  label:has(> input[type="checkbox"]) {
+  label:has(> [data-slot="checkbox"]) {
     @apply flex items-center gap-2;
   }
   pre {
@@ -622,32 +619,6 @@
   }
   .worker-link-row[data-selected="true"] {
     @apply bg-primary/5;
-  }
-  .worker-checkbox {
-    @apply relative inline-flex size-7 shrink-0 items-center justify-center;
-  }
-  .worker-checkbox input {
-    @apply absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-default;
-  }
-  .worker-checkbox-mark {
-    @apply pointer-events-none flex size-3.5 items-center justify-center rounded-[2px] border border-muted-foreground/50 bg-background text-primary-foreground;
-  }
-  .worker-checkbox-mark svg {
-    @apply size-2.5 opacity-0;
-  }
-  .worker-checkbox input:checked + .worker-checkbox-mark,
-  .worker-checkbox input:indeterminate + .worker-checkbox-mark {
-    @apply border-primary bg-primary;
-  }
-  .worker-checkbox input:checked + .worker-checkbox-mark svg,
-  .worker-checkbox input:indeterminate + .worker-checkbox-mark svg {
-    @apply opacity-100;
-  }
-  .worker-checkbox input:focus-visible + .worker-checkbox-mark {
-    @apply outline-2 outline-offset-2 outline-ring;
-  }
-  .worker-checkbox input:disabled + .worker-checkbox-mark {
-    @apply opacity-40;
   }
   .infra-inspect-cell,
   .infra-table th:last-child {
@@ -1312,19 +1283,6 @@
     display: none;
   }
 }
-.visual-toolbar select {
-  min-width: 0;
-  flex: 1;
-  width: 0;
-  border: 0;
-  background: transparent;
-  padding: 5px;
-  font-size: 11px;
-  text-overflow: ellipsis;
-}
-.visual-toolbar select option {
-  background: var(--background);
-}
 .visual-toolbar label {
   display: flex;
   align-items: center;
@@ -1473,15 +1431,6 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-}
-.application-log-context select {
-  flex: 1;
-  min-width: 0;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 7px 9px;
-  font-size: 12px;
 }
 .application-log-command {
   display: grid;
@@ -1759,15 +1708,6 @@
   font-size: 11px;
   flex: 1;
   min-width: 115px;
-}
-.chart-explorer select {
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 6px;
-  background: var(--background);
-  font-size: 12px;
 }
 .chart-explorer .chart-filter {
   min-width: 180px;
@@ -2684,7 +2624,9 @@
 .overview-page .page-title {
   margin-bottom: 0;
 }
-.overview-header-actions {
+.overview-header-actions,
+.overview-create,
+.overview-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4529,15 +4471,6 @@
   .checkout-overview {
     @apply flex min-h-0 flex-1 flex-col overflow-auto;
   }
-  .editor-caption {
-    @apply flex min-h-12 shrink-0 items-center gap-2 border-b px-4 text-xs font-medium;
-    color: var(--muted-foreground);
-    border-color: var(--border);
-  }
-  .editor-caption span {
-    opacity: 0.65;
-  }
-  .editor-caption svg,
   .diff-path svg {
     @apply size-3.5 shrink-0;
   }
@@ -4646,9 +4579,6 @@
   }
   .compare-file-picker {
     @apply flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground;
-  }
-  .compare-file-picker select {
-    @apply max-w-28 min-w-0 truncate rounded border bg-background p-1 text-foreground;
   }
   .file-tab-bar [aria-pressed="true"] {
     @apply bg-sidebar-accent text-sidebar-accent-foreground;
@@ -4918,20 +4848,36 @@
   .overview-page {
     gap: 14px;
   }
+  .overview-page .page-title {
+    align-items: center;
+    gap: 6px;
+  }
+  .overview-page .overview-heading:not(:has(.overview-views)) {
+    width: auto;
+  }
   .overview-header-actions {
-    width: 100%;
+    display: contents;
+  }
+  .overview-tools {
+    margin-left: auto;
     gap: 2px;
   }
-  .overview-header-actions button {
+  .overview-tools button {
+    min-width: 38px;
     min-height: 40px;
+  }
+  .overview-create {
+    width: 100%;
+    gap: 6px;
+  }
+  .overview-create > [data-slot="button"] {
+    min-height: 40px;
+    flex: 1 0 auto;
     padding-inline: 6px;
     font-size: 12px;
   }
-  .overview-header-actions button:not(:last-child) svg {
+  .overview-create svg {
     display: none;
-  }
-  .overview-header-actions button:last-child {
-    margin-left: auto;
   }
   .overview-toolbar {
     display: grid;

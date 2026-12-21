@@ -1,18 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, Server } from "lucide-react";
 import { snapshotOptions } from "./api";
-import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Empty, ErrorNotice, Observation, State } from "@/shared/components";
 import { date } from "@/shared/format";
 
 function diagnostic(status: string, code?: string) {
   if (code === "HEALTH_CHECK_FAILED")
-    return "This service did not pass its health check. Refresh to check again. If it remains unavailable, ask your administrator to check the service and its network connection.";
+    return "This service did not pass its health check. If refreshing fails, ask an administrator to check the service and network.";
   if (code === "NOT_PROBED")
-    return "No health check has been reported yet. Refresh shortly; if this continues, ask your administrator to check the health-check configuration.";
+    return "No health check has been reported yet. If this persists, ask an administrator to check the configuration.";
   if (code === "PROCESS_READY") return "Responding to health checks.";
   if (status === "healthy") return "Reported healthy by the platform.";
-  return "No explanation was reported. Refresh to check again and share the support details with your administrator if the status persists.";
+  return "No reason reported. If this persists, share the support details with an administrator.";
 }
 
 export function PlatformServices() {
@@ -38,16 +38,19 @@ export function PlatformServices() {
             fetching={query.isFetching}
             error={query.isError}
           />
-          <Button
+          <TooltipButton
             variant="outline"
-            size="sm"
-            className="h-8"
+            size="icon"
+            aria-label="Refresh"
+            tooltip="Refresh services"
             onClick={() => query.refetch()}
             disabled={query.isFetching}
           >
-            <RefreshCw className={query.isFetching ? "loading-refresh" : ""} />
-            Refresh
-          </Button>
+            <RefreshCw
+              aria-hidden
+              className={query.isFetching ? "loading-refresh" : ""}
+            />
+          </TooltipButton>
         </div>
       </div>
       {query.isError ? (

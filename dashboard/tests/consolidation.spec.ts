@@ -118,7 +118,7 @@ test("Workspace keeps drafts through exact-revision review and Overview uses sav
     page.getByRole("cell", { name: "Maya", exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Review", exact: true }).click();
-  await expect(page).toHaveURL(/view=workspace/);
+  await expect(page).toHaveURL(/view=files/);
   await page.goto("/app/projects/A/reviews?work=work_one&attempt=attempt_old");
   await expect(page).toHaveURL(/\/work\?/);
   await expect(page).toHaveURL(/attempt=attempt_old/);

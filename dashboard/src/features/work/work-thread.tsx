@@ -1,3 +1,7 @@
+import { Input } from "@/components/ui/input";
+import { BuildProgress } from "@/features/build/build-progress";
+import type { BuildSpace } from "@/features/build/api";
+import { SpaceBar } from "@/features/build/space-navigation";
 import { alignThreadRail } from "./thread-panel";
 import { SheetClose } from "@/components/ui/sheet";
 import type { VisualizationRevision } from "@/features/analysis/api";
@@ -36,9 +40,14 @@ import { repositoryEndpoint, reviewQuery } from "@/features/project-files/api";
 import { DiscardThread } from "./discard-thread";
 import { RenameThread } from "./rename-thread";
 import { boardKey } from "@/features/delivery/board-api";
+import { featureKey } from "@/features/delivery/feature-api";
 import { useUserSession } from "@/features/auth/session";
 import { WorkspaceSettings } from "@/features/workspaces/settings";
-import { Responsibility, memberOptions } from "./responsibility";
+import {
+  Responsibility,
+  canCorrectCheckout,
+  memberOptions,
+} from "./responsibility";
 import { usePersonalWork, useLayoutPreference } from "./personal-work";
 import { useAutomaticAgent } from "./project-agent";
 import { AgentSelection } from "./agent-selection";
@@ -47,6 +56,14 @@ import { useCompletedReports } from "./completed-report";
 import { replyOutputs } from "./reply-outputs";
 import { instructionOptions } from "./conversation-title";
 import { ThreadComposer } from "./thread-composer";
+import { ThreadFeature } from "./thread-feature";
+import {
+  nextThreadWorker,
+  outputsOnlyFor,
+  threadContext,
+} from "./thread-context";
+import "./thread-context.css";
+import { CorrectionActions, correctionDraft } from "./correction-actions";
 import { useThreadVoice, type ThreadVoice } from "../voice/thread-voice";
 import { ThreadViewSwitch } from "./thread-view-switch";
 import { ThreadMessage } from "./thread-message";
@@ -72,6 +89,7 @@ import {
   RotateCcw,
   CircleAlert,
   Server,
+  GitBranch,
   Play,
   Database,
   FileText,
@@ -95,6 +113,7 @@ import {
   useRequestKey,
 } from "@/shared/components";
 import { APIError } from "@/shared/http";
+import { useMediaQuery } from "@/shared/use-media-query";
 import { accessBlocked } from "@/shared/query-policy";
 import { privateContentOptions } from "@/shared/private-content";
 import { date, label } from "@/shared/format";
@@ -153,15 +172,19 @@ export function WorkConversation({
   project,
   id,
   title,
+  taskNumber,
   onArchiveChange,
   mobileThreadSwitch,
+  build,
   owner,
 }: {
   project: Project;
   id: string;
   title?: string;
+  taskNumber?: number;
   owner?: string;
   mobileThreadSwitch?: ReactNode;
+  build?: { space?: BuildSpace; spaces?: BuildSpace[] };
   onArchiveChange: (archived: boolean) => void;
 }) {
   const client = useQueryClient();
@@ -195,13 +218,89 @@ export function WorkConversation({
       replace,
     });
   }
+  const itemQuery = useQuery({
+    queryKey: workKeys.detail(project.id, id),
+    queryFn: ({ signal }) => workApi.detail(project.id, id, signal),
+    refetchInterval: ({ state }) =>
+      state.data && activeAttempt(state.data.state)
+        ? activeRunPollInterval
+        : 3000,
+  });
+  const attemptQuery = useQuery({
+    queryKey: workKeys.attempts(project.id, id),
+    queryFn: ({ signal }) => workApi.attempts(project.id, id, signal),
+    enabled: !!itemQuery.data && !itemQuery.isError,
+    refetchInterval:
+      itemQuery.data && activeAttempt(itemQuery.data.state)
+        ? activeRunPollInterval
+        : 3000,
+  });
+  // A failed background refresh must not tear down a readable thread.
+  const item = accessBlocked(itemQuery.error) ? undefined : itemQuery.data;
+  const attempts = accessBlocked(attemptQuery.error)
+    ? []
+    : [...(attemptQuery.data || [])].sort((a, b) =>
+        a.created_at.localeCompare(b.created_at),
+      );
+  // Detail and attempt polls can land in either order after a send. Only
+  // bridge the transition from the submitted parent to its accepted child.
+  const accepted =
+    sent &&
+    item &&
+    !accessBlocked(attemptQuery.error) &&
+    (item.latest_attempt_id === sent.previous ||
+      item.latest_attempt_id === sent.attempt.id)
+      ? sent
+      : undefined;
+  if (accepted && !attempts.some((a) => a.id === accepted.attempt.id))
+    attempts.push(accepted.attempt);
+  const latest = attempts.find(
+    (a) => a.id === (accepted?.attempt.id ?? item?.latest_attempt_id),
+  );
+  const firstVisible =
+    visibleFrom === "all"
+      ? 0
+      : attempts.findIndex((a) => a.id === visibleFrom?.id);
+  const visibleAttempts = route.attempt
+    ? attempts.filter((a) => a.id === route.attempt)
+    : attempts.slice(firstVisible);
+  const allVisible = firstVisible === 0;
+  const fileAttempt = route.attempt
+    ? attempts.find((a) => a.id === route.attempt)
+    : latest;
+  const outputsOnly = outputsOnlyFor(item);
+  const inSpace = !!build && !outputsOnly && item?.kind === "software";
+  const awaitingHandoff =
+    !!accepted && item?.workspace_id !== accepted.attempt.workspace_id;
+  // Wait for the selected run's access flag before opening a worker or
+  // previous controller's private workspace through a deep link.
+  const waitingForAccess =
+    item?.chat_access === "owner" &&
+    !!(route.attempt || item.latest_attempt_id) &&
+    (!fileAttempt || awaitingHandoff);
+  const sharedRevision =
+    outputsOnly || outputsOnlyFor(fileAttempt) || waitingForAccess;
+  const agentViews = inSpace && !sharedRevision;
+  const phone = useMediaQuery("(width < 40rem)");
+  const compact = !!mobileThreadSwitch || (!!build && phone);
   const [layout, setLayout] = useLayoutPreference<string>("output", "closed");
-  const filesOpen = route.view === "files" && route.work === id;
   useEffect(() => {
-    if (route.view && route.view !== "review") setLayout("workspace");
-  }, [route.view, id]);
+    if (item && !sharedRevision && route.view && route.view !== "review")
+      setLayout(route.view === "conversation" ? "closed" : "workspace");
+  }, [route.view, id, sharedRevision, !!item]);
   const reviewOpen = route.view === "review" && route.work === id;
-  const workspaceOpen = !reviewOpen && (layout !== "closed" || !!route.view);
+  const [discussionRequest, setDiscussionRequest] = useState(0);
+  useEffect(() => {
+    if (!reviewOpen) setDiscussionRequest(0);
+  }, [reviewOpen, id]);
+  const workspaceOpen =
+    !reviewOpen &&
+    (outputsOnly ||
+      (route.view !== "conversation" &&
+        ((!inSpace && layout !== "closed") || !!route.view)));
+  const filesOpen = sharedRevision
+    ? workspaceOpen
+    : route.view === "files" && route.work === id;
   const workspaceVisible = useRef(workspaceOpen);
   workspaceVisible.current = workspaceOpen || reviewOpen;
   const [unreadReply, setUnreadReply] = useState(false);
@@ -278,7 +377,14 @@ export function WorkConversation({
   const showConversation = (latestMessage = false) => {
     rememberWorkspace();
     setLayout("closed");
-    if (route.view) void navigateThread({ attempt: route.attempt }, true);
+    if (agentViews || route.view)
+      void navigateThread(
+        {
+          attempt: route.attempt,
+          view: agentViews ? "conversation" : undefined,
+        },
+        true,
+      );
     setUnreadReply(false);
     if (latestMessage) follow.current = true;
     requestAnimationFrame(() => {
@@ -297,7 +403,8 @@ export function WorkConversation({
         { attempt: route.attempt, ...lastWorkspaceTool.current },
         true,
       );
-    } else if (reviewOpen) void showWorkspace("workspace");
+    } else if (reviewOpen || route.view === "conversation")
+      void showWorkspace("workspace");
     else setLayout("workspace");
   };
   const showWorkspace = (
@@ -308,26 +415,7 @@ export function WorkConversation({
       view,
       attempt: latestRevision ? undefined : route.attempt,
     });
-  const itemQuery = useQuery({
-    queryKey: workKeys.detail(project.id, id),
-    queryFn: ({ signal }) => workApi.detail(project.id, id, signal),
-    refetchInterval: ({ state }) =>
-      state.data && activeAttempt(state.data.state)
-        ? activeRunPollInterval
-        : 3000,
-  });
-  const attemptQuery = useQuery({
-    queryKey: workKeys.attempts(project.id, id),
-    queryFn: ({ signal }) => workApi.attempts(project.id, id, signal),
-    enabled: !!itemQuery.data && !itemQuery.isError,
-    refetchInterval:
-      itemQuery.data && activeAttempt(itemQuery.data.state)
-        ? activeRunPollInterval
-        : 3000,
-  });
   const workers = useQuery(workspaceOptions(project.id));
-  // A failed background refresh must not tear down a readable thread.
-  const item = accessBlocked(itemQuery.error) ? undefined : itemQuery.data;
   const archive = useMutation({
     mutationFn: (archived: boolean) =>
       workApi.setArchived(project.id, id, archived),
@@ -342,7 +430,7 @@ export function WorkConversation({
       });
     },
   });
-  const dataScience = item?.kind === "data-science";
+  const dataScience = !sharedRevision && item?.kind === "data-science";
   const desktop = item?.kind === "desktop";
   const datasetsOpen =
     dataScience && route.view === "datasets" && route.work === id;
@@ -360,53 +448,27 @@ export function WorkConversation({
       item?.id === id &&
       !datasetsOpen &&
       !reportOpen &&
+      !reviewOpen &&
       focusComposer.current === id
     ) {
       focusComposer.current = "";
       composer.current?.focus();
     }
-  }, [datasetsOpen, focusComposer, id, item?.id, reportOpen]);
-  const attempts = accessBlocked(attemptQuery.error)
-    ? []
-    : [...(attemptQuery.data || [])].sort((a, b) =>
-        a.created_at.localeCompare(b.created_at),
-      );
-  // Detail and attempt polls can land in either order after a send. Only
-  // bridge the transition from the submitted parent to its accepted child.
-  const accepted =
-    sent &&
-    item &&
-    !accessBlocked(attemptQuery.error) &&
-    (item.latest_attempt_id === sent.previous ||
-      item.latest_attempt_id === sent.attempt.id)
-      ? sent
-      : undefined;
-  if (accepted && !attempts.some((a) => a.id === accepted.attempt.id))
-    attempts.push(accepted.attempt);
-  const latest = attempts.find(
-    (a) => a.id === (accepted?.attempt.id ?? item?.latest_attempt_id),
-  );
-  const firstVisible =
-    visibleFrom === "all"
-      ? 0
-      : attempts.findIndex((a) => a.id === visibleFrom?.id);
-  const visibleAttempts = route.attempt
-    ? attempts.filter((a) => a.id === route.attempt)
-    : attempts.slice(firstVisible);
-  const allVisible = firstVisible === 0;
-  const fileAttempt = route.attempt
-    ? attempts.find((a) => a.id === route.attempt)
-    : latest;
+  }, [datasetsOpen, focusComposer, id, item?.id, reportOpen, reviewOpen]);
   const displayedAttempt = workspaceOpen ? fileAttempt : latest;
-  const output = reply.attempt === fileAttempt?.id ? reply.content : "";
+  const output =
+    !sharedRevision && reply.attempt === fileAttempt?.id ? reply.content : "";
   const outputSources = replyOutputs(output);
   const visualFiles = fileAttempt
     ? retainedVisuals(fileAttempt, outputSources)
     : [];
+  const analysisAttempts = dataScience
+    ? attempts.filter((attempt) => !outputsOnlyFor(attempt))
+    : [];
   const { library: analysisReports } = useCompletedReports({
     project: project.id,
     work: item,
-    attempts,
+    attempts: analysisAttempts,
     pinnedAttempt: route.attempt,
     reply: output,
     replyAttempt: fileAttempt?.id,
@@ -468,7 +530,14 @@ export function WorkConversation({
   const running =
     !!item && (actions?.cancel || (!!latest && activeAttempt(latest.state)));
   const worker = workers.data?.find((w) => w.id === item?.workspace_id);
-  const personalAgent = item?.automatic_worker
+  // The preceding worker belongs to the previous controller. A fresh
+  // continuation defaults to this person's Project Agent.
+  const freshHandoff =
+    item?.chat_access === "owner" &&
+    !!item.latest_attempt_id &&
+    !item.specification_path;
+  const automatic = !!item?.automatic_worker || freshHandoff;
+  const personalAgent = automatic
     ? workers.data?.find((w) => w.project_agent && !w.retained_preview)
     : undefined;
   const [datasetSelection, setDatasetSelection] = useState<string>();
@@ -498,9 +567,11 @@ export function WorkConversation({
         !candidate.shared &&
         !["STOPPING", "UNKNOWN"].includes(candidate.state),
     ) || [];
-  const executionWorker =
-    alternateWorkers.find((candidate) => candidate.id === destination) ||
-    (item?.automatic_worker ? personalAgent : worker);
+  const executionWorker = destination
+    ? alternateWorkers.find((candidate) => candidate.id === destination)
+    : automatic
+      ? personalAgent
+      : worker;
   const subscriptionAction = (error: unknown) => {
     if (
       !executionWorker ||
@@ -525,29 +596,49 @@ export function WorkConversation({
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const local = session.status === "local";
   const user = roster.data?.user_id;
-  const controlsAgent = local || (!!user && item?.controller_id === user);
+  const controlsAgent =
+    !outputsOnly && (local || (!!user && item?.controller_id === user));
+  const reviewingCheckout =
+    item?.file_space === "worktree" &&
+    (item.state === "awaiting_review" || item.state === "changes_requested");
   const prepareAgent = useAutomaticAgent(
     project.id,
     personalAgent,
-    !!item?.automatic_worker &&
+    automatic &&
+      !freshHandoff &&
       controlsAgent &&
       workers.isSuccess &&
       !destination &&
       !running &&
+      // A correction draft is private until the controller sends it.
+      !reviewingCheckout &&
       !!message.trim(),
   );
-  const canDecide =
-    local || (!!user && (!item?.reviewer_id || item.reviewer_id === user));
-  const canReview =
+  const canDecide = item?.reviewer_id
+    ? item.reviewer_id === user
+    : local || !!user;
+  const reviewingLatest =
     !!actions?.review &&
     !running &&
     !!latest &&
     fileAttempt?.id === latest.id &&
-    !latest.review_state &&
-    !attemptQuery.isError &&
-    canDecide;
+    (!latest.review_state ||
+      (item?.file_space === "worktree" &&
+        item.state === "awaiting_review" &&
+        latest.review_state === "changes_requested")) &&
+    !attemptQuery.isError;
+  const canReview = reviewingLatest && canDecide;
+  const canDiscard =
+    reviewingLatest && controlsAgent && item?.file_space === "worktree";
+  const candidate = reviewQuery(repositoryEndpoint(project.id, id));
   const reviewStatus = useQuery({
-    ...reviewQuery(repositoryEndpoint(project.id, id)),
+    ...candidate,
+    queryKey: [
+      ...candidate.queryKey,
+      item?.latest_attempt_id,
+      item?.state,
+      item?.approval?.version,
+    ],
     enabled: reviewOpen && item?.file_space === "worktree",
   });
   const draftID = `${project.id}:${id}:${item?.latest_attempt_id}`;
@@ -730,6 +821,8 @@ export function WorkConversation({
       await Promise.all([
         client.invalidateQueries({ queryKey: workKeys.list(project.id) }),
         client.invalidateQueries({ queryKey: boardKey(project.id) }),
+        item?.file_space === "worktree" &&
+          client.invalidateQueries({ queryKey: featureKey(project.id) }),
         client.invalidateQueries({
           queryKey: workspaceOptions(project.id).queryKey,
         }),
@@ -746,7 +839,8 @@ export function WorkConversation({
   const fieldDisabled =
     (!emptyThread && !item?.latest_attempt_id) || mutation.isPending;
   const voice = useThreadVoice({
-    active: !!item && !datasetsOpen && !reportOpen && !reviewOpen,
+    active:
+      !!item && !outputsOnly && !datasetsOpen && !reportOpen && !reviewOpen,
     scope: JSON.stringify([
       project.id,
       id,
@@ -762,6 +856,7 @@ export function WorkConversation({
     thinking:
       !!running || (mutation.isPending && mutation.variables === "continue"),
     getReply: (attempt) =>
+      !sharedRevision &&
       !running &&
       !reply.loading &&
       reply.attempt === attempt &&
@@ -800,7 +895,7 @@ export function WorkConversation({
       observer.disconnect();
       resize.disconnect();
     };
-  }, [!!item]);
+  }, [!!item, outputsOnly]);
   if (!item)
     return (
       <section className="conversation-main">
@@ -816,7 +911,11 @@ export function WorkConversation({
     );
   const canContinue = (emptyThread && controlsAgent) || canContinueWork(item);
   const showWorkerPicker =
-    canContinue && !emptyThread && !revision && alternateWorkers.length > 0;
+    controlsAgent &&
+    canContinue &&
+    !emptyThread &&
+    !revision &&
+    (!!destination || alternateWorkers.length > 0);
   const analysisLoading =
     (!!analysisOpen &&
       analysisReports.isPending &&
@@ -894,11 +993,12 @@ export function WorkConversation({
   }
   const canSend =
     !running &&
+    controlsAgent &&
     !mutation.isPending &&
     canContinue &&
     revisionOnWorker &&
-    (!revision || (controlsAgent && !!message.trim())) &&
-    (!destination || alternateWorkers.some((w) => w.id === destination)) &&
+    (!revision || !!message.trim()) &&
+    (!destination || !!executionWorker) &&
     !capturingArea &&
     !readingImage &&
     !areas.some(({ comment }) => !comment.trim()) &&
@@ -908,12 +1008,20 @@ export function WorkConversation({
   const archiveLabel = item.archived ? "Restore thread" : "Archive thread";
   const ArchiveIcon = item.archived ? ArchiveRestore : Archive;
   const retry = latest && !["planned", "in_progress"].includes(item.state);
+  const retryOriginal = retry && item.state === "changes_requested";
   const runAction =
-    actions?.run && !emptyThread && !running ? (
+    controlsAgent &&
+    actions?.run &&
+    !emptyThread &&
+    !running &&
+    (item.latest_attempt_id
+      ? latest && !outputsOnlyFor(latest)
+      : !!item.specification_path) ? (
       <div className="conversation-message-actions">
         <Button
           variant="outline"
           size="default"
+          className="h-auto min-h-9 max-w-full whitespace-normal"
           disabled={mutation.isPending}
           onClick={() => mutation.mutate("run")}
         >
@@ -924,8 +1032,17 @@ export function WorkConversation({
           ) : (
             <Play size={14} />
           )}
-          {retry ? "Retry task" : "Start task"}
+          {retryOriginal
+            ? "Run original instructions again"
+            : retry
+              ? "Retry task"
+              : "Start task"}
         </Button>
+        {retryOriginal && (
+          <span className="text-xs text-muted-foreground">
+            This skips the feedback and your draft.
+          </span>
+        )}
         {mutation.isError && mutation.variables === "run" && (
           <>
             <ErrorNotice error={mutation.error} />
@@ -952,27 +1069,43 @@ export function WorkConversation({
           : "Stop"}
     </TooltipButton>
   );
+  const shownWorker = fileAttempt?.workspace_id ?? item.workspace_id;
+  const context = threadContext(
+    item,
+    workers.data?.find((w) => w.id === shownWorker),
+    taskNumber,
+    fileAttempt,
+  );
+  const handoff =
+    controlsAgent && canContinue && !running && workers.isSuccess
+      ? nextThreadWorker(
+          freshHandoff ? { ...item, automatic_worker: true } : item,
+          shownWorker,
+          executionWorker,
+          destination,
+        )
+      : undefined;
   const threadTitle = (
     <div className="conversation-heading-title">
       <div className="thread-heading-summary min-w-0">
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="thread-title-line flex min-w-0 items-center gap-1">
           <h2 title={title} className="line-clamp-2">
             {title || `${label(item.kind)} conversation`}
           </h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Rename thread"
-            title="Rename thread"
-            onClick={() => setRenaming(true)}
-          >
-            <Pencil size={16} />
-          </Button>
-          {renaming && (
+          {!outputsOnly && (
+            <TooltipButton
+              variant="ghost"
+              size="icon"
+              aria-label="Edit shared task title"
+              onClick={() => setRenaming(true)}
+            >
+              <Pencil size={16} />
+            </TooltipButton>
+          )}
+          {!outputsOnly && renaming && (
             <RenameThread
               project={project.id}
               id={id}
-              title={title}
               onClose={() => setRenaming(false)}
             />
           )}
@@ -982,6 +1115,30 @@ export function WorkConversation({
             <State value={workStatus(item.state)} />
           )}
           {voice.open && running && stopTask}
+        </div>
+        <div
+          className="thread-context"
+          title={`${item.id} · ${context.workspace} (${shownWorker}) · ${context.agent}`}
+        >
+          <span className="thread-context-task">
+            {item.file_space === "worktree" && (
+              <GitBranch size={13} aria-hidden />
+            )}
+            <span className="sr-only">
+              {item.file_space === "worktree" ? "Worktree" : "Task"}{" "}
+            </span>
+            {context.task}
+          </span>
+          <span className="thread-context-worker">
+            <span className="sr-only">
+              {inSpace ? "Worker " : "Workspace "}
+            </span>
+            {context.workspace}
+          </span>
+          <span className="thread-context-agent">
+            <span className="sr-only">Agent </span>
+            {context.agent}
+          </span>
         </div>
       </div>
     </div>
@@ -1010,50 +1167,64 @@ export function WorkConversation({
     </NativeSelect>
   );
   const workspacePages = dataScience ? analysisPages : filePages;
-  const workspaceTools = (
-    <div
-      className="thread-workspace-tools"
-      inert={!workspaceOpen}
-      style={workspaceOpen ? undefined : { visibility: "hidden" }}
-      role="group"
-      aria-label="Workspace tools"
-    >
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-pressed={primaryTool}
-        onClick={() => {
-          if (!primaryTool) {
-            void showWorkspace("workspace");
-          } else if (!dataScience && !desktop) setPreviewView("web");
-        }}
+  const selectPreview = () => {
+    if (!workspaceOpen || !primaryTool) void showWorkspace("workspace");
+    else if (!dataScience && !desktop) setPreviewView("web");
+  };
+  const workspaceTools =
+    sharedRevision || agentViews ? null : (
+      <div
+        className="thread-workspace-tools"
+        inert={!workspaceOpen}
+        style={workspaceOpen ? undefined : { visibility: "hidden" }}
+        role="group"
+        aria-label="Workspace tools"
       >
-        <PanelRightOpen size={15} /> {dataScience ? "Analysis" : "Preview"}
-      </Button>
-      {workspacePages.map(({ view, label, Icon }) => (
         <Button
-          key={view}
           variant="ghost"
           size="sm"
-          aria-pressed={route.work === id && route.view === view}
-          onClick={() => void showWorkspace(view)}
+          aria-pressed={primaryTool}
+          onClick={selectPreview}
         >
-          <Icon size={15} /> {label}
+          <PanelRightOpen size={15} /> {dataScience ? "Analysis" : "Preview"}
         </Button>
-      ))}
-      {!mobileThreadSwitch && runPicker}
-    </div>
-  );
+        {workspacePages.map(({ view, label, Icon }) => (
+          <Button
+            key={view}
+            variant="ghost"
+            size="sm"
+            aria-pressed={route.work === id && route.view === view}
+            onClick={() => void showWorkspace(view)}
+          >
+            <Icon size={15} /> {label}
+          </Button>
+        ))}
+        {!compact && runPicker}
+      </div>
+    );
   const views = {
     conversation: {
-      label: "Conversation",
+      label: agentViews ? "Chat" : "Conversation",
       icon: MessageSquare,
+      chat: true,
       select: () => showConversation(unreadReply),
     },
-    workspace: {
-      label: "Workspace",
+    preview: {
+      label: "Preview",
       icon: PanelRightOpen,
-      select: reopenWorkspace,
+      select: selectPreview,
+    },
+    files: {
+      label: "Files",
+      icon: FileText,
+      select: () => void showWorkspace("files"),
+    },
+    workspace: {
+      label: sharedRevision ? "Outputs" : "Workspace",
+      icon: sharedRevision ? FileText : PanelRightOpen,
+      select: sharedRevision
+        ? () => void showWorkspace("files")
+        : reopenWorkspace,
     },
     review: {
       label: "Review",
@@ -1107,10 +1278,11 @@ export function WorkConversation({
                 Add open comments to the draft
               </legend>
               {changeRequest.suggestions.map((text, index) => (
-                <button
+                <Button
+                  variant="outline"
                   key={index}
                   type="button"
-                  className="mt-1 flex w-full items-start gap-2 rounded-md border p-2 text-left text-xs hover:bg-muted disabled:opacity-50"
+                  className="mt-1 flex h-auto w-full items-start justify-start whitespace-normal gap-2 rounded-md border p-2 text-left text-xs hover:bg-muted disabled:opacity-50"
                   disabled={changeRequest.feedback.includes(text)}
                   onClick={() =>
                     setChangeRequest({
@@ -1123,7 +1295,7 @@ export function WorkConversation({
                 >
                   <span aria-hidden="true">+</span>
                   <span className="min-w-0 wrap-anywhere">{text}</span>
-                </button>
+                </Button>
               ))}
             </fieldset>
           )}
@@ -1147,27 +1319,40 @@ export function WorkConversation({
         </form>
       </Modal>
     );
+  const workspaceView = !agentViews
+    ? views.workspace
+    : filesOpen
+      ? views.files
+      : views.preview;
   const viewSwitch = (
     <ThreadViewSwitch
+      groupLabel={agentViews ? "Agent view" : "Thread view"}
       current={
         reviewOpen
           ? views.review
           : workspaceOpen
-            ? views.workspace
+            ? workspaceView
             : views.conversation
       }
-      viewOptions={Object.values(views)}
-      compact={!!mobileThreadSwitch}
-      unreadReply={unreadReply}
+      viewOptions={
+        outputsOnly
+          ? [views.workspace, views.review]
+          : agentViews
+            ? [views.conversation, views.preview, views.files, views.review]
+            : [views.conversation, views.workspace, views.review]
+      }
+      compact={compact}
+      unreadReply={!outputsOnly && unreadReply}
       onFocusUnread={() => feed.current?.focus({ preventScroll: true })}
     />
   );
   return (
     <section
       className="conversation-session visual-session unified-thread"
-      aria-label="Work conversation"
+      data-agent-views={agentViews || undefined}
+      aria-label={outputsOnly ? "Shared task outputs" : "Work conversation"}
     >
-      {subscriptionSettings && executionWorker && (
+      {!outputsOnly && subscriptionSettings && executionWorker && (
         <WorkspaceSettings
           workspace={executionWorker}
           initialSection="subscriptions"
@@ -1176,17 +1361,19 @@ export function WorkConversation({
         />
       )}
       <div className="conversation-main">
+        {inSpace && <SpaceBar item={item} title={title} {...build} />}
         <header ref={alignThreadRail} className="conversation-thread-heading">
-          {!mobileThreadSwitch && threadTitle}
+          {!compact && threadTitle}
           <div
             className={
-              mobileThreadSwitch
+              compact
                 ? "thread-header-controls thread-mobile-bar"
                 : "thread-header-controls"
             }
           >
             {mobileThreadSwitch}
-            {mobileThreadSwitch ? threadTitle : viewSwitch}
+            {compact && threadTitle}
+            {(!compact || agentViews) && viewSwitch}
             <Responsibility
               settingsTrigger={settingsTrigger}
               item={item}
@@ -1240,27 +1427,29 @@ export function WorkConversation({
                 ) : undefined
               }
             >
-              {worker ? (
-                <Link
-                  className="conversation-worker-link"
-                  to="/projects/$projectId/workspaces/$workerId"
-                  params={{
-                    projectId: project.id,
-                    workerId: item.workspace_id,
-                  }}
-                  title={item.workspace_id}
-                >
-                  <Server size={14} /> Worker: {worker?.name || "Task worker"}
-                </Link>
-              ) : (
-                <Link
-                  className="conversation-worker-link"
-                  to="/projects/$projectId/$section"
-                  params={{ projectId: project.id, section: "workspaces" }}
-                >
-                  <Server size={14} /> Project workers
-                </Link>
-              )}
+              {!outputsOnly &&
+                !freshHandoff &&
+                (worker ? (
+                  <Link
+                    className="conversation-worker-link"
+                    to="/projects/$projectId/workspaces/$workerId"
+                    params={{
+                      projectId: project.id,
+                      workerId: item.workspace_id,
+                    }}
+                    title={item.workspace_id}
+                  >
+                    <Server size={14} /> Worker: {worker?.name || "Task worker"}
+                  </Link>
+                ) : (
+                  <Link
+                    className="conversation-worker-link"
+                    to="/projects/$projectId/$section"
+                    params={{ projectId: project.id, section: "workspaces" }}
+                  >
+                    <Server size={14} /> Project workers
+                  </Link>
+                ))}
               {showWorkerPicker && (
                 <div className="space-y-2">
                   <label
@@ -1286,10 +1475,15 @@ export function WorkConversation({
                     }}
                   >
                     <option value="">
-                      {item.automatic_worker
+                      {automatic
                         ? "Project Agent"
                         : worker?.name || "Current worker"}
                     </option>
+                    {destination && !executionWorker && (
+                      <option disabled value={destination}>
+                        Selected worker unavailable
+                      </option>
+                    )}
                     {alternateWorkers.map((candidate) => (
                       <option value={candidate.id} key={candidate.id}>
                         {candidate.name || candidate.id}
@@ -1298,23 +1492,85 @@ export function WorkConversation({
                   </NativeSelect>
                   {destination && (
                     <p id="work-followup-worker-hint">
-                      The next worker gets the recorded conversation. Files and
-                      running services stay on their worker.
+                      {outputsOnlyFor(latest)
+                        ? "This starts your private conversation. Earlier messages stay private."
+                        : "The next worker gets your conversation. Files and running services stay on their worker."}
                     </p>
                   )}
                 </div>
               )}
               <p>Created {date(item.created_at)}</p>
+              <p className="wrap-anywhere">
+                Task {context.task} · {item.id}
+              </p>
+              <p className="wrap-anywhere">
+                {context.workspace} · {context.agent}
+              </p>
               {owner && <p>Task assignee: {owner}</p>}
             </Responsibility>
           </div>
-          {mobileThreadSwitch && (
+          {compact && !agentViews && (
             <div className="thread-mobile-navigation">
               {workspaceTools}
               {viewSwitch}
             </div>
           )}
         </header>
+        {(outputsOnly || (filesOpen && outputsOnlyFor(fileAttempt))) && (
+          <div className="shared-thread-notice">
+            <span>
+              Only outputs and reviews are shared. The conversation is private.
+            </span>
+            {runPicker}
+          </div>
+        )}
+        {outputsOnly && attemptQuery.isError && (
+          <QueryErrorNotice query={attemptQuery} />
+        )}
+        {!outputsOnly &&
+          !reviewOpen &&
+          item.kind === "software" &&
+          item.file_space !== "worker" && (
+            <ThreadFeature
+              key={id}
+              item={item}
+              roster={roster.data}
+              local={local}
+              canReadFirst={!!attempts[0] && !outputsOnlyFor(attempts[0])}
+            />
+          )}
+        {!outputsOnly &&
+          reviewingCheckout &&
+          latest &&
+          fileAttempt?.id === latest.id &&
+          !running && (
+            <CorrectionActions
+              item={item}
+              attempt={latest}
+              controls={controlsAgent}
+              canEdit={canCorrectCheckout(item, roster.data)}
+              busy={
+                mutation.isPending || voice.listening || attemptQuery.isError
+              }
+              draft={message}
+              onDraft={(feedback) => {
+                drafts.set(id, correctionDraft(drafts.get(id), feedback));
+                if (reviewOpen) {
+                  focusComposer.current = id;
+                  showConversation();
+                } else {
+                  composer.current?.focus();
+                }
+              }}
+              onDiscuss={() => {
+                setDiscussionRequest((n) => n + 1);
+                if (!reviewOpen) {
+                  rememberWorkspace();
+                  void showWorkspace("review", true);
+                }
+              }}
+            />
+          )}
         {reviewOpen && (
           <section
             className="thread-workspace review-workspace"
@@ -1328,29 +1584,33 @@ export function WorkConversation({
                 status={reviewStatus}
                 roster={roster.data}
                 latest={latest}
+                discussionRequest={discussionRequest}
                 controls={controlsAgent}
                 running={!!running}
-                finishAttempt={canReview ? latest?.id : undefined}
+                finishAttempt={
+                  canReview ||
+                  (item.state === "completed" &&
+                    canDecide &&
+                    !attemptQuery.isError)
+                    ? latest?.id
+                    : undefined
+                }
                 onSettings={() => settingsTrigger.current?.click()}
                 onFiles={() => void showWorkspace("files")}
                 requestText={
-                  reply.attempt === latest?.id ? reply.requestText : ""
+                  !outputsOnly &&
+                  !outputsOnlyFor(latest) &&
+                  reply.attempt === latest?.id
+                    ? reply.requestText
+                    : ""
                 }
                 handoff={
-                  !running && reply.attempt === latest?.id ? reply.content : ""
-                }
-                onDraft={
-                  controlsAgent &&
-                  canContinue &&
-                  !fieldDisabled &&
-                  !attemptQuery.isError &&
-                  !route.attempt &&
-                  !revision
-                    ? (question) => {
-                        showConversation();
-                        selectElement(question);
-                      }
-                    : undefined
+                  !outputsOnly &&
+                  !outputsOnlyFor(latest) &&
+                  !running &&
+                  reply.attempt === latest?.id
+                    ? reply.content
+                    : ""
                 }
                 onRequestChanges={
                   canReview && latest
@@ -1377,10 +1637,10 @@ export function WorkConversation({
                     aria-label="Task actions"
                   >
                     {controlsAgent && (
-                      <Button
+                      <TooltipButton
                         variant="ghost"
-                        size="sm"
-                        title={archiveLabel}
+                        size="icon"
+                        aria-label={archiveLabel}
                         disabled={archive.isPending}
                         onClick={() =>
                           archive.mutate(!item.archived, {
@@ -1389,23 +1649,20 @@ export function WorkConversation({
                           })
                         }
                       >
-                        <ArchiveIcon size={16} /> {archiveLabel}
-                      </Button>
+                        <ArchiveIcon aria-hidden />
+                      </TooltipButton>
                     )}
 
-                    {canReview &&
-                      controlsAgent &&
-                      item.file_space === "worktree" &&
-                      latest && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive"
-                          onClick={() => setDiscardAttempt(latest.id)}
-                        >
-                          Discard work…
-                        </Button>
-                      )}
+                    {canDiscard && latest && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive"
+                        onClick={() => setDiscardAttempt(latest.id)}
+                      >
+                        Discard work…
+                      </Button>
+                    )}
                   </div>
                 }
               />
@@ -1415,130 +1672,149 @@ export function WorkConversation({
               <ErrorNotice error={mutation.error} />
             )}
             {archive.isError && <ErrorNotice error={archive.error} />}
-            {discardAttempt &&
-              discardAttempt === latest?.id &&
-              canReview &&
-              controlsAgent && (
-                <DiscardThread
-                  project={project.id}
-                  work={id}
-                  attempt={discardAttempt}
-                  onClose={() => setDiscardAttempt(undefined)}
-                />
-              )}
+            {discardAttempt && discardAttempt === latest?.id && canDiscard && (
+              <DiscardThread
+                project={project.id}
+                work={id}
+                attempt={discardAttempt}
+                onClose={() => setDiscardAttempt(undefined)}
+              />
+            )}
           </section>
         )}
-        {!mobileThreadSwitch && workspaceOpen && workspaceTools}
-        {((workspaceOpen &&
-          fileAttempt?.review_state === "changes_requested") ||
-          (!reviewOpen && displayedAttempt?.review_feedback)) && (
-          <div className="task-guidance whitespace-pre-wrap">
-            <strong>Requested changes</strong>
-            <div>
-              {displayedAttempt?.review_feedback ||
-                "The controller can prepare the next revision."}
+        {!compact && workspaceOpen && workspaceTools}
+        {!reviewingCheckout &&
+          ((workspaceOpen &&
+            fileAttempt?.review_state === "changes_requested") ||
+            (!reviewOpen && displayedAttempt?.review_feedback)) && (
+            <div className="task-guidance whitespace-pre-wrap">
+              <strong>Requested changes</strong>
+              <div>
+                {displayedAttempt?.review_feedback ||
+                  "The controller can prepare the next revision."}
+              </div>
+            </div>
+          )}
+        {!outputsOnly && (
+          <div
+            className="conversation-feed"
+            hidden={workspaceOpen || reviewOpen}
+            onWheel={stopRestoringScroll}
+            onPointerDown={stopRestoringScroll}
+            onKeyDown={stopRestoringScroll}
+            ref={attachFeed}
+            onScroll={() => {
+              const el = feed.current!;
+              if (workspaceVisible.current) return;
+              if (restorePosition.current !== undefined) return;
+              personal.positions.current.set(id, el.scrollTop);
+              follow.current =
+                el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+              if (follow.current) setNewActivity(false);
+            }}
+            aria-label="Conversation and agent activity"
+            role="region"
+            tabIndex={0}
+          >
+            <div className="conversation-timeline">
+              {itemQuery.isError && <ErrorNotice error={itemQuery.error} />}
+              {attemptQuery.isError && (
+                <ErrorNotice error={attemptQuery.error} />
+              )}
+              {route.attempt && (
+                <p className="review-context">
+                  Viewing output revision {route.attempt}.{" "}
+                  <Link
+                    to="/projects/$projectId/$section"
+                    params={{ projectId: project.id, section: "work" }}
+                    search={{ work: id }}
+                  >
+                    Return to current conversation
+                  </Link>
+                </p>
+              )}
+              {!emptyThread &&
+                !!item.specification_path &&
+                !item.latest_attempt_id &&
+                !attempts.length &&
+                !attemptQuery.isPending &&
+                !attemptQuery.isError && (
+                  <DraftMessage
+                    project={project.id}
+                    item={item}
+                    action={runAction}
+                    onLoad={
+                      worker?.state === "STOPPED"
+                        ? () => mutation.mutate("wake")
+                        : undefined
+                    }
+                  />
+                )}
+              {!route.attempt && attempts.length > 1 && (
+                <Button
+                  variant="ghost"
+                  size={allVisible ? "sm" : "default"}
+                  onClick={() => {
+                    if (!allVisible) follow.current = false;
+                    setVisibleFrom(allVisible ? undefined : "all");
+                  }}
+                >
+                  {allVisible ? "Hide" : "Show"} earlier conversation
+                </Button>
+              )}
+              {visibleAttempts.map((a) =>
+                outputsOnlyFor(a) ? (
+                  <section key={a.id} className="conversation-run">
+                    <p className="review-context">
+                      The previous controller's conversation is private.{" "}
+                      <Link
+                        to="/projects/$projectId/$section"
+                        params={{ projectId: project.id, section: "work" }}
+                        search={{ work: id, view: "files", attempt: a.id }}
+                      >
+                        View outputs from {date(a.created_at)}
+                      </Link>
+                    </p>
+                  </section>
+                ) : (
+                  <RunConversation
+                    key={a.id}
+                    project={project.id}
+                    attempt={a}
+                    submittedText={
+                      accepted?.attempt.id === a.id ? accepted.text : undefined
+                    }
+                    onLoad={
+                      worker?.state === "STOPPED" &&
+                      a.workspace_id === worker.id
+                        ? () => mutation.mutate("wake")
+                        : undefined
+                    }
+                    action={a.id === latest?.id ? runAction : null}
+                    onReply={a.id === fileAttempt?.id ? recordReply : undefined}
+                    playback={voice.playback}
+                    onAsk={selectElement}
+                    editVisualizations={dataScience}
+                    onActivity={announceActivity}
+                    onOlder={stopFollowing}
+                  />
+                ),
+              )}
+              {running && (
+                <div className="conversation-live" role="status">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>
+                    {latest?.state === "cancel_requested"
+                      ? "Stopping the task…"
+                      : latest?.task_id
+                        ? "Agent is working. Recorded activity updates here."
+                        : "Preparing the worker and waiting for task acceptance…"}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         )}
-        <div
-          className="conversation-feed"
-          hidden={workspaceOpen || reviewOpen}
-          onWheel={stopRestoringScroll}
-          onPointerDown={stopRestoringScroll}
-          onKeyDown={stopRestoringScroll}
-          ref={attachFeed}
-          onScroll={() => {
-            const el = feed.current!;
-            if (workspaceVisible.current) return;
-            if (restorePosition.current !== undefined) return;
-            personal.positions.current.set(id, el.scrollTop);
-            follow.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 100;
-            if (follow.current) setNewActivity(false);
-          }}
-          aria-label="Conversation and agent activity"
-          role="region"
-          tabIndex={0}
-        >
-          <div className="conversation-timeline">
-            {itemQuery.isError && <ErrorNotice error={itemQuery.error} />}
-            {attemptQuery.isError && <ErrorNotice error={attemptQuery.error} />}
-            {route.attempt && (
-              <p className="review-context">
-                Viewing output revision {route.attempt}.{" "}
-                <Link
-                  to="/projects/$projectId/$section"
-                  params={{ projectId: project.id, section: "work" }}
-                  search={{ work: id }}
-                >
-                  Return to current conversation
-                </Link>
-              </p>
-            )}
-            {!emptyThread &&
-              !item.latest_attempt_id &&
-              !attempts.length &&
-              !attemptQuery.isPending &&
-              !attemptQuery.isError && (
-                <DraftMessage
-                  project={project.id}
-                  item={item}
-                  action={runAction}
-                  onLoad={
-                    worker?.state === "STOPPED"
-                      ? () => mutation.mutate("wake")
-                      : undefined
-                  }
-                />
-              )}
-            {!route.attempt && attempts.length > 1 && (
-              <Button
-                variant="ghost"
-                size={allVisible ? "sm" : "default"}
-                onClick={() => {
-                  if (!allVisible) follow.current = false;
-                  setVisibleFrom(allVisible ? undefined : "all");
-                }}
-              >
-                {allVisible ? "Hide" : "Show"} earlier conversation
-              </Button>
-            )}
-            {visibleAttempts.map((a) => (
-              <RunConversation
-                key={a.id}
-                project={project.id}
-                attempt={a}
-                submittedText={
-                  accepted?.attempt.id === a.id ? accepted.text : undefined
-                }
-                onLoad={
-                  worker?.state === "STOPPED" && a.workspace_id === worker.id
-                    ? () => mutation.mutate("wake")
-                    : undefined
-                }
-                action={a.id === latest?.id ? runAction : null}
-                onReply={a.id === fileAttempt?.id ? recordReply : undefined}
-                playback={voice.playback}
-                onAsk={selectElement}
-                editVisualizations={dataScience}
-                onActivity={announceActivity}
-                onOlder={stopFollowing}
-              />
-            ))}
-            {running && (
-              <div className="conversation-live" role="status">
-                <Loader2 size={14} className="animate-spin" />
-                <span>
-                  {latest?.state === "cancel_requested"
-                    ? "Stopping the task…"
-                    : latest?.task_id
-                      ? "Agent is working. Recorded activity updates here."
-                      : "Preparing the worker and waiting for task acceptance…"}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
         {newActivity && !workspaceOpen && !reviewOpen && (
           <Button
             className="conversation-new-activity"
@@ -1559,109 +1835,126 @@ export function WorkConversation({
             <ArrowDown size={14} /> New activity
           </Button>
         )}
-        <section
-          className="thread-workspace"
-          aria-label="Task workspace"
-          hidden={!workspaceOpen || !primaryTool}
-        >
-          {dataScience ? (
-            analysisOpen && (
-              <>
-                {!route.attempt && (
-                  <AnalysisExplorer
+        {!sharedRevision && (
+          <section
+            className="thread-workspace"
+            aria-label="Task workspace"
+            hidden={!workspaceOpen || !primaryTool}
+          >
+            {dataScience ? (
+              analysisOpen && (
+                <>
+                  {!route.attempt && (
+                    <AnalysisExplorer
+                      project={project.id}
+                      datasets={analysisDatasets}
+                      dataset={analysisDataset}
+                      onSelect={setDatasetSelection}
+                      onBrowse={() => void showWorkspace("datasets", true)}
+                      onDraft={
+                        controlsAgent && canContinue && !mutation.isPending
+                          ? draftAnalysis
+                          : undefined
+                      }
+                    />
+                  )}
+                  <AnalysisVisualizations
+                    key={`${analysisWorker ?? ""}/${route.attempt ?? ""}/${route.artifact ?? ""}`}
                     project={project.id}
-                    datasets={analysisDatasets}
-                    dataset={analysisDataset}
-                    onSelect={setDatasetSelection}
-                    onBrowse={() => void showWorkspace("datasets", true)}
-                    onDraft={
-                      controlsAgent && canContinue && !mutation.isPending
-                        ? draftAnalysis
+                    worker={analysisWorker ?? ""}
+                    references={[...references.values()]}
+                    initialArtifact={route.artifact}
+                    pinned={!!route.attempt}
+                    status={
+                      analysisLoading ||
+                      analysisRunning ||
+                      (route.attempt && !fileAttempt)
+                        ? analysisTitle
+                        : undefined
+                    }
+                    emptyMessage={analysisMessage}
+                    canDelete={controlsAgent && !route.attempt}
+                    onRevise={startEditRevision}
+                    onAsk={
+                      controlsAgent &&
+                      canContinue &&
+                      !mutation.isPending &&
+                      !route.attempt &&
+                      analysisWorker === item.workspace_id
+                        ? ({ artifact_id }) =>
+                            draftAnalysis(
+                              `Explain visualization ${artifact_id}. Read its specification with workbench-analysis artifact ${artifact_id}. Summarize what the result shows, how the data was aggregated, and what caveats matter before drawing a conclusion.`,
+                            )
                         : undefined
                     }
                   />
-                )}
-                <AnalysisVisualizations
-                  key={`${analysisWorker ?? ""}/${route.attempt ?? ""}/${route.artifact ?? ""}`}
-                  project={project.id}
-                  worker={analysisWorker ?? ""}
-                  references={[...references.values()]}
-                  initialArtifact={route.artifact}
-                  pinned={!!route.attempt}
-                  status={
-                    analysisLoading ||
-                    analysisRunning ||
-                    (route.attempt && !fileAttempt)
-                      ? analysisTitle
-                      : undefined
-                  }
-                  emptyMessage={analysisMessage}
-                  canDelete={controlsAgent && !route.attempt}
-                  onRevise={startEditRevision}
-                  onAsk={
-                    controlsAgent &&
-                    canContinue &&
-                    !mutation.isPending &&
-                    !route.attempt &&
-                    analysisWorker === item.workspace_id
-                      ? ({ artifact_id }) =>
-                          draftAnalysis(
-                            `Explain visualization ${artifact_id}. Read its specification with workbench-analysis artifact ${artifact_id}. Summarize what the result shows, how the data was aggregated, and what caveats matter before drawing a conclusion.`,
-                          )
-                      : undefined
-                  }
-                />
-                {attemptQuery.isError && (
-                  <div className="px-4 pb-4 sm:px-6">
-                    <QueryErrorNotice
-                      query={attemptQuery}
-                      message="Harbormaster could not load the run history for this analysis."
-                      retrying={attemptQuery.isFetching}
-                    />
-                  </div>
-                )}
-                {workOutput && (
-                  <div className="analysis-results min-w-0 px-4 pb-5 sm:px-6">
-                    {workOutput}
-                  </div>
-                )}
-              </>
-            )
-          ) : (
-            <WorkPreview
-              project={project.id}
-              workspace={item.workspace_id}
-              revision={finishedAttempt}
-              mode={desktop ? "desktop" : "web"}
-              view={previewView}
-              onViewChange={setPreviewView}
-              onSelection={selectElement}
-              output={!desktop && workspaceOpen ? workOutput : undefined}
-              renderReview={
-                workspaceOpen &&
-                !filesOpen &&
-                controlsAgent &&
-                !!latest &&
-                fileAttempt?.id === latest.id &&
-                !running &&
-                !attemptQuery.isError
-                  ? ({ frame, origin, service }) => (
-                      <ReviewPreviewMarkup
-                        key={origin + service}
-                        frame={frame}
-                        origin={origin}
-                        service={service}
-                        areas={areas}
-                        disabled={mutation.isPending}
-                        onArea={(area) => updateAreas([...areas, area])}
-                        onBusy={setCapturingArea}
+                  {attemptQuery.isError && (
+                    <div className="px-4 pb-4 sm:px-6">
+                      <QueryErrorNotice
+                        query={attemptQuery}
+                        message="Harbormaster could not load the run history for this analysis."
+                        retrying={attemptQuery.isFetching}
                       />
-                    )
-                  : undefined
-              }
-            />
-          )}
-        </section>
+                    </div>
+                  )}
+                  {workOutput && (
+                    <div className="analysis-results min-w-0 px-4 pb-5 sm:px-6">
+                      {workOutput}
+                    </div>
+                  )}
+                </>
+              )
+            ) : (
+              <WorkPreview
+                project={project.id}
+                workspace={item.workspace_id}
+                revision={finishedAttempt}
+                mode={desktop ? "desktop" : "web"}
+                view={previewView}
+                onViewChange={setPreviewView}
+                onSelection={selectElement}
+                output={!desktop && workspaceOpen ? workOutput : undefined}
+                progress={
+                  inSpace &&
+                  workspaceOpen &&
+                  latest &&
+                  !route.attempt && (
+                    <BuildProgress
+                      item={item}
+                      attempt={latest}
+                      reply={output}
+                      onChat={() => showConversation(true)}
+                      onFiles={() => void showWorkspace("files")}
+                      onReview={() => void showWorkspace("review", true)}
+                    />
+                  )
+                }
+                renderReview={
+                  workspaceOpen &&
+                  !filesOpen &&
+                  controlsAgent &&
+                  !!latest &&
+                  fileAttempt?.id === latest.id &&
+                  !running &&
+                  !attemptQuery.isError
+                    ? ({ frame, origin, service }) => (
+                        <ReviewPreviewMarkup
+                          key={origin + service}
+                          frame={frame}
+                          origin={origin}
+                          service={service}
+                          areas={areas}
+                          disabled={mutation.isPending}
+                          onArea={(area) => updateAreas([...areas, area])}
+                          onBusy={setCapturingArea}
+                        />
+                      )
+                    : undefined
+                }
+              />
+            )}
+          </section>
+        )}
         {datasetsOpen && (
           <section className="thread-workspace" aria-label="Datasets page">
             <div className="min-w-0 space-y-4 px-4 py-5 sm:px-6">
@@ -1700,7 +1993,7 @@ export function WorkConversation({
               <WorkReport
                 project={project.id}
                 work={item}
-                attempts={attempts}
+                attempts={analysisAttempts}
                 pinnedAttempt={route.attempt}
                 loadingAttempts={
                   attemptQuery.isPending && !!item.latest_attempt_id
@@ -1713,21 +2006,44 @@ export function WorkConversation({
             </Suspense>
           </section>
         )}
-        {filesOpen && (
+        {filesOpen && waitingForAccess && (
           <div className="thread-workspace">
-            {mobileThreadSwitch && runPicker && (
+            {attemptQuery.isError ? (
+              <QueryErrorNotice query={attemptQuery} />
+            ) : (
+              <p role="status">
+                {attemptQuery.isPending || awaitingHandoff
+                  ? "Loading revision…"
+                  : "Revision unavailable"}
+              </p>
+            )}
+          </div>
+        )}
+        {filesOpen && !waitingForAccess && (
+          <div className="thread-workspace">
+            {!sharedRevision && (compact || agentViews) && runPicker && (
               <div className="shrink-0 border-b px-3 py-1">{runPicker}</div>
             )}
             <WorkFiles
-              key={project.id + ":" + item.id + ":" + item.workspace_id}
+              key={
+                project.id +
+                ":" +
+                item.id +
+                ":" +
+                item.workspace_id +
+                ":" +
+                sharedRevision
+              }
+              outputsOnly={sharedRevision}
               project={project.id}
               item={item}
               attempt={fileAttempt}
               attempts={attempts}
               pinnedAttempt={route.attempt}
               sources={fileAttempt?.id === latest?.id ? outputSources : []}
-              canReview={canReview}
+              canReview={!sharedRevision && canReview}
               canRequest={
+                !sharedRevision &&
                 controlsAgent &&
                 canContinue &&
                 !mutation.isPending &&
@@ -1740,219 +2056,263 @@ export function WorkConversation({
         {workspaceOpen && runAction && (
           <div className="thread-workspace-recovery">{runAction}</div>
         )}
-        <footer
-          className="thread-footer"
-          hidden={datasetsOpen || reportOpen || reviewOpen}
-        >
-          <div className="conversation-composer">
-            {mutation.isError &&
-              mutation.variables !== "run" &&
-              mutation.variables !== "accept" &&
-              mutation.variables !== "request-changes" && (
-                <>
-                  <ErrorNotice error={mutation.error} />
-                  {subscriptionAction(mutation.error)}
-                </>
+        {!outputsOnly && (
+          <footer
+            className="thread-footer"
+            hidden={datasetsOpen || reportOpen || reviewOpen}
+          >
+            <div className="conversation-composer">
+              {mutation.isError &&
+                mutation.variables !== "run" &&
+                mutation.variables !== "accept" &&
+                mutation.variables !== "request-changes" && (
+                  <>
+                    <ErrorNotice error={mutation.error} />
+                    {subscriptionAction(mutation.error)}
+                  </>
+                )}
+              {areas.length > 0 && (
+                <div className="workspace-feedback-draft">
+                  <AreaComments
+                    areas={areas}
+                    disabled={running || capturingArea || mutation.isPending}
+                    onChange={updateAreas}
+                  />
+                </div>
               )}
-            {areas.length > 0 && (
-              <div className="workspace-feedback-draft">
-                <AreaComments
-                  areas={areas}
-                  disabled={running || capturingArea || mutation.isPending}
-                  onChange={updateAreas}
-                />
-              </div>
-            )}
-            <ThreadComposer
-              voice={voice}
-              label="Message to your agent"
-              canSend={canSend}
-              sending={mutation.isPending}
-              onSend={() => {
-                const acknowledge = voice.onSend();
-                mutation.mutate("continue", {
-                  onSuccess: (attempt) => {
-                    if (
-                      attempt &&
-                      typeof attempt === "object" &&
-                      "id" in attempt &&
-                      typeof attempt.id === "string" &&
-                      "work_item_id" in attempt &&
-                      attempt.work_item_id === id
-                    )
-                      acknowledge(attempt.id);
-                  },
-                });
-              }}
-              field={{
-                ref: composer,
-                id: voice.fieldId,
-                value: message,
-                "aria-invalid": messageTooLong || undefined,
-                "aria-describedby": messageTooLong
-                  ? "work-followup-error"
-                  : undefined,
-                onChange: (e) => drafts.set(id, e.target.value),
-                placeholder: running
-                  ? "Draft your next instruction…"
-                  : revision
-                    ? "Describe what to change…"
-                    : dataScience
-                      ? "Ask a question about your data or describe a chart…"
-                      : "Tell the agent what to do next…",
-                disabled: fieldDisabled,
-              }}
-              beforeField={
-                <>
-                  {controlsAgent && shots.length > 0 && (
-                    <ReviewScreenshots
-                      shots={shots}
-                      disabled={running || mutation.isPending || readingImage}
-                      onRemove={(index) =>
-                        updateShots(shots.filter((_, i) => i !== index))
-                      }
-                      onEdit={(index, trigger) =>
-                        setScreenshotEditor({ index, trigger })
-                      }
-                    />
-                  )}
-                  {(imageError || shots.length > screenshotLimit) && (
-                    <p
-                      role="alert"
-                      className="px-3 pt-2 text-xs text-destructive"
-                    >
-                      {imageError ||
-                        "Remove a screenshot to make room for the annotated preview."}
-                    </p>
-                  )}
-                  {analysisOpen &&
-                    !route.attempt &&
-                    !revision &&
-                    analysisDataset && (
-                      <p className="truncate px-3 pt-2 text-xs text-muted-foreground">
-                        Dataset: {analysisDataset.name}
-                      </p>
-                    )}
-                  {revision && (
-                    <div className="px-3 pt-2">
-                      <div className="flex w-fit max-w-full items-center gap-1 rounded-md border px-2 text-xs">
-                        <span className="min-w-0 truncate">
-                          Editing {revision.title}
+              <ThreadComposer
+                voice={voice}
+                label="Message to your agent"
+                sendLabel={
+                  item.state === "awaiting_review" &&
+                  item.file_space === "worktree"
+                    ? "Start another run"
+                    : "Send"
+                }
+                canSend={canSend}
+                sending={mutation.isPending}
+                onSend={() => {
+                  const acknowledge = voice.onSend();
+                  mutation.mutate("continue", {
+                    onSuccess: (attempt) => {
+                      if (
+                        attempt &&
+                        typeof attempt === "object" &&
+                        "id" in attempt &&
+                        typeof attempt.id === "string" &&
+                        "work_item_id" in attempt &&
+                        attempt.work_item_id === id
+                      )
+                        acknowledge(attempt.id);
+                    },
+                  });
+                }}
+                field={{
+                  ref: composer,
+                  id: voice.fieldId,
+                  value: message,
+                  "aria-invalid": messageTooLong || undefined,
+                  "aria-describedby":
+                    [
+                      handoff && "work-followup-target",
+                      messageTooLong && "work-followup-error",
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined,
+                  onChange: (e) => drafts.set(id, e.target.value),
+                  placeholder: running
+                    ? "Draft your next instruction…"
+                    : revision
+                      ? "Describe what to change…"
+                      : dataScience
+                        ? "Ask a question about your data or describe a chart…"
+                        : "Tell the agent what to do next…",
+                  disabled: fieldDisabled,
+                }}
+                beforeField={
+                  <>
+                    {handoff && (
+                      <div className="thread-handoff">
+                        <Server size={14} aria-hidden />
+                        <span id="work-followup-target" role="status">
+                          {handoff}
                         </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label="Clear visualization edit"
-                          onClick={clearEditRevision}
-                          disabled={mutation.isPending}
-                        >
-                          <X />
-                        </Button>
+                        {destination && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            type="button"
+                            disabled={mutation.isPending}
+                            onClick={() => {
+                              setMove(undefined);
+                              setSelection(undefined);
+                              composer.current?.focus();
+                            }}
+                          >
+                            Reset
+                          </Button>
+                        )}
                       </div>
-                      {!revisionOnWorker && (
-                        <p
-                          role="status"
-                          className="pt-1 text-xs text-muted-foreground"
-                        >
-                          Open a task on the original worker to request this
-                          edit.
+                    )}
+                    {controlsAgent &&
+                      item.file_space === "worktree" &&
+                      item.state === "awaiting_review" && (
+                        <p className="px-3 pt-2 text-xs text-muted-foreground">
+                          Sending starts a new run and supersedes this review.
+                          Ask the team in Review to keep this revision.
                         </p>
                       )}
-                    </div>
-                  )}
-                </>
-              }
-              attachment={
-                controlsAgent &&
-                latest && (
-                  <>
-                    <input
-                      ref={attachmentInput}
-                      hidden
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      onChange={(event) => {
-                        const file = event.currentTarget.files?.[0];
-                        event.currentTarget.value = "";
-                        if (file) void attachImage(file);
-                      }}
-                    />
-                    <TooltipButton
-                      className="thread-attach"
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Attach screenshot"
-                      tooltip={
-                        shots.length >= screenshotLimit
-                          ? "Screenshot limit reached"
-                          : "Attach screenshot"
-                      }
-                      disabled={
-                        running ||
-                        mutation.isPending ||
-                        readingImage ||
-                        shots.length >= screenshotLimit
-                      }
-                      onClick={() => attachmentInput.current?.click()}
-                    >
-                      <Paperclip />
-                    </TooltipButton>
+                    {controlsAgent && shots.length > 0 && (
+                      <ReviewScreenshots
+                        shots={shots}
+                        disabled={running || mutation.isPending || readingImage}
+                        onRemove={(index) =>
+                          updateShots(shots.filter((_, i) => i !== index))
+                        }
+                        onEdit={(index, trigger) =>
+                          setScreenshotEditor({ index, trigger })
+                        }
+                      />
+                    )}
+                    {(imageError || shots.length > screenshotLimit) && (
+                      <p
+                        role="alert"
+                        className="px-3 pt-2 text-xs text-destructive"
+                      >
+                        {imageError ||
+                          "Remove a screenshot to make room for the annotated preview."}
+                      </p>
+                    )}
+                    {analysisOpen &&
+                      !route.attempt &&
+                      !revision &&
+                      analysisDataset && (
+                        <p className="truncate px-3 pt-2 text-xs text-muted-foreground">
+                          Dataset: {analysisDataset.name}
+                        </p>
+                      )}
+                    {revision && (
+                      <div className="px-3 pt-2">
+                        <div className="flex w-fit max-w-full items-center gap-1 rounded-md border px-2 text-xs">
+                          <span className="min-w-0 truncate">
+                            Editing {revision.title}
+                          </span>
+                          <TooltipButton
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label="Clear visualization edit"
+                            onClick={clearEditRevision}
+                            disabled={mutation.isPending}
+                          >
+                            <X />
+                          </TooltipButton>
+                        </div>
+                        {!revisionOnWorker && (
+                          <p
+                            role="status"
+                            className="pt-1 text-xs text-muted-foreground"
+                          >
+                            Open a task on the original worker to request this
+                            edit.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </>
-                )
-              }
-              controls={
-                item.automatic_worker &&
-                !destination &&
-                !executionWorker?.ready &&
-                workers.isSuccess ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => prepareAgent.mutate(personalAgent)}
-                    disabled={
-                      running || mutation.isPending || prepareAgent.isPending
-                    }
+                }
+                attachment={
+                  controlsAgent &&
+                  latest && (
+                    <>
+                      <Input
+                        ref={attachmentInput}
+                        hidden
+                        type="file"
+                        accept="image/png,image/jpeg"
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0];
+                          event.currentTarget.value = "";
+                          if (file) void attachImage(file);
+                        }}
+                      />
+                      <TooltipButton
+                        className="thread-attach"
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Attach screenshot"
+                        tooltip={
+                          shots.length >= screenshotLimit
+                            ? "Screenshot limit reached"
+                            : "Attach screenshot"
+                        }
+                        disabled={
+                          running ||
+                          mutation.isPending ||
+                          readingImage ||
+                          shots.length >= screenshotLimit
+                        }
+                        onClick={() => attachmentInput.current?.click()}
+                      >
+                        <Paperclip />
+                      </TooltipButton>
+                    </>
+                  )
+                }
+                controls={
+                  automatic &&
+                  !destination &&
+                  !executionWorker?.ready &&
+                  workers.isSuccess ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => prepareAgent.mutate(personalAgent)}
+                      disabled={
+                        running || mutation.isPending || prepareAgent.isPending
+                      }
+                    >
+                      {prepareAgent.isPending
+                        ? "Loading models…"
+                        : "Start agent to choose a model"}
+                    </Button>
+                  ) : (
+                    <AgentSelection
+                      compact
+                      workspace={
+                        executionWorker?.id ||
+                        (destination || automatic
+                          ? undefined
+                          : item.workspace_id)
+                      }
+                      selection={selection ?? item}
+                      onChange={setSelection}
+                      disabled={running || mutation.isPending}
+                    />
+                  )
+                }
+                alternateAction={!voice.open && running ? stopTask : undefined}
+              >
+                {prepareAgent.isError && (
+                  <ErrorNotice error={prepareAgent.error} />
+                )}
+                {messageTooLong && (
+                  <p
+                    id="work-followup-error"
+                    className="text-sm text-destructive"
+                    role="alert"
                   >
-                    {prepareAgent.isPending
-                      ? "Loading models…"
-                      : "Start agent to choose a model"}
-                  </Button>
-                ) : (
-                  <AgentSelection
-                    compact
-                    workspace={
-                      executionWorker?.id ||
-                      destination ||
-                      (item.automatic_worker ? undefined : item.workspace_id)
-                    }
-                    selection={selection ?? item}
-                    onChange={setSelection}
-                    disabled={running || mutation.isPending}
-                  />
-                )
-              }
-              alternateAction={!voice.open && running ? stopTask : undefined}
-            >
-              {prepareAgent.isError && (
-                <ErrorNotice error={prepareAgent.error} />
-              )}
-              {messageTooLong && (
-                <p
-                  id="work-followup-error"
-                  className="text-sm text-destructive"
-                  role="alert"
-                >
-                  This follow-up exceeds 16 kB. Shorten it or split it into
-                  separate messages.
-                </p>
-              )}
-            </ThreadComposer>
-          </div>
-        </footer>
+                    This follow-up exceeds 16 kB. Shorten it or split it into
+                    separate messages.
+                  </p>
+                )}
+              </ThreadComposer>
+            </div>
+          </footer>
+        )}
       </div>
-      {screenshotEditor && shots[screenshotEditor.index] && (
+      {!outputsOnly && screenshotEditor && shots[screenshotEditor.index] && (
         <ReviewScreenshotEditor
           shot={shots[screenshotEditor.index]}
           disabled={mutation.isPending}

@@ -2,8 +2,10 @@ import { taskTemplate } from "./task-templates";
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, Copy, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { TooltipButton } from "@/shared/tooltip-button";
 import {
   Empty,
   ErrorNotice,
@@ -20,7 +22,7 @@ import { WorkerAgentActivity } from "./worker-agent-activity";
 import { WorkspaceLogs } from "@/features/history/workspace-logs";
 import { workspaceOptions, workspacesApi } from "./api";
 import { consoleURL, safePairing } from "./connections";
-import { bytes } from "@/shared/format";
+import { bytes, workerActivityState } from "@/shared/format";
 import { CopyForm } from "./file-handoff";
 import { DeleteWorker } from "./delete-worker";
 import { PairingPanel } from "./pairing-panel";
@@ -112,7 +114,7 @@ function WorkerDetail({
 }) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { tab } = useSearch({ strict: false });
+  const { tab, checkout } = useSearch({ strict: false });
   const params = { projectId: project.id, workerId: worker.id };
   const [dialog, setDialog] = useState<
     "branch" | "delete" | "copy" | "update"
@@ -128,7 +130,11 @@ function WorkerDetail({
   );
   const openSettings = () => {
     setDialog(undefined);
-    void navigate({ to: workerRoute, params, search: { panel: "settings" } });
+    void navigate({
+      to: workerRoute,
+      params,
+      search: { panel: "settings", checkout },
+    });
   };
   const consoleEnabled = worker.console_enabled || worker.agent_kind === "t3";
   const schedulingBlocked = worker.startup_reason === "WORKSPACE_UNSCHEDULABLE";
@@ -212,20 +218,27 @@ function WorkerDetail({
     <div className="min-w-0 space-y-4">
       <header className="page-title">
         <div className="flex min-w-0 items-start gap-2 sm:items-center sm:gap-3">
-          <Button asChild size="icon-sm" variant="ghost" className="shrink-0">
+          <TooltipButton
+            asChild
+            size="icon"
+            variant="ghost"
+            aria-label="Back to Agents"
+          >
             <Link
               to={listRoute}
               params={{ projectId: project.id, section: "workspaces" }}
-              aria-label="Back to Agents"
-              title="Back to Agents"
             >
               <ArrowLeft aria-hidden="true" />
             </Link>
-          </Button>
+          </TooltipButton>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1>{name}</h1>
-              <State value={schedulingBlocked ? "BLOCKED" : worker.state} />
+              <State
+                value={
+                  schedulingBlocked ? "BLOCKED" : workerActivityState(worker)
+                }
+              />
             </div>
           </div>
         </div>
@@ -264,7 +277,7 @@ function WorkerDetail({
             key={label}
             to={workerRoute}
             params={params}
-            search={{ panel: value }}
+            search={{ panel: value, checkout }}
             aria-current={panel === value ? "page" : undefined}
             activeOptions={{
               exact: true,
@@ -289,9 +302,19 @@ function WorkerDetail({
         </p>
       )}
       {!panel &&
-        (worker.ready ? (
+        (checkout !== undefined &&
+        !/^work_[a-zA-Z0-9_-]{1,123}$/.test(checkout) ? (
+          <p role="alert" className="notice">
+            This checkout link is invalid. Open the task again from Overview.
+          </p>
+        ) : worker.ready ? (
           <Suspense fallback={<p role="status">Connecting to terminal…</p>}>
-            <WorkerTerminal workspace={worker} onSessionClosed={refresh} />
+            <WorkerTerminal
+              key={checkout}
+              workspace={worker}
+              checkout={checkout}
+              onSessionClosed={refresh}
+            />
           </Suspense>
         ) : (
           <section
@@ -300,6 +323,8 @@ function WorkerDetail({
           >
             {starting ? (
               <p role="status">Waiting for the worker to become ready…</p>
+            ) : checkout ? (
+              `Start the worker to open task/${checkout}.`
             ) : (
               "Start the worker to connect to its terminal."
             )}
@@ -323,9 +348,30 @@ function WorkerDetail({
             <h2 id="worker-controls" className="settings-panel-title">
               Worker controls
             </h2>
-            <p className="break-all font-mono text-xs text-muted-foreground">
-              {worker.id}
-            </p>
+            <div className="flex items-center gap-2">
+              <code className="break-all text-xs text-muted-foreground">
+                {worker.id}
+              </code>
+              <TooltipButton
+                size="icon"
+                variant="ghost"
+                aria-label="Copy worker ID"
+                onClick={async () => {
+                  setMessage("");
+                  setError(undefined);
+                  try {
+                    await navigator.clipboard.writeText(worker.id);
+                    setMessage("Worker ID copied.");
+                  } catch {
+                    setError(
+                      new Error("Select the worker ID to copy it manually."),
+                    );
+                  }
+                }}
+              >
+                <Copy aria-hidden />
+              </TooltipButton>
+            </div>
             <div className="flex flex-wrap gap-2">
               {worker.ready && consoleEnabled && (
                 <Button
@@ -366,26 +412,15 @@ function WorkerDetail({
                   Copy a file
                 </Button>
               )}
-              <Button
-                variant="outline"
-                onClick={() => {
-                  void navigator.clipboard
-                    .writeText(worker.id)
-                    .then(() => setMessage("Worker ID copied."), setError);
-                }}
-              >
-                Copy worker ID
-              </Button>
             </div>
           </section>
           <WorkerRuntimeDetails worker={worker} project={project} />
           {!worker.shared && worker.worker_image && (
             <label className="settings-panel flex items-center gap-3">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={!!worker.auto_update_image}
                 disabled={busy}
-                onChange={() => void operate("toggle-updates")}
+                onCheckedChange={() => void operate("toggle-updates")}
               />
               Update this worker’s image automatically when it starts
             </label>
@@ -394,12 +429,11 @@ function WorkerDetail({
             <section className="settings-panel" aria-labelledby="remove-worker">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 id="remove-worker" className="settings-panel-title">
+                  <h2 id="remove-worker" className="sr-only">
                     Remove worker
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Remove the worker from the project. Private disks are
-                    retained.
+                    Private disks are retained.
                   </p>
                 </div>
                 <Button
@@ -430,20 +464,24 @@ function WorkerDetail({
             aria-label="Activity views"
             role="group"
           >
-            <button
+            <Button
+              variant="ghost"
+              className="rounded-none border-0 border-b-2 aria-pressed:border-primary"
               type="button"
               aria-pressed={!historyOpen}
               onClick={() => setHistoryOpen(false)}
             >
               Activity logs
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="ghost"
+              className="rounded-none border-0 border-b-2 aria-pressed:border-primary"
               type="button"
               aria-pressed={historyOpen}
               onClick={() => setHistoryOpen(true)}
             >
               Message history
-            </button>
+            </Button>
           </div>
           {historyOpen ? (
             <WorkspaceHistory

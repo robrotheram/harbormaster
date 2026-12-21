@@ -6,6 +6,8 @@ Open the dashboard and select your project's **Agents** page. Configure [native 
 
 ## Open T3 in the browser
 
+Use a worker you own. In a hosted project, the console and terminal also require project administrator access. To inspect a teammate's changes, open the task's [Review](reviews.md) tab.
+
 1. Create a worker with **T3 with Codex**, or select a ready Codex worker in **Agents**. In **Settings**, select **Enable T3** if available.
 2. Open the worker and start it if needed. Select **Open T3**. If the browser blocks the new tab, allow popups for the dashboard and retry.
 3. Use the T3 tab to create a thread, inspect changes, or open a terminal. The project root is `/data/files`.
@@ -16,7 +18,7 @@ Bundled `workspace-files` provides confined file operations, and `project-git` r
 
 ## Branch a worker
 
-1. On a backend that supports branch seeding, start the parent and wait for it to become idle.
+1. On a backend that supports branch seeding, start a parent worker you own and wait for it to become idle.
 2. Open the worker. In **Settings**, select **Branch worker**. Enter a worker name and a new local Git branch.
 3. Create the worker and open it to check the copied files. The copy uses separate storage and excludes the parent's conversations and agent settings. Publish the branch through your usual Git workflow if needed.
 

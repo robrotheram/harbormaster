@@ -79,7 +79,57 @@ func TestReviewDiscussion(t *testing.T) {
 			t.Fatal(method, err, w.Body)
 		}
 	}
+	question := fmt.Sprintf(`{"action":"comment","attempt":"attempt_first","version":"%s","text":"Does a retry produce a second refund?"}`, strings.Repeat("a", 64))
+	checkStatus(t, humanRequest(t, s, member, "POST", endpoint, question), 200)
+	after, err := repo.Work(t.Context(), p.ID, item.ID)
+	if err != nil || after.State != item.State || after.LatestAttemptID != item.LatestAttemptID {
+		t.Fatal(err, after)
+	}
 	if rt.starts != 0 {
 		t.Fatal("review started a worker")
+	}
+}
+
+func TestReviewBlockerSurvivesAnotherAttempt(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	p := domainProject(t, s, "return-for-changes")
+	repo := s.workRepository()
+	item, _, err := repo.CreateWork(t.Context(), shared.WorkItem{
+		ProjectID: p.ID, WorkspaceID: "ws_review", Kind: "software", FileSpace: "worktree",
+	}, "retry-with-open-concern")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt := func(id string) {
+		t.Helper()
+		before := item
+		item.LatestAttemptID = id
+		item.State = "awaiting_review"
+		if err := repo.ReplaceWork(t.Context(), before, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	attempt("attempt_first")
+	path := "/v1/projects/" + p.ID + "/checkouts/" + item.ID
+	comment := fmt.Sprintf(`{"action":"comment","attempt":"attempt_first","blocking":true,"version":%q,"path":"deploy/config.yaml","text":"Remove the production setting."}`, strings.Repeat("a", 64))
+	checkStatus(t, request(t, s, "POST", path+"/discussion", comment), 200)
+	attempt("attempt_second")
+	f := &finishReviewRuntime{embeddedRuntime: rt, status: 200, version: strings.Repeat("b", 64)}
+	s.Runtime = f
+	payload := fmt.Sprintf(`{"review":{"action":"approve","attempt":"attempt_second","version":%q}}`, f.version)
+	out := request(t, s, "POST", path+"/repository", payload)
+	if out.Code != 409 || !strings.Contains(out.Body.String(), "WORKTREE_REVIEW_BLOCKED") || f.calls != 0 {
+		t.Fatal("a new attempt ignored an earlier blocker", out.Code, out.Body, f.calls)
+	}
+	// A storage outage must never look like an empty list of comments.
+	for _, unreadable := range []string{"broken", "null", "[{}]"} {
+		if _, err = s.Store.DB.ExecContext(t.Context(), `UPDATE review_discussions SET threads=$3 WHERE project_id=$1 AND work_id=$2`, p.ID, item.ID, unreadable); err != nil {
+			t.Fatal(err)
+		}
+		out = request(t, s, "POST", path+"/repository", payload)
+		if out.Code != 503 || f.calls != 0 {
+			t.Fatal("decision reached Git without a readable discussion", out.Code, out.Body, f.calls)
+		}
 	}
 }

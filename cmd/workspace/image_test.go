@@ -45,6 +45,37 @@ func docker(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+func startImage(t *testing.T, image string, options ...string) func(...string) string {
+	t.Helper()
+	secret := rand.Text()
+	t.Setenv("WORKSPACE_TOKEN", protocol.WorkerCredentials(secret, "ws_test", "gen_test"))
+	t.Setenv("WORKBENCH_WORKSPACE_GRANT", protocol.Grant(secret, "ws_test", "gen_test", "workspace"))
+	args := []string{"run", "-d", "--rm", "--init", "--network", "none", "--read-only",
+		"--cpus", "1", "--memory", "1g", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m",
+		"--tmpfs", "/data:exec,uid=10001,gid=10001",
+		"-e", "AGENT_HOME_ID=home_test", "-e", "AGENT_KIND=codex", "-e", "WORKSPACE_TOKEN"}
+	args = append(args, options...)
+	id := docker(t, append(args, image)...)
+	t.Cleanup(func() { docker(t, "rm", "-f", id) })
+	return func(args ...string) string {
+		t.Helper()
+		return docker(t, append([]string{"exec", "-e", "HOME=/data", "-e", "WORKBENCH_WORKSPACE_GRANT", "-w", "/data", id}, args...)...)
+	}
+}
+
+func TestDevelopmentImage(t *testing.T) {
+	image := os.Getenv("HARBORMASTER_DEV_TEST_IMAGE")
+	if image == "" {
+		t.Skip("set HARBORMASTER_DEV_TEST_IMAGE for the live Docker check")
+	}
+	run := startImage(t, image)
+	for _, name := range []string{"codex", "codex-native", "claude", "t3"} {
+		t.Log(run(name, "--version"))
+	}
+	run("/usr/local/bin/healthcheck")
+	checkWorkerTools(t, run)
+}
+
 func checkWorker(t *testing.T, image, provider string) {
 	volume := docker(t, "volume", "create")
 	t.Cleanup(func() { docker(t, "volume", "rm", volume) })
@@ -53,22 +84,8 @@ func checkWorker(t *testing.T, image, provider string) {
 	docker(t, "run", "--rm", "--read-only", "--cap-drop", "ALL", "--memory", "512m",
 		"-e", agent, "-v", mount, image, "install-provider")
 
-	secret := rand.Text()
-	t.Setenv("WORKSPACE_TOKEN", protocol.WorkerCredentials(secret, "ws_test", "gen_test"))
-	t.Setenv("WORKBENCH_WORKSPACE_GRANT", protocol.Grant(secret, "ws_test", "gen_test", "workspace"))
-	id := docker(t, "run", "-d", "--rm", "--init", "--network", "none", "--read-only",
-		"--cpus", "1", "--memory", "1g", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m",
-		"--tmpfs", "/data:exec,uid=10001,gid=10001", "-v", mount+":ro", "-e", agent,
-		"-e", "AGENT_HOME_ID=home_test", "-e", "AGENT_KIND=codex", "-e", "WORKSPACE_TOKEN", image)
-	t.Cleanup(func() { docker(t, "rm", "-f", id) })
-	run := func(args ...string) string {
-		t.Helper()
-		return docker(t, append([]string{"exec", "-e", "HOME=/data", "-e", "WORKBENCH_WORKSPACE_GRANT", "-w", "/data", id}, args...)...)
-	}
+	run := startImage(t, image, "-v", mount+":ro", "-e", agent)
 	t.Log(run(provider, "--version"))
-	t.Log(run("mise", "--version"))
-	run("mise", "--locked", "ls", "--current", "--json")
-	run("skills", "--version")
 	run("python3", "-c", `
 import os, pathlib, urllib.request
 assert urllib.request.urlopen("http://127.0.0.1:8080/healthz", timeout=5).status == 200
@@ -76,6 +93,14 @@ assert os.statvfs("/opt/provider-cache").f_flag & os.ST_RDONLY
 other = "claude" if os.environ["WORKSPACE_AGENT"] == "codex" else "codex"
 assert not pathlib.Path("/usr/local/bin", other).exists()
 `)
+	checkWorkerTools(t, run)
+}
+
+func checkWorkerTools(t *testing.T, run func(...string) string) {
+	t.Helper()
+	t.Log(run("mise", "--version"))
+	run("mise", "--locked", "ls", "--current", "--json")
+	run("skills", "--version")
 	run("/opt/workbench-analysis/bin/python", "-I", "-c", `
 import duckdb
 from pathlib import Path
@@ -103,11 +128,14 @@ fs.writeFileSync("web.js", "require('http').createServer((req,res)=>res.end('ok'
 `)
 	run("npm", "install", "--offline", "--no-audit")
 	run("workbench-preview", "start", "--port", "4173", "--command", "npm --prefix /data start")
-	if run("wget", "-qO-", "http://127.0.0.1:4173/") != "ok" {
+	fetch := func(url string) string {
+		return run("python3", "-c", `import sys, urllib.request; print(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode())`, url)
+	}
+	if fetch("http://127.0.0.1:4173/") != "ok" {
 		t.Fatal("web preview failed")
 	}
 	run("workbench-preview", "desktop")
-	if !strings.Contains(run("wget", "-qO-", "http://127.0.0.1:6080/"), "<html") {
+	if !strings.Contains(fetch("http://127.0.0.1:6080/"), "<html") {
 		t.Fatal("desktop viewer failed")
 	}
 	run("workbench-desktop", "run", "sh", "-c", "test -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY && touch /data/launched")
@@ -123,6 +151,13 @@ with socket.socket(socket.AF_UNIX) as client:
     assert client.recv(1) == b"\x01"
 assert Path("launched").exists()
 `)
+	t.Log(run("sh", "-ec", `for pid in /proc/[0-9]*; do
+        if [ "$(cat "$pid/comm" 2>/dev/null)" = Xwayland ]; then
+            grep -E '^(Pss|Pss_Anon):' "$pid/smaps_rollup"
+            exit 0
+        fi
+    done
+    exit 1`))
 }
 
 // A replacement gets a fresh private disk and the same project volume.

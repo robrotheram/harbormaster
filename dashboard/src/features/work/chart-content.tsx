@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { request } from "@/shared/http";
@@ -82,7 +83,9 @@ export function WorkspaceChart({
     return (
       <div className="chart-error">
         This data is unavailable. Older runs need a retained data file.{" "}
-        <button onClick={() => void query.refetch()}>Retry</button>
+        <Button variant="link" size="sm" onClick={() => void query.refetch()}>
+          Retry
+        </Button>
       </div>
     );
   if (query.data === undefined)

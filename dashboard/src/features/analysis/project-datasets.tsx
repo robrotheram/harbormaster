@@ -81,8 +81,7 @@ export function ProjectDatasets({
         )}
       </form>
       <p className="text-sm text-muted-foreground">
-        Up to 1 GiB per file. Everyone in this project can use uploaded
-        datasets.
+        Up to 1 GiB per file. Shared with everyone in this project.
       </p>
       {status && (
         <p role="status" className="text-sm">
@@ -99,18 +98,17 @@ export function ProjectDatasets({
       ) : !data.data ? (
         <p role="status">Loading datasets…</p>
       ) : data.data.items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Upload a file to explore its schema and rows.
-        </p>
+        <p className="text-sm text-muted-foreground">No datasets yet.</p>
       ) : (
         <ul className="divide-y rounded-md border">
           {data.data.items.map((file) => (
             <li key={file.dataset_id}>
-              <button
+              <Button
+                variant="ghost"
                 type="button"
                 aria-pressed={selected === file.dataset_id}
                 onClick={() => setSelected(file.dataset_id)}
-                className="grid w-full gap-1 p-3 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
+                className="grid h-auto w-full justify-stretch gap-1 p-3 text-left text-sm whitespace-normal aria-pressed:bg-muted"
               >
                 <span className="font-medium [overflow-wrap:anywhere]">
                   {file.name}
@@ -118,7 +116,7 @@ export function ProjectDatasets({
                 <span className="text-xs text-muted-foreground">
                   {file.format} · {bytes(file.size_bytes)} · {file.dataset_id}
                 </span>
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

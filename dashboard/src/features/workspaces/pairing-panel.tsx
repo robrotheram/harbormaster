@@ -21,8 +21,8 @@ export function PairingPanel({
   return (
     <Modal title="Connect T3 desktop" onClose={onClose}>
       <p className="form-note">
-        Connect your desktop to {workspace.name || "this worker"} on this
-        computer. The same project files and conversations will appear.
+        Open {workspace.name || "this worker"} on your desktop with the same
+        project files and conversations.
       </p>
       <ol className="steps">
         <li>Copy the one-use pairing URL below.</li>
@@ -59,16 +59,18 @@ export function PairingPanel({
         <Button variant="outline" onClick={onClose}>
           Close
         </Button>
-        <a
-          className="primary button"
-          href={
-            "t3code://pair?pairingUrl=" + encodeURIComponent(value.pairing_url)
-          }
-        >
-          Open T3 desktop
-        </a>
+        <Button asChild>
+          <a
+            href={
+              "t3code://pair?pairingUrl=" +
+              encodeURIComponent(value.pairing_url)
+            }
+          >
+            Open T3 desktop
+          </a>
+        </Button>
         <Button
-          variant="default"
+          variant="outline"
           onClick={async () => {
             setCopyFailed(false);
             try {

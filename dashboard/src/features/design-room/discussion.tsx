@@ -13,6 +13,7 @@ import {
   PanelsTopLeft,
   Sparkles,
 } from "lucide-react";
+import { TooltipButton } from "@/shared/tooltip-button";
 import "./discussion.css";
 import { useQuery } from "@tanstack/react-query";
 import { memberOptions } from "@/features/work/responsibility";
@@ -137,6 +138,7 @@ export function Discussion({
   fork,
   disabled,
   hasPlan,
+  featureChat,
   onPrompt,
   playback,
 }: {
@@ -144,6 +146,7 @@ export function Discussion({
   fork: (turn: Exchange) => void;
   disabled: boolean;
   hasPlan: boolean;
+  featureChat: boolean;
   playback: (turn: Exchange) => ReactNode;
   onPrompt?: (prompt: string) => void;
   project: string;
@@ -253,20 +256,23 @@ export function Discussion({
   }
   function forkAction(turn: Exchange) {
     return (
-      <Button
+      <TooltipButton
         className="design-fork-action"
-        type="button"
         variant="ghost"
         size="icon-xs"
         aria-label="Fork from here"
-        title="Fork from here"
         disabled={disabled}
         onClick={() => fork(turn)}
       >
         <GitFork aria-hidden="true" />
-      </Button>
+      </TooltipButton>
     );
   }
+  const prompts = featureChat
+    ? ["What needs my attention?", "How can I test this feature?"]
+    : hasPlan
+      ? ["Walk me through the design.", "Which decisions are still open?"]
+      : [];
   return (
     <div className="design-discussion-pane" hidden={!visible}>
       <section
@@ -316,19 +322,17 @@ export function Discussion({
             <div className="design-discussion-empty">
               <MessageSquare size={24} aria-hidden="true" />
               <h2>
-                {hasPlan ? "Discuss the design" : "What are we designing?"}
+                {featureChat
+                  ? "Discuss this feature"
+                  : hasPlan
+                    ? "Discuss the design"
+                    : "What are we designing?"}
               </h2>
-              <p>
-                {hasPlan
-                  ? "Pick a question to start with, or write your own below."
-                  : "Describe who the system is for and what it needs to do."}
-              </p>
-              {hasPlan && (
+              {featureChat && <p>Open a task to direct its agent.</p>}
+              <p>Whiteboard changes and published documents are shared.</p>
+              {prompts.length > 0 && (
                 <div className="design-prompt-options">
-                  {[
-                    "Walk me through the design.",
-                    "Which decisions are still open?",
-                  ].map((prompt) => (
+                  {prompts.map((prompt) => (
                     <Button
                       key={prompt}
                       size="sm"
@@ -355,14 +359,15 @@ export function Discussion({
                 }
               >
                 {t.reply_to_task && (
-                  <button
+                  <Button
+                    variant="link"
                     type="button"
-                    className="design-task-reference"
+                    className="design-task-reference h-auto px-0 whitespace-normal"
                     onClick={() => focusTask(t.reply_to_task!.id)}
                   >
                     <CornerDownRight size={13} aria-hidden="true" /> Reply to{" "}
                     {t.reply_to_task.title}
-                  </button>
+                  </Button>
                 )}
                 {t.question}
               </ThreadMessage>

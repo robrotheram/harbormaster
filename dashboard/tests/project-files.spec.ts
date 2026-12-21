@@ -348,7 +348,11 @@ test("Project files opens the main checkout and switches to uncommitted task fil
       });
     if (path === "/ui-api/board")
       return route.fulfill({
-        json: { items: [{ id: "work_a", title: "Build the app" }] },
+        json: {
+          items: [
+            { id: "work_a", project_id: project, title: "Build the app" },
+          ],
+        },
       });
     if (path.endsWith("/repository"))
       return route.fulfill({ json: { commits: [] } });
@@ -601,6 +605,98 @@ test("a polyrepo project browses each repository, a commit diff and its remote s
   await dialog.getByRole("button", { name: "Save remote" }).click();
   await expect(dialog).toHaveCount(0);
   expect(origin).toBe("https://example.org/team/site.git");
+});
+
+test("service checkouts preserve a successful remote check after a failed refresh", async ({
+  page,
+}) => {
+  const names = ["orders", "billing", "shipping", "email"];
+  const checks: string[] = [];
+  await page.route("**/ui-api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/ui-api/projects")
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: "audit",
+              name: "Audit",
+              repositories: names.map((name) => ({ name })),
+            },
+          ],
+        },
+      });
+    if (path === root + "/checkouts/main/repository") {
+      const q = route.request().postDataJSON();
+      if (q.files) return route.fulfill({ json: { paths: ["README.md"] } });
+      if (q.compare) {
+        checks.push(q.repository);
+        expect(q.branch).toBe("");
+        if (checks.length > 1)
+          return route.fulfill({
+            status: 409,
+            json: { code: "REMOTE_CHECK_FAILED" },
+          });
+        return route.fulfill({
+          json: {
+            ahead: 1,
+            behind: 2,
+            checked_at: "2026-12-19T10:00:00Z",
+            remote_head: "b".repeat(40),
+          },
+        });
+      }
+      if (q.repository === "shipping")
+        return route.fulfill({
+          status: 409,
+          json: { code: "REPOSITORY_CLONE_FAILED" },
+        });
+      return route.fulfill({
+        json: {
+          remote:
+            q.repository === "email"
+              ? ""
+              : "https://example.org/team/" + q.repository + ".git",
+          commits: [
+            {
+              id: commit,
+              subject: "Start service",
+              author: "Sam",
+              date: "2026-12-19",
+            },
+          ],
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/app/projects/audit/files");
+  const services = page.getByRole("region", { name: "Service checkouts" });
+  await expect(services.getByRole("listitem")).toHaveCount(4);
+  await expect(services).toContainText("No origin available");
+  await expect(services).toContainText("Checkout unavailable");
+  const orders = services.getByRole("listitem").filter({ hasText: "orders" });
+  await expect(orders).toContainText("No recent remote check");
+  expect(checks).toEqual([]);
+  const check = orders.getByRole("button", { name: "Check remote for orders" });
+  await check.click();
+  await expect(orders).toContainText("1 ahead and 2 behind");
+  await expect(orders.locator("time")).toHaveAttribute(
+    "datetime",
+    "2026-12-19T10:00:00Z",
+  );
+  await page.getByRole("button", { name: "billing", exact: true }).click();
+  await check.click();
+  await expect(orders).toContainText("Unable to refresh");
+  await expect(orders).toContainText("1 ahead and 2 behind");
+  await expect(orders.locator("time")).toHaveAttribute(
+    "datetime",
+    "2026-12-19T10:00:00Z",
+  );
+  await expect(
+    services.getByRole("listitem").filter({ hasText: "billing" }),
+  ).toContainText("No recent remote check");
+  expect(checks).toEqual(["orders", "orders"]);
 });
 
 test("uploading several files retries only failed files and reveals the uploaded file in the explorer", async ({

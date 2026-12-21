@@ -203,6 +203,49 @@ func (s *Store) readCachedRecords(ctx context.Context, workspace string, filter 
 	return records, rows.Err()
 }
 
+// AuditWorker identifies the source of recorded messages. The audit UI must
+// not use this list to access worker files, terminals or lifecycle controls.
+type AuditWorker struct {
+	ID    string `json:"id"`
+	Name  string `json:"name,omitempty"`
+	Owner string `json:"owner_id,omitempty"`
+}
+
+// Include retired workers while the project still retains their history.
+// Exclude shared-worker identities, whose episodes require per-attempt scoping.
+func (s *Store) ProjectAuditWorkers(ctx context.Context, project, sharedWorker string) ([]AuditWorker, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT w.metadata FROM workspaces w
+		JOIN (SELECT DISTINCT workspace_id FROM history_cache WHERE project_id=$1 AND workspace_id<>$2) h
+		ON h.workspace_id=w.id ORDER BY w.id`, project, sharedWorker)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	workers := []AuditWorker{}
+	for rows.Next() {
+		var raw string
+		var record workspaceRecord
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(raw), &record); err != nil {
+			return nil, err
+		}
+		if record.ProjectID != project {
+			continue
+		}
+		owner := record.Owner
+		switch owner {
+		case shared.SubscriptionIdentity("local", "operator"):
+			owner = "operator"
+		case shared.ProjectCredentialOwner:
+			owner = "automation"
+		}
+		workers = append(workers, AuditWorker{ID: record.ID, Name: record.Name, Owner: owner})
+	}
+	return workers, rows.Err()
+}
+
 type AuditEntry struct {
 	Cursor      int64                `json:"cursor"`
 	WorkspaceID string               `json:"workspace_id"`

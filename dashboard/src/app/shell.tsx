@@ -1,3 +1,7 @@
+import { TooltipButton } from "@/shared/tooltip-button";
+import { SpaceNavigation } from "@/features/build/space-navigation";
+import { isPersonalBuild } from "@/features/build/use-build-spaces";
+import { workOptions } from "@/features/work/api";
 import { PersonalWorkProvider } from "@/features/work/personal-work";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,8 +27,9 @@ import {
   Factory as FactoryIcon,
   Settings2,
   Layers3,
+  PanelsTopLeft,
   Presentation,
-  ListChecks,
+  MessagesSquare,
   X,
 } from "lucide-react";
 import {
@@ -55,6 +60,7 @@ import {
 } from "@/shared/components";
 import { keys } from "@/shared/query-keys";
 import { projectsApi } from "@/features/projects/api";
+import { ProjectInvitations } from "@/features/projects/members";
 import { HealthSummary } from "@/features/platform/health-summary";
 import { usePlatformAdmin } from "@/features/auth/session";
 import type { PlatformTab } from "@/features/platform/platform-page";
@@ -101,6 +107,11 @@ const GettingStarted = lazy(() =>
     default: m.GettingStarted,
   })),
 );
+const Conversations = lazy(() =>
+  import("@/features/work/project-threads").then((m) => ({
+    default: m.Conversations,
+  })),
+);
 const Work = lazy(() =>
   import("@/features/work/work").then((m) => ({ default: m.Work })),
 );
@@ -112,10 +123,12 @@ const Connections = lazy(() =>
     default: m.Connections,
   })),
 );
+const BuildPage = lazy(() => import("@/features/build/build-page"));
 const sections = [
   { id: "team", label: "Overview", icon: Layers3 },
+  { id: "conversations", label: "Conversations", icon: MessagesSquare },
+  { id: "build", label: "Workspaces", icon: PanelsTopLeft },
   { id: "design", label: "Design room", icon: Presentation },
-  { id: "work", label: "Workspace", icon: ListChecks },
   { id: "files", label: "Project files", icon: Files },
   { id: "datasets", label: "Datasets", icon: Database },
   { id: "workspaces", label: "Agents", icon: BotMessageSquare },
@@ -185,14 +198,40 @@ export function ProjectShell({
     globalPage === "repositories" ||
     section === "repositories";
   const isGlobal = platform || repositories || help || !projectID;
+  const designChat = useLocation({
+    select: (l) => section === "design" && l.search.view === "conversation",
+  });
+  const workId = useLocation({
+    select: (l) => (section === "work" ? l.search.work : undefined),
+  });
+  // Observe the work page's list without starting another poll in the shell.
+  const { data: personalBuild } = useQuery({
+    ...workOptions(projectID ?? ""),
+    enabled: false,
+    subscribed: !!workId,
+    select: (items) =>
+      !!workId && isPersonalBuild(items.find((i) => i.id === workId)),
+  });
+  const workspaceTool = useLocation({
+    select: (l) =>
+      section === "work" &&
+      !!l.search.work &&
+      ["workspace", "files", "review", "report", "datasets"].includes(
+        l.search.view ?? "",
+      ),
+  });
   const selected = sections.find(
     (s) =>
       s.id ===
-      (section === "homes"
-        ? "workspaces"
-        : section === "board"
-          ? "team"
-          : section),
+      (workspaceTool || personalBuild
+        ? "build"
+        : section === "work" || designChat
+          ? "conversations"
+          : section === "homes"
+            ? "workspaces"
+            : section === "board"
+              ? "team"
+              : section),
   );
   const heading = platform
     ? "Platform"
@@ -345,7 +384,7 @@ export function ProjectShell({
                       to="/projects/$projectId/$section"
                       params={{
                         projectId: p.id,
-                        section: inProject ? selected?.id || "work" : "work",
+                        section: inProject ? selected?.id || "team" : "team",
                       }}
                       onClick={() => setMobile(false)}
                     >
@@ -368,7 +407,25 @@ export function ProjectShell({
           </div>
           <nav aria-label="Project navigation" className="project-section-list">
             {sections.map((item) =>
-              item.id === "design" && inProject && section === "design" ? (
+              item.id === "build" ? (
+                <div className="min-w-0 shrink-0" key={item.id}>
+                  {navLink(item, inProject && selected?.id === item.id, {
+                    to: "/projects/$projectId/$section",
+                    params: {
+                      projectId: navigationProject.id,
+                      section: item.id,
+                    },
+                  })}
+                  {inProject &&
+                    selected?.id === item.id &&
+                    !sidebarTooltips && (
+                      <SpaceNavigation
+                        project={navigationProject.id}
+                        close={() => setMobile(false)}
+                      />
+                    )}
+                </div>
+              ) : item.id === "design" && inProject && section === "design" ? (
                 <div className="design-nav-section" key={item.id}>
                   <h2 className="design-nav-heading">
                     <item.icon aria-hidden="true" size={16} />
@@ -380,7 +437,7 @@ export function ProjectShell({
                   <div ref={setDesignSidebar} />
                 </div>
               ) : (
-                navLink(item, inProject && section === item.id, {
+                navLink(item, inProject && selected?.id === item.id, {
                   to: "/projects/$projectId/$section",
                   params: { projectId: navigationProject.id, section: item.id },
                 })
@@ -396,203 +453,202 @@ export function ProjectShell({
     </div>
   );
   return (
-    <div className="factory-app" data-sidebar-collapsed={collapsed}>
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
-      <aside id="factory-sidebar" className="factory-sidebar">
-        {!mobile && navigation}
-      </aside>
-      <Sheet open={mobile} onOpenChange={setMobile}>
-        <SheetContent
-          side="left"
-          className="w-[272px] max-w-[calc(100vw-32px)] p-0"
-          showCloseButton={false}
-          aria-describedby={undefined}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            if (mobileOpenedAt.current === pathname)
-              mobileTrigger.current?.focus();
-          }}
-        >
-          <SheetTitle className="sr-only">Harbormaster navigation</SheetTitle>
-          {mobile && navigation}
-          <SheetClose
-            className="absolute top-[5px] right-2 inline-flex size-11 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label="Close navigation"
+    <PersonalWorkProvider key={projectID || ""}>
+      <div className="factory-app" data-sidebar-collapsed={collapsed}>
+        <a className="skip" href="#main">
+          Skip to content
+        </a>
+        <aside id="factory-sidebar" className="factory-sidebar">
+          {!mobile && navigation}
+        </aside>
+        <Sheet open={mobile} onOpenChange={setMobile}>
+          <SheetContent
+            side="left"
+            className="w-[272px] max-w-[calc(100vw-32px)] p-0"
+            showCloseButton={false}
+            aria-describedby={undefined}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              if (mobileOpenedAt.current === pathname)
+                mobileTrigger.current?.focus();
+            }}
           >
-            <X className="size-4" />
-          </SheetClose>
-        </SheetContent>
-      </Sheet>
-      <div className="factory-body">
-        <header className="factory-header">
-          <div className="project-identity flex min-w-0 items-center gap-2.5">
-            <Button
-              ref={mobileTrigger}
-              variant="ghost"
-              size="icon-lg"
-              className="shell-toggle size-[44px] lg:hidden [&_svg]:size-[18px]"
-              aria-label="Open navigation"
-              onClick={() => {
-                mobileOpenedAt.current = pathname;
-                setMobile(true);
-              }}
+            <SheetTitle className="sr-only">Harbormaster navigation</SheetTitle>
+            {mobile && navigation}
+            <SheetClose
+              className="absolute top-[5px] right-2 inline-flex size-11 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label="Close navigation"
             >
-              <Menu />
-            </Button>
-            <div className="min-w-0">
-              <span className="block truncate font-medium" title={heading}>
-                {heading}
-              </span>
-              {inProject && selected && (
-                <span className="block truncate text-xs text-muted-foreground sm:hidden">
-                  {selected.label}
+              <X className="size-4" />
+            </SheetClose>
+          </SheetContent>
+        </Sheet>
+        <div className="factory-body">
+          <header className="factory-header">
+            <div className="project-identity flex min-w-0 items-center gap-2.5">
+              <TooltipButton
+                ref={mobileTrigger}
+                variant="ghost"
+                size="icon-lg"
+                className="shell-toggle size-[44px] lg:hidden [&_svg]:size-[18px]"
+                aria-label="Open navigation"
+                onClick={() => {
+                  mobileOpenedAt.current = pathname;
+                  setMobile(true);
+                }}
+              >
+                <Menu />
+              </TooltipButton>
+              <div className="min-w-0">
+                <span className="block truncate font-medium" title={heading}>
+                  {heading}
                 </span>
+                {inProject && selected && (
+                  <span className="block truncate text-xs text-muted-foreground sm:hidden">
+                    {selected.label}
+                  </span>
+                )}
+              </div>
+              {inProject && selected && (
+                <>
+                  <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
+                  <span className="hidden truncate text-muted-foreground sm:inline">
+                    {selected.label}
+                  </span>
+                </>
               )}
             </div>
-            {inProject && selected && (
-              <>
-                <ChevronRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
-                <span className="hidden truncate text-muted-foreground sm:inline">
-                  {selected.label}
-                </span>
-              </>
-            )}
-          </div>
 
-          <div className="shell-utilities flex shrink-0 items-center gap-1 sm:gap-2">
-            <HealthSummary />
-            <Button
-              asChild
-              variant="ghost"
-              className="docs-link h-auto min-h-[44px] w-[44px] gap-2 p-0 sm:w-auto sm:px-2.5 lg:min-h-[36px]"
-            >
-              <Link
-                to="/help"
+            <div className="shell-utilities flex shrink-0 items-center gap-1 sm:gap-2">
+              <HealthSummary />
+              <TooltipButton
+                asChild
+                variant="ghost"
+                size="icon-lg"
                 aria-label="Docs"
-                title="Docs"
-                aria-current={help ? "page" : undefined}
+                className="docs-link size-[44px] lg:size-[36px]"
               >
-                <BookOpen size={16} />
-                <span className="hidden sm:inline">Docs</span>
-              </Link>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              className="size-[44px] lg:size-[36px] [&_svg]:size-[18px]"
-              aria-label={
-                dark ? "Switch to light theme" : "Switch to dark theme"
-              }
-              onClick={() => setDark(!dark)}
-            >
-              {dark ? <Sun /> : <Moon />}
-            </Button>
-          </div>
-        </header>
-
-        <main id="main" tabIndex={-1} className="factory-main">
-          <Suspense
-            fallback={
-              <Skeleton className="h-80 w-full" role="status">
-                <span className="sr-only">Loading page…</span>
-              </Skeleton>
-            }
-          >
-            {projects.isError && (independentPage || !projectsBlocked) && (
-              <ProjectListNotice
-                key={projects.error.message}
-                error={projects.error}
-                hasCachedList={!!projects.data}
-                onRetry={() => void projects.refetch()}
-                retrying={projects.isFetching}
-              />
-            )}
-            {platform ? (
-              isAdmin ? (
-                <PlatformPage
-                  tab={platformTab}
-                  projects={projects.data}
-                  loadingProjects={projects.isPending}
-                />
-              ) : (
-                <section>
-                  <div className="page-title">
-                    <h1>Platform access required</h1>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    Platform administration is available to platform operators.
-                  </p>
-                  <Button asChild variant="outline" className="mt-4">
-                    <Link to="/">Open Projects</Link>
-                  </Button>
-                </section>
-              )
-            ) : help ? (
-              <GettingStarted />
-            ) : repositories ? (
-              <Connections
-                projects={projects.data || []}
-                repositories={
-                  globalPage === "repositories" || section === "repositories"
+                <Link to="/help" aria-current={help ? "page" : undefined}>
+                  <BookOpen size={16} />
+                </Link>
+              </TooltipButton>
+              <TooltipButton
+                variant="ghost"
+                size="icon-lg"
+                className="size-[44px] lg:size-[36px] [&_svg]:size-[18px]"
+                aria-label={
+                  dark ? "Switch to light theme" : "Switch to dark theme"
                 }
-              />
-            ) : projects.isPending ? (
-              <div
-                className="loading-placeholder"
-                role="status"
-                aria-label="Loading projects"
+                onClick={() => setDark(!dark)}
               >
-                <p className="mb-4 text-sm text-muted-foreground">
-                  Loading projects…
-                </p>
-                <Skeleton aria-hidden="true" className="h-80 w-full" />
-              </div>
-            ) : projectsBlocked ? (
-              <section aria-labelledby="projects-unavailable">
-                <div className="page-title">
-                  <div>
-                    <h1 id="projects-unavailable">Projects unavailable</h1>
-                    <p>
-                      Harbormaster could not retrieve the project list. Try
-                      again to continue.
-                    </p>
-                  </div>
-                </div>
-                <QueryErrorNotice
-                  query={projects}
+                {dark ? <Sun /> : <Moon />}
+              </TooltipButton>
+            </div>
+          </header>
+
+          <main id="main" tabIndex={-1} className="factory-main">
+            <Suspense
+              fallback={
+                <Skeleton className="h-80 w-full" role="status">
+                  <span className="sr-only">Loading page…</span>
+                </Skeleton>
+              }
+            >
+              {projects.isError && (independentPage || !projectsBlocked) && (
+                <ProjectListNotice
+                  key={projects.error.message}
+                  error={projects.error}
+                  hasCachedList={!!projects.data}
+                  onRetry={() => void projects.refetch()}
                   retrying={projects.isFetching}
                 />
-                <Button asChild variant="outline">
-                  <Link to="/help">Open help</Link>
-                </Button>
-              </section>
-            ) : !projectID ? (
-              <Projects
-                projects={projects.data || []}
-                onCreate={() => setCreate(true)}
-              />
-            ) : !project ? (
-              <section aria-labelledby="unavailable-project">
-                <div className="page-title">
-                  <h1 id="unavailable-project">Project unavailable</h1>
-                </div>
-                <Empty
-                  title="Choose another project"
-                  action={
-                    <Button asChild>
+              )}
+              {platform ? (
+                isAdmin ? (
+                  <PlatformPage
+                    tab={platformTab}
+                    projects={projects.data}
+                    loadingProjects={projects.isPending}
+                  />
+                ) : (
+                  <section>
+                    <div className="page-title">
+                      <h1>Platform access required</h1>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Platform administration is available to platform
+                      operators.
+                    </p>
+                    <Button asChild variant="outline" className="mt-4">
                       <Link to="/">Open Projects</Link>
                     </Button>
+                  </section>
+                )
+              ) : help ? (
+                <GettingStarted />
+              ) : repositories ? (
+                <Connections
+                  projects={projects.data || []}
+                  repositories={
+                    globalPage === "repositories" || section === "repositories"
                   }
+                />
+              ) : projects.isPending ? (
+                <div
+                  className="loading-placeholder"
+                  role="status"
+                  aria-label="Loading projects"
                 >
-                  This project may have been removed or your access may have
-                  changed. Open Projects to choose an available project.
-                </Empty>
-              </section>
-            ) : selected ? (
-              <PersonalWorkProvider key={project.id}>
-                {workerID ? (
+                  <p className="mb-4 text-sm text-muted-foreground">
+                    Loading projects…
+                  </p>
+                  <Skeleton aria-hidden="true" className="h-80 w-full" />
+                </div>
+              ) : projectsBlocked ? (
+                <section aria-labelledby="projects-unavailable">
+                  <div className="page-title">
+                    <div>
+                      <h1 id="projects-unavailable">Projects unavailable</h1>
+                      <p>
+                        Harbormaster could not retrieve the project list. Try
+                        again to continue.
+                      </p>
+                    </div>
+                  </div>
+                  <QueryErrorNotice
+                    query={projects}
+                    retrying={projects.isFetching}
+                  />
+                  <Button asChild variant="outline">
+                    <Link to="/help">Open help</Link>
+                  </Button>
+                </section>
+              ) : !projectID ? (
+                <Projects
+                  projects={projects.data || []}
+                  onCreate={() => setCreate(true)}
+                />
+              ) : !project ? (
+                <ProjectInvitations project={projectID}>
+                  <section aria-labelledby="unavailable-project">
+                    <div className="page-title">
+                      <h1 id="unavailable-project">Project unavailable</h1>
+                    </div>
+                    <Empty
+                      title="Choose another project"
+                      action={
+                        <Button asChild>
+                          <Link to="/">Open Projects</Link>
+                        </Button>
+                      }
+                    >
+                      This project may have been removed or your access may have
+                      changed. Open Projects to choose an available project.
+                    </Empty>
+                  </section>
+                </ProjectInvitations>
+              ) : selected ? (
+                workerID ? (
                   <WorkerPage
                     key={workerID}
                     project={project}
@@ -604,54 +660,58 @@ export function ProjectShell({
                     key={project.id}
                     project={project}
                     theme={dark ? "dark" : "light"}
-                    section={selected.id}
+                    section={
+                      section === "work" || section === "design"
+                        ? section
+                        : selected.id
+                    }
                     designSidebar={{
                       element: designSidebar,
                       tooltips: sidebarTooltips,
                       close: () => setMobile(false),
                     }}
                   />
-                )}
-              </PersonalWorkProvider>
-            ) : (
-              <section aria-labelledby="unavailable-page">
-                <div className="page-title">
-                  <h1 id="unavailable-page">Page unavailable</h1>
-                </div>
-                <Empty
-                  title="Return to project work"
-                  action={
-                    <Button asChild>
-                      <Link
-                        to="/projects/$projectId/$section"
-                        params={{ projectId: project.id, section: "work" }}
-                      >
-                        Open Workspace
-                      </Link>
-                    </Button>
-                  }
-                >
-                  This page is no longer available. Your project's work is
-                  available from the navigation.
-                </Empty>
-              </section>
-            )}
-          </Suspense>
-        </main>
+                )
+              ) : (
+                <section aria-labelledby="unavailable-page">
+                  <div className="page-title">
+                    <h1 id="unavailable-page">Page unavailable</h1>
+                  </div>
+                  <Empty
+                    title="Return to project work"
+                    action={
+                      <Button asChild>
+                        <Link
+                          to="/projects/$projectId/$section"
+                          params={{ projectId: project.id, section: "work" }}
+                        >
+                          Open Workspace
+                        </Link>
+                      </Button>
+                    }
+                  >
+                    This page is no longer available. Your project's work is
+                    available from the navigation.
+                  </Empty>
+                </section>
+              )}
+            </Suspense>
+          </main>
+        </div>
+        {create && (
+          <CreateProject
+            onClose={() => setCreate(false)}
+            onCreated={(p) => {
+              setCreate(false);
+              navigate({
+                to: "/projects/$projectId/$section",
+                params: { projectId: p.id, section: "team" },
+              });
+            }}
+          />
+        )}
       </div>
-      {create && (
-        <CreateProject
-          onClose={() => setCreate(false)}
-          onCreated={(p) => {
-            setCreate(false);
-            navigate({
-              to: "/projects/$projectId/$section",
-              params: { projectId: p.id, section: "work" },
-            });
-          }}
-        />
-      )}
-    </div>
+    </PersonalWorkProvider>
   );
 }
 function ProjectListNotice({
@@ -711,7 +771,10 @@ function ProjectView({
       <DesignRoom project={project.id} theme={theme} sidebar={designSidebar} />
     );
   if (section === "team") return <Delivery project={project} />;
+  if (section === "build") return <BuildPage project={project} />;
   if (section === "settings") return <ProjectSettings project={project} />;
+  if (section === "conversations")
+    return <Conversations project={project.id} />;
   if (section === "work") return <Work project={project} />;
   if (section === "datasets")
     return (

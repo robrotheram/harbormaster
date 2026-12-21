@@ -60,3 +60,18 @@ func TestLogsPersistAndStayProjectScoped(t *testing.T) {
 		t.Fatal("stopped workspace logs lost", w.Code)
 	}
 }
+
+func TestWorkerEventsTrackActivityTransitionsInsteadOfProcessCounts(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	ws := create(t, s, "activity")
+	ws.State = "BUSY"
+	for _, counts := range [][2]int{{1, 8}, {1, 12}, {1, 7}, {0, 7}, {0, 6}, {1, 6}} {
+		ws.ActiveRuns, ws.BackgroundJobs = counts[0], counts[1]
+		s.captureEvents(t.Context(), ws, nil)
+	}
+	got, err := s.Store.Events(t.Context(), ws.ProjectID, ws.ID)
+	if err != nil || len(got) != 3 || got[0].Status != "BUSY" || got[1].Status != "BACKGROUND_ACTIVITY" || got[2].Status != "BUSY" {
+		t.Fatalf("worker transitions: %+v, %v", got, err)
+	}
+}

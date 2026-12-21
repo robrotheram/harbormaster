@@ -1,3 +1,5 @@
+import { TooltipButton } from "@/shared/tooltip-button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { reviewLocation, type Thread } from "./review-context";
 import { PanelResize } from "./panel-resize";
 import { useEffect, useRef, useState } from "react";
@@ -14,8 +16,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorNotice } from "@/shared/components";
-import { request } from "@/shared/http";
+import { APIError, request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
+import { usePlatformAdmin } from "../auth/session";
 import type { LineReference } from "../file-viewer/file-code";
 import type { Roster } from "./responsibility";
 import type { Attempt, WorkItem } from "./api";
@@ -26,8 +29,25 @@ export type Anchor = {
   line?: LineReference;
   attempt: string;
 };
-export type Target = Anchor | { thread: string; author: string };
+export type Target =
+  | Anchor
+  | { thread: string; author: string; resolve?: boolean }
+  | { question: string; version: string; attempt: string };
 type Discussion = { items: Thread[] };
+
+async function loadDiscussion(
+  path: string,
+  body?: Record<string, unknown>,
+  signal?: AbortSignal,
+) {
+  const data = await request<Discussion>(path, body, signal);
+  if (
+    !Array.isArray(data?.items) ||
+    data.items.some((thread) => !thread?.messages?.[0]?.author)
+  )
+    throw new APIError("SERVICE_UNAVAILABLE", 503);
+  return data;
+}
 
 export function useDiscussion(item: WorkItem) {
   const path = `/projects/${encodeURIComponent(item.project_id)}/checkouts/${encodeURIComponent(item.id)}/discussion`;
@@ -36,14 +56,13 @@ export function useDiscussion(item: WorkItem) {
   const query = useQuery({
     ...privateContentOptions,
     queryKey,
-    queryFn: ({ signal }) => request<Discussion>(path, undefined, signal),
+    queryFn: ({ signal }) => loadDiscussion(path, undefined, signal),
     refetchInterval: 8000,
     retry: false,
     enabled: !!item.latest_attempt_id,
   });
   const post = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      request<Discussion>(path, body),
+    mutationFn: (body: Record<string, unknown>) => loadDiscussion(path, body),
     onSuccess: async (data) => {
       await client.cancelQueries({ queryKey });
       client.setQueryData(queryKey, data);
@@ -70,8 +89,12 @@ export function ReviewDiscussion({
   onClose,
   roster,
   latest,
+  previousFeedback,
+  resolved,
+  setResolved,
   version,
   attempt,
+  canBlock,
   paths,
 }: {
   discussion: ReturnType<typeof useDiscussion>;
@@ -81,48 +104,70 @@ export function ReviewDiscussion({
   onJump: (path: string, line?: LineReference) => void;
   roster?: Roster;
   latest?: Attempt;
+  previousFeedback: boolean;
+  resolved: boolean;
+  setResolved: (resolved: boolean) => void;
   version?: string;
   attempt?: string;
+  canBlock: boolean;
   paths: string[];
 }) {
   const { query, post, threads } = discussion;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [resolved, setResolved] = useState(false);
+  const [blockingKey, setBlockingKey] = useState<string>();
   const key = JSON.stringify(target ?? attempt);
-  const draft = drafts[key] ?? "";
+  const question = target && "question" in target ? target : undefined;
+  const draft = drafts[key] ?? question?.question ?? "";
   const input = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const reply = target && "thread" in target ? target : undefined;
+  const resolving = !!reply?.resolve;
+  const objection = reply?.resolve
+    ? threads.find((t) => t.id === reply.thread)
+    : undefined;
   const anchor = target && "path" in target ? target : undefined;
+  const basis = question ?? anchor;
   const stale =
-    anchor && (anchor.version !== version || anchor.attempt !== attempt);
+    basis && (basis.version !== version || basis.attempt !== attempt);
+  const offerBlock = canBlock && version && !question && !reply && !stale;
+  const revisionKey = JSON.stringify([key, version]);
+  const blocking = !!offerBlock && blockingKey === revisionKey;
   useEffect(() => {
-    if (target) input.current?.focus();
-  }, [target]);
+    if (!target) return;
+    input.current?.focus();
+    setResolved(false);
+  }, [target, setResolved]);
   const open = threads.filter((t) => !t.resolved_by);
   const done = threads.length - open.length;
-  const visible = resolved ? threads.filter((t) => t.resolved_by) : open;
+  const visible = resolved
+    ? threads.filter((t) => t.resolved_by)
+    : [...open.filter((t) => t.blocking), ...open.filter((t) => !t.blocking)];
   const submit = () => {
     if (!draft.trim() || post.isPending || stale) return;
     const body = reply
-      ? { action: "reply", thread: reply.thread }
-      : { action: "comment", attempt, ...anchor };
+      ? { action: resolving ? "resolve" : "reply", thread: reply.thread }
+      : {
+          action: "comment",
+          attempt,
+          version: blocking ? version : question?.version,
+          blocking: blocking || undefined,
+          ...anchor,
+        };
     post.mutate(
       { ...body, text: draft.trim() },
       {
-        onSuccess: () => {
+        onSuccess: (data) => {
           setDrafts((prev) => ({ ...prev, [key]: "" }));
+          setBlockingKey(undefined);
           setTarget();
           setResolved(false);
           requestAnimationFrame(() => {
             const el = list.current;
-            if (el) {
-              if (reply)
-                el.querySelector(
-                  `[data-thread="${reply.thread}"]`,
-                )?.scrollIntoView({ block: "nearest" });
-              else el.scrollTop = el.scrollHeight;
-            }
+            const id = reply?.thread ?? data.items.at(-1)?.id;
+            if (id)
+              el?.querySelector(`[data-thread="${id}"]`)?.scrollIntoView({
+                block: "nearest",
+              });
           });
         },
       },
@@ -137,30 +182,42 @@ export function ReviewDiscussion({
       <div className="review-strip">
         <MessagesSquare />
         <h3>Discussion</h3>
-        <Button
+        <TooltipButton
           variant="ghost"
           size="icon-xs"
           onClick={onClose}
           aria-label="Close discussion"
         >
           <X />
-        </Button>
+        </TooltipButton>
         <PanelResize panel="discussion" />
       </div>
       <div className="review-tabs">
         <div className="review-options">
-          <button aria-pressed={!resolved} onClick={() => setResolved(false)}>
-            Open {open.length}
-          </button>
-          <button aria-pressed={resolved} onClick={() => setResolved(true)}>
-            Resolved {done}
-          </button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={!resolved}
+            onClick={() => setResolved(false)}
+          >
+            Open {query.isSuccess && open.length}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={resolved}
+            onClick={() => setResolved(true)}
+          >
+            Resolved {query.isSuccess && done}
+          </Button>
         </div>
       </div>
       <div className="review-posts" ref={list}>
         {latest?.review_feedback && (
           <div className="review-feedback">
-            <strong>Changes requested</strong>
+            <strong>
+              {previousFeedback ? "Previous feedback" : "Changes requested"}
+            </strong>
             <p>{latest.review_feedback}</p>
           </div>
         )}
@@ -192,8 +249,8 @@ export function ReviewDiscussion({
         {visible.map((thread) => {
           const outdated =
             thread.attempt !== attempt ||
-            (!!thread.path &&
-              (thread.version !== version || !paths.includes(thread.path)));
+            (!!thread.version && thread.version !== version) ||
+            (!!thread.path && !paths.includes(thread.path));
           return (
             <article
               key={thread.id}
@@ -201,15 +258,30 @@ export function ReviewDiscussion({
               className="review-post"
             >
               {thread.path && (
-                <button
-                  className="review-location"
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="review-location h-auto justify-start whitespace-normal p-0 text-left"
                   disabled={outdated}
                   onClick={() => onJump(thread.path!, thread.line)}
                 >
                   {reviewLocation(thread.path, thread.line)}
-                </button>
+                </Button>
               )}
               {outdated && <small>Earlier revision</small>}
+              {outdated && thread.path && paths.includes(thread.path) && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="review-location h-auto justify-start whitespace-normal p-0 text-left"
+                  onClick={() => onJump(thread.path!)}
+                >
+                  View current diff
+                </Button>
+              )}
+              {thread.blocking && !thread.resolved_by && (
+                <strong className="review-blocker">Blocks integration</strong>
+              )}
               <ThreadMessages
                 thread={thread}
                 post={post}
@@ -236,12 +308,16 @@ export function ReviewDiscussion({
             <strong>
               {anchor
                 ? reviewLocation(anchor.path, anchor.line)
-                : reply
-                  ? "Reply to " + memberName(roster, reply.author)
-                  : "General comment"}
+                : resolving
+                  ? "Resolve blocker"
+                  : reply
+                    ? "Reply to " + memberName(roster, reply.author)
+                    : question
+                      ? "Ask the team"
+                      : "General comment"}
             </strong>
             {target && (
-              <Button
+              <TooltipButton
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Cancel comment target"
@@ -250,16 +326,26 @@ export function ReviewDiscussion({
                 onClick={() => setTarget()}
               >
                 <X />
-              </Button>
+              </TooltipButton>
             )}
           </div>
+          {objection && (
+            <p className="review-objection">
+              {objection.path && <strong>{objection.path} · </strong>}
+              {objection.messages[0].text}
+            </p>
+          )}
           <Textarea
             ref={input}
-            aria-label="Review comment"
+            aria-label={resolving ? "Resolution reason" : "Review comment"}
             placeholder={
-              reply ? "Write a reply…" : "Share feedback with your team…"
+              resolving
+                ? "What fixed the concern or made it safe to proceed?"
+                : reply
+                  ? "Write a reply…"
+                  : "Share feedback with your team…"
             }
-            maxLength={1000}
+            maxLength={question ? 4000 : 1000}
             value={draft}
             onChange={(e) => setDrafts({ ...drafts, [key]: e.target.value })}
             disabled={post.isPending}
@@ -275,15 +361,46 @@ export function ReviewDiscussion({
               The diff changed. Select the file or lines again.
             </p>
           )}
+          {blocking && (
+            <small>
+              This blocks approval and integration across revisions until you or
+              a project administrator records a resolution.
+            </small>
+          )}
           <div className="review-row">
-            <small>Visible to project members</small>
+            {offerBlock ? (
+              <label className="review-block-option">
+                <Checkbox
+                  checked={blocking}
+                  onCheckedChange={(checked) =>
+                    setBlockingKey(checked === true ? revisionKey : undefined)
+                  }
+                  disabled={post.isPending}
+                />
+                Block integration
+              </label>
+            ) : (
+              <small>
+                {question
+                  ? "Only the team sees this. No agent starts or review status changes."
+                  : resolving
+                    ? "Your reason stays in the discussion."
+                    : "Visible to project members"}
+              </small>
+            )}
             <Button
               type="submit"
               size="sm"
               disabled={!draft.trim() || post.isPending || !!stale}
             >
               <Send />
-              {reply ? "Send reply" : "Comment"}
+              {resolving
+                ? "Confirm resolution"
+                : reply
+                  ? "Send reply"
+                  : question
+                    ? "Post question"
+                    : "Comment"}
             </Button>
           </div>
         </form>
@@ -307,6 +424,13 @@ export function ThreadMessages({
   replying?: boolean;
   onReopen?: () => void;
 }) {
+  const operator = usePlatformAdmin();
+  const author = thread.messages[0].author;
+  const canResolve =
+    !thread.blocking ||
+    operator ||
+    roster?.can_manage ||
+    roster?.user_id === author;
   return (
     <>
       {thread.messages.map((m, i) => {
@@ -327,6 +451,7 @@ export function ThreadMessages({
                 })}
               </time>
             </div>
+            {m.resolution && <small>Resolution</small>}
             <p>{m.text}</p>
           </div>
         );
@@ -343,43 +468,55 @@ export function ThreadMessages({
             onClick={() =>
               setTarget({
                 thread: thread.id,
-                author: thread.messages[0].author,
+                author,
               })
             }
           >
             <CornerDownRight /> Reply
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={post.isPending}
-          onClick={() =>
-            post.mutate(
-              {
-                action: thread.resolved_by ? "reopen" : "resolve",
-                thread: thread.id,
-              },
-              {
-                onSuccess: () => {
-                  if (replying) setTarget();
-                  if (thread.resolved_by) onReopen?.();
+        {(canResolve || thread.resolved_by) && (
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={post.isPending}
+            onClick={() => {
+              if (thread.blocking && !thread.resolved_by) {
+                setTarget({ thread: thread.id, author, resolve: true });
+                return;
+              }
+              post.mutate(
+                {
+                  action: thread.resolved_by ? "reopen" : "resolve",
+                  thread: thread.id,
                 },
-              },
-            )
-          }
-        >
-          {thread.resolved_by ? (
-            <>
-              <RotateCcw /> Reopen
-            </>
-          ) : (
-            <>
-              <CheckCheck /> Resolve
-            </>
-          )}
-        </Button>
+                {
+                  onSuccess: () => {
+                    if (replying) setTarget();
+                    if (thread.resolved_by) onReopen?.();
+                  },
+                },
+              );
+            }}
+          >
+            {thread.resolved_by ? (
+              <>
+                <RotateCcw /> Reopen
+              </>
+            ) : (
+              <>
+                <CheckCheck /> Resolve
+              </>
+            )}
+          </Button>
+        )}
       </div>
+      {!canResolve && !thread.resolved_by && (
+        <small>
+          Only {memberName(roster, author)} or a project administrator can
+          resolve this blocker.
+        </small>
+      )}
     </>
   );
 }

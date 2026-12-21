@@ -76,7 +76,16 @@ func (s *Server) getWorkItemInstruction(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return workFailure.wrap(err)
 	}
+	p := principalFrom(r)
+	if !workChatOwner(p, item) || !ownsSpecification(p, item) {
+		return notFound
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	respond := func(instruction string) {
+		shared.JSON(w, 200, map[string]string{"project_id": project, "work_item_id": item.ID, "instruction": instruction})
+	}
 	ctx := r.Context()
+	var firstAttempts []shared.WorkAttempt
 	workspaceID, path, digestHex, attemptID := item.WorkspaceID, item.SpecificationPath, item.SpecificationDigest, item.LatestAttemptID
 	if r.URL.Query().Get("revision") == "first" && attemptID != "" {
 		attempts, err := repo.Attempts(ctx, project, item.ID)
@@ -86,7 +95,7 @@ func (s *Server) getWorkItemInstruction(w http.ResponseWriter, r *http.Request) 
 		var first *shared.WorkAttempt
 		for i := range attempts {
 			a := &attempts[i]
-			if a.ParentAttemptID == "" && (first == nil || a.CreatedAt.Before(first.CreatedAt)) {
+			if ownsAttempt(p, item, *a) && (first == nil || a.CreatedAt.Before(first.CreatedAt)) {
 				first = a
 			}
 		}
@@ -94,6 +103,9 @@ func (s *Server) getWorkItemInstruction(w http.ResponseWriter, r *http.Request) 
 			attemptID = first.ID
 			if first.SpecificationPath != "" {
 				workspaceID, path, digestHex = first.WorkspaceID, first.SpecificationPath, first.SpecificationDigest
+				if digestHex != "" {
+					firstAttempts = attempts
+				}
 			}
 		}
 	}
@@ -101,26 +113,30 @@ func (s *Server) getWorkItemInstruction(w http.ResponseWriter, r *http.Request) 
 		if data, err := projectfiles.ReadArchive(ctx, s.cfg.ProjectFiles, inputKey(project, path)); err == nil {
 			digest := sha256.Sum256(data)
 			if hex.EncodeToString(digest[:]) == digestHex {
-				w.Header().Set("Cache-Control", "private, no-store")
-				shared.JSON(w, 200, map[string]string{"project_id": project, "work_item_id": item.ID, "instruction": string(data)})
+				respond(string(data))
 				return nil
 			}
 		}
 	}
+	// A failed dispatch can predate every task in a legacy thread. A retry
+	// can supply the original prompt only when its content matches exactly.
+	for _, a := range firstAttempts {
+		if !ownsAttempt(p, item, a) || a.TaskID == "" || a.SpecificationDigest != digestHex {
+			continue
+		}
+		if text, ok := s.cachedInstruction(ctx, a, digestHex); ok {
+			respond(text)
+			return nil
+		}
+	}
 	ws, workerErr := s.Store.Workspace(ctx, workspaceID)
 	if workerErr != nil || !s.workspaceInProject(ws, project) || ws.State == "STOPPED" || s.Service.Refresh(ctx, &ws) != nil || !ws.Ready {
-		if attemptID != "" {
+		if attemptID != "" && firstAttempts == nil {
 			attempt, err := repo.Attempt(ctx, project, item.ID, attemptID)
-			if err == nil && attempt.TaskID != "" {
-				records, err := s.Store.CachedMessages(ctx, attempt.WorkspaceID, attempt.TaskID, 16)
-				if err == nil {
-					for _, record := range records {
-						if record.Kind == "user.message" {
-							w.Header().Set("Cache-Control", "private, no-store")
-							shared.JSON(w, 200, map[string]string{"project_id": project, "work_item_id": item.ID, "instruction": record.Content})
-							return nil
-						}
-					}
+			if err == nil && attempt.TaskID != "" && ownsAttempt(p, item, attempt) {
+				if text, ok := s.cachedInstruction(ctx, attempt, ""); ok {
+					respond(text)
+					return nil
 				}
 			}
 		}
@@ -139,9 +155,22 @@ func (s *Server) getWorkItemInstruction(w http.ResponseWriter, r *http.Request) 
 		shared.Error(w, 409, "SPECIFICATION_DIGEST_MISMATCH")
 		return nil
 	}
-	w.Header().Set("Cache-Control", "private, no-store")
-	shared.JSON(w, 200, map[string]string{"project_id": project, "work_item_id": item.ID, "instruction": string(file.Content)})
+	respond(string(file.Content))
 	return nil
+}
+
+func (s *Server) cachedInstruction(ctx context.Context, attempt shared.WorkAttempt, digest string) (string, bool) {
+	records, err := s.Store.CachedMessages(ctx, attempt.WorkspaceID, attempt.TaskID, 16)
+	if err != nil {
+		return "", false
+	}
+	for _, record := range records {
+		if record.Kind == "user.message" {
+			sum := sha256.Sum256([]byte(record.Content))
+			return record.Content, digest == "" || hex.EncodeToString(sum[:]) == digest
+		}
+	}
+	return "", false
 }
 
 func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) error {
@@ -167,8 +196,13 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	}
 	// A replacement or new controller resumes the project checkout on
 	// their own agent. Keep the original request fingerprint for retries.
+	if !workChatOwner(principalFrom(r), initial) {
+		return notFound
+	}
 	target := in.WorkspaceID
-	if target == "" {
+	if target == "" && !ownsSpecification(principalFrom(r), initial) && principalFrom(r).subscriptionOwner() != "" && s.cfg.SharedWorkspaceID == "" {
+		initial.AutomaticWorker = true
+	} else if target == "" {
 		initial.AutomaticWorker, err = s.usesProjectAgent(r, initial)
 		if err != nil {
 			return storageFailure.wrap(err)
@@ -196,6 +230,9 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return workFailure.wrap(err)
 	}
+	if !workChatOwner(principalFrom(r), item) {
+		return notFound
+	}
 	identity := sha256.Sum256([]byte(item.ID + "\x00" + in.Key))
 	key := "followup-" + hex.EncodeToString(identity[:])
 	path := "work-requests/" + key + ".md"
@@ -213,10 +250,19 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return workFailure.wrap(err)
 	}
+	// Handoffs share task outputs, never the previous controller's messages.
+	// An agent moving between the same person's workers may use that person's turns.
+	privateAttempts := attempts[:0]
+	for _, a := range attempts {
+		if ownsAttempt(principalFrom(r), item, a) {
+			privateAttempts = append(privateAttempts, a)
+		}
+	}
+	attempts = privateAttempts
 	// Resolve an accepted retry before inspecting activity or publishing files.
 	for _, a := range attempts {
 		if a.SpecificationPath == path {
-			shared.JSON(w, 200, a)
+			shared.JSON(w, 200, attemptForReader(principalFrom(r), item, a))
 			return nil
 		}
 	}
@@ -277,8 +323,16 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}
+	if !privateChatTarget(principalFrom(r), ws) {
+		return notFound
+	}
 	if firstMessage && targetID != item.WorkspaceID && !ws.PersonalAgent() {
 		return invalidRequest
+	}
+	// Keep the task and worktree, but start a clean conversation if this
+	// controller did not write the last instruction.
+	if !ownsSpecification(principalFrom(r), item) {
+		firstMessage = true
 	}
 	moving := !firstMessage && targetID != item.WorkspaceID
 	var handoff []byte
@@ -314,7 +368,7 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 			return runtimeFailure.wrap(err)
 		}
 	}
-	if moving && item.FileSpace == "worktree" && (!ws.ProjectWorktrees || ws.Shared || ws.ProjectID != in.ProjectID) {
+	if ws.ID != item.WorkspaceID && item.FileSpace == "worktree" && (!ws.ProjectWorktrees || ws.Shared || ws.ProjectID != in.ProjectID) {
 		shared.Error(w, 409, "WORKTREE_UNAVAILABLE")
 		return nil
 	}
@@ -333,7 +387,7 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		if err := s.publishConversationFile(r.Context(), ws, contextPath, handoff); err != nil {
 			return requestFailure.wrap(err)
 		}
-	} else {
+	} else if !firstMessage {
 		for _, previous := range run.attempts {
 			if previous.ID != in.ExpectedAttemptID || previous.TaskID == "" {
 				continue
@@ -391,12 +445,12 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		return requestFailure.wrap(err)
 	}
 	repo := s.workRepository()
-	a, err := repo.ContinueWork(r.Context(), in.ProjectID, item.ID, run.key, orchestration.WorkRevision{AutomaticWorker: ws.PersonalAgent(), ExpectedAttemptID: in.ExpectedAttemptID, Path: run.path, Digest: hexDigest, WorkspaceID: ws.ID, Selection: in.Selection}, s.now())
+	a, err := repo.ContinueWork(r.Context(), in.ProjectID, item.ID, run.key, orchestration.WorkRevision{ChatOwnerID: chatActor(principalFrom(r)), AutomaticWorker: ws.PersonalAgent(), ExpectedAttemptID: in.ExpectedAttemptID, Path: run.path, Digest: hexDigest, WorkspaceID: ws.ID, Selection: in.Selection}, s.now())
 	if err != nil {
 		return workFailure.wrap(err)
 	}
 	s.notifyWorkReady()
-	shared.JSON(w, 202, a)
+	shared.JSON(w, 202, attemptForReader(principalFrom(r), item, a))
 	return nil
 }
 
