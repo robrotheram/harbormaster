@@ -48,7 +48,7 @@ RUN --mount=type=bind,source=workspace/build-xwayland.sh,target=/tmp/build-xwayl
 
 # DuckDB publishes manylinux wheels. Copy a private glibc Python tree with
 # its runtime libraries, keeping Alpine's musl tools independent.
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS analysis-build
+FROM python:3.15-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS analysis-build
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.cache/pip \
