@@ -38,8 +38,10 @@ function satisfied(dependency: BoardCard | undefined, mode: DependencyMode) {
     return (
       accepted &&
       work.file_space === "worktree" &&
-      !!work.approval?.integrated_at &&
-      work.approval.attempt === work.latest_attempt_id
+      ((!!work.approval?.integrated_at &&
+        work.approval.attempt === work.latest_attempt_id) ||
+        (!!work.provider_integration &&
+          work.provider_integration.attempt === work.latest_attempt_id))
     );
   return accepted || awaitingIntegration(dependency);
 }

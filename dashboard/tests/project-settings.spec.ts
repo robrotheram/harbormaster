@@ -100,3 +100,105 @@ test("keeps namespace details together on desktop and mobile", async ({
   expect(mobileId.y).toBeGreaterThan(mobileLabel.y);
   expect(mobileId.x + mobileId.width).toBeLessThanOrEqual(375);
 });
+
+test("review policy requires explicit admin save and refreshes after a conflicting change", async ({
+  page,
+}) => {
+  const writes: unknown[] = [];
+  let policy = "";
+  let reads = 0;
+  let admin = true;
+  let conflict = false;
+  const project = () => ({
+    id: "project_one",
+    name: "City Bikes",
+    review_policy: policy || undefined,
+  });
+  await page.route("**/auth/session", (r) =>
+    r.fulfill({
+      json: {
+        status: "authenticated",
+        user: { id: "sam", name: "Sam", email: "sam@example.org" },
+      },
+    }),
+  );
+  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await page.route("**/ui-api/**", (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === "/ui-api/projects") {
+      reads++;
+      return r.fulfill({ json: { items: [project()] } });
+    }
+    if (path.endsWith("/members"))
+      return r.fulfill({
+        json: { can_manage: admin, user_id: "sam", items: [] },
+      });
+    if (path === "/ui-api/projects/project_one/review-policy") {
+      const body = r.request().postDataJSON();
+      writes.push(body);
+      if (conflict) {
+        conflict = false;
+        policy = "ci";
+        return r.fulfill({
+          status: 409,
+          json: { code: "REVIEW_POLICY_CHANGED" },
+        });
+      }
+      policy = body.policy;
+      return r.fulfill({ json: project() });
+    }
+    return r.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/app/projects/project_one/settings");
+  const section = page.getByRole("region", { name: "Project review policy" });
+  const control = section.getByRole("combobox", {
+    name: "Project review policy",
+  });
+  const save = section.getByRole("button", { name: "Save policy" });
+  await expect(control.locator("option")).toHaveText([
+    "Local review",
+    "GitHub or GitLab review",
+  ]);
+  await expect(control).toHaveValue("");
+  await expect(section).toContainText("Linked CI checks are informational");
+  await expect(save).toBeDisabled();
+  await control.selectOption("provider");
+  await expect(section).toContainText(
+    "disables local approval and integration",
+  );
+  expect(writes).toEqual([]);
+  const before = reads;
+  await save.press("Enter");
+  await expect(section.getByRole("status")).toHaveText("Review policy saved.");
+  expect(reads).toBeGreaterThan(before);
+  expect(writes).toEqual([{ policy: "provider", previous: "" }]);
+  await expect(save).toBeDisabled();
+
+  conflict = true;
+  await control.selectOption("");
+  await save.click();
+  await expect(section.getByRole("alert")).toBeVisible();
+  await expect(control).toHaveValue("");
+  await expect(section).toContainText("Linked CI checks are informational");
+  await expect(save).toBeDisabled();
+  await page.setViewportSize({ width: 320, height: 740 });
+  expect(
+    await section.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await control.selectOption("provider");
+  await save.click();
+  await expect(section.getByRole("status")).toHaveText("Review policy saved.");
+  await control.selectOption("");
+  await save.click();
+  await expect(section.getByRole("status")).toHaveText("Review policy saved.");
+  expect(writes.slice(1)).toEqual([
+    { policy: "", previous: "provider" },
+    { policy: "provider", previous: "ci" },
+    { policy: "", previous: "provider" },
+  ]);
+
+  admin = false;
+  await page.reload();
+  await expect(page.getByText(/Only project administrators/)).toBeVisible();
+  await expect(section).toHaveCount(0);
+});

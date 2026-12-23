@@ -4,10 +4,12 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import {
+  Archive,
   ArrowLeft,
   ArrowUpRight,
   ChevronRight,
   Files,
+  FilePenLine,
   MessagesSquare,
   FolderKanban,
   PanelsTopLeft,
@@ -41,19 +43,6 @@ import { StartBuild } from "./start-build";
 import "./build-page.css";
 
 const pageSize = 8;
-
-function recentWork(project: string, items: WorkItem[], spaces: BuildSpace[]) {
-  const grouped = new Set(spaces.flatMap((s) => s.work_ids));
-  return items
-    .filter(
-      (item) =>
-        item.project_id === project &&
-        isPersonalBuild(item) &&
-        !item.archived &&
-        !grouped.has(item.id),
-    )
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-}
 
 function Rename({ project, space }: { project: string; space: BuildSpace }) {
   const [name, setName] = useState(space.name);
@@ -142,6 +131,7 @@ function ListSearch({
         className="absolute left-2 top-2.5 text-muted-foreground"
       />
       <Input
+        type="search"
         className="h-8 pl-7"
         aria-label={label}
         placeholder={label}
@@ -154,29 +144,20 @@ function ListSearch({
 
 function RecentSpaces({
   project,
-  spaces,
-  work,
+  matches,
+  searching,
 }: {
   project: string;
-  spaces: BuildSpace[];
-  work: Map<string, WorkItem>;
+  matches: ReturnType<typeof recentSpaces>;
+  searching: boolean;
 }) {
-  const [term, setTerm] = useState("");
   const [expanded, setExpanded] = useState(false);
-  const rows = recentSpaces(spaces, work);
-  const matches = rows.filter(({ space }) =>
-    space.name.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()),
-  );
-  const shown = expanded || term.trim() ? matches : matches.slice(0, pageSize);
-  if (!spaces.length) return null;
+  const shown = expanded || searching ? matches : matches.slice(0, pageSize);
   return (
-    <section className="build-list" aria-label="Your workspaces">
-      {(spaces.length > 5 || term) && (
-        <header>
-          <ListSearch label="Find a workspace" term={term} onChange={setTerm} />
-        </header>
-      )}
-      {!matches.length && <p role="status">No matching workspaces.</p>}
+    <section className="build-list build-spaces" aria-label="Your workspaces">
+      <header>
+        <h2>Your workspaces</h2>
+      </header>
       {shown.map(({ space, updated, running, review, tasks }) => (
         <Link
           key={space.id}
@@ -212,7 +193,7 @@ function RecentSpaces({
           <ChevronRight size={15} />
         </Link>
       ))}
-      {matches.length > pageSize && !term.trim() && (
+      {matches.length > pageSize && !searching && (
         <Button
           size="sm"
           variant="ghost"
@@ -233,22 +214,42 @@ function ThreadList({
   tasks,
   features,
   addThread,
-  recent = false,
+  spaces,
 }: {
   addThread?: React.ReactNode;
-  recent?: boolean;
+  spaces?: BuildSpace[];
   project: string;
   tasks: WorkItem[];
   features: Feature[];
 }) {
   const { board, cards } = useThreadBoard(project);
   const workers = useQuery(workspaceOptions(project));
-  const [archived, setArchived] = useState(false);
+  const [archiveFilter, setArchiveFilter] = useState<boolean>();
   const [term, setTerm] = useState("");
   const [limit, setLimit] = useState(pageSize);
   const needle = term.trim().toLocaleLowerCase();
-  const owned = tasks.filter((t) => !outputsOnlyFor(cards.get(t.id)?.work));
-  const eligible = owned.filter((t) => !!t.archived === archived);
+  const landing = spaces !== undefined;
+  // The work list and board may straddle a handoff. Check both before
+  // looking up a private conversation title.
+  const owned = board.isPending
+    ? []
+    : tasks.filter((item) => !outputsOnlyFor(cards.get(item.id)?.work));
+  const byTask = new Map(
+    spaces?.flatMap((s) => s.work_ids.map((id) => [id, s] as const)),
+  );
+  const workspaceMatches = recentSpaces(
+    spaces ?? [],
+    new Map(owned.map((item) => [item.id, item])),
+  ).filter(({ space }) =>
+    [space.name, space.id].some((s) => s.toLocaleLowerCase().includes(needle)),
+  );
+  const archivedCount = owned.filter((item) => item.archived).length;
+  const archived =
+    archivedCount > 0 &&
+    (archiveFilter ?? (landing && archivedCount === owned.length));
+  const eligible = needle
+    ? owned
+    : owned.filter((item) => !!item.archived === archived);
   // A search needs titles beyond the first page. Otherwise leave private
   // instructions untouched until the user reveals those rows.
   const candidates = (needle ? eligible : eligible.slice(0, limit)).map(
@@ -274,10 +275,11 @@ function ThreadList({
         context,
         title: titles.titles.get(item.id)?.trim() || "Untitled conversation",
         feature: linked.get(item.id),
+        space: byTask.get(item.id),
       };
     })
     .filter(
-      ({ item, context, title, feature }) =>
+      ({ item, context, title, feature, space }) =>
         !needle ||
         [
           title,
@@ -285,42 +287,47 @@ function ThreadList({
           context.workspace,
           context.agent,
           item.id,
+          item.workspace_id,
+          space?.id,
+          space?.name,
+          item.archived ? "Archived" : "",
           threadState(item),
           feature?.title,
           ...(feature?.services || []),
         ].some((value) => value?.toLocaleLowerCase().includes(needle)),
     );
   const total = needle ? matches.length : eligible.length;
-  if (recent && !owned.length) return null;
-  return (
+  const search = (
+    <ListSearch
+      label={landing ? "Find a workspace or thread" : "Find an agent"}
+      term={term}
+      onChange={(value) => {
+        setTerm(value);
+        setLimit(pageSize);
+      }}
+    />
+  );
+  const threads = (
     <section
       className="build-list"
-      aria-label={recent ? "Recent work" : "Workspace agents"}
+      aria-label={landing ? "Threads" : "Workspace agents"}
     >
       <header>
-        <h2 className="mr-auto">{recent ? "Recent work" : "Agents"}</h2>
-        {(eligible.length > 5 || term) && (
-          <ListSearch
-            label={recent ? "Find recent work" : "Find an agent"}
-            term={term}
-            onChange={(value) => {
-              setTerm(value);
-              setLimit(pageSize);
-            }}
-          />
-        )}
+        <h2 className="mr-auto">{landing ? "Threads" : "Agents"}</h2>
+        {!landing && (owned.length > 5 || term) && search}
         {addThread}
-        {(archived || owned.some((t) => t.archived)) && (
+        {!needle && archivedCount > 0 && (
           <Button
             size="sm"
-            variant="ghost"
+            variant={archived ? "secondary" : "ghost"}
+            aria-pressed={archived}
             onClick={() => {
-              setArchived(!archived);
-              setTerm("");
+              setArchiveFilter(!archived);
               setLimit(pageSize);
             }}
           >
-            {archived ? "Active agents" : "Archived agents"}
+            <Archive aria-hidden />
+            Archived ({archivedCount})
           </Button>
         )}
       </header>
@@ -335,119 +342,148 @@ function ThreadList({
           Retry titles
         </Button>
       )}
-      {needle && titles.pending > 0 ? (
+      {board.isPending ? (
+        <p role="status">Loading threads…</p>
+      ) : needle && titles.pending > 0 ? (
         <p role="status">Searching conversations…</p>
       ) : needle && titles.failed > 0 ? (
         <p role="status">Some conversation titles couldn’t be searched.</p>
       ) : needle && !total ? (
-        <p role="status">No matching work.</p>
+        <p role="status">
+          {landing && !workspaceMatches.length
+            ? "No matching workspaces or threads."
+            : "No matching threads."}
+        </p>
       ) : (
         !eligible.length && (
           <p role="status">
-            No {archived ? "archived" : "active"} agents in this workspace.
+            {archivedCount
+              ? "No active threads. Select Archived to see earlier work."
+              : landing
+                ? "No threads yet. Start a build to create one."
+                : "No agents in this workspace. Add an agent to start."}
           </p>
         )
       )}
-      {matches.slice(0, limit).map(({ item, title, context, feature }) => {
-        const params = { projectId: project, section: "work" };
-        return (
-          <div className="build-agent" key={item.id}>
-            <Link
-              className="build-agent-title"
-              to="/projects/$projectId/$section"
-              params={params}
-              search={{ work: item.id, view: "workspace" }}
-            >
-              <span className="build-space-title">{title}</span>
-              <span className="build-meta">
-                {context.task} · {context.workspace} · {context.agent}
-                {recent && item.updated_at && (
-                  <time
-                    dateTime={item.updated_at}
-                    title={date(item.updated_at)}
-                  >
-                    {updatedAgo(item.updated_at)}
-                  </time>
-                )}
-              </span>
-            </Link>
-            <span className="build-status">
-              <span
-                className="thread-state"
-                data-stage={
-                  item.state === "in_progress"
-                    ? "queued"
-                    : workStage(item.state)
-                }
-              />
-              {threadState(item)}
-            </span>
-            <div className="build-agent-links">
-              {feature && (
-                <TooltipButton
-                  asChild
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Feature ${feature.title}`}
-                >
-                  <Link
-                    to="/projects/$projectId/$section"
-                    params={{ projectId: project, section: "team" }}
-                    search={{ feature: feature.id }}
-                  >
-                    <FolderKanban aria-hidden />
-                  </Link>
-                </TooltipButton>
-              )}
-              <TooltipButton
-                asChild
-                variant="ghost"
-                size="icon"
-                aria-label={`Chat with ${title} · ${context.task}`}
+      {matches
+        .slice(0, limit)
+        .map(({ item, title, context, feature, space }) => {
+          const params = { projectId: project, section: "work" };
+          return (
+            <div className="build-agent" key={item.id}>
+              <Link
+                className="build-agent-title"
+                to="/projects/$projectId/$section"
+                params={params}
+                search={{ work: item.id, view: "workspace" }}
               >
-                <Link
-                  to="/projects/$projectId/$section"
-                  params={params}
-                  search={{ work: item.id, view: "conversation" }}
-                >
-                  <MessagesSquare aria-hidden />
-                </Link>
-              </TooltipButton>
-              {item.latest_attempt_id && (
+                <span className="build-space-title">{title}</span>
+                <span className="build-meta">
+                  {context.task} · {context.workspace} · {context.agent}
+                  {space && (
+                    <span className="build-live">
+                      <PanelsTopLeft size={13} aria-hidden />
+                      {space.name}
+                    </span>
+                  )}
+                  {item.archived && (
+                    <span className="build-archived">
+                      <Archive size={13} aria-hidden />
+                      Archived
+                    </span>
+                  )}
+                  {landing && item.updated_at && (
+                    <time
+                      dateTime={item.updated_at}
+                      title={date(item.updated_at)}
+                    >
+                      {updatedAgo(item.updated_at)}
+                    </time>
+                  )}
+                </span>
+              </Link>
+              <span className="build-status">
+                <span
+                  className="thread-state"
+                  data-stage={
+                    item.state === "in_progress"
+                      ? "queued"
+                      : workStage(item.state)
+                  }
+                />
+                {threadState(item)}
+              </span>
+              <div className="build-agent-links">
+                {feature && (
+                  <TooltipButton
+                    asChild
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Feature ${feature.title}`}
+                  >
+                    <Link
+                      to="/projects/$projectId/$section"
+                      params={{ projectId: project, section: "team" }}
+                      search={{ feature: feature.id }}
+                    >
+                      <FolderKanban aria-hidden />
+                    </Link>
+                  </TooltipButton>
+                )}
                 <TooltipButton
                   asChild
                   variant="ghost"
                   size="icon"
-                  aria-label={`Files for ${title} · ${context.task}`}
+                  aria-label={`Chat with ${title} · ${context.task}`}
                 >
                   <Link
                     to="/projects/$projectId/$section"
                     params={params}
-                    search={{ work: item.id, view: "files" }}
+                    search={{ work: item.id, view: "conversation" }}
                   >
-                    <Files aria-hidden />
+                    <MessagesSquare aria-hidden />
                   </Link>
                 </TooltipButton>
-              )}
-              {item.state === "awaiting_review" && (
-                <Button asChild variant="outline" size="sm">
-                  <Link
-                    aria-label={`Review ${title} · ${context.task}`}
-                    to="/projects/$projectId/$section"
-                    params={params}
-                    search={{
-                      work: item.id,
-                      view: item.file_space === "worktree" ? "review" : "files",
-                    }}
+                {item.latest_attempt_id && (
+                  <TooltipButton
+                    asChild
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`${item.file_space === "worktree" ? "Editor" : "Files"} for ${title} · ${context.task}`}
                   >
-                    Review
-                  </Link>
-                </Button>
-              )}
+                    <Link
+                      to="/projects/$projectId/$section"
+                      params={params}
+                      search={{ work: item.id, view: "files" }}
+                    >
+                      {item.file_space === "worktree" ? (
+                        <FilePenLine aria-hidden />
+                      ) : (
+                        <Files aria-hidden />
+                      )}
+                    </Link>
+                  </TooltipButton>
+                )}
+                {item.state === "awaiting_review" && (
+                  <Button asChild variant="outline" size="sm">
+                    <Link
+                      aria-label={`Review ${title} · ${context.task}`}
+                      to="/projects/$projectId/$section"
+                      params={params}
+                      search={{
+                        work: item.id,
+                        view:
+                          item.file_space === "worktree" ? "review" : "files",
+                      }}
+                    >
+                      Review
+                    </Link>
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
       {total > limit && (
         <Button
           className="mt-2"
@@ -459,6 +495,22 @@ function ThreadList({
         </Button>
       )}
     </section>
+  );
+  if (!landing) return threads;
+  return (
+    <div className="build-directory">
+      {search}
+      <div className="build-columns">
+        {threads}
+        {workspaceMatches.length > 0 && (
+          <RecentSpaces
+            project={project}
+            matches={workspaceMatches}
+            searching={!!needle}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -535,10 +587,6 @@ export default function BuildPage({ project }: { project: Project }) {
   const map = new Map(work.data?.map((item) => [item.id, item]));
   const params = { projectId: id, section: "build" };
   const detail = !!(route.space || route.feature);
-  const recent =
-    !detail && spaces.data && work.data
-      ? recentWork(id, work.data, spaces.data)
-      : [];
   const loading =
     spaces.isPending ||
     (route.feature && (features.isPending || roster.isPending));
@@ -633,26 +681,22 @@ export default function BuildPage({ project }: { project: Project }) {
                 space={space}
               />
             )}
-            {!detail && (
-              <RecentSpaces
-                key={id}
-                project={id}
-                spaces={spaces.data}
-                work={map}
-              />
-            )}
             {!detail && work.isPending && (
               <p role="status" className="mt-4 text-sm text-muted-foreground">
-                Loading recent work…
+                Loading threads…
               </p>
             )}
-            {recent.length > 0 && (
+            {!detail && work.data && (
               <ThreadList
-                key={`recent-${id}`}
+                key={id}
                 project={id}
-                tasks={recent}
+                tasks={work.data
+                  .filter(
+                    (item) => item.project_id === id && isPersonalBuild(item),
+                  )
+                  .sort((a, b) => b.updated_at.localeCompare(a.updated_at))}
                 features={features.data?.items || []}
-                recent
+                spaces={spaces.data}
               />
             )}
           </>

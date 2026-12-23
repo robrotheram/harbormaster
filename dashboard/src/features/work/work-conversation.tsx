@@ -85,21 +85,13 @@ export function Work({ project }: { project: Project }) {
         {(mobileSwitch) =>
           selected ? (
             <WorkConversation
-              build={
-                personalBuild
-                  ? {
-                      space,
-                      spaces: spaces.isSuccess ? spaces.data : undefined,
-                    }
-                  : undefined
-              }
+              build={personalBuild ? { space } : undefined}
               mobileThreadSwitch={mobileSwitch}
               key={selected}
               project={project}
               id={selected}
               title={titles.get(selected)}
-              owner={cards.get(selected)?.owner}
-              taskNumber={cards.get(selected)?.number}
+              cards={cards}
               onArchiveChange={(archived) => {
                 if (archived && personalBuild)
                   void navigate({

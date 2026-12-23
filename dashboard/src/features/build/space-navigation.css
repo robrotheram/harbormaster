@@ -68,14 +68,12 @@
 }
 .space-bar {
   font-size: 12px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-  padding: 3px var(--thread-gutter, 16px);
-  background: var(--navigation-surface);
+  padding: 12px 20px;
+  flex-wrap: wrap;
 }
 .space-bar > a:first-child {
   font-weight: 550;
-  flex: 1;
+  flex: 1 0 100%;
   min-height: 30px;
 }
 .space-bar > a:first-child:hover span {
@@ -85,10 +83,4 @@
   font-size: 12px;
   gap: 4px;
   padding-inline: 6px;
-}
-@media (width < 480px) {
-  .space-bar {
-    padding-inline: 8px;
-    gap: 2px;
-  }
 }

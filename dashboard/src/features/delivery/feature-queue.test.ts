@@ -51,6 +51,51 @@ function task(id: string, attempt: string, controller: string) {
   } as BoardCard;
 }
 
+it("routes a local feature from direct review to confirmation without inventing a test", () => {
+  const local: Feature = {
+    ...feature,
+    stage: "building",
+    risk: "local",
+    work_ids: ["orders"],
+    reviewer: "",
+    snapshot: undefined,
+  };
+  const order = task("orders", "a", "jo");
+  order.work.reviewer_id = "sam";
+  expect(nextAction(local, [order])).toEqual({
+    label: "Review changes",
+    actor: "sam",
+  });
+  expect(reviewAction(order, "sam", local)).toBe("Review");
+  expect(reviewAction(order, "jo", local)).toBe("View review");
+  expect(
+    reviewAction(order, "sam", { ...local, review_policy: "provider" }),
+  ).toBe("View review");
+  expect(reviewAction(order, "sam", { ...local, reviewer: "sam" })).toBe(
+    "View review",
+  );
+  order.work.approval = {
+    attempt: "a",
+    version: "v1",
+    reviewer: "sam",
+    at: "2026-12-01",
+  };
+  expect(reviewActivity(order, local)).toBe("Awaiting integration");
+  expect(reviewAction(order, "jo", local)).toBe("Integrate");
+  expect(nextAction(local, [order])).toEqual({
+    label: "Integrate changes",
+    actor: "jo",
+  });
+  order.work.state = "completed";
+  order.work.approval.integrated_at = "2026-12-02";
+  expect(nextAction(local, [order])).toEqual({
+    label: "Confirm integration",
+    actor: "maya",
+  });
+  order.work.latest_attempt_id = "b";
+  expect(nextAction(local, [order]).label).toBe("Check linked tasks");
+});
+
 it("routes approved work to its controller and keeps the next task visible after a partial integration", () => {
   const orders = task("orders", "a", "maya");
   const billing = task("refunds", "b", "ali");
@@ -200,4 +245,24 @@ it("flags overlapping edits across active features without treating compatibilit
   expect(serviceState(feature, "Stock")).toBe("Unplanned");
   expect(serviceState(feature, "Mail")).toBe("Test");
   expect(serviceState(feature, "Billing")).toBe("Edit");
+});
+
+it("keeps earlier provider deliveries out of follow-up review decisions", () => {
+  const previous = task("orders", "a", "sam");
+  previous.work.state = "completed";
+  previous.work.provider_integration = {
+    feature_id: feature.id,
+    actor: "maya",
+    at: "2026-12-01",
+    attempt: "a",
+  };
+  const tasks = [previous, task("refunds", "b", "ali")];
+  expect(nextAction({ ...feature, stage: "building" }, tasks).label).not.toBe(
+    "Choose tester",
+  );
+  expect(
+    nextAction({ ...feature, review_policy: "provider" }, tasks).label,
+  ).toBe("Check linked reviews");
+  previous.work.provider_integration.attempt = "older";
+  expect(needsNewCandidate(feature, tasks)).toBe(true);
 });

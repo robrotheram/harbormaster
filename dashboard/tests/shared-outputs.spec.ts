@@ -141,10 +141,24 @@ for (const access of ["outputs", "audit"] as const) {
     const { privateRequests } = await sharedTask(page, access, "worker");
     const task = page.getByRole("region", { name: "Shared task outputs" });
     await expect(task.getByText(/conversation is private/)).toBeVisible();
-    await expect(task.locator(".thread-context")).toContainText("Orders");
-    await expect(task.locator(".thread-context")).toContainText(
-      "Codex gpt-example",
-    );
+    const header = task.locator(".conversation-thread-heading");
+    await expect(
+      header.getByRole("button", { name: "Task details", exact: true }),
+    ).toHaveText("Details");
+    await expect(header).not.toContainText(/Orders|Codex gpt-example/);
+    await header
+      .getByRole("button", { name: "Task details", exact: true })
+      .click();
+    const details = page.locator(".thread-details-sheet");
+    await expect(details).toBeVisible();
+    await expect(
+      details.getByRole("region", { name: "Private chat" }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await header.getByRole("button", { name: "Task settings" }).click();
+    const settings = page.getByRole("dialog", { name: "Task settings" });
+    await expect(settings).toContainText("Orders · Codex gpt-example");
+    await page.keyboard.press("Escape");
     await expect(
       task.getByRole("button", { name: "outputs/summary.md" }),
     ).toBeVisible();

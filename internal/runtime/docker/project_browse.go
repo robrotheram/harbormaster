@@ -4,6 +4,7 @@ import (
 	"agent-workbench/internal/shared"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,7 +21,7 @@ func (c *Controller) registerProjectBrowse(mux *http.ServeMux) {
 			shared.Error(w, 404, "WORKTREE_UNAVAILABLE")
 			return
 		}
-		if !shared.Decode(w, r, &in, shared.RepositoryQueryWireLimit+32768) {
+		if !shared.Decode(w, r, &in, shared.ProjectBrowseWireLimit) {
 			return
 		}
 		if !in.Valid() {
@@ -83,14 +84,35 @@ func (c *Controller) runProjectReader(ctx context.Context, id, vol, mode string,
 	if err := c.Docker.call(ctx, "POST", base+"/start", nil, nil); err != nil {
 		return 0, nil, err
 	}
-	data, _ := json.Marshal(in)
-	if err := c.Docker.call(ctx, "POST", base+"/exec", map[string]any{"AttachStdout": true, "Tty": true, "User": "10001:10001", "Cmd": []string{"/usr/local/bin/service", mode, string(data)}}, &exec); err != nil {
+	data, err := json.Marshal(in)
+	if err != nil || len(data) > shared.ProjectBrowseWireLimit {
+		return 0, nil, errors.New("invalid project reader input")
+	}
+	// A file can exceed the kernel's limit for one argument. Keep its contents
+	// out of Docker exec metadata and send them over the non-TTY input stream.
+	stdin := in.Query.Review != nil && in.Query.Review.FileMutation()
+	arg := "-"
+	if !stdin {
+		arg = string(data)
+	}
+	if err := c.Docker.call(ctx, "POST", base+"/exec", map[string]any{
+		"AttachStdout": true, "AttachStdin": stdin, "Tty": !stdin,
+		"User": "10001:10001", "Cmd": []string{"/usr/local/bin/service", mode, arg},
+	}, &exec); err != nil {
 		return 0, nil, err
 	}
 	if !shared.ValidID(exec.ID) {
 		return 0, nil, errors.New("invalid exec id")
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", c.Docker.Base+"/exec/"+exec.ID+"/start", bytes.NewBufferString(`{"Detach":false,"Tty":true}`))
+	url := c.Docker.Base + "/exec/" + exec.ID + "/start"
+	if stdin {
+		output, err := c.Docker.projectFileExec(ctx, url, data)
+		if err != nil {
+			return 0, nil, err
+		}
+		return decodeProjectResult(output)
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBufferString(`{"Detach":false,"Tty":true}`))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -100,16 +122,69 @@ func (c *Controller) runProjectReader(ctx context.Context, id, vol, mode string,
 		return 0, nil, err
 	}
 	defer res.Body.Close()
-	var result struct {
-		Status int
-		Body   json.RawMessage
+	if res.StatusCode != 200 {
+		return 0, nil, errors.New("invalid project reader response")
 	}
 	limit := int64(2 << 20)
 	if in.Action == "inspect" || in.Query.Candidate != nil && in.Query.Candidate.Source || in.Query.Review != nil && in.Query.Review.FileSide != "" {
 		limit = shared.FileReviewWireLimit
 	}
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&result) != nil || result.Status < 200 || result.Status > 599 || !json.Valid(result.Body) {
+	return decodeProjectResult(io.LimitReader(res.Body, limit))
+}
+
+func decodeProjectResult(output io.Reader) (int, json.RawMessage, error) {
+	var result struct {
+		Status int
+		Body   json.RawMessage
+	}
+	if json.NewDecoder(output).Decode(&result) != nil || result.Status < 200 || result.Status > 599 || !json.Valid(result.Body) {
 		return 0, nil, errors.New("invalid project reader response")
 	}
 	return result.Status, result.Body, nil
+}
+
+func (d *Docker) projectFileExec(ctx context.Context, url string, input []byte) (io.Reader, error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBufferString(`{"Detach":false,"Tty":false}`))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "tcp")
+	// After the upgrade the transport hands the connection to us. Use the
+	// request deadline directly so the client's timeout wrapper doesn't hide Write.
+	client := *d.HTTP
+	client.Timeout = 0
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	stop := context.AfterFunc(ctx, func() { res.Body.Close() })
+	defer stop()
+	stdin, ok := res.Body.(io.Writer)
+	if res.StatusCode != http.StatusSwitchingProtocols || !ok {
+		return nil, errors.New("project reader input unavailable")
+	}
+	if _, err := io.Copy(stdin, bytes.NewReader(input)); err != nil {
+		return nil, err
+	}
+	// Non-TTY Docker streams prefix every frame with a stream ID, three
+	// reserved bytes and a big-endian length. Mutations return only a digest.
+	var output bytes.Buffer
+	var header [8]byte
+	for {
+		if _, err := io.ReadFull(res.Body, header[:]); err == io.EOF {
+			return &output, nil
+		} else if err != nil {
+			return nil, err
+		}
+		size := int64(binary.BigEndian.Uint32(header[4:]))
+		if header[0] != 1 || size == 0 || size > 8192-int64(output.Len()) {
+			return nil, errors.New("invalid project reader frame")
+		}
+		if _, err := io.CopyN(&output, res.Body, size); err != nil {
+			return nil, err
+		}
+	}
 }

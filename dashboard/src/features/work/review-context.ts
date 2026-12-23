@@ -1,5 +1,6 @@
 import type { LineReference } from "../file-viewer/file-code";
 import type { Feature } from "../delivery/feature-api";
+import { allowsDirectReview } from "../delivery/feature-queue";
 
 type Changed = { path: string };
 export type Thread = {
@@ -32,7 +33,7 @@ export function featureReviewHold(
   attempt?: string,
   version?: string,
 ) {
-  if (!feature) return;
+  if (!feature || allowsDirectReview(feature)) return;
   if (feature.freshness === "unavailable")
     return "The tested candidate could not be checked. Refresh review to try again.";
   if (feature.freshness === "conflict")
@@ -47,6 +48,10 @@ export function featureReviewHold(
     (tested && version && tested !== version)
   )
     return "The code or Main changed. Prepare a new candidate and test it again.";
+  if (feature.stage === "building" || feature.stage === "changes_requested")
+    return "The feature owner needs to prepare a test before approval.";
+  if (feature.stage === "testing")
+    return "The feature tester needs to record a passing result before approval.";
   if (
     feature.stage !== "accepted" ||
     !attempt ||

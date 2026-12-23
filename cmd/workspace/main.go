@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -107,7 +108,13 @@ func main() {
 	}
 	if len(os.Args) == 3 && (os.Args[1] == "project-browse" || os.Args[1] == "project-browse-read" || os.Args[1] == "project-browse-prepare") {
 		var input shared.ProjectBrowseRequest
-		if json.Unmarshal([]byte(os.Args[2]), &input) != nil || !input.Valid() {
+		var err error
+		if os.Args[2] == "-" {
+			err = json.NewDecoder(io.LimitReader(os.Stdin, shared.ProjectBrowseWireLimit)).Decode(&input)
+		} else {
+			err = json.Unmarshal([]byte(os.Args[2]), &input)
+		}
+		if err != nil || !input.Valid() {
 			os.Exit(2)
 		}
 		output := httptest.NewRecorder()

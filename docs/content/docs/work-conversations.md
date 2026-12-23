@@ -29,7 +29,7 @@ command and the number of passing tests. First, write a Python function
 that adds two numbers and run four tests using the standard library.
 ```
 
-Expand a tool action to see the command or result. You can leave the thread while the agent runs. To return, open **Conversations** and select **In progress** or **Needs review**. Check the worker and task number on the thread. Select **Stop task** to request cancellation.
+Expand a tool action to see the command or result. You can leave the thread while the agent runs. To return, open **Workspaces** and use **Find a workspace or thread**. In **Threads**, select **Chat** beside your task. Select **Stop task** to request cancellation.
 
 Your messages and the agent's reply are private, with [audit access for project administrators](workspace-history.md). Teammates can review the task's shared outputs, including the report you keep with the revision. Put any instructions they need in the task description or a review comment.
 
@@ -37,11 +37,11 @@ Your messages and the agent's reply are private, with [audit access for project 
 
 ## Inspect and approve the report
 
-1. When the agent replies, select **Files** at the top of the chat. On a phone, open the view menu to select **Files**.
+1. When the agent replies, open **Editor** and select **Run files**. For private worker files, open **Files** instead. On a phone, use the view menu to switch tabs.
 2. Open **outputs/report.md**. Check that it names the command and reports the number of passing tests. Compare it with the tool activity in **Chat**.
 3. If you want changes, send a follow-up message in the same thread. For example, ask for a test with negative numbers. The agent starts another run and can use files on the same worker.
-4. When the output meets the request, open **Review**. For a project worktree, select **Finish review**, then **Approve revision**. For private worker files, select **Approve this revision** in task settings to complete the task.
-5. For an approved worktree, the controller selects **Integrate**. Choose **Merge into local Main** to apply the changes, or **Complete task** if Main already contains them. The task moves to **Done**.
+4. When the output meets the request, open **Review**. For a local worktree review, select **Finish review**. Check the target branch and commit before you select **Approve**. For private worker files, select **Approve this revision** in **Task settings** to complete the task.
+5. For an approved worktree, the controller selects **Integrate**. Confirm the displayed target branches, or select **Complete task** if the targets already contain the changes. The task moves to **Done**.
 
 ![The Workspace Files pane showing outputs/report.md, the test report preview, and Approve this revision.](../../static/screenshots/review.png)
 

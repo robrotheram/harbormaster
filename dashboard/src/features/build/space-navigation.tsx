@@ -1,6 +1,10 @@
 import { TooltipButton } from "@/shared/tooltip-button";
-import { spaceForWork, useBuildSpaces } from "./use-build-spaces";
-import { AddThread } from "./add-thread";
+import {
+  isPersonalBuild,
+  spaceForWork,
+  useBuildSpaces,
+} from "./use-build-spaces";
+
 import { useState } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
 import {
@@ -83,7 +87,7 @@ export function SpaceNavigation({
   close: () => void;
 }) {
   const spaces = useBuildSpaces(project);
-  if (!spaces.data?.length || spaces.isError) return null;
+  if (!spaces.data || spaces.isError) return null;
   return <WorkspaceTree project={project} spaces={spaces.data} close={close} />;
 }
 function WorkspaceTree({
@@ -102,12 +106,31 @@ function WorkspaceTree({
   const [expanded, setExpanded] = useState<{ at?: string; id: string }>();
   const open = expanded && expanded.at === current ? expanded.id : current;
   const rows = recentSpaces(spaces, items);
+  const grouped = new Set(spaces.flatMap((s) => s.work_ids));
+  const recent = [...items.values()]
+    .filter(
+      (item) =>
+        isPersonalBuild(item) &&
+        !grouped.has(item.id) &&
+        (!item.archived || item.id === route.work),
+    )
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .filter((item, index) => index < 5 || item.id === route.work);
+  if (!rows.length && !recent.length) return null;
   const visible = rows.filter(
     ({ space }, index) =>
       index < 5 || space.id === current || space.id === open,
   );
   return (
     <div className="space-tree">
+      {recent.length > 0 && (
+        <AgentLinks
+          project={project}
+          items={recent}
+          active={route.work}
+          close={close}
+        />
+      )}
       {visible.map(({ space, tasks: all, running }) => {
         const tasks = all.filter((item) => !item.archived);
         const shown = tasks.filter(
@@ -213,7 +236,7 @@ function AgentLinks({
   close?: () => void;
   menu?: boolean;
 }) {
-  const { cards } = useThreadBoard(project);
+  const { board, cards } = useThreadBoard(project);
   const route = useSearch({ strict: false });
   // Keep the tool, but leave the previous agent's attempt and file behind.
   const view = items.some((item) => item.id === active)
@@ -223,9 +246,9 @@ function AgentLinks({
       ? route.view
       : "conversation"
     : "workspace";
-  const owned = items.filter(
-    (item) => !outputsOnlyFor(cards.get(item.id)?.work),
-  );
+  const owned = board.isPending
+    ? []
+    : items.filter((item) => !outputsOnlyFor(cards.get(item.id)?.work));
   const { titles } = useThreadTitles(project, owned, cards);
   return (
     <>
@@ -233,7 +256,7 @@ function AgentLinks({
         const title = titles.get(item.id);
         const task = cards.get(item.id)?.number || item.id.slice(-7);
         const sameTitle = spaceName && title === spaceName;
-        const state = threadState(item);
+        const state = item.archived ? "Archived" : threadState(item);
         const link = (
           <Link
             key={item.id}
@@ -283,34 +306,18 @@ function AgentLinks({
   );
 }
 
-// Keep the worktree and its agent identifiable without making the full
-// workspace list compete with the editor or preview for vertical space.
 export function SpaceBar({
   item,
   title,
   space,
-  spaces,
 }: {
   item: WorkItem;
   title?: string;
-  space?: BuildSpace;
-  spaces?: BuildSpace[];
+  space: BuildSpace;
 }) {
   const project = item.project_id;
   const work = useQuery(workOptions(project));
   const params = { projectId: project, section: "build" };
-  if (!space)
-    return (
-      <nav className="space-bar" aria-label="Current workspace">
-        <Link to="/projects/$projectId/$section" params={params}>
-          <PanelsTopLeft size={14} />{" "}
-          <span className="truncate">All workspaces</span>
-        </Link>
-        {spaces && (
-          <AddThread current project={project} spaces={spaces} items={[item]} />
-        )}
-      </nav>
-    );
   const tasks = spaceItems(
     space,
     new Map(work.data?.map((w) => [w.id, w])),

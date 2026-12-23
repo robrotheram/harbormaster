@@ -192,17 +192,22 @@ func (s *Store) RenameProject(ctx context.Context, id, name string) (shared.Proj
 		return p, err
 	}
 	p.Name = name
+	return p, s.SaveProjectMetadata(ctx, p)
+}
+
+// SaveProjectMetadata updates settings under the project mutation lock.
+func (s *Store) SaveProjectMetadata(ctx context.Context, p shared.Project) error {
 	body, err := json.Marshal(p)
 	if err != nil {
-		return p, err
+		return err
 	}
-	result, err := s.DB.ExecContext(ctx, `UPDATE projects SET metadata=$1 WHERE id=$2 AND id NOT IN (SELECT id FROM deleted_resources WHERE kind='project')`, string(body), id)
+	result, err := s.DB.ExecContext(ctx, `UPDATE projects SET metadata=$1 WHERE id=$2 AND id NOT IN (SELECT id FROM deleted_resources WHERE kind='project')`, string(body), p.ID)
 	if err != nil {
-		return p, err
+		return err
 	}
 	n, err := result.RowsAffected()
 	if err == nil && n != 1 {
 		err = sql.ErrNoRows
 	}
-	return p, err
+	return err
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 
 	"agent-workbench/internal/shared"
 	"golang.org/x/sys/unix"
@@ -15,12 +16,13 @@ import (
 // publication or decide which changes to skip. Git ancestry and a new
 // whole-candidate version check are authoritative on every retry.
 type integrationReceipt struct {
+	Branch string `json:"branch,omitempty"`
 	Before string `json:"before"`
 	After  string `json:"after"`
 }
 
 func (r integrationReceipt) reconcile(main reviewGit, repo *shared.WorktreeRepository) {
-	if r.Before == "" {
+	if r.Before == "" || r.Branch != "" && repo.Branch != r.Branch {
 		return
 	}
 	repo.ExpectedHead = r.Before
@@ -80,7 +82,7 @@ func (m *Manager) integrateRepositories(id, message string, plans []approvalRepo
 	records := make(map[string]integrationReceipt)
 	for _, row := range rows {
 		if !row.Pending && row.IntegratedHead != "" {
-			records[row.Name] = integrationReceipt{Before: row.ExpectedHead, After: row.IntegratedHead}
+			records[row.Name] = integrationReceipt{Branch: row.Branch, Before: row.ExpectedHead, After: row.IntegratedHead}
 		}
 	}
 	for _, p := range plans {
@@ -96,7 +98,7 @@ func (m *Manager) integrateRepositories(id, message string, plans []approvalRepo
 		if err != nil {
 			return err
 		}
-		records[rows[p.index].Name] = integrationReceipt{Before: p.target, After: next}
+		records[rows[p.index].Name] = integrationReceipt{Branch: rows[p.index].Branch, Before: p.target, After: next}
 	}
 	if err := writeIntegration(m.project, id, records); err != nil {
 		return err
@@ -104,10 +106,53 @@ func (m *Manager) integrateRepositories(id, message string, plans []approvalRepo
 	for _, p := range plans {
 		row := &rows[p.index]
 		record := records[row.Name]
-		if err := p.main.publishMerge(record.Before, record.After); err != nil {
+		if err := p.publish(record.After); err != nil {
 			return err
 		}
 		row.ExpectedHead, row.IntegratedHead, row.Pending = record.Before, record.After, false
+	}
+	return nil
+}
+
+// A non-current target is advanced by compare-and-swap. Never switch the
+// shared checkout, follow symbolic aliases, or invalidate another worktree.
+func (p approvalRepository) checkTarget() error {
+	if !p.alternate {
+		// The private review session copies HEAD. Check the live checkout as
+		// well, even when the new branch still points to the same commit.
+		ref, err := workspaceGit(p.main.ctx, p.main.dir, nil, 4096, "--git-dir=.git", "symbolic-ref", "--no-recurse", "HEAD")
+		if err != nil || ref.Overflow || strings.TrimSuffix(string(ref.Data), "\n") != p.targetRef {
+			return errReviewChanged
+		}
+		return p.main.checkMergeTarget(p.target)
+	}
+	out, err := workspaceGit(p.main.ctx, p.main.dir, nil, 256<<10, "--git-dir=.git", "worktree", "list", "--porcelain", "-z")
+	if err != nil || out.Overflow {
+		return errReviewUnavailable
+	}
+	for _, line := range strings.Split(string(out.Data), "\x00") {
+		if line == "branch "+p.targetRef {
+			return errReviewChanged
+		}
+	}
+	if _, err := p.main.value("symbolic-ref", "-q", p.targetRef); err == nil {
+		return errReviewChanged
+	}
+	if head, err := p.main.value("rev-parse", "--verify", p.targetRef); err != nil || head != p.target {
+		return errReviewChanged
+	}
+	return nil
+}
+
+func (p approvalRepository) publish(next string) error {
+	if err := p.checkTarget(); err != nil {
+		return err
+	}
+	if !p.alternate {
+		return p.main.publishMerge(p.target, next)
+	}
+	if _, err := p.main.run(nil, 0, "update-ref", "--no-deref", p.targetRef, next, p.target); err != nil {
+		return errReviewChanged
 	}
 	return nil
 }

@@ -207,9 +207,12 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 			if a.SelectionRecorded {
 				provider, model, effort = a.Provider, a.Model, a.ReasoningEffort
 			}
-			payload := map[string]string{"instruction_path": path, "specification_digest": digest, "provider": provider, "idempotency_key": "work:" + a.ID}
+			payload := map[string]any{"instruction_path": path, "specification_digest": digest, "provider": provider, "idempotency_key": "work:" + a.ID}
 			if a.FileSpace == "worktree" {
 				payload["work_item_id"] = item.ID
+				if len(a.CheckoutTargets) > 0 {
+					payload["checkout_targets"] = a.CheckoutTargets
+				}
 			}
 			if item.Kind == shared.WorkKindDataScience || item.Kind == shared.WorkKindDesktop {
 				payload["work_kind"] = item.Kind

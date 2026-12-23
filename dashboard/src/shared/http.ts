@@ -5,6 +5,20 @@ const messages: Record<string, string> = {
     "This task has changed hands. Send a new message to continue with your own instructions.",
   FEATURE_DESIGN_CHANGED:
     "The published plan changed. Compare and adopt the current design or remove the selection before saving.",
+  REVIEW_LINKS_UNCONFIRMED:
+    "A project administrator must confirm the linked repositories and requests in CI & targets.",
+  FEATURE_TARGET_LOCKED:
+    "Wait for active work to finish. After integration starts, use a new feature to target another branch.",
+  REVIEW_POLICY_CHANGED:
+    "The project review policy changed. Refresh before saving again.",
+  PROVIDER_REVIEW_REQUIRED:
+    "This project uses GitHub or GitLab for approval and merging.",
+  FEATURE_BUILD_EXPIRED:
+    "The test build expired. Prepare a new candidate with a current build.",
+  PROVIDER_MERGES_PENDING:
+    "Every changed repository needs a merged request for the reviewed branch and source revision.",
+  PROVIDER_TREE_UNVERIFIED:
+    "Could not verify the merged trees. Fetch the merge commits into the local repositories without moving the target branches, then retry. If the trees differ, prepare a new candidate.",
   FEATURE_CHANGED:
     "The feature changed or the task is already linked. Check the latest work and try again.",
   FEATURE_OWNER_REQUIRED:
@@ -213,7 +227,7 @@ const messages: Record<string, string> = {
   WORKTREE_RUN_ACTIVE:
     "Stop the current run or wait for it to finish before changing this checkout.",
   WORKTREE_EDIT_UNAVAILABLE:
-    "Only existing UTF-8 text files up to 16 KiB in your task worktree can be edited here.",
+    "This task file cannot be changed. Check the path and refresh the file list.",
   WORKTREE_REVIEW_CHANGED:
     "These changes or the Main checkout have moved. Refresh the review before continuing.",
   WORKTREE_MERGE_CONFLICT:

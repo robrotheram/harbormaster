@@ -30,6 +30,12 @@ export type WorktreeApproval = {
 };
 export type WorkItem = Partial<AgentModel> & {
   chat_access?: "owner" | "outputs" | "audit";
+  provider_integration?: {
+    attempt: string;
+    feature_id: string;
+    at: string;
+    actor: string;
+  };
   approval?: WorktreeApproval;
   automatic_worker?: boolean;
   file_space?: "worker" | "worktree";

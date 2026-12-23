@@ -4,6 +4,27 @@ import type { Workspace } from "../src/shared/types";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 
+async function openTaskDetails(page: Page) {
+  const trigger = page.getByRole("button", { name: /^Task details/ });
+  await trigger.focus();
+  await trigger.press("Enter");
+  await expect(page.locator(".thread-details-sheet")).toBeVisible();
+}
+
+async function changeReviewSetting(page: Page, name: string) {
+  const settings = page.getByRole("button", {
+    name: "Task settings",
+    exact: true,
+  });
+  await settings.click();
+  await page
+    .getByRole("dialog", { name: "Task settings" })
+    .getByRole("button", { name, exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeFocused();
+}
+
 async function previewTool(page: Page, name: string) {
   await page
     .getByRole("button", { name: "Preview options", exact: true })
@@ -55,6 +76,8 @@ async function conversationFixture(page: Page) {
     alternateWorker: false,
     request: "Investigate the experiment.",
     reply: "All four tests passed. The report is ready.",
+    previousAnswer: "",
+    requestOnOlderPage: false,
     connects: 0,
     report:
       "# Results\nAll four tests passed.\n<script>window.untrusted=true</script>",
@@ -303,6 +326,13 @@ async function conversationFixture(page: Page) {
             },
           ]
         : [];
+      if (state.requestOnOlderPage) records.shift();
+      if (a?.state === "awaiting_review" && state.previousAnswer)
+        records.splice(
+          1,
+          1,
+          record(2, "assistant.message", state.previousAnswer),
+        );
       if (a?.state === "awaiting_review")
         records.push(record(3, "assistant.message", state.reply));
       return route.fulfill({
@@ -315,7 +345,7 @@ async function conversationFixture(page: Page) {
               : null,
           page: {
             records,
-            next_before: 0,
+            next_before: state.requestOnOlderPage ? 2 : 0,
             high_watermark: 3,
             schema_version: 1,
             bytes_used: 100,
@@ -542,7 +572,7 @@ test("archives a thread and restores it after reloading", async ({ page }) => {
     page.getByRole("button", { name: "Archive thread", exact: true }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Review", exact: true }).click();
-  await page.getByRole("button", { name: "Review options" }).click();
+  await page.getByRole("button", { name: "Task settings" }).click();
   await page
     .getByRole("button", { name: "Archive thread", exact: true })
     .click();
@@ -560,10 +590,10 @@ test("archives a thread and restores it after reloading", async ({ page }) => {
     .getByRole("button", { name: /Investigate the experiment/ })
     .click();
   await page.getByRole("button", { name: "Review", exact: true }).click();
-  await page.getByRole("button", { name: "Review options" }).click();
+  await page.getByRole("button", { name: "Task settings" }).click();
   await page.getByRole("button", { name: "Restore thread" }).click();
   await expect(filters).toHaveText("All threads (1)");
-  await page.getByRole("button", { name: "Review options" }).click();
+  await page.getByRole("button", { name: "Task settings" }).click();
   await expect(
     page.getByRole("button", { name: "Archive thread", exact: true }),
   ).toBeVisible();
@@ -5601,7 +5631,7 @@ test("recovers a completed task only after approving the recovered candidate", a
   await page.getByRole("button", { name: "report.md Added" }).click();
   await page.getByRole("button", { name: "Finish review" }).click();
   await expect(page.getByLabel("Commit message (optional)")).toHaveCount(0);
-  await page.getByRole("button", { name: "Approve revision" }).click();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page.getByRole("button", { name: "Integrate", exact: true }).click();
   await expect(page.getByLabel("Commit message (optional)")).toHaveValue("");
   await page.getByRole("button", { name: "Merge into local Main" }).click();
@@ -5665,7 +5695,7 @@ test("previews discard and closes the reviewed revision only after confirmation"
     },
   );
   await page.goto("/app/projects/A/work?work=work_one&view=review");
-  await page.getByRole("button", { name: "Review options" }).click();
+  await page.getByRole("button", { name: "Task settings" }).click();
   await page.getByRole("button", { name: "Discard work…" }).click();
   const dialog = page.getByRole("dialog", {
     name: "Discard work and close task?",
@@ -5673,7 +5703,7 @@ test("previews discard and closes the reviewed revision only after confirmation"
   await expect(dialog.getByText("report.md")).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect(discarded).toEqual([]);
-  await page.getByRole("button", { name: "Review options" }).click();
+  await page.getByRole("button", { name: "Task settings" }).click();
   await page.getByRole("button", { name: "Discard work…" }).click();
   await dialog
     .getByRole("button", { name: "Discard work and close task", exact: true })
@@ -5764,7 +5794,8 @@ test("finishes a review and keeps a failed approval open", async ({ page }) => {
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Finish review" }).click();
   const approve = page.getByRole("button", {
-    name: "Approve revision",
+    name: "Approve",
+    exact: true,
   });
   await approve.click();
   await expect(page.getByText(/Main has local changes/)).toBeVisible();
@@ -5827,7 +5858,7 @@ test("Review waits for readable discussion and the current tested version", asyn
   const finish = page.getByRole("button", { name: "Finish review" });
   await finish.click();
   const dialog = page.getByRole("dialog", { name: "Finish review" });
-  const approve = dialog.getByRole("button", { name: "Approve revision" });
+  const approve = dialog.getByRole("button", { name: "Approve", exact: true });
   await expect(dialog).toContainText("Discussion unavailable");
   await expect(dialog).not.toContainText("0 open discussions");
   await expect(approve).toBeDisabled();
@@ -5836,7 +5867,7 @@ test("Review waits for readable discussion and the current tested version", asyn
   await expect(approve).toBeEnabled();
   await page.keyboard.press("Escape");
   version = "b".repeat(64);
-  await page.getByRole("button", { name: "Refresh review" }).click();
+  await changeReviewSetting(page, "Refresh review");
   await expect(page.getByText(/The code or Main changed/)).toBeVisible();
   await finish.click();
   await expect(approve).toBeDisabled();
@@ -5916,7 +5947,7 @@ test("a separate reviewer can approve without integration or an agent run", asyn
   await page.goto("/app/projects/A/work?work=work_one&view=review");
   await page.getByRole("button", { name: "Finish review" }).click();
   await page.getByLabel(/What did you verify/).fill("One refund on retry");
-  await page.getByRole("button", { name: "Approve revision" }).click();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(
     page.getByText(/Waiting for maya@example.com to integrate/),
   ).toBeVisible();
@@ -5926,11 +5957,11 @@ test("a separate reviewer can approve without integration or an agent run", asyn
   expect(fixture.item.state).toBe("awaiting_review");
   expect(actions).toEqual(["approve"]);
   version = "b".repeat(64);
-  await page.getByRole("button", { name: "Refresh review" }).click();
+  await changeReviewSetting(page, "Refresh review");
   await expect(page.getByText(/changed after approval/)).toBeVisible();
   await page.getByRole("button", { name: "Finish review" }).click();
   await expect(
-    page.getByRole("button", { name: "Approve revision" }),
+    page.getByRole("button", { name: "Approve", exact: true }),
   ).toBeEnabled();
   expect(fixture.errors).toEqual([]);
 });
@@ -6022,12 +6053,48 @@ test("a temporary poll error keeps the thread in place but access loss hides it"
   });
   await expect(message).toHaveCount(0);
 });
+test("the ticket drawer keeps a long agent reply separate from the request", async ({
+  page,
+}) => {
+  const fixture = await conversationFixture(page);
+  fixture.state.exists = true;
+  fixture.state.request = "Make the button accessible";
+  fixture.state.requestOnOlderPage = true;
+  fixture.state.reply =
+    "Updated **keyboard navigation**.\n\n" +
+    "Additional details of the change.\n\n".repeat(10) +
+    "Last line of the answer.";
+  fixture.addRun();
+  fixture.finish();
+  await page.setViewportSize({ width: 375, height: 780 });
+  await page.goto("/app/projects/A/work?work=work_one&view=conversation");
+  await openTaskDetails(page);
+  const chat = page.getByRole("region", { name: "Private chat" });
+  await expect(chat.locator("strong")).toHaveText("keyboard navigation");
+  const savedRequest = "/ui-api/work-items/work_one/instruction?project_id=A";
+  let requests = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith(savedRequest)) requests++;
+  });
+  const expand = chat.getByRole("button", { name: "Show full reply" });
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expand.press("Enter");
+  await expect(chat.getByText("Last line of the answer.")).toBeVisible();
+  await chat.getByRole("button", { name: "Show less" }).click();
+  expect(requests).toBe(0);
+  await chat.getByText("Your request").click();
+  await expect(chat.getByText(fixture.state.request)).toBeVisible();
+  expect(requests).toBe(1);
+  expect(fixture.errors).toEqual([]);
+});
+
 test("collaborative review links comments to a diff, preserves replies and tracks viewed files", async ({
   page,
 }) => {
   const fixture = await conversationFixture(page);
   fixture.state.exists = true;
   fixture.state.request = "Build a simple GPUI app";
+  fixture.state.previousAnswer = "Unfinished draft for README.md.";
   fixture.state.reply = "Updated `src/main.rs` and Cargo.toml. Ran cargo test.";
   Object.assign(fixture.item, { file_space: "worktree", kind: "desktop" });
   fixture.addRun();
@@ -6176,15 +6243,24 @@ test("collaborative review links comments to a diff, preserves replies and track
   await page.goto("/app/projects/A/work?work=work_one&view=review");
   const main = page.getByRole("article", { name: "src/main.rs" });
   await expect(main.getByRole("region", { name: "Git diff" })).toBeVisible();
-  const brief = page.locator(".review-brief");
-  await expect(brief).toContainText("Build a simple GPUI app");
-  await brief.locator("summary").click();
-  await expect(brief).toContainText("2 of 5 files mentioned");
-  await expect(brief.getByRole("button", { name: "Cargo.toml" })).toBeVisible();
+  await expect(page.getByText("Proposed changes")).toHaveCount(0);
+  await expect(page.getByText("Latest handoff")).toHaveCount(0);
   await expect(
-    brief.getByRole("button", { name: "Next unviewed" }),
-  ).toHaveAttribute("title", "README.md");
-  await brief.locator("summary").click();
+    page.getByRole("button", { name: "Refresh review" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Diff layout" })).toHaveCount(0);
+  await openTaskDetails(page);
+  const brief = page.getByRole("region", { name: "Review actions" });
+  const update = page.getByRole("region", { name: "Private chat" });
+  await expect(update).toContainText("Ran cargo test.");
+  await expect(update).not.toContainText("Unfinished draft");
+  await expect(update.getByText("Private")).toBeVisible();
+  await update.getByText("Your request").click();
+  await expect(update.getByText("Build a simple GPUI app")).toBeVisible();
+  await expect(brief).toContainText("Mentioned by the agent");
+  await expect(brief.getByRole("button", { name: /^Review / })).toHaveCount(1);
+  await brief.getByRole("button", { name: "Review src/main.rs" }).click();
+  await expect(brief).toHaveCount(0);
   await main
     .getByRole("button", { name: "Open full file src/main.rs" })
     .click();
@@ -6198,10 +6274,12 @@ test("collaborative review links comments to a diff, preserves replies and track
   );
   await viewer.getByRole("button", { name: "Wrap lines" }).click();
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Task settings" }).click();
   await expect(
     page.getByRole("button", { name: "Wrap lines" }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Wrap lines" }).click();
+  await page.keyboard.press("Escape");
   await main.locator("diffs-container [data-line='4']").last().hover();
   await main
     .locator("[data-gutter-utility-slot] button")
@@ -6230,16 +6308,20 @@ test("collaborative review links comments to a diff, preserves replies and track
     .getByRole("link", { name: "Download assets/kitten.png (After)" })
     .click();
   expect((await downloaded).suggestedFilename()).toBe("kitten.png");
+  await page.getByRole("button", { name: "Task settings" }).click();
   const split = page.getByRole("button", { name: "Split", exact: true });
   await split.click();
   await expect(split).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
   const before = main.locator("[data-deletions] [data-column-number]");
   await before.nth(1).dragTo(before.nth(3));
   await expect(main.getByText("Before L2–4")).toBeVisible();
   await main.getByRole("button", { name: "Clear selection" }).click();
-  await page.getByRole("button", { name: "Unified", exact: true }).click();
+  await changeReviewSetting(page, "Unified");
   await page.getByLabel("Viewed README.md").check();
-  await expect(page.getByText("1 of 5 viewed")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "1 of 5 files viewed" }),
+  ).toBeVisible();
   await page.getByLabel("Unviewed files only").check();
   await expect(
     page.getByRole("button", { name: "README.md Added" }),
@@ -6289,11 +6371,26 @@ test("collaborative review links comments to a diff, preserves replies and track
     page.getByText("Added a regression test for the maximum value."),
   ).toBeVisible();
   await page.reload();
+  await expect(main.getByText("Can we test the upper limit here?")).toHaveCount(
+    0,
+  );
+  const threadCount = main.getByRole("button", {
+    name: "Open 1 thread on src/main.rs, blocks integration",
+  });
+  await expect(threadCount).toBeVisible();
+  await threadCount.press("Enter");
   await expect(
-    main.getByText("Can we test the upper limit here?"),
+    page.getByText("Can we test the upper limit here?"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Discussion 1" }).click();
   await page.getByRole("button", { name: /src\/main.rs · L4/ }).click();
+  const discussionPanel = page.getByRole("complementary", {
+    name: "Review discussion",
+  });
+  await expect(
+    discussionPanel.getByRole("button", { name: "Show all discussions" }),
+  ).toBeVisible();
+  await expect(main.getByText("After L4–5")).toBeVisible();
+  await expect(newLine).toBeInViewport();
   await expect(
     page.getByRole("button", { name: "Comment on selection" }),
   ).toBeVisible();
@@ -6303,7 +6400,7 @@ test("collaborative review links comments to a diff, preserves replies and track
   ).toBeVisible();
   await expect(page.getByText(/Resolve 1 blocking comment/)).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Approve revision" }),
+    page.getByRole("button", { name: "Approve", exact: true }),
   ).toBeDisabled();
   await page
     .getByRole("button", { name: "Request changes", exact: true })
@@ -6318,7 +6415,9 @@ test("collaborative review links comments to a diff, preserves replies and track
     "One more check\n\nsrc/main.rs · L4–5 — Can we test the upper limit here?",
   );
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Resolve", exact: true }).click();
+  await discussionPanel
+    .getByRole("button", { name: "Resolve", exact: true })
+    .click();
   const resolve = page.getByRole("button", { name: "Confirm resolution" });
   await expect(resolve).toBeDisabled();
   await page.getByLabel("Resolution reason").fill("Verified the upper limit.");
@@ -6330,7 +6429,7 @@ test("collaborative review links comments to a diff, preserves replies and track
   await page.getByRole("button", { name: "Reopen", exact: true }).click();
   await expect(blocker).toBeVisible();
   version = "b".repeat(64);
-  await page.getByRole("button", { name: "Refresh review" }).click();
+  await changeReviewSetting(page, "Refresh review");
   await expect(page.getByText("Earlier revision")).toBeVisible();
   await expect(blocker).toBeVisible();
   await expect(page.getByText("Blocks integration")).toBeVisible();
@@ -6340,9 +6439,14 @@ test("collaborative review links comments to a diff, preserves replies and track
   await expect(
     page.getByRole("button", { name: /src\/main.rs · L4/ }),
   ).toBeDisabled();
+  await discussionPanel
+    .getByRole("button", { name: "View current diff" })
+    .click();
+  await expect(main).toBeInViewport();
+  await expect(discussionPanel.getByText("Earlier revision")).toBeVisible();
   await page.getByRole("button", { name: "Finish review" }).click();
   await expect(
-    page.getByRole("button", { name: "Approve revision" }),
+    page.getByRole("button", { name: "Approve", exact: true }),
   ).toBeDisabled();
   await page
     .getByRole("button", { name: "Request changes", exact: true })
@@ -6357,7 +6461,7 @@ test("collaborative review links comments to a diff, preserves replies and track
   await expect(page.getByLabel("Viewed README.md")).toBeChecked();
   files[2].fingerprint = "d".repeat(64);
   version = "c".repeat(64);
-  await page.getByRole("button", { name: "Refresh review" }).click();
+  await changeReviewSetting(page, "Refresh review");
   await expect(page.getByLabel("Viewed README.md")).not.toBeChecked();
   await expect(
     page.getByRole("complementary", { name: "Review discussion" }),
@@ -6366,7 +6470,10 @@ test("collaborative review links comments to a diff, preserves replies and track
   await expect(
     page.getByText("Can we test the upper limit here?"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Files 5", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Review panels" })
+    .getByRole("button", { name: "Files", exact: true })
+    .click();
   await page.getByRole("button", { name: "Cargo.toml Modified" }).click();
   await expect(
     page
@@ -6384,11 +6491,11 @@ test("collaborative review links comments to a diff, preserves replies and track
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
-  await brief
-    .getByRole("button", { name: "Ask the team about this revision" })
-    .click();
+  await openTaskDetails(page);
+  await brief.getByRole("button", { name: "Ask the team" }).click();
   const question = page.getByLabel("Review comment", { exact: true });
-  await expect(question).toHaveValue(/README.md.*assets\/kitten.png/);
+  await expect(question).toHaveValue(/^Which checks did you run/);
+  await expect(question).not.toHaveValue(/README.md|kitten.png/);
   await expect(question).not.toHaveValue(/main.rs/);
   await page.getByRole("button", { name: "Post question" }).click();
   await expect(page.getByText(/Which checks did you run/)).toBeVisible();

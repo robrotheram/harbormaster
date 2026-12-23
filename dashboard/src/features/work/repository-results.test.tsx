@@ -29,20 +29,19 @@ it("opens a recovery summary when one service has merged and another failed", ()
   expect(html).toContain("Partially integrated");
   expect(html).toContain("1 integrated locally");
   expect(html).toContain("1 pending");
-  expect(html).toContain("skips commits already in Main");
+  expect(html).toContain("skips commits already on the target branch");
   expect(html).toContain("order-old");
   expect(html).toContain("order-new");
 });
-it("identifies local results without claiming a release or counting an untouched virtual root", () => {
-  const html = render(orders, {
-    ...orders,
-    name: "",
-    expected_head: undefined,
-    integrated_head: undefined,
-  });
-  expect(html).toContain("1 repository");
-  expect(html).toContain("Integrated locally");
-  expect(html).not.toContain("Project root");
-  expect(html).not.toContain("released");
+it("keeps routine repository metadata out of the diff", () => {
+  expect(render(orders)).toBe("");
+  expect(
+    render({
+      ...orders,
+      expected_head: undefined,
+      integrated_head: undefined,
+      pending: true,
+    }),
+  ).toBe("");
   expect(render()).toBe("");
 });

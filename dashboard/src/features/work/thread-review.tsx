@@ -1,12 +1,7 @@
+import { createPortal } from "react-dom";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   useMutation,
   useQuery,
@@ -31,30 +26,27 @@ import { FileCode, type LineReference } from "../file-viewer/file-code";
 
 import {
   PanelLeft,
+  SquareTerminal,
   Folder,
-  Ellipsis,
   FileText,
   Check,
-  CheckCheck,
   ChevronDown,
   CircleCheck,
   FileCode2,
   FileImage,
   Files,
-  GitBranch,
   GitMerge,
   Search,
   MessageSquare,
   MessagesSquare,
   RefreshCw,
-  UserRound,
   X,
 } from "lucide-react";
 import {
   ReviewDiscussion,
-  ThreadMessages,
   memberName,
   useDiscussion,
+  type Anchor,
   type Target,
 } from "./review-discussion";
 import type { WorkItem, Attempt } from "./api";
@@ -65,6 +57,12 @@ import {
   WrapControl,
   useFileSettings,
 } from "../file-viewer/controls";
+import { reviewFocus } from "./review-focus";
+import {
+  AgentReviewButton,
+  SuggestedFiles,
+  type ReviewPosition,
+} from "./review-guide";
 import { ReviewSource } from "./review-source";
 import {
   featureReviewHold,
@@ -74,7 +72,7 @@ import {
 import { ReviewBrief } from "./review-brief";
 import { RepositoryResults } from "./repository-results";
 import { featureKey, useFeatures } from "@/features/delivery/feature-api";
-import { FeatureReview } from "@/features/delivery/feature-detail";
+import { Link } from "@tanstack/react-router";
 import "./thread-review.css";
 
 const statuses: Record<string, string> = {
@@ -96,9 +94,8 @@ type ReviewProps = {
   onView: () => void;
   attempt?: string;
   focus?: LineReference;
-  discussion: ReturnType<typeof useDiscussion>;
   threads: Thread[];
-  roster?: Roster;
+  onDiscussion: (path: string) => void;
   compose: (target?: Target) => void;
 };
 function ReviewFile({
@@ -113,9 +110,8 @@ function ReviewFile({
   onView,
   attempt,
   focus,
-  discussion,
   threads,
-  roster,
+  onDiscussion,
   compose,
 }: ReviewProps) {
   const box = useRef<HTMLElement>(null);
@@ -144,32 +140,18 @@ function ReviewFile({
   const content = patch.data?.patch ?? "";
   const binary = /^Binary files |^GIT binary patch/m.test(content);
   const code = !!content && !binary;
-  const note = (thread: Thread) => (
-    <div className="review-inline" key={thread.id}>
-      {thread.blocking && (
-        <strong className="review-blocker">Blocks integration</strong>
-      )}
-      <ThreadMessages
-        thread={thread}
-        roster={roster}
-        post={discussion.post}
-        setTarget={compose}
-      />
-    </div>
-  );
-  const annotations = threads.flatMap((thread) =>
-    thread.line
-      ? [
-          {
-            lineNumber: thread.line.end,
-            side:
-              thread.line.side === "before"
-                ? ("deletions" as const)
-                : ("additions" as const),
-            metadata: note(thread),
-          },
-        ]
-      : [],
+  const blocking = threads.some((thread) => thread.blocking);
+  const fileDiscussion = !!threads.length && (
+    <TooltipButton
+      size="sm"
+      variant="ghost"
+      aria-label={`Open ${threads.length} ${threads.length === 1 ? "thread" : "threads"} on ${path}${blocking ? ", blocks integration" : ""}`}
+      className="review-file-discussion"
+      data-blocking={blocking}
+      onClick={() => onDiscussion(path)}
+    >
+      <MessageSquare /> {threads.length}
+    </TooltipButton>
   );
   const comment = useCallback(
     (line?: LineReference) => {
@@ -215,7 +197,8 @@ function ReviewFile({
             <FileText />
           </TooltipButton>
         )}
-        {attempt && !code && !collapsed && (
+        {(collapsed || !code) && fileDiscussion}
+        {attempt && !code && !collapsed && !fileDiscussion && (
           <TooltipButton
             size="icon-xs"
             variant="ghost"
@@ -245,7 +228,6 @@ function ReviewFile({
       )}
       {!collapsed && (
         <>
-          {threads.filter((t) => !t.line || (patch.data && !code)).map(note)}
           {patch.isError ? (
             <ErrorNotice error={patch.error} />
           ) : !patch.data ? (
@@ -288,7 +270,7 @@ function ReviewFile({
                   focusLines={focus}
                   diffStyle={split ? "split" : "unified"}
                   wrapLines={wrap}
-                  annotations={annotations.length ? annotations : undefined}
+                  fileDiscussion={fileDiscussion}
                 />
               )}
             </>
@@ -320,14 +302,16 @@ type Props = {
   running: boolean;
   finishAttempt?: string;
   discussionRequest?: number;
+  guide?: ReviewPosition;
+  setGuide: (guide?: ReviewPosition) => void;
   onFiles: () => void;
-  onSettings: () => void;
-  requestText: string;
-  handoff: string;
+  detailsHost: HTMLDivElement | null;
+  settingsHost: HTMLDivElement | null;
+  onCloseDetails: () => void;
+  agentReply: string;
   onRequestChanges?: (suggestions: string[]) => void;
   onComplete?: () => void;
   completing: boolean;
-  taskActions: ReactNode;
 };
 
 export function ThreadReview({
@@ -340,14 +324,16 @@ export function ThreadReview({
   running,
   finishAttempt,
   discussionRequest = 0,
+  guide: savedGuide,
+  setGuide,
   onFiles,
-  onSettings,
-  requestText,
-  handoff,
+  detailsHost,
+  settingsHost,
+  onCloseDetails,
+  agentReply,
   onRequestChanges,
   onComplete,
   completing,
-  taskActions,
 }: Props) {
   const work = item.id;
   const client = useQueryClient();
@@ -380,12 +366,14 @@ export function ThreadReview({
     }
     return new Set<string>();
   });
-  const [pane, setPane] = useState<"files" | "diff" | "discussion">(
+  const [pane, setPane] = useState<"files" | "diff" | "discussion" | "linked">(
     discussionRequest ? "discussion" : "diff",
   );
   const [resolved, setResolved] = useState(false);
+  const [discussionFile, setDiscussionFile] = useState<Anchor>();
   useEffect(() => {
     if (discussionRequest) {
+      setDiscussionFile(undefined);
       setResolved(false);
       setPane("discussion");
     }
@@ -394,25 +382,95 @@ export function ThreadReview({
   const discussion = useDiscussion(item);
   const tree = item.file_space === "worktree";
   const data = tree ? status.data : undefined;
+  const destinations =
+    data?.repositories?.filter((r) => r.pending && r.branch) ?? [];
+  const destination = destinations.length
+    ? destinations
+        .map((r) => (r.name ? r.name + " → " : "") + r.branch)
+        .join(", ")
+    : "local Main";
   const files = data?.files ?? [];
   const version = data?.version;
   // Previous workers do not report fingerprints. Keep their conservative
   // whole-version behavior while retaining unchanged files on newer workers.
-  const checked = files
-    .filter((f) =>
-      viewed
-        ? viewed[f.path] === (f.fingerprint || version)
-        : f.fingerprint && savedFingerprints.has(f.fingerprint),
-    )
-    .map((f) => f.path);
+  const checked = useMemo(
+    () =>
+      files
+        .filter((f) =>
+          viewed
+            ? viewed[f.path] === (f.fingerprint || version)
+            : f.fingerprint && savedFingerprints.has(f.fingerprint),
+        )
+        .map((f) => f.path),
+    [files, viewed, version, savedFingerprints],
+  );
   const [unreadOnly, setUnreadOnly] = useState(false);
   const attempt = item.latest_attempt_id;
   const open = discussion.threads.filter((t) => !t.resolved_by);
   const discussionCount = discussion.query.isSuccess ? open.length : undefined;
   const previousFeedback = item.state !== "changes_requested";
-  const jump = (path: string, line?: LineReference) => {
+  const position =
+    savedGuide &&
+    savedGuide.attempt === attempt &&
+    savedGuide.version === version &&
+    !status.isError
+      ? savedGuide
+      : undefined;
+  const suggestions = useMemo(
+    () =>
+      reviewFocus({
+        files,
+        threads: discussion.threads,
+        attempt,
+        version,
+        conflicts: data?.conflicts,
+        agentReply,
+        viewed: checked,
+        paths: position?.paths,
+      }),
+    [
+      files,
+      discussion.threads,
+      attempt,
+      version,
+      data?.conflicts,
+      agentReply,
+      checked,
+      position?.paths,
+    ],
+  );
+  const guide =
+    position && suggestions[position.index]
+      ? { ...position, suggestions }
+      : undefined;
+  const focusedPath = guide?.suggestions[guide.index].path;
+  const exitGuide = () => {
+    if (!focusedPath) return;
+    setGuide(undefined);
+    reveal(focusedPath);
+  };
+  const startGuide = () => {
+    if (guide || !version || !attempt || !suggestions.length) return;
+    // Keep the order stable while a reviewer reads, marks files or tests the app.
+    const paths = suggestions.map((s) => s.path);
+    const index = Math.max(0, paths.indexOf(active));
+    setGuide({ version, attempt, paths, index });
+    reveal(paths[index]);
+  };
+  const jump = (
+    path: string,
+    destination: "diff" | "linked" = "diff",
+    line?: LineReference,
+  ) => {
+    if (position) {
+      const index = position.paths.indexOf(path);
+      setGuide(index < 0 ? undefined : { ...position, index });
+    }
+    setPane(destination);
+    reveal(path, line);
+  };
+  const reveal = (path: string, line?: LineReference) => {
     setSelection({ path, line: line ? { ...line } : undefined, version });
-    setPane("diff");
     setFolds((prev) => ({ ...prev, [path]: false }));
     setActive(path);
     requestAnimationFrame(() => {
@@ -452,9 +510,10 @@ export function ThreadReview({
       // Keep the in-memory state if storage is full or disabled.
     }
   };
+  const viewedPaths = new Set(checked);
   const filtered = files.filter(
     (f) =>
-      (!unreadOnly || !checked.includes(f.path)) &&
+      (!unreadOnly || !viewedPaths.has(f.path)) &&
       f.path.toLowerCase().includes(filter.trim().toLowerCase()),
   );
   const reviewer = memberName(roster, item.reviewer_id);
@@ -483,7 +542,7 @@ export function ThreadReview({
       setNotice(
         action === "approve"
           ? ""
-          : "Integrated into local Main. Task complete.",
+          : "Integrated into " + destination + ". Task complete.",
       );
       await Promise.all([
         client.invalidateQueries({ queryKey: workKeys.list(project.id) }),
@@ -499,6 +558,10 @@ export function ThreadReview({
       ]);
     },
   });
+  const receipt =
+    item.state === "completed" && item.provider_integration?.attempt === attempt
+      ? item.provider_integration
+      : undefined;
   const pendingChanges = !!(data?.uncommitted || data?.commits_ahead);
   const reviewable =
     tree &&
@@ -506,18 +569,22 @@ export function ThreadReview({
     !running &&
     !status.isError &&
     (item.state === "awaiting_review" ||
-      (item.state === "completed" && pendingChanges));
+      (item.state === "completed" && !receipt && pendingChanges));
   const blockers = open.filter((t) => t.blocking).length;
   const blockingLabel =
     blockers === 1 ? "1 blocking comment" : blockers + " blocking comments";
-  const busy = change.isPending || status.isFetching;
-
-  const actionBusy = tree && busy;
   const features = useFeatures(project.id);
   const linked = features.data?.items?.find((f) =>
     f.work_ids.includes(item.id),
   );
-  const testProblem = featureReviewHold(linked, work, attempt, version);
+  const busy = change.isPending || status.isFetching;
+  const actionBusy = tree && busy;
+  const provider = features.data?.review_policy === "provider";
+  const testProblem = provider
+    ? "This project uses GitHub or GitLab for approval and merging. Open the feature for linked requests."
+    : featureReviewHold(linked, work, attempt, version);
+  // Viewed files are personal navigation state. Review decisions always
+  // apply to the full attempt and version, including in Suggested mode.
   const blocked =
     busy ||
     running ||
@@ -541,15 +608,19 @@ export function ThreadReview({
     );
   const approved =
     !!pendingApproval && !reviewerLeft && pendingApproval.version === version;
-  const canIntegrate = approved && controls && item.state === "awaiting_review";
+  const canIntegrate =
+    !provider && approved && controls && item.state === "awaiting_review";
   const canApprove =
-    reviewable && !approved && !!finishAttempt && finishAttempt === attempt;
+    !provider &&
+    reviewable &&
+    !approved &&
+    !!finishAttempt &&
+    finishAttempt === attempt;
   const decision =
     tree && !!data && !status.isError && (canApprove || canIntegrate);
   const { split, wrap } = useFileSettings();
   const [sidebar, setSidebar] = useState(true);
   const [finish, setFinish] = useState(false);
-  const [menu, setMenu] = useState(false);
   const [active, setActive] = useState("");
   const feed = useRef<HTMLElement>(null);
   const [folds, setFolds] = useState<Record<string, boolean>>({});
@@ -561,29 +632,55 @@ export function ThreadReview({
   }, [version, attempt, approved]);
 
   const compose = useCallback((value?: Target) => {
+    setDiscussionFile(
+      value && "path" in value
+        ? { path: value.path, version: value.version, attempt: value.attempt }
+        : undefined,
+    );
     setTarget(value);
     if (value) setPane("discussion");
   }, []);
-  const showDiscussion = pane === "discussion";
+  const showDiscussion = pane === "discussion" || pane === "linked";
+  const linkedDiff = pane === "linked" && selection?.version === version;
   const count = files.length;
-  const toggleDiscussion = () =>
+  const viewTotal = guide?.suggestions.length ?? count;
+  const viewedCount = guide
+    ? guide.suggestions.filter(({ path }) => viewedPaths.has(path)).length
+    : checked.length;
+  const showAllThreads = () => {
+    setDiscussionFile(undefined);
+    setTarget(undefined);
+    setResolved(false);
+  };
+  const toggleDiscussion = () => {
+    if (!showDiscussion && discussionFile) showAllThreads();
     setPane(showDiscussion ? "diff" : "discussion");
-  const openBlockers = () => {
-    setFinish(false);
+  };
+  const openFileDiscussion = (path: string) => {
+    setTarget(undefined);
+    if (!attempt || !version) return;
+    setDiscussionFile({ path, attempt, version });
     setResolved(false);
     setPane("discussion");
   };
-  const header = running
-    ? "Run in progress"
-    : data?.uncommitted
-      ? "Uncommitted changes"
-      : data?.commits_ahead
-        ? "Committed changes"
-        : item.state === "completed"
-          ? "Task complete."
-          : item.state === "closed"
-            ? "Task closed without approval."
-            : "Review changes";
+  const openBlockers = () => {
+    showAllThreads();
+    setFinish(false);
+    setPane("discussion");
+  };
+  const header = receipt
+    ? "Merged on provider"
+    : running
+      ? "Run in progress"
+      : data?.uncommitted
+        ? "Uncommitted changes"
+        : data?.commits_ahead
+          ? "Committed changes"
+          : item.state === "completed"
+            ? "Task complete."
+            : item.state === "closed"
+              ? "Task closed without approval."
+              : "Review changes";
   const byPath = new Map<string, Thread[]>();
   for (const t of open) {
     if (!t.path || t.version !== version || t.attempt !== attempt) continue;
@@ -592,6 +689,26 @@ export function ThreadReview({
     byPath.set(t.path, group);
   }
   const canFinish = decision || onRequestChanges || onComplete;
+  const terminal = tree &&
+    controls &&
+    roster?.can_manage &&
+    item.workspace_id &&
+    !running &&
+    ["awaiting_review", "changes_requested", "failed", "cancelled"].includes(
+      item.state,
+    ) && (
+      <Link
+        className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium underline-offset-4 hover:underline"
+        to="/projects/$projectId/workspaces/$workerId"
+        params={{ projectId: project.id, workerId: item.workspace_id }}
+        search={{ checkout: item.id }}
+      >
+        <SquareTerminal aria-hidden /> Open terminal to commit or push
+      </Link>
+    );
+  const hasSuggestions =
+    !!guide ||
+    (!!suggestions.length && !!attempt && !!version && !status.isError);
   const askTeam =
     attempt && version
       ? (question: string) => compose({ question, attempt, version })
@@ -600,7 +717,8 @@ export function ThreadReview({
     <section
       aria-label="Worktree review"
       className="review-desk"
-      data-pane={pane}
+      data-pane={showDiscussion ? "discussion" : pane}
+      data-linked={linkedDiff || undefined}
       data-tree={tree}
       data-sidebar={sidebar}
     >
@@ -611,7 +729,6 @@ export function ThreadReview({
               variant="ghost"
               size="icon-sm"
               aria-label="Toggle file tree"
-
               className="review-tree-toggle"
               aria-pressed={sidebar}
               onClick={() => setSidebar(!sidebar)}
@@ -619,55 +736,38 @@ export function ThreadReview({
               <PanelLeft />
             </TooltipButton>
           )}
-          <h3>
-            {tree && count
-              ? count + (count === 1 ? " file changed" : " files changed")
-              : header}
-          </h3>
-          {tree && !!count && (
-            <div className="review-progress">
+          {tree && count ? (
+            <>
+              <h3>
+                {viewedCount} of {viewTotal}{" "}
+                <span className="review-file-kind">
+                  {guide ? "suggested " : ""}
+                  {viewTotal === 1 ? "file" : "files"}{" "}
+                </span>
+                viewed
+              </h3>
               <progress
-                aria-label="Files viewed"
-                value={checked.length}
-                max={count}
+                className="review-progress"
+                aria-label={guide ? "Suggested files viewed" : "Files viewed"}
+                value={viewedCount}
+                max={viewTotal}
               />
-              <span>
-                {checked.length} of {count} viewed
-              </span>
-            </div>
+            </>
+          ) : (
+            <h3>{header}</h3>
           )}
         </div>
         <div className="review-row review-people">
-          {tree && !!count && (
-            <>
-              <LayoutControl />
-              <WrapControl className="review-wrap" />
-            </>
+          {guide && (
+            <AgentReviewButton
+              key={guide.attempt + guide.version}
+              guide={guide}
+              project={project.id}
+              work={work}
+              running={running}
+              refreshing={status.isFetching}
+            />
           )}
-          <TooltipButton
-            variant="ghost"
-            size="icon-sm"
-
-            aria-label="Refresh review"
-            disabled={actionBusy || discussion.query.isFetching}
-            onClick={() => {
-              change.reset();
-              setNotice("");
-              if (tree) {
-                void status.refetch();
-                void client.invalidateQueries({
-                  queryKey: [url],
-                  predicate: (q) =>
-                    q.state.status === "error" &&
-                    !!(q.queryKey[1] as { path?: string })?.path,
-                });
-              }
-              if (attempt) void discussion.query.refetch();
-              void features.refetch();
-            }}
-          >
-            <RefreshCw className={actionBusy ? "animate-spin" : ""} />
-          </TooltipButton>
           <Button
             className="review-show-discussion"
             size="sm"
@@ -691,18 +791,15 @@ export function ThreadReview({
               <ChevronDown />
             </Button>
           )}
-          <TooltipButton
-            variant="ghost"
-            size="icon-sm"
-
-            aria-label="Review options"
-            onClick={() => setMenu(true)}
-          >
-            <Ellipsis />
-          </TooltipButton>
         </div>
       </header>
-      <FeatureReview projectId={project.id} workId={item.id} />
+      {receipt && (
+        <p className="review-notice" role="status">
+          {memberName(roster, receipt.actor)} recorded the provider merge on{" "}
+          {new Date(receipt.at).toLocaleString()}. Local branches were left
+          unchanged.
+        </p>
+      )}
       {blockers > 0 && (
         <Button
           variant="ghost"
@@ -714,7 +811,7 @@ export function ThreadReview({
       )}
       {reviewable &&
         testProblem &&
-        (linked?.freshness || linked?.stage === "accepted") && (
+        (provider || linked?.freshness || linked?.stage === "accepted") && (
           <p className="review-warning" role="status">
             {testProblem}
           </p>
@@ -737,13 +834,13 @@ export function ThreadReview({
                 memberName(roster, pendingApproval.reviewer) +
                 ". " +
                 (controls
-                  ? "Ready to integrate into local Main."
+                  ? "Ready to integrate into " + destination + "."
                   : "Waiting for " +
                     memberName(roster, item.controller_id) +
                     " to integrate.")
               : reviewerLeft
                 ? "The reviewer left the project. A current member must approve this revision."
-                : "The candidate or Main changed after approval. Review and approve the new version."}
+                : "The candidate or target changed after approval. Review and approve the new version."}
           </p>
         )}
       {tree &&
@@ -801,7 +898,7 @@ export function ThreadReview({
             aria-pressed={pane === "files"}
             onClick={() => setPane("files")}
           >
-            <Files /> Files {count}
+            <Files /> {guide ? "Suggested" : "Files"}
           </Button>
         )}
         <Button
@@ -817,7 +914,7 @@ export function ThreadReview({
           size="sm"
           variant="ghost"
           aria-pressed={showDiscussion}
-          onClick={toggleDiscussion}
+          onClick={linkedDiff ? () => setPane("discussion") : toggleDiscussion}
         >
           <MessagesSquare />
           Discussion {discussionCount}
@@ -826,94 +923,124 @@ export function ThreadReview({
       <div className="review-body">
         {tree && (
           <aside className="review-file-rail" aria-label="Changed files">
-            <div className="review-search">
-              <Search />
-              <Input
-                className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
-                aria-label="Filter changed files"
-                placeholder="Filter files…"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-              />
-              {filter && (
-                <TooltipButton
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Clear file filter"
-                  onClick={() => setFilter("")}
-                >
-                  <X />
-                </TooltipButton>
-              )}
-            </div>
-            {!!count && (
-              <label className="review-unread-filter">
-                <Checkbox
-                  checked={unreadOnly}
-                  onCheckedChange={(checked) => setUnreadOnly(checked === true)}
-                />
-                Unviewed files only ({count - checked.length})
-              </label>
-            )}
-            <div className="review-file-list">
-              {groupFiles(filtered).map(([dir, entries]) => {
-                const rows = entries.map(({ path, status: code }) => {
-                  const notes = byPath.get(path)?.length;
-                  const Icon = checked.includes(path)
-                    ? CircleCheck
-                    : /\.(png|jpg|jpeg|gif|webp|svg)$/i.test(path)
-                      ? FileImage
-                      : /\.md$/i.test(path)
-                        ? FileText
-                        : FileCode2;
-                  return (
-                    <Button
+            {guide ? (
+              <SuggestedFiles guide={guide} onPick={jump} viewed={checked} />
+            ) : (
+              <>
+                <div className="review-search">
+                  <Search />
+                  <Input
+                    className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+                    aria-label="Filter changed files"
+                    placeholder="Filter files…"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  />
+                  {filter && (
+                    <TooltipButton
+                      size="icon-xs"
                       variant="ghost"
-                      size="sm"
-                      key={path}
-                      className="review-file"
-                      title={path}
-                      data-viewed={checked.includes(path)}
-                      aria-pressed={path === (active || files[0]?.path)}
-                      aria-label={path + " " + (statuses[code] ?? code)}
-                      onClick={() => jump(path)}
+                      aria-label="Clear file filter"
+                      onClick={() => setFilter("")}
                     >
-                      <Icon />
-                      <span>{path.slice(path.lastIndexOf("/") + 1)}</span>
-                      {!!notes && (
-                        <span className="review-count">
-                          <MessageSquare />
-                          {notes}
-                        </span>
-                      )}
-                      <span data-status={code} title={statuses[code]}>
-                        {code}
-                      </span>
-                    </Button>
-                  );
-                });
-                return dir ? (
-                  <details key={dir} open className="review-folder">
-                    <summary>
-                      <ChevronDown />
-                      <Folder />
-                      {dir}
-                    </summary>
-                    {rows}
-                  </details>
-                ) : (
-                  rows
-                );
-              })}
-              {!filtered.length && !!count && (
-                <p className="p-4 text-muted-foreground">No matching files</p>
-              )}
-            </div>
-            {!!count && (
-              <div className="review-row review-rail-info">
-                <GitBranch />
-                <span>{header}</span>
-              </div>
+                      <X />
+                    </TooltipButton>
+                  )}
+                </div>
+                {!!count && (
+                  <label className="review-unread-filter">
+                    <Checkbox
+                      checked={unreadOnly}
+                      onCheckedChange={(checked) =>
+                        setUnreadOnly(checked === true)
+                      }
+                    />
+                    Unviewed files only ({count - checked.length})
+                  </label>
+                )}
+                <div className="review-file-list">
+                  {groupFiles(filtered).map(([dir, entries]) => {
+                    const rows = entries.map(({ path, status: code }) => {
+                      const notes = byPath.get(path)?.length;
+                      const Icon = viewedPaths.has(path)
+                        ? CircleCheck
+                        : /\.(png|jpg|jpeg|gif|webp|svg)$/i.test(path)
+                          ? FileImage
+                          : /\.md$/i.test(path)
+                            ? FileText
+                            : FileCode2;
+                      return (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          key={path}
+                          className="review-file"
+                          title={path}
+                          data-viewed={viewedPaths.has(path)}
+                          aria-pressed={path === (active || files[0]?.path)}
+                          aria-label={path + " " + (statuses[code] ?? code)}
+                          onClick={() => jump(path)}
+                        >
+                          <Icon />
+                          <span>{path.slice(path.lastIndexOf("/") + 1)}</span>
+                          {!!notes && (
+                            <span className="review-count">
+                              <MessageSquare />
+                              {notes}
+                            </span>
+                          )}
+                          <span data-status={code} title={statuses[code]}>
+                            {code}
+                          </span>
+                        </Button>
+                      );
+                    });
+                    return dir ? (
+                      <details key={dir} open className="review-folder">
+                        <summary>
+                          <ChevronDown />
+                          <Folder />
+                          {dir}
+                        </summary>
+                        {rows}
+                      </details>
+                    ) : (
+                      rows
+                    );
+                  })}
+                  {!filtered.length && !!count && (
+                    <p className="p-4 text-muted-foreground">
+                      No matching files
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+            {hasSuggestions && (
+              <footer className="review-file-footer">
+                <div
+                  className="review-options"
+                  role="group"
+                  aria-label="File view"
+                >
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={!guide}
+                    onClick={exitGuide}
+                  >
+                    All files
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={!!guide}
+                    onClick={startGuide}
+                  >
+                    Suggested
+                  </Button>
+                </div>
+              </footer>
             )}
           </aside>
         )}
@@ -929,44 +1056,7 @@ export function ThreadReview({
             if (first) setActive(first.dataset.file ?? "");
           }}
         >
-          {tree && data && !status.isError && (
-            <>
-              <RepositoryResults data={data} />
-              {approval && (
-                <details className="review-receipt">
-                  <summary>
-                    {approval.integrated_at
-                      ? "Integrated locally"
-                      : "Approval record"}{" "}
-                    · {approval.version.slice(0, 8)}
-                  </summary>
-                  <p>
-                    {memberName(roster, approval.reviewer)} approved this
-                    version on {new Date(approval.at).toLocaleString()}.
-                  </p>
-                  {approval.note && <p>{approval.note}</p>}
-                  {approval.integrated_at && (
-                    <p>
-                      {memberName(roster, approval.integrated_by)} integrated
-                      into local Main on{" "}
-                      {new Date(approval.integrated_at).toLocaleString()}.
-                      Deployment is separate.
-                    </p>
-                  )}
-                </details>
-              )}
-              {(!!count || item.state === "awaiting_review") && (
-                <ReviewBrief
-                  request={requestText}
-                  handoff={handoff}
-                  onAsk={askTeam}
-                  files={files}
-                  viewed={checked}
-                  onJump={jump}
-                />
-              )}
-            </>
-          )}
+          {tree && data && !status.isError && <RepositoryResults data={data} />}
           {!tree ? (
             <div className="review-empty">
               <Files />
@@ -989,12 +1079,15 @@ export function ThreadReview({
             </p>
           ) : count && data ? (
             <>
-              {files.map((file) => {
+              {(guide
+                ? files.filter((f) => f.path === focusedPath)
+                : files
+              ).map((file) => {
                 const { path } = file;
-                const viewed = checked.includes(path);
+                const viewed = viewedPaths.has(path);
                 const collapsed = Object.hasOwn(folds, path)
                   ? folds[path]
-                  : viewed;
+                  : !guide && viewed;
                 return (
                   <ReviewFile
                     key={data.version + path}
@@ -1018,9 +1111,8 @@ export function ThreadReview({
                         ? selection.line
                         : undefined
                     }
-                    discussion={discussion}
-                    threads={showDiscussion ? [] : (byPath.get(path) ?? [])}
-                    roster={roster}
+                    threads={byPath.get(path) ?? []}
+                    onDiscussion={openFileDiscussion}
                     compose={compose}
                   />
                 );
@@ -1036,10 +1128,13 @@ export function ThreadReview({
           )}
         </section>
         <ReviewDiscussion
+          work={work}
           discussion={discussion}
+          file={discussionFile}
+          onShowAll={showAllThreads}
           target={target}
           setTarget={setTarget}
-          onJump={jump}
+          onJump={(path, line) => jump(path, "linked", line)}
           onClose={() => setPane("diff")}
           latest={latest}
           previousFeedback={previousFeedback}
@@ -1052,29 +1147,154 @@ export function ThreadReview({
           paths={files.map((f) => f.path)}
         />
       </div>
-      {menu && (
-        <Modal title="Review options" onClose={() => setMenu(false)}>
-          <div
-            className="review-menu"
-            onClick={(event) => {
-              if ((event.target as Element).closest("button")) setMenu(false);
-            }}
-          >
-            <Button variant="ghost" onClick={onSettings}>
-              <UserRound />
-              Reviewer · {reviewer}
-            </Button>
-            {taskActions}
-          </div>
-        </Modal>
-      )}
+      {settingsHost &&
+        createPortal(
+          <section className="space-y-2" aria-label="Review settings">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3>Review</h3>
+                {tree && <p>{header}</p>}
+              </div>
+              <TooltipButton
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Refresh review"
+                disabled={actionBusy || discussion.query.isFetching}
+                onClick={() => {
+                  change.reset();
+                  setNotice("");
+                  if (tree) {
+                    void status.refetch();
+                    void client.invalidateQueries({
+                      queryKey: [url],
+                      predicate: (q) =>
+                        q.state.status === "error" &&
+                        !!(q.queryKey[1] as { path?: string })?.path,
+                    });
+                  }
+                  if (attempt) void discussion.query.refetch();
+                  void features.refetch();
+                }}
+              >
+                <RefreshCw className={actionBusy ? "animate-spin" : ""} />
+              </TooltipButton>
+            </div>
+            {!canFinish && terminal}
+            {tree && !!count && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <LayoutControl />
+                <WrapControl className="review-wrap" />
+              </div>
+            )}
+          </section>,
+          settingsHost,
+        )}
+      {detailsHost &&
+        tree &&
+        data &&
+        !status.isError &&
+        (approval || !!count || item.state === "awaiting_review") &&
+        createPortal(
+          <div className="grid gap-4 px-5 py-4 empty:hidden">
+            {approval && (
+              <details className="review-receipt">
+                <summary>
+                  {approval.integrated_at
+                    ? "Integrated locally"
+                    : "Approval record"}{" "}
+                  · {approval.version.slice(0, 8)}
+                </summary>
+                <p>
+                  {memberName(roster, approval.reviewer)} approved this version
+                  on {new Date(approval.at).toLocaleString()}.
+                </p>
+                {approval.note && <p>{approval.note}</p>}
+                {approval.integrated_at && (
+                  <p>
+                    {memberName(roster, approval.integrated_by)} integrated into
+                    local branches on{" "}
+                    {new Date(approval.integrated_at).toLocaleString()}.
+                    Deployment is separate.
+                  </p>
+                )}
+              </details>
+            )}
+            {(!!count || item.state === "awaiting_review") && (
+              <ReviewBrief
+                suggestions={suggestions}
+                onAsk={
+                  askTeam &&
+                  ((question) => {
+                    onCloseDetails();
+                    askTeam(question);
+                  })
+                }
+                viewed={checked}
+                onJump={(path) => {
+                  onCloseDetails();
+                  jump(path);
+                }}
+              />
+            )}
+          </div>,
+          detailsHost,
+        )}
       {finish && canFinish && (
         <Modal
-          title={canIntegrate ? "Integrate into local Main" : "Finish review"}
+          title={
+            canIntegrate ? "Integrate into " + destination : "Finish review"
+          }
           onClose={() => setFinish(false)}
           closeDisabled={change.isPending}
         >
           <div className="review-decision">
+            {tree && data && (
+              <div className="grid min-w-0 gap-2">
+                {canApprove && count > 0 && (
+                  <p>
+                    {count > 1
+                      ? "Check only the files you choose. Approval covers all " +
+                        count +
+                        " files."
+                      : "You can approve this revision without marking files as viewed."}
+                  </p>
+                )}
+                <div className="review-row">
+                  <span>
+                    Revision <code>{data.version.slice(0, 8)}</code>
+                  </span>
+                  {canApprove &&
+                    !guide &&
+                    hasSuggestions &&
+                    count > suggestions.length && (
+                      <Button
+                        size="sm"
+                        variant="link"
+                        className="px-0 text-foreground underline"
+                        disabled={change.isPending}
+                        onClick={() => {
+                          setFinish(false);
+                          startGuide();
+                          setPane("diff");
+                        }}
+                      >
+                        Show suggested files
+                      </Button>
+                    )}
+                </div>
+                {destinations.map((r) => (
+                  <span key={r.name} className="break-all">
+                    {r.name || "Project root"} → {r.branch} @{" "}
+                    <code title={r.target}>{r.target.slice(0, 9)}</code>
+                  </span>
+                ))}
+              </div>
+            )}
+            {!!data?.conflicts?.length && (
+              <p role="status">
+                Resolve merge conflicts and refresh the review to continue.
+              </p>
+            )}
             {discussion.query.error && (
               <div role="alert">
                 <p>
@@ -1095,7 +1315,16 @@ export function ThreadReview({
             {testProblem && (
               <div role="status">
                 {testProblem}
-                <FeatureReview projectId={project.id} workId={item.id} />
+                {linked && (
+                  <Link
+                    className="block w-fit font-medium underline underline-offset-4"
+                    to="/projects/$projectId/$section"
+                    params={{ projectId: project.id, section: "team" }}
+                    search={{ feature: linked.id }}
+                  >
+                    Open linked feature
+                  </Link>
+                )}
               </div>
             )}
             {blockers > 0 && (
@@ -1109,44 +1338,37 @@ export function ThreadReview({
                 </Button>
               </div>
             )}
-            {tree && data && (
-              <>
-                <p>
-                  Candidate <code>{data.version.slice(0, 8)}</code>
-                </p>
-                {!blocked && (
-                  <p>
-                    {canIntegrate
-                      ? pendingChanges
-                        ? "Commit pending files and merge the approved changes into local Main. This completes the task without deploying."
-                        : "No files need merging. Confirm the approved revision to complete the task."
-                      : approved
-                        ? "Approved. The controller can now integrate this version."
-                        : "Approval records your decision. The controller integrates this version separately."}
-                  </p>
-                )}
-                {decision && !canIntegrate && (
-                  <label>
-                    What did you verify? (optional)
-                    <Input
-                      value={message}
-                      maxLength={500}
-                      disabled={busy}
-                      placeholder="Record the behavior you observed"
-                      onChange={(e) => setMessage(e.target.value)}
-                    />
-                  </label>
-                )}
-              </>
+            {tree && data && !blocked && (
+              <p role="status">
+                {canIntegrate
+                  ? pendingChanges
+                    ? "Commit pending files and merge the approved changes into " +
+                      destination +
+                      ". This completes the task without deploying."
+                    : "No files need merging. Confirm the approved revision to complete the task."
+                  : approved
+                    ? "Approved. The controller can now integrate this version."
+                    : (linked?.stage === "accepted"
+                        ? "Feature test passed. "
+                        : "") +
+                      "Approval leaves the target branches unchanged."}
+              </p>
             )}
-            {(!!count || !!attempt) && (
+            {canApprove && !testProblem && (
+              <label>
+                {linked?.stage === "accepted"
+                  ? "Approval note (optional)"
+                  : "What did you verify? (optional)"}
+                <Input
+                  value={message}
+                  maxLength={500}
+                  disabled={busy}
+                  onChange={(e) => setMessage(e.target.value)}
+                />
+              </label>
+            )}
+            {(!!count || !!attempt) && discussionCount !== 0 && (
               <div className="review-row">
-                {!!count && (
-                  <>
-                    <CheckCheck />
-                    {checked.length} of {count} viewed
-                  </>
-                )}
                 <MessagesSquare />
                 {discussionCount !== undefined
                   ? discussionCount +
@@ -1169,6 +1391,7 @@ export function ThreadReview({
                 />
               </label>
             )}
+            {!change.isPending && terminal}
             {change.error && <ErrorNotice error={change.error} />}
             <div className="review-decisions">
               {onRequestChanges && (
@@ -1213,11 +1436,11 @@ export function ThreadReview({
                     ? change.isPending
                       ? "Integrating…"
                       : pendingChanges
-                        ? "Merge into local Main"
+                        ? "Merge into " + destination
                         : "Complete task"
                     : change.isPending
                       ? "Approving…"
-                      : "Approve revision"}
+                      : "Approve"}
                 </Button>
               )}
             </div>

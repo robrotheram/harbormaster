@@ -47,7 +47,8 @@ func checkDependencies(w http.ResponseWriter, r *http.Request, repo orchestratio
 		current := item.Approval != nil && item.Approval.Attempt == item.LatestAttemptID
 		satisfied := accepted || (current && item.State == "awaiting_review" && item.Approval.IntegratedAt == nil)
 		if mode == "integrated" {
-			satisfied = accepted && current && item.FileSpace == "worktree" && item.Approval.IntegratedAt != nil
+			external := item.ProviderIntegration != nil && item.ProviderIntegration.Attempt == item.LatestAttemptID
+			satisfied = accepted && item.FileSpace == "worktree" && (external || current && item.Approval.IntegratedAt != nil)
 		}
 		if !satisfied {
 			shared.Error(w, http.StatusConflict, "WORK_DEPENDENCIES_PENDING")

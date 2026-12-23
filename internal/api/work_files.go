@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 )
 
 func (s *Server) registerWorkFiles(mux *shared.ManagementMux) {
@@ -101,6 +103,15 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 			return
 		}
 	}
+	if review != nil && review.UsesReviewTargets() {
+		f, err := s.Store.WorkFeature(r.Context(), project, id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			storageFailure.write(w, err)
+			return
+		}
+		review.Targets = f.Targets
+	}
+	var mutationVersion, mutationEvent string
 	if review != nil && !in.ReadOnly() {
 		// Hosted administrators act under their own identity. Platform access
 		// cannot substitute for the named controller or project membership.
@@ -120,23 +131,31 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 		}
 		reviewable := item.State == "awaiting_review" ||
 			(item.State == "completed" && review.Action == "approve") ||
-			(item.State == "changes_requested" && review.Action == "edit")
+			(item.State == "changes_requested" && review.FileMutation())
 		if review.Attempt != "" && (review.Attempt != item.LatestAttemptID || !reviewable) {
 			shared.Error(w, 409, "WORK_STATE_CONFLICT")
 			return
 		}
-		switch review.Action {
-		case "edit":
+		switch {
+		case review.FileMutation():
 			// An unnamed local operator may edit unassigned local work only.
 			if item.ControllerID != principalFrom(r).human.ID {
 				shared.Error(w, 403, "AGENT_CONTROLLER_REQUIRED")
 				return
 			}
-			if item.State == "changes_requested" && fmt.Sprintf("%x", sha256.Sum256([]byte(review.Message))) == review.Version {
+			// Deletion acknowledges the original bytes, including for empty
+			// files. Creation and replacement acknowledge the bytes written.
+			if review.Action == "delete" {
+				mutationVersion = review.Version
+			} else {
+				mutationVersion = fmt.Sprintf("%x", sha256.Sum256([]byte(review.Message)))
+			}
+			if review.Action == "edit" && mutationVersion == review.Version {
 				shared.Error(w, 409, "WORKTREE_EDIT_UNCHANGED")
 				return
 			}
-		case "approve":
+			mutationEvent = map[string]string{"create": "created_file", "edit": "edited_file", "delete": "deleted_file"}[review.Action]
+		case review.Action == "approve":
 			if item.ReviewerID != "" && actor != item.ReviewerID {
 				shared.Error(w, 403, "ASSIGNED_REVIEWER_REQUIRED")
 				return
@@ -146,11 +165,11 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 			}
 			// Approval reads the proposed trees under the project lock. Never
 			// forward it as the worker's historical commit-and-merge action.
-			in.Query.Review = &shared.WorktreeReviewRequest{Action: "approval-preview"}
-		case "discard":
+			in.Query.Review = &shared.WorktreeReviewRequest{Action: "approval-preview", Targets: review.Targets}
+		case review.Action == "discard":
 			// Only the controller can abandon the task. Discard never writes
 			// Main or counts as an approval.
-		case "integrate":
+		case review.Action == "integrate":
 			a := item.Approval
 			if a == nil || a.IntegratedAt != nil || a.Attempt != review.Attempt || a.Version != review.Version || a.Reviewer == "" || (item.ReviewerID != "" && a.Reviewer != item.ReviewerID) {
 				shared.Error(w, 409, "WORKTREE_APPROVAL_REQUIRED")
@@ -169,7 +188,7 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 			integrate := *review
 			integrate.Action = "approve"
 			in.Query.Review = &integrate
-		case "commit":
+		case review.Action == "commit":
 			// Local commits affect only this task. A changed tree or head
 			// invalidates the approval at the next version check.
 		default:
@@ -184,14 +203,13 @@ func (s *Server) projectCheckout(w http.ResponseWriter, r *http.Request, repo or
 		}
 	}
 	s.browseProjectCheckout(w, r, in, func(data []byte) {
-		if review != nil && review.Action == "edit" {
+		if mutationEvent != "" {
 			var result shared.RepositoryView
-			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(review.Message)))
-			if json.Unmarshal(data, &result) != nil || result.Review == nil || result.Review.Version != digest {
+			if json.Unmarshal(data, &result) != nil || result.Review == nil || result.Review.Version != mutationVersion {
 				shared.Error(w, 503, "REPOSITORY_VIEW_UNAVAILABLE")
 				return
 			}
-			if err := s.reopenCandidate(r.Context(), item, actor, "edited_file", review.Path); err != nil {
+			if err := s.reopenCandidate(r.Context(), item, actor, mutationEvent, review.Path); err != nil {
 				storageFailure.write(w, err)
 				return
 			}
@@ -395,7 +413,7 @@ func (s *Server) postProjectCheckoutRepository(w http.ResponseWriter, r *http.Re
 	if !decodeRouteBody(w, r, &query) {
 		return nil
 	}
-	if query.Candidate != nil || !query.Valid() {
+	if query.Candidate != nil || query.Review != nil && query.Review.Targets != nil || !query.Valid() {
 		return invalidRequest
 	}
 	if query.Remote != nil && !s.projectAdmin(w, r, r.PathValue("id")) {
@@ -481,8 +499,11 @@ func (s *Server) browseWorkerCheckout(w http.ResponseWriter, r *http.Request, wo
 	}
 	status, data, err := s.Runtime.Agent(r.Context(), worker.ID, method, path, body)
 	if err != nil || status != 200 {
-		// Workers from before Review reject the new query before running Git.
-		if err == nil && (status == 400 || status == 404) && in.Query.Review != nil && !triedReader && s.tryProjectReader(w, r, project, in, true, respond) {
+		// Older workers may reject the action or request size before writing
+		// anything. Never retry a mutation after a transport error.
+		review := in.Query.Review
+		rejected := review != nil && (status == 400 || status == 404 || status == 413 && review.FileMutation())
+		if err == nil && rejected && !triedReader && s.tryProjectReader(w, r, project, in, true, respond) {
 			return
 		}
 		switch status {

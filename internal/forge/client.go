@@ -1,4 +1,4 @@
-// Package forge provides bounded, server-authenticated issue operations.
+// Package forge provides bounded, server-authenticated repository operations.
 package forge
 
 import (

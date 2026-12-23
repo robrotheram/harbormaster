@@ -89,6 +89,29 @@ describe("tested revision in task review", () => {
       versions: { task: "original" },
     },
   };
+  it("allows local review until someone requests a feature test", () => {
+    const direct: Feature = {
+      ...linked,
+      stage: "building",
+      risk: "local",
+      reviewer: "",
+      snapshot: undefined,
+    };
+    const hold = (overrides: Partial<Feature>) =>
+      featureReviewHold(
+        { ...direct, ...overrides },
+        "task",
+        "attempt",
+        "original",
+      );
+    expect(hold({})).toBeUndefined();
+    expect(hold({ review_policy: "ci" })).toBeUndefined();
+    expect(hold({ reviewer: "sam" })).toBeTruthy();
+    expect(hold({ risk: "shared" })).toBeTruthy();
+    expect(hold({ risk: "critical" })).toBeTruthy();
+    expect(hold({ stage: "testing" })).toBeTruthy();
+    expect(hold({ stage: "changes_requested" })).toBeTruthy();
+  });
   it("requires the same attempt and version, including after manual edits", () => {
     expect(
       featureReviewHold(linked, "task", "attempt", "original"),

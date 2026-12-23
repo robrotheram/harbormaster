@@ -10,11 +10,23 @@ export function reviewRoute(card: BoardCard) {
   return { work: card.id, view } as const;
 }
 
+// Keep in sync with store.Feature.AllowsDirectReview. A requested test has
+// its own lifecycle, independent of any checks reported by a Git provider.
+export function allowsDirectReview(feature: Feature) {
+  return (
+    feature.review_policy !== "provider" &&
+    feature.risk === "local" &&
+    !feature.reviewer &&
+    feature.stage === "building"
+  );
+}
+
 // Integration of a sibling can preserve the feature's test result while
 // changing the Main revision that a task's reviewer needs to approve.
 export function currentApproval(card: BoardCard, feature?: Feature) {
+  if (feature?.review_policy === "provider") return false;
   if (!awaitingIntegration(card)) return false;
-  if (!feature) return true;
+  if (!feature || allowsDirectReview(feature)) return true;
   const versions = feature.current_versions ?? feature.snapshot?.versions;
   return (
     feature.stage === "accepted" &&
@@ -25,11 +37,16 @@ export function currentApproval(card: BoardCard, feature?: Feature) {
 }
 
 export function reviewActivity(card: BoardCard, feature?: Feature) {
-  if (feature && card.work.state === "awaiting_review") {
+  if (
+    feature &&
+    !allowsDirectReview(feature) &&
+    card.work.state === "awaiting_review"
+  ) {
     if (needsNewCandidate(feature, [card]))
       return featureStatus(feature, [card]);
     if (feature.stage === "testing") return "Awaiting feature test";
     if (feature.stage === "changes_requested") return "Changes requested";
+    if (feature.review_policy === "provider") return "Provider review";
     if (awaitingIntegration(card) && !currentApproval(card, feature))
       return feature.stage === "accepted"
         ? "Awaiting review"
@@ -47,10 +64,12 @@ export function reviewAction(
   if (state === "awaiting_review") {
     if (
       feature &&
+      !allowsDirectReview(feature) &&
       (feature.stage !== "accepted" || needsNewCandidate(feature, [card]))
     ) {
       return "View review";
     }
+    if (feature?.review_policy === "provider") return "View review";
     if (currentApproval(card, feature))
       return !controller_id || controller_id === viewer
         ? "Integrate"
@@ -70,6 +89,18 @@ export function featureClosed(feature: Feature) {
   return feature.stage === "verified" || feature.stage === "abandoned";
 }
 
+export function integratedTask(feature: Feature, { work }: BoardCard) {
+  const receipt = work.provider_integration;
+  return (
+    work.state === "completed" &&
+    !!work.latest_attempt_id &&
+    ((!!work.approval?.integrated_at &&
+      work.approval.attempt === work.latest_attempt_id) ||
+      (receipt?.feature_id === feature.id &&
+        receipt.attempt === work.latest_attempt_id))
+  );
+}
+
 // The server also checks the combined tree against Main. Local task updates
 // can arrive before the next feature poll.
 export function needsNewCandidate(feature: Feature, tasks: BoardCard[]) {
@@ -77,10 +108,9 @@ export function needsNewCandidate(feature: Feature, tasks: BoardCard[]) {
   if (!["testing", "accepted"].includes(feature.stage)) return false;
   if (feature.freshness || !snapshot) return true;
   return tasks.some(
-    ({ id, work }) =>
-      snapshot.attempts[id] !== work.latest_attempt_id ||
-      (work.state !== "awaiting_review" &&
-        !(work.state === "completed" && work.approval?.integrated_at)),
+    (task) =>
+      snapshot.attempts[task.id] !== task.work.latest_attempt_id ||
+      (task.work.state !== "awaiting_review" && !integratedTask(feature, task)),
   );
 }
 
@@ -128,11 +158,49 @@ export function needsTester(feature: Feature, tasks: BoardCard[]) {
     (!feature.reviewer ||
       feature.reviewer === feature.owner ||
       tasks.some(
-        ({ work }) =>
-          !work.approval?.integrated_at &&
-          work.controller_id === feature.reviewer,
+        (task) =>
+          !integratedTask(feature, task) &&
+          task.work.controller_id === feature.reviewer,
       ))
   );
+}
+
+function nextReviewAction(
+  feature: Feature,
+  tasks: BoardCard[],
+  viewer?: string,
+) {
+  const owner = feature.owner;
+  const waiting = tasks.filter(({ work }) => work.state === "awaiting_review");
+  const approved = (task: BoardCard) => currentApproval(task, feature);
+  const reviewerFor = (task: BoardCard) =>
+    task.work.reviewer_id || task.work.controller_id || owner;
+  const pending =
+    waiting.find(
+      (task) =>
+        viewer &&
+        (approved(task)
+          ? (task.work.controller_id || owner) === viewer
+          : reviewerFor(task) === viewer),
+    ) || waiting[0];
+  if (pending) {
+    if (approved(pending))
+      return {
+        label: "Integrate changes",
+        actor: pending.work.controller_id || owner,
+      };
+    return {
+      label: "Review changes",
+      actor: reviewerFor(pending),
+    };
+  }
+  return {
+    label:
+      tasks.length && tasks.every((task) => integratedTask(feature, task))
+        ? "Confirm integration"
+        : "Check linked tasks",
+    actor: owner,
+  };
 }
 
 export function nextAction(
@@ -201,6 +269,8 @@ export function nextAction(
         )
       )
         return { label: "Work in progress", actor: "" };
+      if (allowsDirectReview(feature))
+        return nextReviewAction(feature, tasks, viewer);
       return { label: "Check readiness", actor: owner };
     }
     case "testing":
@@ -224,44 +294,12 @@ export function nextAction(
             : owner,
       };
     case "accepted": {
-      const waiting = tasks.filter(
-        ({ work }) => work.state === "awaiting_review",
-      );
-      const approved = (task: BoardCard) => currentApproval(task, feature);
-      // The tester has already answered the feature question. Only route
-      // them another decision if they also own a task or its code review.
-      const reviewerFor = (task: BoardCard) =>
-        task.work.reviewer_id || task.work.controller_id || owner;
-      const pending =
-        waiting.find(
-          (task) =>
-            viewer &&
-            (approved(task)
-              ? (task.work.controller_id || owner) === viewer
-              : reviewerFor(task) === viewer),
-        ) || waiting[0];
-      if (pending) {
-        if (approved(pending))
-          return {
-            label: "Integrate changes",
-            actor: pending.work.controller_id || owner,
-          };
-        return {
-          label: "Review changes",
-          actor: reviewerFor(pending),
-        };
-      }
-      return {
-        label:
-          tasks.length &&
-          tasks.every(
-            ({ work }) =>
-              work.state === "completed" && work.approval?.integrated_at,
-          )
-            ? "Confirm integration"
-            : "Check linked tasks",
-        actor: owner,
-      };
+      if (
+        feature.review_policy === "provider" &&
+        tasks.some((t) => t.work.state === "awaiting_review")
+      )
+        return { label: "Check linked reviews", actor: owner };
+      return nextReviewAction(feature, tasks, viewer);
     }
     case "integrated":
       return { label: "Record release", actor: owner };

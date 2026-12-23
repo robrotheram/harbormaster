@@ -3,6 +3,7 @@ package shared
 import "time"
 
 type Project struct {
+	ReviewPolicy        string              `json:"review_policy,omitempty"`
 	Repositories        []ProjectRepository `json:"repositories,omitempty"`
 	Sample              bool                `json:"sample,omitempty"`
 	DeploymentNamespace string              `json:"deployment_namespace,omitempty"`

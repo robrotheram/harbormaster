@@ -15,7 +15,12 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-type Repository struct{ DB *sql.DB }
+type Repository struct {
+	DB *sql.DB
+	// The control plane supplies feature defaults in the same transaction as
+	// the attempt. Retries always use the branches captured at dispatch.
+	CheckoutTargets func(context.Context, *sql.Tx, string, string) (map[string]string, error)
+}
 
 func (r Repository) Schedules(ctx context.Context, project string) ([]shared.Schedule, error) {
 	q := `SELECT metadata FROM schedules`

@@ -14,17 +14,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ErrorNotice } from "@/shared/components";
-import { request, APIError } from "@/shared/http";
-import { boardKey } from "@/features/delivery/board-api";
-import { featureKey } from "@/features/delivery/feature-api";
-import { workOptions, workKeys } from "@/features/work/api";
+import { APIError } from "@/shared/http";
+import { workOptions } from "@/features/work/api";
 import {
   canCorrectCheckout,
   memberOptions,
 } from "@/features/work/responsibility";
-import { repositoryEndpoint } from "./api";
+import { changeWorktreeFile, editLimit, fileText } from "./worktree-files";
 
-const limit = 16 * 1024;
 type File = { text: string; blob: Blob };
 type Props = { project: string; checkout: string; path: string; file: File };
 
@@ -36,7 +33,8 @@ export function EditCheckout(props: Props) {
   const roster = useQuery(memberOptions(project)).data;
   const [original, setOriginal] = useState<File & { attempt: string }>();
   const [saved, setSaved] = useState<string>();
-  const canEdit = canCorrectCheckout(work, roster) && file.blob.size <= limit;
+  const canEdit =
+    canCorrectCheckout(work, roster) && file.blob.size <= editLimit;
   return (
     <>
       {saved && saved === work?.latest_attempt_id && (
@@ -85,48 +83,21 @@ function Editor({
   close,
 }: Props & { attempt: string; onSaved: () => void; close: () => void }) {
   const client = useQueryClient();
-  const endpoint = repositoryEndpoint(project, checkout);
   const [draft, setDraft] = useState(file.text.replaceAll("\r\n", "\n"));
   const [confirm, setConfirm] = useState(false);
-  const message = file.text.includes("\r\n")
-    ? draft.replaceAll("\n", "\r\n")
-    : draft;
+  const message = fileText(draft, file.text);
   const dirty = message !== file.text;
   const size = new Blob([message]).size;
   const save = useMutation({
-    mutationFn: async () => {
-      if (!crypto.subtle)
-        throw new Error(
-          "Open the dashboard over HTTPS to check the original file before saving.",
-        );
-      const bytes = await file.blob.arrayBuffer();
-      const digest = await crypto.subtle.digest("SHA-256", bytes);
-      const version = Array.from(new Uint8Array(digest), (b) =>
-        b.toString(16).padStart(2, "0"),
-      ).join("");
-      const bom =
-        new Uint8Array(bytes, 0, Math.min(3, bytes.byteLength)).join(",") ===
-        "239,187,191";
-      await request(endpoint, {
-        review: {
-          action: "edit",
-          path,
-          attempt,
-          version,
-          message: (bom ? "\uFEFF" : "") + message,
-        },
-      });
-    },
-    onSuccess: async () => {
-      await Promise.all(
-        [
-          ["project", project, "checkout", checkout, path],
-          [endpoint],
-          workKeys.list(project),
-          boardKey(project),
-          featureKey(project),
-        ].map((queryKey) => client.invalidateQueries({ queryKey })),
-      );
+    mutationFn: () =>
+      changeWorktreeFile(client, project, checkout, {
+        action: "edit",
+        path,
+        attempt,
+        original: file.blob,
+        text: message,
+      }),
+    onSuccess: () => {
       onSaved();
       close();
     },
@@ -187,15 +158,15 @@ function Editor({
         ) : (
           save.error && <ErrorNotice error={save.error} />
         )}
-        {size > limit && (
-          <p role="alert">Shorten the file to 16 KiB before saving.</p>
+        {size > editLimit && (
+          <p role="alert">Shorten the file to 1 MiB before saving.</p>
         )}
         <DialogFooter>
           <Button variant="outline" disabled={save.isPending} onClick={dismiss}>
             {confirm ? "Discard draft" : "Cancel"}
           </Button>
           <Button
-            disabled={!dirty || size > limit || save.isPending || stale}
+            disabled={!dirty || size > editLimit || save.isPending || stale}
             onClick={() => save.mutate()}
           >
             {save.isPending ? "Saving…" : "Save to worktree"}

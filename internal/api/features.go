@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,6 +16,9 @@ import (
 )
 
 func (s *Server) registerFeatures(mux *shared.ManagementMux) {
+	s.registerFeatureBuild(mux)
+	shared.GetFeatureReviews.Register(mux, handleRequest(s.featureReviews))
+	shared.PostReviewPolicy.Register(mux, handleRequest(s.setReviewPolicy))
 	shared.GetFeatures.Register(mux, handleRequest(s.features))
 	shared.PostFeatures.Register(mux, handleRequest(s.features))
 	shared.GetFeatureSource.Register(mux, handleRequest(s.featureSource))
@@ -23,16 +27,18 @@ func (s *Server) registerFeatures(mux *shared.ManagementMux) {
 const featureWorkLimit = 16
 
 type featureChange struct {
-	Controller  string              `json:"controller"`
-	ID          string              `json:"id"`
-	Revision    int                 `json:"revision"`
-	Action      string              `json:"action"`
-	Brief       *store.FeatureBrief `json:"brief"`
-	Work        string              `json:"work"`
-	WorkIDs     []string            `json:"work_ids"`
-	Note        string              `json:"note"`
-	Environment string              `json:"environment"`
-	Key         string              `json:"idempotency_key"`
+	Targets     map[string]string           `json:"targets"`
+	Reviews     map[string]store.ReviewLink `json:"reviews"`
+	Controller  string                      `json:"controller"`
+	ID          string                      `json:"id"`
+	Revision    int                         `json:"revision"`
+	Action      string                      `json:"action"`
+	Brief       *store.FeatureBrief         `json:"brief"`
+	Work        string                      `json:"work"`
+	WorkIDs     []string                    `json:"work_ids"`
+	Note        string                      `json:"note"`
+	Environment string                      `json:"environment"`
+	Key         string                      `json:"idempotency_key"`
 }
 
 func featureError(code string) error { return shared.CodedError{Status: 409, Code: code} }
@@ -48,7 +54,11 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return storageUnavailable
 		}
-		shared.JSON(w, 200, map[string]any{"items": s.featureViews(ctx, items)})
+		meta, err := s.Store.Project(ctx, project)
+		if err != nil {
+			return storageUnavailable
+		}
+		shared.JSON(w, 200, map[string]any{"items": s.featureViews(ctx, items), "review_policy": meta.ReviewPolicy})
 		return nil
 	}
 	var in featureChange
@@ -69,6 +79,19 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 	// then claims every checkout (or none) within the same transaction.
 	locks := []string{"feature:" + project}
 	links := in.WorkIDs
+	// Acquire the feature and task locks together. The revision check below
+	// rejects a link change between this read and acquisition.
+	switch in.Action {
+	case "provider_integration", "review_settings", "integrated", "release", "verify":
+		prior, err := s.Store.Feature(ctx, project, in.ID)
+		if err != nil {
+			return workFailure.wrap(err)
+		}
+		if prior.Revision != in.Revision {
+			return featureError("FEATURE_CHANGED")
+		}
+		links = prior.WorkIDs
+	}
 	if in.Action == "link" || (in.Action == "create" && in.Work != "") {
 		links = []string{in.Work}
 	}
@@ -226,6 +249,10 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 		if len(f.WorkIDs) == 0 {
 			f.Stage = "draft"
 		}
+	case "review_settings":
+		if err := s.configureReviews(ctx, &f, in, p.admin || role == "admin", &event); err != nil {
+			return err
+		}
 	case "decision":
 		if in.Note == "" {
 			return invalidRequest
@@ -245,7 +272,7 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 		if f.Risk != "local" && (f.Reviewer == "" || f.Reviewer == f.Owner) {
 			return featureError("FEATURE_REVIEWER_REQUIRED")
 		}
-		snap, err := s.featureSnapshot(ctx, f, false)
+		snap, err := s.featureSnapshot(ctx, f, shared.FeatureCandidateQuery{Evidence: true})
 		if err != nil {
 			return err
 		}
@@ -271,6 +298,9 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 			return shared.CodedError{Status: 403, Code: "ASSIGNED_REVIEWER_REQUIRED"}
 		}
 		if in.Action == "accept" {
+			if build := f.Snapshot.Build; build != nil && !s.now().Before(build.ExpiresAt) {
+				return featureError("FEATURE_BUILD_EXPIRED")
+			}
 			if _, err := s.currentSnapshot(ctx, f, false); err != nil {
 				s.featureChecks.invalidate(project)
 				return err
@@ -284,16 +314,48 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 		} else {
 			f.Stage = "changes_requested"
 		}
-	case "integrated", "release", "verify":
-		if f.Snapshot == nil || f.Stage != map[string]string{"integrated": "accepted", "release": "integrated", "verify": "released"}[in.Action] || in.Note == "" {
+	case "provider_integration":
+		if f.Stage != "accepted" || f.Snapshot == nil || in.Note == "" || len(f.WorkIDs) == 0 {
 			return featureError("FEATURE_CHANGED")
 		}
+		if !s.verifyProviderIntegration(w, r, &f) {
+			return nil
+		}
+		f.Stage = "integrated"
+	case "integrated", "release", "verify":
+		direct := in.Action == "integrated" && f.AllowsDirectReview()
+		required := map[string]string{"integrated": "accepted", "release": "integrated", "verify": "released"}[in.Action]
+		if in.Note == "" || len(f.WorkIDs) == 0 || (!direct && f.Stage != required) {
+			return featureError("FEATURE_CHANGED")
+		}
+		attempts := make(map[string]string, len(f.WorkIDs))
 		for _, id := range f.WorkIDs {
 			item, err := s.workRepository().Work(ctx, project, id)
 			if err != nil {
 				return workFailure.wrap(err)
 			}
-			if item.State != "completed" || item.Approval == nil || item.Approval.IntegratedAt == nil || item.LatestAttemptID != f.Snapshot.Attempts[id] {
+			if !f.TaskIntegrated(item) {
+				return featureError("FEATURE_NOT_INTEGRATED")
+			}
+			attempts[id] = item.LatestAttemptID
+		}
+		if direct {
+			// Keep earlier test observations in history, without crediting
+			// them to this delivery or recording an unperformed test.
+			if f.Snapshot != nil {
+				f.Previous = append(f.Previous, *f.Snapshot)
+				f.Snapshot = nil
+			}
+			f.ChangedServices = nil
+			f.IntegratedAttempts = attempts
+		} else {
+			expected := f.IntegratedAttempts
+			if f.Snapshot != nil {
+				expected = f.Snapshot.Attempts
+			} else if in.Action == "integrated" {
+				return featureError("FEATURE_CHANGED")
+			}
+			if !maps.Equal(attempts, expected) {
 				return featureError("FEATURE_NOT_INTEGRATED")
 			}
 		}
@@ -307,6 +369,7 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 		if in.Note == "" {
 			return invalidRequest
 		}
+		f.IntegratedAttempts = nil
 		f.Stage = "building"
 	default:
 		return invalidRequest
@@ -317,7 +380,13 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 		event.Candidate = f.Snapshot.Number
 	}
 	f.History = append(f.History, event)
-	if err := s.Store.SaveFeature(ctx, &f, task, controller); err != nil {
+	var saveErr error
+	if in.Action == "provider_integration" {
+		saveErr = s.Store.SaveProviderIntegration(ctx, &f, actor)
+	} else {
+		saveErr = s.Store.SaveFeature(ctx, &f, task, controller)
+	}
+	if err := saveErr; err != nil {
 		if errors.Is(err, store.ErrFeatureConflict) {
 			return featureError("FEATURE_CHANGED")
 		}
@@ -326,7 +395,7 @@ func (s *Server) features(w http.ResponseWriter, r *http.Request) error {
 		}
 		return storageFailure.wrap(err)
 	}
-	shared.JSON(w, createStatus(in.Action == "create"), f)
+	shared.JSON(w, createStatus(in.Action == "create"), newFeatureView(f))
 	return nil
 }
 

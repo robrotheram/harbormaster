@@ -36,35 +36,46 @@ type WorktreeApproval struct {
 	IntegratedBy string               `json:"integrated_by,omitempty"`
 }
 
+// ProviderIntegration identifies a verified external delivery, independent of
+// local code approval and local branch publication.
+type ProviderIntegration struct {
+	Attempt   string    `json:"attempt"`
+	FeatureID string    `json:"feature_id"`
+	At        time.Time `json:"at"`
+	Actor     string    `json:"actor"`
+}
+
 // WorkItem contains operational references only. The digest identifies the immutable specification.
 type WorkItem struct {
-	ChatOwnerID         string            `json:"chat_owner_id,omitempty"`
-	ChatAccess          string            `json:"chat_access,omitempty"`
-	Approval            *WorktreeApproval `json:"approval,omitempty"`
-	AutomaticWorker     bool              `json:"automatic_worker,omitempty"`
-	FileSpace           string            `json:"file_space,omitempty"`
-	Archived            bool              `json:"archived,omitempty"`
-	ControllerID        string            `json:"controller_id,omitempty"`
-	ReviewerID          string            `json:"reviewer_id,omitempty"`
-	ControlHistory      []ControlHandoff  `json:"control_history,omitempty"`
-	Provider            string            `json:"provider,omitempty"`
-	Model               string            `json:"model,omitempty"`
-	ReasoningEffort     string            `json:"reasoning_effort,omitempty"`
-	ArtifactPaths       []string          `json:"artifact_paths,omitempty"`
-	LatestAttemptID     string            `json:"latest_attempt_id,omitempty"`
-	ID                  string            `json:"id"`
-	ProjectID           string            `json:"project_id"`
-	WorkspaceID         string            `json:"workspace_id"`
-	SpecificationPath   string            `json:"specification_path"`
-	SpecificationDigest string            `json:"specification_digest"`
-	Kind                string            `json:"kind"`
-	State               string            `json:"state"`
-	CreatedAt           time.Time         `json:"created_at"`
-	UpdatedAt           time.Time         `json:"updated_at"`
+	ProviderIntegration *ProviderIntegration `json:"provider_integration,omitempty"`
+	ChatOwnerID         string               `json:"chat_owner_id,omitempty"`
+	ChatAccess          string               `json:"chat_access,omitempty"`
+	Approval            *WorktreeApproval    `json:"approval,omitempty"`
+	AutomaticWorker     bool                 `json:"automatic_worker,omitempty"`
+	FileSpace           string               `json:"file_space,omitempty"`
+	Archived            bool                 `json:"archived,omitempty"`
+	ControllerID        string               `json:"controller_id,omitempty"`
+	ReviewerID          string               `json:"reviewer_id,omitempty"`
+	ControlHistory      []ControlHandoff     `json:"control_history,omitempty"`
+	Provider            string               `json:"provider,omitempty"`
+	Model               string               `json:"model,omitempty"`
+	ReasoningEffort     string               `json:"reasoning_effort,omitempty"`
+	ArtifactPaths       []string             `json:"artifact_paths,omitempty"`
+	LatestAttemptID     string               `json:"latest_attempt_id,omitempty"`
+	ID                  string               `json:"id"`
+	ProjectID           string               `json:"project_id"`
+	WorkspaceID         string               `json:"workspace_id"`
+	SpecificationPath   string               `json:"specification_path"`
+	SpecificationDigest string               `json:"specification_digest"`
+	Kind                string               `json:"kind"`
+	State               string               `json:"state"`
+	CreatedAt           time.Time            `json:"created_at"`
+	UpdatedAt           time.Time            `json:"updated_at"`
 }
 
 // WorkAttempt stores execution and review metadata; artifact bytes remain in the workspace.
 type WorkAttempt struct {
+	CheckoutTargets     map[string]string  `json:"checkout_targets,omitempty"`
 	ChatOwnerID         string             `json:"chat_owner_id,omitempty"`
 	ChatAccess          string             `json:"chat_access,omitempty"`
 	Approvals           []WorktreeApproval `json:"approvals,omitempty"`

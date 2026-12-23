@@ -118,7 +118,10 @@ func withProjectLock(ctx context.Context, root *os.Root, fn func() error) error 
 }
 
 func (m *Manager) taskCheckout(ctx context.Context, id string, create bool) (*os.Root, error) {
-	if m.project == nil || !shared.ValidID(id) {
+	return m.checkoutWithTargets(ctx, id, create, nil)
+}
+func (m *Manager) checkoutWithTargets(ctx context.Context, id string, create bool, targets map[string]string) (*os.Root, error) {
+	if m.project == nil || !shared.ValidID(id) || !shared.ValidReviewTargets(targets) {
 		return nil, errors.New("project checkout unavailable")
 	}
 	if len(m.cfg.Repositories) > 0 && !m.readOnlyProject {
@@ -135,14 +138,18 @@ func (m *Manager) taskCheckout(ctx context.Context, id string, create bool) (*os
 	name := filepath.Join("worktrees", id)
 	if create {
 		err := withProjectLock(ctx, m.project, func() error {
-			if err := ensureLinkedCheckout(ctx, m.project, "main", name, id); err != nil {
+			rootName := ""
+			if len(m.cfg.Repositories) == 1 {
+				rootName = m.cfg.Repositories[0].Name
+			}
+			if err := ensureLinkedCheckout(ctx, m.project, "main", name, id, targets[rootName]); err != nil {
 				return err
 			}
 			if len(m.cfg.Repositories) == 1 {
 				return nil
 			}
 			for _, repository := range m.cfg.Repositories {
-				if err := ensureLinkedCheckout(ctx, m.project, filepath.Join("main", repository.Name), filepath.Join(name, repository.Name), id); err != nil {
+				if err := ensureLinkedCheckout(ctx, m.project, filepath.Join("main", repository.Name), filepath.Join(name, repository.Name), id, targets[repository.Name]); err != nil {
 					return err
 				}
 			}
@@ -265,7 +272,7 @@ func seedRepository(ctx context.Context, main string) error {
 	return err
 }
 
-func ensureLinkedCheckout(ctx context.Context, project *os.Root, main, dest, id string) error {
+func ensureLinkedCheckout(ctx context.Context, project *os.Root, main, dest, id, target string) error {
 	if info, err := project.Lstat(dest); err == nil {
 		if !info.IsDir() {
 			return errors.New("invalid checkout directory")
@@ -280,7 +287,14 @@ func ensureLinkedCheckout(ctx context.Context, project *os.Root, main, dest, id 
 	if _, err := workspaceGit(ctx, dir, nil, 0, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 		args = append(args, filepath.Join(project.Name(), dest), branch)
 	} else {
-		args = append(args, "-b", branch, filepath.Join(project.Name(), dest), "HEAD")
+		start := "HEAD"
+		if target != "" {
+			start = "refs/heads/" + target
+			if _, err := workspaceGit(ctx, dir, nil, 0, "show-ref", "--verify", "--quiet", start); err != nil {
+				return errReviewUnavailable
+			}
+		}
+		args = append(args, "--no-track", "-b", branch, filepath.Join(project.Name(), dest), start)
 	}
 	_, err := workspaceGit(ctx, dir, nil, 0, args...)
 	return err

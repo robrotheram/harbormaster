@@ -11,16 +11,18 @@ import (
 
 // JSON escaping can expand a UTF-8 byte into six bytes (for example "\u003c").
 // Leave space for the path and other fields, and enforce the decoded size too.
-const WorktreeEditLimit = 16 << 10
+const WorktreeEditLimit = 1 << 20
 const RepositoryQueryWireLimit = 6*WorktreeEditLimit + 8192
+const ProjectBrowseWireLimit = RepositoryQueryWireLimit + 32768
 
 type WorktreeReviewRequest struct {
-	FileSide string `json:"file_side,omitempty"`
-	Attempt  string `json:"attempt,omitempty"`
-	Action   string `json:"action"`
-	Version  string `json:"version,omitempty"`
-	Message  string `json:"message"`
-	Path     string `json:"path,omitempty"`
+	Targets  map[string]string `json:"targets,omitempty"`
+	FileSide string            `json:"file_side,omitempty"`
+	Attempt  string            `json:"attempt,omitempty"`
+	Action   string            `json:"action"`
+	Version  string            `json:"version,omitempty"`
+	Message  string            `json:"message"`
+	Path     string            `json:"path,omitempty"`
 }
 
 // An explicitly empty replacement is valid. A missing message must never
@@ -37,14 +39,18 @@ func (r *WorktreeReviewRequest) UnmarshalJSON(raw []byte) error {
 	if err := d.Decode(&in); err != nil {
 		return err
 	}
-	if in.Action == "edit" && (in.Message == nil || !utf8.Valid(raw)) {
-		return errors.New("invalid replacement text")
+	if WorktreeReviewRequest(in.request).FileMutation() && (!utf8.Valid(raw) || (in.Action != "delete" && in.Message == nil)) {
+		return errors.New("invalid file mutation")
 	}
 	*r = WorktreeReviewRequest(in.request)
 	if in.Message != nil {
 		r.Message = *in.Message
 	}
 	return nil
+}
+
+func (r WorktreeReviewRequest) FileMutation() bool {
+	return r.Action == "create" || r.Action == "edit" || r.Action == "delete"
 }
 
 // ThreadMerge reviews or applies changes across the entire thread checkout.
@@ -56,7 +62,14 @@ func (r WorktreeReviewRequest) ThreadMerge() bool {
 	return false
 }
 
+func (r WorktreeReviewRequest) UsesReviewTargets() bool {
+	return r.ThreadMerge() || r.Action == "discard-preview" || r.Action == "discard"
+}
+
 func (r WorktreeReviewRequest) Valid() bool {
+	if r.Targets != nil && (!r.UsesReviewTargets() || !ValidReviewTargets(r.Targets)) {
+		return false
+	}
 	if r.FileSide != "" && (r.Action != "approval-preview" || r.Path == "" || (r.FileSide != "before" && r.FileSide != "after")) {
 		return false
 	}
@@ -69,10 +82,18 @@ func (r WorktreeReviewRequest) Valid() bool {
 	if r.Action == "approve" || r.Action == "integrate" || r.Action == "complete-clean" {
 		return ValidID(r.Attempt) && r.Version != "" && r.Path == "" && len(r.Message) <= 2048 && !strings.ContainsRune(r.Message, 0)
 	}
-	if r.Action == "edit" {
-		return ValidID(r.Attempt) && r.Version != "" && r.Version == strings.ToLower(r.Version) &&
-			ValidProjectFile(r.Path) && utf8.ValidString(r.Path) && !strings.Contains("/"+r.Path+"/", "/work-requests/") &&
-			len(r.Message) <= WorktreeEditLimit && utf8.ValidString(r.Message) && !strings.ContainsRune(r.Message, 0)
+	if r.FileMutation() {
+		if !ValidID(r.Attempt) || !ValidProjectFile(r.Path) || !utf8.ValidString(r.Path) || strings.Contains("/"+r.Path+"/", "/work-requests/") {
+			return false
+		}
+		// Create requires absence. Edit and delete require the exact prior bytes.
+		if (r.Action == "create") != (r.Version == "") || r.Version != strings.ToLower(r.Version) {
+			return false
+		}
+		if r.Action == "delete" {
+			return r.Message == ""
+		}
+		return len(r.Message) <= WorktreeEditLimit && utf8.ValidString(r.Message) && !strings.ContainsRune(r.Message, 0)
 	}
 	if r.Action == "discard" || r.Action == "merge-complete" {
 		return ValidID(r.Attempt) && r.Version != "" && r.Path == "" && r.Message == ""
@@ -103,6 +124,7 @@ type WorktreeReviewFile struct {
 // uncommitted work. ExpectedHead and IntegratedHead describe the last attempt
 // to publish it while Target reports the Main commit at inspection time.
 type WorktreeRepository struct {
+	Branch         string `json:"branch,omitempty"`
 	Name           string `json:"name"`
 	Head           string `json:"head"`
 	Target         string `json:"target"`
@@ -145,7 +167,7 @@ func (q RepositoryQuery) Valid() bool {
 		return false
 	}
 	if q.Review != nil {
-		if q.Repository != "" && (q.Review.ThreadMerge() || q.Review.Action == "edit" || q.Review.Action == "discard" || q.Review.Action == "discard-preview") {
+		if q.Repository != "" && (q.Review.UsesReviewTargets() || q.Review.FileMutation()) {
 			return false
 		}
 		return q.Review.Valid() && q.Branch == "" && !q.Files && !q.Compare && q.Commit == "" && q.Offset == 0 && q.Remote == nil && q.Path == ""

@@ -17,6 +17,7 @@ import (
 type featureView struct {
 	store.Feature
 	candidateStatus
+	FileDelta *featureFileDelta `json:"file_delta,omitempty"`
 }
 
 type candidateStatus struct {
@@ -171,7 +172,7 @@ func (s *Server) featureViews(ctx context.Context, items []store.Feature) []feat
 	slots := make(chan struct{}, 2)
 	var wg sync.WaitGroup
 	for i, f := range items {
-		views[i].Feature = f
+		views[i] = newFeatureView(f)
 		if f.Stage != "accepted" && f.Stage != "testing" {
 			continue
 		}

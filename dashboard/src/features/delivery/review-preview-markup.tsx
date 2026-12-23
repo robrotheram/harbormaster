@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
+import { exitFullscreenWithin } from "@/shared/fullscreen";
 import { Textarea } from "@/components/ui/textarea";
 import { encodeScreenshot, screenshotCanvas } from "./review-screenshot-image";
 
@@ -11,6 +13,7 @@ export type ReviewArea = {
   path: string;
   url: string;
   outline: Outline;
+  pin?: boolean;
   comment: string;
   service: string;
 };
@@ -48,7 +51,8 @@ export function ReviewPreviewMarkup({
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [nonce] = useState(() => crypto.randomUUID());
+  const [nonce, setNonce] = useState(() => crypto.randomUUID());
+  const [cursor, setCursor] = useState<{ x: number; y: number }>();
   const timeout = useRef<number>(undefined);
   const latest = useRef({ areas, onArea, onBusy });
   latest.current = { areas, onArea, onBusy };
@@ -73,7 +77,7 @@ export function ReviewPreviewMarkup({
           latest.current.onBusy(false);
           setActive(false);
           setError(
-            "The preview took too long to render. Try drawing the area again.",
+            "The preview took too long to render. Try marking it again.",
           );
         }, 12000);
         return;
@@ -87,7 +91,7 @@ export function ReviewPreviewMarkup({
       setBusy(false);
       latest.current.onBusy(false);
       if (value.type === "workbench-review-failed") {
-        setError("Could not render the preview area. Try drawing it again.");
+        setError("Could not capture the preview. Try marking it again.");
         return;
       }
       if (
@@ -103,14 +107,19 @@ export function ReviewPreviewMarkup({
         latest.current.areas.length >= maxReviewAreas ||
         latest.current.areas.some((area) => area.id === value.id)
       ) {
-        setError("The preview returned an invalid area. Draw it again.");
+        setError("The preview returned an invalid area. Mark it again.");
         return;
       }
+      // The note editor is in the thread composer, outside the preview pane.
+      void exitFullscreenWithin(
+        frame.current?.closest("[data-fullscreen-pane]") ?? null,
+      );
       latest.current.onArea({
         id: value.id,
         path: value.path,
         url: value.url,
         outline: value.outline,
+        pin: value.pin === true,
         service,
         comment: "",
       });
@@ -140,6 +149,7 @@ export function ReviewPreviewMarkup({
           type: "workbench-review",
           nonce,
           enabled: placing,
+          cursor: placing ? cursor : undefined,
           areas: JSON.parse(areaKey),
         },
         origin,
@@ -147,7 +157,7 @@ export function ReviewPreviewMarkup({
     sync();
     connection?.addEventListener("load", sync);
     return () => connection?.removeEventListener("load", sync);
-  }, [frame, origin, nonce, placing, areaKey]);
+  }, [frame, origin, nonce, placing, areaKey, cursor]);
   useEffect(() => {
     const connection = frame.current;
     return () => {
@@ -163,11 +173,13 @@ export function ReviewPreviewMarkup({
   }, [frame, origin, nonce, service]);
 
   const hint = busy
-    ? "Rendering area…"
+    ? "Capturing preview…"
     : placing
-      ? "Drag a rectangle on the preview."
+      ? cursor
+        ? "Move with arrow keys. Enter drops a pin. Esc cancels."
+        : "Tap to drop a pin or drag to mark an area."
       : areas.length >= maxReviewAreas
-        ? "Six areas added."
+        ? "Six notes added."
         : "";
   return (
     <div className="review-preview-controls">
@@ -175,12 +187,50 @@ export function ReviewPreviewMarkup({
         type="button"
         variant={placing ? "secondary" : "ghost"}
         size="sm"
-        title={hint || "Draw an area on the preview and add feedback"}
+        title={hint || "Pin feedback or mark an area for your agent"}
         aria-pressed={placing}
         disabled={disabled || busy || areas.length >= maxReviewAreas}
-        onClick={() => {
+        onClick={(event) => {
           setError("");
-          setActive(!active);
+          if (!placing) {
+            setNonce(crypto.randomUUID());
+            setCursor(event.detail === 0 ? { x: 0.5, y: 0.5 } : undefined);
+          }
+          setActive(!placing);
+        }}
+        onKeyDown={(event) => {
+          if (!placing || busy) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            setActive(false);
+          } else if (event.key === "Enter" && cursor) {
+            event.preventDefault();
+            if (!event.repeat)
+              frame.current?.contentWindow?.postMessage(
+                { type: "workbench-review-pin", nonce },
+                origin,
+              );
+          } else if (event.key.startsWith("Arrow") && frame.current) {
+            event.preventDefault();
+            const { clientWidth, clientHeight } = frame.current;
+            const step = event.shiftKey ? 1 : 12;
+            function move(value: number, delta: number, size: number) {
+              return Math.max(
+                0,
+                Math.min(1, value + (delta * step) / Math.max(1, size)),
+              );
+            }
+            const dx =
+              Number(event.key === "ArrowRight") -
+              Number(event.key === "ArrowLeft");
+            const dy =
+              Number(event.key === "ArrowDown") -
+              Number(event.key === "ArrowUp");
+            setCursor((last) => ({
+              x: move(last?.x ?? 0.5, dx, clientWidth),
+              y: move(last?.y ?? 0.5, dy, clientHeight),
+            }));
+          }
         }}
       >
         <Pencil /> Markup
@@ -203,42 +253,93 @@ export function AreaComments({
   disabled: boolean;
   onChange: (areas: ReviewArea[]) => void;
 }) {
+  const last = areas.at(-1);
+  const [selection, setSelection] = useState<{ last: string; id: string }>();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const area =
+    (selection?.last === last?.id &&
+      areas.find((item) => item.id === selection?.id)) ||
+    last;
+  useEffect(() => {
+    input.current?.focus();
+  }, [area?.id]);
+  if (!area || !last) return null;
+  const number = areas.indexOf(area) + 1;
+  const label = (area.pin ? "Pin " : "Area ") + number;
+  const missing = areas.filter((item) => !item.comment.trim()).length;
   return (
-    <ol className="review-area-comments" aria-label="Preview changes">
-      {areas.map((area, index) => (
-        <li key={area.id}>
-          <img src={area.url} alt="" />
-          <label>
-            <strong>Area {index + 1}</strong>
-            <Textarea
-              placeholder="Describe what should change in this area…"
-              value={area.comment}
-              maxLength={280}
-              disabled={disabled}
-              onChange={(event) =>
-                onChange(
-                  areas.map((item) =>
-                    item.id === area.id
-                      ? { ...item, comment: event.target.value }
-                      : item,
-                  ),
-                )
-              }
-            />
-          </label>
+    <div
+      className="review-area-comments"
+      role="group"
+      aria-label="Preview changes"
+    >
+      <div className="review-note-strip">
+        <span>Preview notes</span>
+        {areas.map((item, i) => (
           <Button
+            key={item.id}
             type="button"
-            size="icon"
-            variant="ghost"
+            size="icon-sm"
+            variant={area === item ? "default" : "ghost"}
+            aria-label={`Edit note ${i + 1}, ${item.comment.trim() || "empty"}`}
+            aria-pressed={area === item}
+            data-empty={!item.comment.trim()}
             disabled={disabled}
-            aria-label={`Remove area ${index + 1}`}
-            onClick={() => onChange(areas.filter(({ id }) => id !== area.id))}
+            onClick={() => {
+              setSelection({ id: item.id, last: last.id });
+              input.current?.focus();
+            }}
           >
-            <X />
+            {i + 1}
           </Button>
-        </li>
-      ))}
-    </ol>
+        ))}
+        {missing > 0 && (
+          <span className="ml-auto" role="status">
+            {missing} empty
+          </span>
+        )}
+      </div>
+      <div className="review-note-editor">
+        <div className="review-note-thumbnail">
+          <img src={area.url} alt={label + " on " + area.path} />
+          <span
+            data-pin={!!area.pin}
+            style={{
+              left: area.outline.x * 100 + "%",
+              top: area.outline.y * 100 + "%",
+              width: area.pin ? undefined : area.outline.width * 100 + "%",
+              height: area.pin ? undefined : area.outline.height * 100 + "%",
+            }}
+          />
+        </div>
+        <Textarea
+          ref={input}
+          aria-label={label}
+          placeholder="What should change?"
+          value={area.comment}
+          maxLength={280}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange(
+              areas.map((item) =>
+                item.id === area.id
+                  ? { ...item, comment: event.target.value }
+                  : item,
+              ),
+            )
+          }
+        />
+        <TooltipButton
+          size="icon"
+          variant="ghost"
+          disabled={disabled}
+          aria-label={`Remove ${label.toLowerCase()}`}
+          onClick={() => onChange(areas.filter(({ id }) => id !== area.id))}
+        >
+          <X />
+        </TooltipButton>
+      </div>
+    </div>
   );
 }
 
@@ -292,6 +393,7 @@ export async function renderReviewAreas(areas: ReviewArea[]) {
         image,
         lines,
         outline: area.outline,
+        pin: area.pin,
         imageWidth: image.naturalWidth * ratio,
         imageHeight: image.naturalHeight * ratio,
       };
@@ -318,7 +420,7 @@ export async function renderReviewAreas(areas: ReviewArea[]) {
   let y = gap;
   rows.forEach((row, index) => {
     row.forEach(
-      ({ image, imageWidth, imageHeight, lines, outline }, column) => {
+      ({ image, imageWidth, imageHeight, lines, outline, pin }, column) => {
         const number = index * columns + column + 1;
         const x = gap + column * (width + gap);
         context.fillStyle = "#fff";
@@ -327,29 +429,50 @@ export async function renderReviewAreas(areas: ReviewArea[]) {
         context.drawImage(image, left, y, imageWidth, imageHeight);
         const markX = left + outline.x * imageWidth;
         const markY = y + outline.y * imageHeight;
-        context.lineWidth = 4;
-        context.strokeStyle = "#fff";
-        context.strokeRect(
-          markX,
-          markY,
-          outline.width * imageWidth,
-          outline.height * imageHeight,
-        );
-        context.lineWidth = 2;
-        context.strokeStyle = "#254ade";
-        context.strokeRect(
-          markX,
-          markY,
-          outline.width * imageWidth,
-          outline.height * imageHeight,
-        );
+        const badgeX =
+          pin && markX + 30 > left + imageWidth ? markX - 30 : markX;
+        const badgeY = pin && markY - 30 > y ? markY - 30 : markY;
         context.fillStyle = "#254ade";
-        context.fillRect(markX, markY, 30, 30);
+        if (pin) {
+          // Leave just the corner touching the selected point square.
+          const radii = [15, 15, 15, 15];
+          const left = badgeX < markX;
+          const above = badgeY < markY;
+          radii[above ? (left ? 2 : 3) : left ? 1 : 0] = 0;
+          context.beginPath();
+          context.roundRect(badgeX, badgeY, 30, 30, radii);
+          context.strokeStyle = "#fff";
+          context.lineWidth = 4;
+          context.stroke();
+          context.fill();
+        } else {
+          context.lineWidth = 4;
+          context.strokeStyle = "#fff";
+          context.strokeRect(
+            markX,
+            markY,
+            outline.width * imageWidth,
+            outline.height * imageHeight,
+          );
+          context.lineWidth = 2;
+          context.strokeStyle = "#254ade";
+          context.strokeRect(
+            markX,
+            markY,
+            outline.width * imageWidth,
+            outline.height * imageHeight,
+          );
+          context.fillRect(markX, markY, 30, 30);
+        }
         context.font = "bold 20px system-ui, sans-serif";
         context.fillStyle = "#fff";
-        context.fillText(String(number), markX + 8, markY + 22);
+        context.fillText(String(number), badgeX + 8, badgeY + 22);
         context.fillStyle = "#152349";
-        context.fillText(`Area ${number}`, x + 16, y + imageHeight + 27);
+        context.fillText(
+          `${pin ? "Pin" : "Area"} ${number}`,
+          x + 16,
+          y + imageHeight + 27,
+        );
         context.font = font;
         lines.forEach((line, i) =>
           context.fillText(

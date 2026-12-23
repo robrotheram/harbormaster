@@ -2,6 +2,7 @@ import { useUserSession } from "@/features/auth/session";
 import { memberOptions } from "@/features/work/responsibility";
 import { ProjectAudit } from "@/features/history/project-audit";
 import { WorkerLimitSetting } from "@/features/workspaces/worker-limit";
+import { featureKey } from "@/features/delivery/feature-api";
 import { ProjectMembers } from "./members";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { Tabs } from "radix-ui";
@@ -12,9 +13,10 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useState } from "react";
 import { ErrorNotice, Modal, Form } from "@/shared/components";
-import { request } from "@/shared/http";
+import { APIError, request } from "@/shared/http";
 import type { Project } from "@/shared/types";
 
 function ProjectIdentifier({ id }: { id: string }) {
@@ -108,6 +110,108 @@ export function ProjectSettings({ project }: { project: Project }) {
     </div>
   );
 }
+const reviewRules = {
+  "": "Approve and integrate locally in Harbormaster. Linked CI checks are informational. GitHub or GitLab enforces its own merge rules.",
+  provider:
+    "Approve and merge in GitHub or GitLab under the repository’s rules. Harbormaster shows CI status and disables local approval and integration.",
+};
+
+function ReviewPolicySetting({ project }: { project: Project }) {
+  const client = useQueryClient();
+  // Older projects may still return "ci". Keep the stored value for the
+  // concurrency check while displaying the corresponding local choice.
+  const previous = project.review_policy ?? "";
+  const current = previous === "provider" ? "provider" : "";
+  type Change = { policy: keyof typeof reviewRules; previous: typeof previous };
+  const [draft, setDraft] = useState<Change>();
+  const stale = draft && draft.previous !== previous;
+  const value = draft && !stale ? draft.policy : current;
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: keys.projects }),
+      client.invalidateQueries({ queryKey: featureKey(project.id) }),
+    ]);
+  const save = useMutation({
+    mutationFn: (change: Change) =>
+      request<Project>(
+        `/projects/${encodeURIComponent(project.id)}/review-policy`,
+        change,
+      ),
+    onSuccess: async (updated) => {
+      await client.cancelQueries({ queryKey: keys.projects });
+      client.setQueryData<Project[]>(keys.projects, (items) =>
+        items?.map((p) =>
+          p.id === updated.id
+            ? { ...p, review_policy: updated.review_policy }
+            : p,
+        ),
+      );
+      setDraft(undefined);
+      await refresh();
+    },
+    onError: async (error) => {
+      if (error instanceof APIError && error.code === "REVIEW_POLICY_CHANGED") {
+        setDraft(undefined);
+        await refresh();
+      }
+    },
+  });
+  return (
+    <section className="settings-panel" aria-labelledby="project-review-policy">
+      <form
+        className="project-name-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (draft && value !== current && !save.isPending) save.mutate(draft);
+        }}
+      >
+        <label className="min-w-0">
+          <span id="project-review-policy">Project review policy</span>
+          <NativeSelect
+            aria-describedby="review-policy-help"
+            value={value}
+            disabled={save.isPending}
+            onChange={(event) => {
+              setDraft({
+                policy: event.target.value === "provider" ? "provider" : "",
+                previous,
+              });
+              save.reset();
+            }}
+          >
+            <option value="">Local review</option>
+            <option value="provider">GitHub or GitLab review</option>
+          </NativeSelect>
+        </label>
+        <Button disabled={save.isPending || value === current}>
+          {save.isPending ? "Saving…" : "Save policy"}
+        </Button>
+        <p
+          id="review-policy-help"
+          className="form-note max-w-prose"
+          aria-live="polite"
+        >
+          Applies to every worktree in this project. {reviewRules[value]}
+        </p>
+        {stale && (
+          <p role="alert">
+            The project policy changed. Review the current selection before
+            choosing another policy.
+          </p>
+        )}
+        {save.isError && (
+          <div className="col-span-full">
+            <ErrorNotice error={save.error} />
+          </div>
+        )}
+        {save.isSuccess && current === save.variables.policy && (
+          <p role="status">Review policy saved.</p>
+        )}
+      </form>
+    </section>
+  );
+}
+
 function GeneralSettings({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const session = useUserSession();
@@ -242,6 +346,7 @@ function GeneralSettings({ project }: { project: Project }) {
           </dl>
         )}
       </section>
+      {canManage && <ReviewPolicySetting project={project} />}
       {canManage && <WorkerLimitSetting project={project.id} />}
       <ProjectMembers project={project.id} />
       <section aria-labelledby="delete-project" className="settings-panel">

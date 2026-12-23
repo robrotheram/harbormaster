@@ -1,11 +1,14 @@
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { reviewLocation, type Thread } from "./review-context";
+import { usePersonalWork } from "./personal-work";
 import { PanelResize } from "./panel-resize";
-import { useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCheck,
+  ChevronRight,
+  ChevronDown,
   CornerDownRight,
   MessageSquare,
   MessagesSquare,
@@ -83,6 +86,9 @@ export function memberName(roster: Roster | undefined, id?: string) {
 
 export function ReviewDiscussion({
   discussion,
+  work,
+  file,
+  onShowAll,
   target,
   setTarget,
   onJump,
@@ -98,6 +104,9 @@ export function ReviewDiscussion({
   paths,
 }: {
   discussion: ReturnType<typeof useDiscussion>;
+  work: string;
+  file?: Anchor;
+  onShowAll: () => void;
   target?: Target;
   setTarget: (target?: Target) => void;
   onClose: () => void;
@@ -112,20 +121,53 @@ export function ReviewDiscussion({
   canBlock: boolean;
   paths: string[];
 }) {
-  const { query, post, threads } = discussion;
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const { query, post } = discussion;
+  const scoped =
+    file && file.attempt === attempt && file.version === version
+      ? file
+      : undefined;
+  const threads = scoped
+    ? discussion.threads.filter(
+        (t) =>
+          t.path === scoped.path &&
+          t.attempt === attempt &&
+          t.version === version,
+      )
+    : discussion.threads;
+  const list = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState<string>();
+  const scopeKey = JSON.stringify([scoped?.path, resolved, attempt, version]);
+  useEffect(() => {
+    setExpanded(undefined);
+    if (list.current) list.current.scrollTop = 0;
+  }, [scopeKey]);
+  // Tab changes unmount the review. Keep unfinished notes in this project
+  // session, separate from chat drafts and scoped to the exact target.
+  const { reviewComments } = usePersonalWork();
+  const [drafts, setDrafts] = useState<Record<string, string>>(
+    () => reviewComments.current.get(work) ?? {},
+  );
+  useEffect(() => {
+    if (Object.keys(drafts).length) reviewComments.current.set(work, drafts);
+    else reviewComments.current.delete(work);
+  }, [drafts, reviewComments, work]);
   const [blockingKey, setBlockingKey] = useState<string>();
-  const key = JSON.stringify(target ?? attempt);
+  const selectedFile =
+    scoped ?? (file && drafts[JSON.stringify(file)] ? file : undefined);
+  const key = JSON.stringify(target ?? selectedFile ?? attempt);
   const question = target && "question" in target ? target : undefined;
   const draft = drafts[key] ?? question?.question ?? "";
   const input = useRef<HTMLTextAreaElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const reply = target && "thread" in target ? target : undefined;
   const resolving = !!reply?.resolve;
   const objection = reply?.resolve
-    ? threads.find((t) => t.id === reply.thread)
+    ? discussion.threads.find((t) => t.id === reply.thread)
     : undefined;
-  const anchor = target && "path" in target ? target : undefined;
+  const anchor = target
+    ? "path" in target
+      ? target
+      : undefined
+    : selectedFile;
   const basis = question ?? anchor;
   const stale =
     basis && (basis.version !== version || basis.attempt !== attempt);
@@ -142,6 +184,10 @@ export function ReviewDiscussion({
   const visible = resolved
     ? threads.filter((t) => t.resolved_by)
     : [...open.filter((t) => t.blocking), ...open.filter((t) => !t.blocking)];
+  const selected =
+    expanded === "" || visible.some((t) => t.id === expanded)
+      ? expanded
+      : visible[0]?.id;
   const submit = () => {
     if (!draft.trim() || post.isPending || stale) return;
     const body = reply
@@ -157,15 +203,22 @@ export function ReviewDiscussion({
       { ...body, text: draft.trim() },
       {
         onSuccess: (data) => {
-          setDrafts((prev) => ({ ...prev, [key]: "" }));
+          setDrafts((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
           setBlockingKey(undefined);
           setTarget();
           setResolved(false);
+          const posted = reply?.thread ?? data.items.at(-1)?.id;
+          setExpanded(posted);
           requestAnimationFrame(() => {
             const el = list.current;
-            const id = reply?.thread ?? data.items.at(-1)?.id;
-            if (id)
-              el?.querySelector(`[data-thread="${id}"]`)?.scrollIntoView({
+            if (posted)
+              el?.querySelector(
+                `[data-thread="${CSS.escape(posted)}"]`,
+              )?.scrollIntoView({
                 block: "nearest",
               });
           });
@@ -192,6 +245,19 @@ export function ReviewDiscussion({
         </TooltipButton>
         <PanelResize panel="discussion" />
       </div>
+      {scoped && (
+        <div className="review-scope">
+          <span title={scoped.path}>{scoped.path}</span>
+          <TooltipButton
+            size="icon-xs"
+            variant="ghost"
+            aria-label="Show all discussions"
+            onClick={onShowAll}
+          >
+            <X />
+          </TooltipButton>
+        </div>
+      )}
       <div className="review-tabs">
         <div className="review-options">
           <Button
@@ -206,14 +272,17 @@ export function ReviewDiscussion({
             variant="ghost"
             size="sm"
             aria-pressed={resolved}
-            onClick={() => setResolved(true)}
+            onClick={() => {
+              if (reply) setTarget();
+              setResolved(true);
+            }}
           >
             Resolved {query.isSuccess && done}
           </Button>
         </div>
       </div>
       <div className="review-posts" ref={list}>
-        {latest?.review_feedback && (
+        {!scoped && latest?.review_feedback && (
           <div className="review-feedback">
             <strong>
               {previousFeedback ? "Previous feedback" : "Changes requested"}
@@ -247,49 +316,96 @@ export function ReviewDiscussion({
           )
         )}
         {visible.map((thread) => {
+          const active = selected === thread.id;
+          const replies = thread.messages.length - 1;
           const outdated =
             thread.attempt !== attempt ||
             (!!thread.version && thread.version !== version) ||
             (!!thread.path && !paths.includes(thread.path));
+          const followLink = (event: MouseEvent<HTMLButtonElement>) => {
+            if (!thread.path) return;
+            const link = event.currentTarget;
+            onJump(thread.path, outdated ? undefined : thread.line);
+            // On narrow screens the diff takes part of the thread list's height.
+            requestAnimationFrame(() =>
+              link.scrollIntoView({ block: "nearest" }),
+            );
+          };
           return (
             <article
               key={thread.id}
               data-thread={thread.id}
               className="review-post"
             >
-              {thread.path && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="review-location h-auto justify-start whitespace-normal p-0 text-left"
-                  disabled={outdated}
-                  onClick={() => onJump(thread.path!, thread.line)}
-                >
-                  {reviewLocation(thread.path, thread.line)}
-                </Button>
+              <div className="review-post-heading">
+                {thread.path && (!scoped || thread.line) && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="review-location h-auto justify-start whitespace-normal p-0 text-left"
+                    disabled={outdated}
+                    onClick={followLink}
+                  >
+                    {reviewLocation(thread.path, thread.line)}
+                  </Button>
+                )}
+                {outdated && <small>Earlier revision</small>}
+                {outdated && thread.path && paths.includes(thread.path) && (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="review-location h-auto justify-start whitespace-normal p-0 text-left"
+                    onClick={followLink}
+                  >
+                    View current diff
+                  </Button>
+                )}
+                {thread.blocking && !thread.resolved_by && (
+                  <strong className="review-blocker">Blocks integration</strong>
+                )}
+              </div>
+              <Button
+                className="review-thread-summary"
+                size="sm"
+                variant="ghost"
+                aria-expanded={active}
+                aria-label={
+                  active
+                    ? "Collapse thread by " +
+                      memberName(roster, thread.messages[0].author)
+                    : undefined
+                }
+                onClick={() => {
+                  if (reply) setTarget();
+                  setExpanded(active ? "" : thread.id);
+                }}
+              >
+                {active ? <ChevronDown /> : <ChevronRight />}
+                <strong>{memberName(roster, thread.messages[0].author)}</strong>
+                {active ? (
+                  <time dateTime={thread.messages[0].at}>
+                    {messageTime(thread.messages[0].at)}
+                  </time>
+                ) : (
+                  <span className="truncate">{thread.messages[0].text}</span>
+                )}
+                {!active && replies > 0 && (
+                  <span className="review-count">
+                    <MessagesSquare />
+                    {replies}
+                  </span>
+                )}
+              </Button>
+              {active && (
+                <ThreadMessages
+                  thread={thread}
+                  post={post}
+                  roster={roster}
+                  setTarget={setTarget}
+                  replying={reply?.thread === thread.id}
+                  onReopen={() => setResolved(false)}
+                />
               )}
-              {outdated && <small>Earlier revision</small>}
-              {outdated && thread.path && paths.includes(thread.path) && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="review-location h-auto justify-start whitespace-normal p-0 text-left"
-                  onClick={() => onJump(thread.path!)}
-                >
-                  View current diff
-                </Button>
-              )}
-              {thread.blocking && !thread.resolved_by && (
-                <strong className="review-blocker">Blocks integration</strong>
-              )}
-              <ThreadMessages
-                thread={thread}
-                post={post}
-                roster={roster}
-                setTarget={setTarget}
-                replying={reply?.thread === thread.id}
-                onReopen={() => setResolved(false)}
-              />
             </article>
           );
         })}
@@ -307,7 +423,9 @@ export function ReviewDiscussion({
             <MessageSquare />
             <strong>
               {anchor
-                ? reviewLocation(anchor.path, anchor.line)
+                ? scoped && !anchor.line
+                  ? "File comment"
+                  : reviewLocation(anchor.path, anchor.line)
                 : resolving
                   ? "Resolve blocker"
                   : reply
@@ -316,14 +434,18 @@ export function ReviewDiscussion({
                       ? "Ask the team"
                       : "General comment"}
             </strong>
-            {target && (
+            {(target || stale) && (
               <TooltipButton
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Cancel comment target"
                 type="button"
                 disabled={post.isPending}
-                onClick={() => setTarget()}
+                onClick={() => {
+                  if (file && (!target || (anchor && !anchor.line)))
+                    onShowAll();
+                  else setTarget();
+                }}
               >
                 <X />
               </TooltipButton>
@@ -409,7 +531,16 @@ export function ReviewDiscussion({
   );
 }
 
-export function ThreadMessages({
+function messageTime(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function ThreadMessages({
   thread,
   post,
   roster,
@@ -437,20 +568,15 @@ export function ThreadMessages({
         const name = memberName(roster, m.author);
         return (
           <div key={i} className="review-message">
-            <div>
-              <span aria-hidden="true" className="review-avatar">
-                {name[0]?.toUpperCase()}
-              </span>
-              <strong title={name}>{name}</strong>
-              <time dateTime={m.at} title={new Date(m.at).toLocaleString()}>
-                {new Date(m.at).toLocaleString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-              </time>
-            </div>
+            {i > 0 && (
+              <div>
+                <CornerDownRight aria-hidden />
+                <strong title={name}>{name}</strong>
+                <time dateTime={m.at} title={new Date(m.at).toLocaleString()}>
+                  {messageTime(m.at)}
+                </time>
+              </div>
+            )}
             {m.resolution && <small>Resolution</small>}
             <p>{m.text}</p>
           </div>

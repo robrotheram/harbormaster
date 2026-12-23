@@ -7,6 +7,7 @@ export function repositoryEndpoint(project: string, checkout: string) {
 }
 
 export type RepositoryResult = {
+  branch?: string;
   name: string;
   head: string;
   target: string;

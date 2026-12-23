@@ -26,29 +26,29 @@ import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { APIError, request } from "@/shared/http";
-import { ErrorNotice, useRequestKey } from "@/shared/components";
+import { APIError } from "@/shared/http";
+import { ErrorNotice } from "@/shared/components";
 import { date, label } from "@/shared/format";
 import type { Project } from "@/shared/types";
 import { memberOptions } from "@/features/work/responsibility";
-import { workKeys } from "@/features/work/api";
 import { useThreadBoard, useThreadTitles } from "@/features/work/thread-titles";
-import { boardKey, type BoardCard } from "./board-api";
+import type { BoardCard } from "./board-api";
 import { featureTaskLimit, promotionTasks } from "./feature-promotion";
 import { FeatureConversationButton } from "./feature-conversation";
-import {
-  useFeatures,
-  featureKey,
-  featureURL,
-  type Feature,
-  type FeatureBrief,
-} from "./feature-api";
+import { FeatureReviewFocus } from "./feature-review-focus";
+import { ReviewSettings } from "./review-settings";
+import { useChangeFeature, type Change } from "./feature-change";
+import { TestBuild } from "./test-build";
+import { LinkedReviews } from "./linked-reviews";
+import { useFeatures, featureURL, type Feature } from "./feature-api";
 import {
   FeatureEditor,
   useDesignPlan,
   type DesignSource,
 } from "./feature-editor";
 import {
+  allowsDirectReview,
+  integratedTask,
   reviewRoute,
   reviewAction,
   featureStatus,
@@ -58,16 +58,6 @@ import {
 } from "./feature-queue";
 import "./feature-detail.css";
 
-type Change = {
-  action: string;
-  brief?: FeatureBrief;
-  work?: string;
-  work_ids?: string[];
-  controller?: string;
-  note?: string;
-  environment?: string;
-  revision?: number;
-};
 type FeatureProps = {
   project: Project;
   featureId: string;
@@ -103,40 +93,6 @@ function canAddWork(feature: Feature) {
     ["draft", "building", "changes_requested"].includes(feature.stage) &&
     feature.work_ids.length < featureTaskLimit
   );
-}
-
-function useChangeFeature(
-  project: string,
-  feature?: Feature,
-  onSaved?: (f: Feature) => void,
-) {
-  const client = useQueryClient();
-  const key = useRequestKey();
-  return useMutation({
-    mutationFn: (change: Change) =>
-      request<Feature>(featureURL(project), {
-        id: feature?.id,
-        revision: feature?.revision,
-        ...change,
-        idempotency_key: change.action === "create" ? key(change) : undefined,
-      }),
-    onSuccess: async (f) => {
-      await client.cancelQueries({ queryKey: featureKey(project) });
-      client.setQueryData<{ items: Feature[] }>(
-        featureKey(project),
-        (data) => ({
-          items: [f, ...(data?.items || []).filter((row) => row.id !== f.id)],
-        }),
-      );
-      onSaved?.(f);
-    },
-    onSettled: () =>
-      Promise.all(
-        [featureKey(project), boardKey(project), workKeys.list(project)].map(
-          (queryKey) => client.invalidateQueries({ queryKey }),
-        ),
-      ),
-  });
 }
 
 export function FeatureReview({ projectId, workId }: WorkProps) {
@@ -506,9 +462,7 @@ function FeatureBody({
   const integrated =
     tasks.length > 0 &&
     tasks.length === f.work_ids.length &&
-    tasks.every(
-      (c) => c.work.state === "completed" && c.work.approval?.integrated_at,
-    );
+    tasks.every((c) => integratedTask(f, c));
   const canTest =
     tasks.some((c) => c.work.state === "awaiting_review") &&
     tasks.length === f.work_ids.length &&
@@ -516,7 +470,7 @@ function FeatureBody({
       (c) =>
         (c.work.state === "awaiting_review" &&
           c.work.file_space === "worktree") ||
-        c.work.approval?.integrated_at,
+        integratedTask(f, c),
     );
   function open(action: string) {
     setForm({ action, revision: f.revision });
@@ -552,6 +506,10 @@ function FeatureBody({
     decision: [
       "What did the team decide, and why? This reopens testing.",
       "Record decision",
+    ],
+    provider_integration: [
+      "Confirm that all linked requests have merged. Include rollout order and rollback steps. Harbormaster will verify the merged trees and complete the linked tasks without changing local branches.",
+      "Verify provider merges",
     ],
     integrated: [
       "What was integrated? Include rollout order and rollback steps.",
@@ -688,7 +646,32 @@ function FeatureBody({
       {current &&
         ["testing", "accepted", "changes_requested"].includes(f.stage) &&
         !integrated &&
-        !moved && <Candidate feature={f} snapshot={current} />}
+        !moved && (
+          <>
+            <Candidate feature={f} snapshot={current} canManage={canManage} />
+            <FeatureReviewFocus feature={f} tasks={tasks} />
+          </>
+        )}
+      <ReviewSettings
+        feature={f}
+        project={project}
+        admin={canManage}
+        canEdit={canEdit && owner}
+        busy={busy}
+        send={send}
+      />
+      <LinkedReviews feature={f} />
+      {current?.landed && (
+        <section className="feature-section">
+          <h3>Verified provider merges</h3>
+          {Object.entries(current.landed).map(([name, commit]) => (
+            <div className="feature-service" key={name}>
+              <span>{name || "Project root"}</span>
+              <code title={commit}>{commit.slice(0, 12)}</code>
+            </div>
+          ))}
+        </section>
+      )}
       {corrections.length > 0 && canEdit ? (
         <div className="feature-alert" role="status">
           <strong>Changes requested in task review</strong>
@@ -716,8 +699,9 @@ function FeatureBody({
               <>
                 <strong>Resolve the conflict before testing again</strong>
                 <p>
-                  Open the affected task in Review. Compare its changes with
-                  Main, then correct the checkout and prepare a new candidate.
+                  Open the affected task in Review. Compare its changes with the
+                  target branch, then correct the checkout and prepare a new
+                  candidate.
                 </p>
                 {f.conflicts?.map((path) => (
                   <p key={path}>
@@ -747,7 +731,7 @@ function FeatureBody({
             ) : f.main_changes?.length ? (
               <>
                 <strong>
-                  Main changed in{" "}
+                  {f.targets ? "Target changed in " : "Main changed in "}
                   {f.main_changes
                     .map((c) => c.name || "the project root")
                     .join(", ")}
@@ -942,17 +926,32 @@ function FeatureBody({
                 !needsAssignment &&
                 f.freshness !== "conflict" && (
                   <Button
-                    variant={f.stage === "testing" ? "outline" : "default"}
+                    variant={
+                      f.stage === "testing" || allowsDirectReview(f)
+                        ? "outline"
+                        : "default"
+                    }
                     onClick={() => open("ready")}
                   >
                     {current ? "Prepare new candidate" : "Ready to test"}
                   </Button>
                 )}
-              {owner && integrated && f.stage === "accepted" && (
-                <Button onClick={() => open("integrated")}>
-                  Confirm integration
-                </Button>
-              )}
+              {owner &&
+                !integrated &&
+                !moved &&
+                f.review_policy === "provider" &&
+                f.stage === "accepted" && (
+                  <Button onClick={() => open("provider_integration")}>
+                    Record provider merges
+                  </Button>
+                )}
+              {owner &&
+                integrated &&
+                (f.stage === "accepted" || allowsDirectReview(f)) && (
+                  <Button onClick={() => open("integrated")}>
+                    Confirm integration
+                  </Button>
+                )}
               {owner && f.stage === "integrated" && (
                 <Button onClick={() => open("release")}>Record release</Button>
               )}
@@ -979,6 +978,7 @@ function FeatureBody({
             {f.stage === "building" &&
               tasks.length > 0 &&
               !canTest &&
+              !integrated &&
               !corrections.length && (
                 <p className="feature-hint">
                   Finish each linked run before handing the feature to a tester.
@@ -986,8 +986,9 @@ function FeatureBody({
               )}
             {f.stage === "accepted" && !integrated && !moved && (
               <p className="feature-hint">
-                Behavior confirmed. Review and integrate each task. If the code
-                changes, prepare a new candidate.
+                {f.review_policy === "provider"
+                  ? "Behavior confirmed. Complete code review and merging on the linked requests."
+                  : "Behavior confirmed. Review and integrate each task. If the code changes, prepare a new candidate."}
               </p>
             )}
             {stale && note && (
@@ -1130,7 +1131,9 @@ function FeatureBody({
 function Candidate({
   feature: f,
   snapshot,
+  canManage,
 }: {
+  canManage: boolean;
   feature: Feature;
   snapshot: NonNullable<Feature["snapshot"]>;
 }) {
@@ -1178,12 +1181,19 @@ function Candidate({
             <span>
               {repo.name || "Project root"} ·{" "}
               {repo.changed ? "Changed" : "Baseline"}
+              {repo.branch && (
+                <>
+                  {" "}
+                  · {repo.branch} @{" "}
+                  <code title={repo.target}>{repo.target.slice(0, 9)}</code>
+                </>
+              )}
             </span>
             <code title={repo.tree}>{repo.tree.slice(0, 12)}</code>
           </div>
         ))}
         <p className="feature-hint">
-          These Git tree IDs include the proposed changes on top of Main.
+          These trees combine the proposed changes with each target branch.
         </p>
       </details>
       <div className="feature-actions">
@@ -1206,6 +1216,12 @@ function Candidate({
           </a>
         )}
       </div>
+      {snapshot.environment && (
+        <p className="feature-hint">
+          The owner supplied this URL. Its deployed versions are unverified.
+        </p>
+      )}
+      <TestBuild feature={f} canManage={canManage} />
       {download.error && <ErrorNotice error={download.error} />}
     </div>
   );

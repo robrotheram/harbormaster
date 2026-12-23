@@ -8,7 +8,6 @@ import {
   parsePatchFiles,
   parseDiffFromFile,
   type SelectedLineRange,
-  type DiffLineAnnotation,
 } from "@pierre/diffs";
 import { File, FileDiff } from "@pierre/diffs/react";
 import {
@@ -102,7 +101,7 @@ export function FileCode({
   onAsk,
   onComment,
   focusLines,
-  annotations,
+  fileDiscussion,
   diffStyle: layout,
   lineFeedback = true,
   sourceSide = "after",
@@ -118,7 +117,7 @@ export function FileCode({
   onAsk?: (reference?: LineReference) => void;
   onComment?: (reference?: LineReference) => void;
   focusLines?: LineReference;
-  annotations?: DiffLineAnnotation<ReactNode>[];
+  fileDiscussion?: ReactNode;
   diffStyle?: "unified" | "split";
   lineFeedback?: boolean;
   sourceSide?: LineReference["side"];
@@ -353,19 +352,21 @@ export function FileCode({
           </TooltipButton>
         </div>
       )}
-      {onComment && (
-        <TooltipButton
-          variant="outline"
-          size={range ? "sm" : "icon-sm"}
-          className="file-ask"
-          aria-label={range ? "Comment on selection" : "Comment on file"}
-          disabled={!!selected && !range}
-          onClick={() => onComment(range ?? undefined)}
-        >
-          <MessageSquare aria-hidden="true" />
-          {range && <span>Comment</span>}
-        </TooltipButton>
-      )}
+      {fileDiscussion && !selected
+        ? fileDiscussion
+        : onComment && (
+            <TooltipButton
+              variant="outline"
+              size={range ? "sm" : "icon-sm"}
+              className="file-ask"
+              aria-label={range ? "Comment on selection" : "Comment on file"}
+              disabled={!!selected && !range}
+              onClick={() => onComment(range ?? undefined)}
+            >
+              <MessageSquare aria-hidden="true" />
+              {range && <span>Comment</span>}
+            </TooltipButton>
+          )}
       {onAsk && (
         <Button
           type="button"
@@ -425,10 +426,6 @@ export function FileCode({
         {diff ? (
           <FileDiff
             fileDiff={diff}
-            lineAnnotations={annotations}
-            renderAnnotation={
-              annotations ? (annotation) => annotation.metadata : undefined
-            }
             options={diffOptions}
             selectedLines={selected}
           />

@@ -1,120 +1,195 @@
-import { useMemo } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import {
-  ArrowDown,
-  ChevronRight,
-  MessageSquareText,
+  ArrowRight,
+  Bot,
+  FileCode2,
+  LockKeyhole,
   MessageSquarePlus,
 } from "lucide-react";
-import { reportedPaths } from "./review-context";
+import Markdown from "react-markdown";
+import { useQuery } from "@tanstack/react-query";
+import type { Attempt, WorkItem } from "./api";
+import { instructionOptions } from "./conversation-title";
+import { userMessage } from "./conversation-api";
+import { reviewMessageText } from "./review-image";
 import { Button } from "@/components/ui/button";
 
-type Changed = { path: string };
+// Keep private chat out of the shared ticket description and provider checks.
+export function AgentUpdate({
+  request,
+  answer,
+  item,
+  attempt,
+}: {
+  item: WorkItem;
+  attempt: Attempt;
+  request: string | undefined;
+  answer: string;
+}) {
+  const [showRequest, setShowRequest] = useState(false);
+  const paged =
+    request === undefined &&
+    !!item.specification_path &&
+    attempt.id === item.latest_attempt_id;
+  const saved = useQuery({
+    ...instructionOptions(item.project_id, item),
+    enabled: paged && showRequest,
+  });
+  const text = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = text.current;
+    if (!el || expanded) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, [request, answer, expanded]);
+  if (!answer && !request) return null;
+  return (
+    <section aria-label="Private chat" className="grid min-w-0 gap-2 px-5 py-4">
+      <div className="flex items-center gap-2">
+        <Bot className="size-4" aria-hidden />
+        <h3 className="mr-auto font-medium">
+          {answer ? "Agent reply" : "Your request"}
+        </h3>
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <LockKeyhole className="size-3" aria-hidden />
+          Private
+        </span>
+      </div>
+      <div
+        ref={text}
+        id={id}
+        data-expanded={expanded}
+        data-clipped={long && !expanded}
+        className="ticket-reply message-markdown min-w-0"
+      >
+        {answer ? (
+          <Markdown
+            skipHtml
+            unwrapDisallowed
+            allowedElements={[
+              "p",
+              "strong",
+              "em",
+              "code",
+              "pre",
+              "li",
+              "ol",
+              "ul",
+              "br",
+              "blockquote",
+              "h1",
+              "h2",
+              "h3",
+            ]}
+          >
+            {answer}
+          </Markdown>
+        ) : (
+          <p className="whitespace-pre-wrap">{request}</p>
+        )}
+      </div>
+      {long && (
+        <Button
+          variant="link"
+          size="sm"
+          aria-controls={id}
+          aria-expanded={expanded}
+          className="h-auto justify-self-start p-0 text-foreground"
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded
+            ? "Show less"
+            : answer
+              ? "Show full reply"
+              : "Show full request"}
+        </Button>
+      )}
+      {!!answer && (!!request || paged) && (
+        <details
+          className="text-[13px]"
+          onToggle={(e) => setShowRequest(e.currentTarget.open)}
+        >
+          <summary className="cursor-pointer py-1 text-muted-foreground">
+            Your request
+          </summary>
+          {paged && saved.isError ? (
+            <p role="alert">
+              Could not load the saved request. Open Chat to read the earlier
+              messages.
+            </p>
+          ) : paged && saved.isPending ? (
+            <p role="status">Loading request…</p>
+          ) : (
+            <p className="mt-1 whitespace-pre-wrap">
+              {request ??
+                reviewMessageText(userMessage(saved.data ?? "", attempt))}
+            </p>
+          )}
+        </details>
+      )}
+    </section>
+  );
+}
 
 export function ReviewBrief({
-  request,
-  handoff,
-  files,
+  suggestions,
   viewed,
   onJump,
   onAsk,
 }: {
-  request: string;
-  handoff: string;
-  files: Changed[];
+  suggestions: { path: string; reason: string }[];
   viewed: string[];
   onJump: (path: string) => void;
   onAsk?: (question: string) => void;
 }) {
-  const mentioned = useMemo(
-    () => reportedPaths(files, handoff),
-    [files, handoff],
-  );
-  const named = new Set(mentioned);
-  const remaining = files.filter((f) => !named.has(f.path)).map((f) => f.path);
-  const next = [...remaining, ...mentioned].find((p) => !viewed.includes(p));
-  if (!request && !handoff && !onAsk) return null;
-  function draftQuestion() {
-    const paths = remaining
-      .slice(0, 8)
-      .map((path) => JSON.stringify(path))
-      .filter((_, i, all) => all.slice(0, i + 1).join(", ").length <= 740);
-    const question = paths.length
-      ? "How do these changes relate to the request? " + paths.join(", ") + ". "
-      : "";
-    onAsk?.(
-      question +
-        "Which checks did you run, what were the results, and what is still unverified?",
-    );
-  }
-  const group = (title: string, paths: string[]) =>
-    paths.length > 0 && (
-      <div className="review-brief-files">
-        <small>{title}</small>
-        {paths.map((path) => (
+  const next = suggestions.find((s) => !viewed.includes(s.path));
+  if (!next && !onAsk) return null;
+  return (
+    <section className="review-brief" aria-label="Review actions">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[13px] font-medium">
+          {next ? "Review next" : "Review"}
+        </h3>
+        {onAsk && (
           <Button
             variant="ghost"
-            className="h-auto whitespace-normal"
-            key={path}
-            title={path}
-            data-viewed={viewed.includes(path)}
-            onClick={() => onJump(path)}
+            size="sm"
+            onClick={() =>
+              onAsk(
+                "Which checks did you run, what were the results, and what is still unverified?",
+              )
+            }
           >
-            {path}
+            <MessageSquarePlus aria-hidden />
+            Ask the team
           </Button>
-        ))}
+        )}
       </div>
-    );
-  return (
-    <div className="review-brief">
-      {(request || handoff) && (
-        <details>
-          <summary>
-            <ChevronRight />
-            <MessageSquareText />
-            <span>{handoff ? "Latest handoff" : "Latest request"}</span>
-            {handoff && (
-              <small>
-                {mentioned.length} of {files.length} files mentioned
-              </small>
-            )}
-          </summary>
-          <div className="review-brief-body">
-            {request && (
-              <>
-                <strong>Request</strong>
-                <p>{request}</p>
-              </>
-            )}
-            {handoff && (
-              <>
-                <strong>Agent report · Verify against the results</strong>
-                <p>{handoff}</p>
-                {group("Mentioned in the handoff", mentioned)}
-                {group("Other changes", remaining)}
-              </>
-            )}
-          </div>
-        </details>
-      )}
-      {onAsk && (
-        <div className="review-question">
-          <Button variant="outline" size="sm" onClick={draftQuestion}>
-            <MessageSquarePlus />
-            Ask the team about this revision
-          </Button>
-          <small>Starts a discussion without running the agent.</small>
-        </div>
-      )}
-      {(request || handoff) && next && (
+      {next && (
         <Button
-          size="xs"
           variant="ghost"
-          title={next}
-          onClick={() => onJump(next)}
+          className="ticket-next-file"
+          aria-label={"Review " + next.path}
+          onClick={() => onJump(next.path)}
         >
-          Next unviewed <ArrowDown />
+          <FileCode2 aria-hidden />
+          <span className="grid min-w-0 flex-1 gap-1">
+            <bdi className="font-mono text-[13px] wrap-anywhere">
+              {next.path}
+            </bdi>
+            <span className="text-xs font-normal text-muted-foreground">
+              {next.reason}
+            </span>
+          </span>
+          <ArrowRight aria-hidden />
         </Button>
       )}
-    </div>
+    </section>
   );
 }

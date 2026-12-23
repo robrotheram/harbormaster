@@ -43,9 +43,13 @@ func (m *Manager) discardThread(w http.ResponseWriter, ctx context.Context, id s
 			if err != nil {
 				return err
 			}
-			p, err := task.prepareDiscard(id, target, filepath.Join(tmp, strconv.Itoa(i)))
+			branch := req.Targets[repo.Name]
+			p, err := task.prepareDiscard(id, target, branch, filepath.Join(tmp, strconv.Itoa(i)))
 			if err != nil {
 				return err
+			}
+			if branch != "" {
+				fmt.Fprintf(digest, "target:%s\x00", branch)
 			}
 			fmt.Fprintf(digest, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00", src, p.head, p.main, p.tree, p.base, p.staged)
 			result.CommitsAhead += p.ahead
@@ -111,7 +115,7 @@ func (m *Manager) discardThread(w http.ResponseWriter, ctx context.Context, id s
 	shared.JSON(w, 200, shared.RepositoryView{Review: &result})
 }
 
-func (g reviewGit) prepareDiscard(id string, main reviewGit, index string) (discardPlan, error) {
+func (g reviewGit) prepareDiscard(id string, main reviewGit, branch, index string) (discardPlan, error) {
 	p := discardPlan{git: g, branch: "refs/heads/task/" + id}
 	ref, err := g.value("symbolic-ref", "HEAD")
 	if err != nil || ref != p.branch {
@@ -127,7 +131,10 @@ func (g reviewGit) prepareDiscard(id string, main reviewGit, index string) (disc
 	if err != nil || !strings.HasPrefix(mainRef, "refs/heads/") || strings.HasPrefix(mainRef, "refs/heads/task/") {
 		return p, errReviewUnavailable
 	}
-	if p.main, err = main.value("rev-parse", "HEAD"); err != nil {
+	if branch != "" {
+		mainRef = "refs/heads/" + branch
+	}
+	if p.main, err = main.value("rev-parse", "--verify", mainRef+"^{commit}"); err != nil {
 		return p, err
 	}
 	if p.base, err = g.value("merge-base", p.head, p.main); err != nil {

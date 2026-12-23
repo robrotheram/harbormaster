@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +18,61 @@ type workLifecycle struct{}
 
 func (workLifecycle) Refresh(context.Context, *shared.Workspace) error { return nil }
 func (workLifecycle) Start(context.Context, *shared.Workspace) error   { return nil }
+
+type checkoutTargetAgent struct {
+	WorkID  string            `json:"work_item_id"`
+	Targets map[string]string `json:"checkout_targets"`
+}
+
+func (a *checkoutTargetAgent) Agent(_ context.Context, ws, method, path string, body []byte) (int, []byte, error) {
+	if method != "POST" || path != "/v1/tasks/from-file" {
+		return 0, nil, fmt.Errorf("unexpected dispatch %s %s", method, path)
+	}
+	if err := json.Unmarshal(body, a); err != nil {
+		return 0, nil, err
+	}
+	reply, err := json.Marshal(shared.Task{ID: "task_one", WorkspaceID: ws, State: "running"})
+	return 202, reply, err
+}
+
+func TestWorkDispatchUsesAttemptCheckoutTargets(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo := newRepo(t, filepath.Join(t.TempDir(), "work.db"))
+	item, _, err := repo.CreateWork(ctx, shared.WorkItem{
+		ProjectID: "project_a", WorkspaceID: "ws_a", Kind: "software", CreatedAt: time.Now(),
+		SpecificationPath: "work.md", SpecificationDigest: strings.Repeat("a", 64),
+	}, "create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"availability-api": "release/2.4", "rider-web": "develop"}
+	configured := maps.Clone(want)
+	repo.CheckoutTargets = func(_ context.Context, tx *sql.Tx, project, work string) (map[string]string, error) {
+		if tx == nil || project != item.ProjectID || work != item.ID {
+			t.Fatal("feature lookup outside the work transaction", project, work)
+		}
+		return maps.Clone(configured), nil
+	}
+	attempt, err := repo.RunWork(ctx, item.ProjectID, item.ID, "run", time.Now())
+	if err != nil || !maps.Equal(attempt.CheckoutTargets, want) {
+		t.Fatal("missing checkout targets at start", attempt.CheckoutTargets, err)
+	}
+	configured["availability-api"] = "main"
+	delete(configured, "rider-web")
+	stored, err := repo.Attempt(ctx, item.ProjectID, item.ID, attempt.ID)
+	if err != nil || !maps.Equal(stored.CheckoutTargets, want) {
+		t.Fatal("attempt lost checkout targets", stored.CheckoutTargets, err)
+	}
+	agent := &checkoutTargetAgent{}
+	scheduler := Scheduler{
+		Workspaces: &recoveringWorkspaces{workspace: shared.Workspace{ID: item.WorkspaceID, ProjectID: item.ProjectID, ProjectWorktrees: true}},
+		Lifecycle:  workLifecycle{}, Agent: agent, Now: time.Now, Lock: func(...string) func() { return func() {} },
+	}
+	if err := repo.TickWork(ctx, &scheduler); err != nil || agent.WorkID != item.ID || !maps.Equal(agent.Targets, want) {
+		t.Fatal("dispatch changed checkout targets", agent, err)
+	}
+}
 
 type workAgent struct {
 	expectedWorkID string

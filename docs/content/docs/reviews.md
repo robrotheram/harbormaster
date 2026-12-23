@@ -2,64 +2,97 @@
 title = "Review a task"
 +++
 
-Open the task in **Overview** and select **Review**. Project members can inspect shared outputs, worktree changes, and review comments. The controller's private instructions, agent replies, and tool history stay out of the team review.
+To review your own work, find the thread in **Workspaces** and select **Review**. You can also open a team task in **Overview** and select **Review**. Project members can inspect shared outputs, worktree changes, and review comments. The controller's private instructions, agent replies, and tool history stay out of the team review.
+
+## Choose where to start
+
+Select **Ticket** beside the thread title to read the shared ticket without leaving your work. On a phone, look for the ticket icon and number. If the thread has no number, select **Details**. The drawer shows the description, assignee, priority and any linked feature. Select the ticket number inside the drawer to edit the ticket on the board.
+
+If the feature has linked GitHub pull requests or GitLab merge requests, **CI checks** shows the source and target branches, check results and links to failed checks when available. Use **Refresh CI checks** to fetch current results. **Source passed** applies to the published source commit. Check whether your local revision includes more changes.
+
+CI status is informational. Failed, pending or missing checks leave local review and integration available. GitHub or GitLab decides whether a remote merge can proceed.
+
+In **Review**, the drawer suggests one file under **Review next** and explains why. Select it to jump to the diff. For your own run, **Agent reply** shows the agent’s final message. Expand **Your request** to compare it with your instructions. These messages stay private. Check the actual results in CI and Preview.
+
+For a large diff, select **Suggested** at the bottom of the file sidebar. On a phone, open **Files** first. Harbormaster suggests up to five files and gives a reason for each. Merge conflicts and open discussions come first. Other suggestions use file names, deletions, and references in the agent's reply.
+
+Choose which files to inspect. **Viewed** is an optional bookmark for your own progress. In **Suggested**, the count covers only the suggested files. Select **All files** to see the full diff and your overall progress. You can finish a review even if you have marked no files **Viewed**.
+
+To test the app, open **Preview** and select **Web**. The controller can [mark up the running app](#send-visual-feedback). Select **Review** to return to the code.
+
+### Ask an agent for a second opinion
+
+If you can start tasks, open **Suggested** and select **Ask an agent** in the review toolbar for ideas on what to test.
+
+1. Choose up to three files with text changes. Add an optional question, such as "What happens if a customer submits the form twice?"
+2. Expand **Preview what the agent will receive**. Check the selected excerpts for sensitive data or missing context.
+3. Select **Start agent review**. A separate research task suggests lines to inspect and tests to try.
+4. Check the suggestions against the code and the running app. The agent's response does not approve or merge the changes.
 
 ## Review changes together
 
-Compare the changes with the task description and the feature's acceptance example. Select a path to inspect its changes. Check reported results against the output and the human test observations.
+Project members can discuss changes without starting the agent or changing the review decision.
 
-For your own run, expand **Latest handoff** above the diff to compare your request with the agent's account of the work. **Other changes** lists files the agent did not mention. **Next unviewed** starts with those files.
+- For a file, select the speech bubble in its header. The count shows open threads on the current revision. Replies do not increase the count.
+- For a line, select **+** beside it. For a range, drag across line numbers on one side of the diff and select **Comment**. Shift-click a line number to extend the selection.
+- For a general comment, open **Discussion**. To draft a question about the revision, open the ticket drawer and select **Ask the team**. Edit the draft before you select **Post question**. The question stays with the revision you inspected.
 
-Select **Ask the team about this revision** to draft a question in **Discussion**. Edit the draft, then select **Post question**. Project members can reply without starting the agent or changing the review decision. The question stays with the version you inspected. The controller can give the agent new instructions in **Conversation**. Sending another request starts another run and supersedes the current review.
+The speech bubble opens **Discussion** for that file. Select a thread to read it and choose **Reply** or **Resolve**. Opening another thread collapses the first. To clear the filter, select **Show all discussions** beside the file name. To reopen a thread, find it under **Resolved** and select **Reopen**.
 
-1. Scroll through the changes or use the file tree to jump to a path. Use **Unified** or **Split** to compare versions. On a phone, switch between **Files**, **Diff** and **Discussion**.
-2. Click a line number or drag across line numbers on one side of the diff, then select **Comment**. Shift-click a line number to extend the selection. For a quick comment, use **+** beside a line. The speech bubble in the file header adds a file comment. Open **Discussion** for general feedback.
-3. Open threads appear in the diff. **Reply** to discuss a change or **Resolve** the thread when it is addressed. Find a resolved thread under **Discussion** → **Resolved** to reopen it.
-4. Select a comment's path in **Discussion** to return to the file or lines. For an earlier blocker, use **View current diff** when the file still appears in the changes. The original line numbers refer to the earlier revision.
-5. Tick **Viewed** as you finish each file. The file folds up and the progress bar updates. Select the path to read it again. Select **Unviewed files only** to narrow the file list. Your tab remembers viewed files across reloads when session storage is available. A file returns to the list when its path or diff changes. Older workers without file fingerprints reset progress on a refresh or revision change.
+Select a file path or line number in **Discussion** to see the code while keeping the thread and your draft open. On narrow screens, the code appears above the discussion. Select **Diff** or **Discussion** to give that panel the full view.
 
-For keyboard selection, activate **Select lines**. Use the up and down arrows to move, hold Shift to extend the range, and press Enter to comment or Esc to clear. In Workspace files, use the same controls to ask the agent to explain selected lines.
+For an earlier blocker, select **View current diff** if the file still appears in the changes. The original line numbers refer to the earlier revision.
 
-On desktop, drag the left edge of **Discussion** or focus the divider and use the arrow keys. Double-click or press Enter to reset the width. Your browser remembers separate widths for **Discussion** and **Task details**.
+Select **Block integration** for a concern that must be addressed before a merge. A blocker follows the task across edits, new attempts, and handoffs. Approval and integration pause while a blocker is open or the discussion cannot be checked.
 
-Use **Open full file** in a diff header to inspect the complete file at the reviewed revision. Switch between **Before** and **After** for modified files. Close the file to return to the same spot in the diff. The project file browser, Workspace files and Review share line wrapping and diff layout preferences until you reload the dashboard.
-
-Image changes appear in the diff. Select an image to enlarge it. **Before** shows the original file and **After** shows the proposed version. Use the download icon to save either version. For other binary formats, Review shows the first 64 bytes. Each file can be up to 16 MiB.
-
-Comments are shared with project members and leave the agent idle. Tick **Block integration** for a concern that must be addressed before a merge. A blocker follows the task across edits, new attempts and handoffs. Approval and integration pause while a blocker is open or the discussion cannot be checked.
-
-Anyone on the project can reply or reopen a thread. The person who raised a blocker, a project administrator or an operator can select **Resolve**, explain how the concern was addressed and select **Confirm resolution**. The discussion keeps the reason and who recorded it. Reopening a blocker after approval pauses integration.
+The person who raised a blocker, a project administrator, or an operator can select **Resolve**. Explain how you addressed the concern, then select **Confirm resolution**. The discussion keeps the reason and who recorded it. Reopening a blocker after approval pauses integration.
 
 Use **Finish review** to make a formal review decision. When requesting changes, select open comments to add their text and location to your draft. The picker includes unresolved blockers from earlier revisions. Edit the draft before selecting **Send change request**.
+
+## Inspect the diff
+
+In **Task settings**, choose **Unified** or **Split** for the diff. Select **Wrap lines** to read long lines without scrolling sideways. On a phone, switch between **Files**, **Diff**, and **Discussion**.
+
+Select **Viewed** as you finish each file. The file folds up and the progress bar updates. Select the path to read it again. Select **Unviewed files only** to narrow the file list. Your tab remembers viewed files across reloads when session storage is available. A file returns to the list when its path or diff changes. Older workers without file fingerprints reset progress on a refresh or revision change.
+
+For keyboard selection, activate **Select lines**. Use the up and down arrows to move. Hold Shift to extend the range. Press Enter to comment or Esc to clear. In **Run files**, use the same controls to ask the agent to explain selected lines.
+
+On desktop, drag the left edge of **Discussion** or focus the divider and use the arrow keys. Double-click or press Enter to reset the width. Your browser remembers the width of **Discussion**.
+
+Use **Open full file** in a diff header to inspect the complete file at the reviewed revision. Switch between **Before** and **After** for modified files. Close the file to return to the same spot in the diff. **Project files**, **Run files**, and **Review** share line wrapping and diff layout preferences until you reload the dashboard.
+
+Image changes appear in the diff. Select an image to enlarge it. **Before** shows the original file and **After** shows the proposed version. Use the download icon to save either version. For other binary formats, Review shows the first 64 bytes. Each file can be up to 16 MiB.
 
 ## Respond to feedback
 
 Open **Review** or **Conversation** after a failed feature test or a task change request. As the task controller, choose how to respond.
 
-- Select **Fix it myself** and edit a text file in the task checkout. Saving the correction keeps the same attempt, returns the task to review and clears its approval.
+- Open [**Editor**](user-guide.md#edit-a-task-worktree) to create, edit, or delete files in the task worktree. You can also select **Fix it myself** to correct an existing text file. Saving or deleting a file keeps the same attempt, returns the task to review, and clears its approval.
 - Select **Draft instructions from feedback** or **Add feedback to draft** to put the feedback alongside your own instructions. Edit the draft before sending. Only sending starts a new run.
 - Select **Discuss** to talk through the issue with the team without running the agent.
 
-After a correction, prepare and test a new candidate for a linked feature. Earlier observations stay in the feature history. Resolve any remaining blockers before approving the revision.
+After a correction, prepare a new candidate if the feature needs testing. Earlier observations stay in the feature history. Resolve any remaining blockers before approving the revision.
 
 ## Inspect outputs in Workspace
 
 Open the agent from **Workspaces**. For another person's task, open **Outputs** to inspect the files shared with your team.
 
 - **Preview** opens the live web app when available. **Output** shows charts and images for the selected revision. For your own software run, read the agent reply in **Chat**.
-- **Files** lists changed, saved, and linked files. Inspect saved files to review the contents retained for that revision. **Recorded edits** can include requests that failed.
-- **Agent review** under **Files** starts a separate research task. You can add its findings to your message for the agent.
+- In **Editor**, open **Run files** to see changed, saved, and linked files. For threads without a project worktree, open **Files**. Inspect saved files to review the contents retained for that revision. **Recorded edits** can include requests that failed.
+- **Agent review** in the run's file list starts a separate research task. You can add its findings to your message for the agent.
 
 ![The Files review pane showing a retained report and Approve this revision.](../../static/screenshots/review.png)
 
 ## Send visual feedback
 
-As the controller, use these steps to send private feedback to your agent. To share feedback with the team, post it in **Discussion**.
+As the controller, send private notes to your agent from **Preview**. Use **Discussion** for feedback the team needs to see.
 
-1. Open the live web preview and select **Markup**.
-2. Drag a rectangle around the part of the page you want to change.
-3. Write the change in the matching numbered comment. Scroll the app and repeat for up to six areas.
-4. Send the message in the Workspace composer. If a worktree review is pending, the button reads **Start another run**. The agent receives one annotated image with the selected areas and their comments. Add an overall message in the composer if needed.
+1. In the [live web preview](application-previews.md#open-a-website), select **Markup**.
+2. Tap or click to place a numbered pin, or drag a rectangle around an area.
+3. Describe the change in **Preview notes**. Repeat for up to six pins or areas. Select a number to edit its note.
+4. Check the notes and add any overall instructions in the composer. Sending starts a new run and supersedes the current review. If a review is pending, select **Start another run**. The agent receives the notes with one annotated image.
+
+To place a pin with the keyboard, focus **Markup** and press Enter. Move with the arrow keys. Hold Shift to move one pixel at a time. Press Enter to place the pin or Esc to cancel.
 
 Open **Chat** to see the sent image below your message. To include an existing PNG or JPEG, open **Attach screenshot** in the composer. The request can include up to four images, including the annotated preview. Harbormaster limits each image to 1920 pixels on the longest side and 1 MiB.
 
@@ -71,20 +104,44 @@ Open **Chat** to see the sent image below your message. To include an existing P
 
 The new controller cannot read the previous controller's messages. Private worker files and native sessions stay on the original worker. Moving your own conversation to another worker can carry over your own earlier requests and replies.
 
+## Focus on the changes that need judgment
+
+Open the feature candidate and find **Review focus**. Start with changes outside the brief, files mentioned in feedback, and changes to contracts or deployment. These labels come from file names, scope, and references in the brief or feedback. They give you a starting point. Open the task review for the full diff.
+
+When both candidates have complete file lists, use **Since candidate** to revisit changed files. Use **All files** to see the rest. If the list is incomplete, check each linked task.
+
+For a second opinion, select **Ask an agent**. Choose up to three patches and enter a question about a failure you want to rule out. Check **Preview what the agent will receive** for sensitive data and truncated excerpts. Select **Start agent review** to send the request to a separate research task. Check its advice against the code and tests. The agent cannot approve a revision.
+
+## Publish a task branch
+
+If you control an idle task and have terminal access, choose **Open terminal to commit or push** in **Review → Finish review**. If **Finish review** is unavailable, look in **Task settings**. The terminal starts in the task checkout. In a project with several repositories, change to the repository you want to publish.
+
+1. Run `git status` and check that you are on the expected `task/WORK_ID` branch. Check the destination with `git remote -v`.
+2. Stage the files you intend to publish and commit them with Git. If the task branch already has the commits you want, skip this step.
+3. Push the task branch using the worker's Git credentials. For example, if your remote is `origin`, run `git push -u origin HEAD`. The remote decides whether to accept the push.
+
+You can publish before approval to start CI or open a pull or merge request. Select **Review changes** to return to the task. A new commit changes the revision, so check it before approving. Harbormaster never pushes automatically.
+
 ## Decide the revision
 
 Open **Task settings** to see who directs the agent and who reviews the work. A controller can assign a required reviewer. Once assigned, only a project administrator or operator can replace or remove that reviewer. A change of controller or reviewer clears pending approval.
 
-For a worktree linked to a feature, test and accept the current feature candidate first. Check the service versions in **Proposed changes**. Compare the observed results with the feature's example.
+For large changes, you can base your decision on the running app, test results and a few important files. **Finish review** shows the scope of approval. When available, **Show suggested files** takes you straight to a shortlist. Approving covers the entire revision, including files you skipped. It leaves your **Viewed** marks untouched.
+
+Check the [project review policy](issue-board.md#choose-where-to-review-and-merge). For **GitHub or GitLab review**, use the linked request to approve and merge, then [record the result](issue-board.md#integrate-and-verify).
+
+With **Local review**, go straight to approval for a task on its own or a **Local and reversible** feature in **Building** with no named tester. If the feature has an active test, a named tester, or shared or critical risk, open the linked feature and [check that the tester accepted the current candidate](issue-board.md#try-the-combined-result) before approving.
 
 1. In **Review**, select **Finish review**. If the result needs work, select **Request changes** and describe the failure. The controller can reproduce it and choose how to respond.
-2. If the result meets the request, record what you verified and select **Approve revision**. This records who approved the exact attempt, worktree changes and Main versions. Main stays unchanged.
-3. The controller opens **Review** and selects **Integrate**. Check which repositories will change. Enter a commit message if needed, then select **Merge into local Main**. If Main already contains the work, select **Complete task**.
+2. Check each repository's target branch and commit. If the result meets the request, record what you verified and select **Approve**. This records who approved the exact attempt, worktree changes, and target commits. The target branches stay unchanged.
+3. The controller opens **Review** and selects **Integrate**. Check which repositories will change. Enter a commit message if needed, then confirm the merge into the displayed local branches. If the targets already contain the work, select **Complete task**.
 
 A single person can perform both actions when eligible. Integration completes the task locally. Upstream publication and deployment remain separate.
 
-To abandon the work, the controller opens **Review options** and selects **Discard work…**. Check the affected files before confirming. This removes unmerged commits and edits from the task's worktrees, leaves Main untouched and closes the task without approval.
+To abandon the work, the controller opens **Task settings** in **Review** and selects **Discard work…**. Check the affected files before confirming. This removes unmerged commits and edits from the task's worktrees, leaves the target branches untouched, and closes the task without approval.
 
-If the candidate or Main changes, refresh **Review** and check the new version before approving again. If only some repositories merged, expand **Partially integrated**. Check each resulting commit, resolve the failure and inspect the remaining changes. Recheck any linked feature candidate. Integration skips commits already in Main.
+If the candidate or a target changes, select **Refresh review** in **Task settings**. Check the new version before approving again.
 
-For private worker files, choose **Approve this revision** in task settings. Use the conversation history to revisit earlier revisions and decisions. To request more work after completion, send another message from the same task.
+If integration stops, look for **Integration interrupted** or **Partially integrated** in **Review**. Check each resulting commit, resolve the failure, and inspect the remaining changes. Recheck any linked feature candidate. Integration skips commits already on the target.
+
+For private worker files, choose **Approve this revision** in **Task settings**. Use the conversation history to revisit earlier revisions and decisions. To request more work after completion, send another message from the same task.

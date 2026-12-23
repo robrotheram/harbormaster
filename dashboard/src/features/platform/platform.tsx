@@ -18,7 +18,7 @@ const guides = [
   {
     icon: ShieldCheck,
     title: "Review before accepting",
-    body: "Open Review from Overview. Inspect the result and use Discussion for questions. For a worktree, choose Finish review and Approve revision. The controller then selects Integrate to merge the approved changes into local Main.",
+    body: "Open Review from Overview. Inspect the result and use Discussion for questions. For a worktree, select Finish review, then Approve. The controller then selects Integrate to merge the approved changes into local Main.",
   },
   {
     icon: Boxes,

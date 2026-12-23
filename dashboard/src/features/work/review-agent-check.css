@@ -1,0 +1,26 @@
+.review-agent-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.review-agent-check > p {
+  color: var(--muted-foreground);
+}
+.review-agent-check > a {
+  width: fit-content;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.review-agent-check details > pre {
+  max-height: 32dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  background-color: var(--muted);
+  font: 12px/1.55 var(--font-mono);
+}

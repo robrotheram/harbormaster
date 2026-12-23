@@ -76,36 +76,81 @@
 
 .review-area-comments {
   display: grid;
-  gap: 8px;
-  margin: 8px 0;
+  gap: 6px;
+  padding: 4px;
+  max-width: 52rem;
+  margin-inline: auto;
 }
-.review-area-comments li {
-  display: grid;
-  grid-template-columns: minmax(60px, 96px) minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.review-area-comments img {
-  width: 100%;
-  max-height: 90px;
-  object-fit: contain;
-  border-radius: 3px;
-}
-.review-area-comments label {
-  display: grid;
+.review-note-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
-  font-size: 13px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.review-note-strip button {
+  position: relative;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.review-note-strip button[data-empty="true"]::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px var(--background);
+}
+.review-note-editor {
+  display: grid;
+  grid-template-columns: clamp(54px, 12vw, 90px) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+.review-note-thumbnail {
+  display: grid;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  place-self: center;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.review-note-thumbnail img {
+  max-width: 100%;
+  max-height: 62px;
+  height: auto;
+  width: auto;
+}
+.review-note-thumbnail span {
+  position: absolute;
+  border: 2px solid #254ade;
+  box-shadow: 0 0 0 1px white;
+}
+.review-note-thumbnail span[data-pin="true"] {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #254ade;
+  transform: translate(-50%, -50%);
+}
+.work-page .conversation-composer .review-note-editor textarea {
+  max-height: 6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--navigation-surface);
+}
+.work-page .conversation-composer .review-note-editor textarea:focus {
+  border-color: var(--ring);
+  outline: 2px solid color-mix(in srgb, var(--ring) 25%, transparent);
 }
 .workspace-feedback-draft {
   max-height: 27dvh;
   overflow-y: auto;
   margin-bottom: 8px;
   font-size: 13px;
-}
-.workspace-feedback-draft summary {
-  cursor: pointer;
-  color: var(--muted-foreground);
 }

@@ -4,6 +4,7 @@ import { request } from "@/shared/http";
 import { ErrorNotice } from "@/shared/components";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Settings2 } from "lucide-react";
 import {
   Sheet,
@@ -43,18 +44,20 @@ export function Responsibility({
   item,
   children,
   reviewActions,
-  settingsTrigger,
+  reviewSettings,
+  taskActions,
   running = false,
 }: {
   item: WorkItem;
   children?: ReactNode;
   reviewActions?: ReactNode;
-  settingsTrigger?: React.RefObject<HTMLButtonElement | null>;
+  reviewSettings?: ReactNode;
+  taskActions?: ReactNode;
   running?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const localTrigger = useRef<HTMLButtonElement>(null);
-  const trigger = settingsTrigger ?? localTrigger;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const client = useQueryClient();
   const roster = useQuery(memberOptions(item.project_id));
   const [controller, setController] = useState(item.controller_id || "");
@@ -94,32 +97,40 @@ export function Responsibility({
   const fixedReviewer = !!item.reviewer_id && !roster.data?.can_manage;
   return (
     <>
-      <Button
+      <TooltipButton
         ref={trigger}
         className="thread-settings-trigger"
         variant="ghost"
         size="icon"
         onClick={() => setOpen(true)}
         aria-label="Task settings"
-        title="Task settings"
+        aria-haspopup="dialog"
+        aria-expanded={open}
       >
         <Settings2 size={16} />
-      </Button>
+      </TooltipButton>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
           className="thread-settings-sheet"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            title.current?.focus();
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             trigger.current?.focus();
           }}
         >
           <SheetHeader>
-            <SheetTitle>Task settings</SheetTitle>
-            <SheetDescription>
+            <SheetTitle ref={title} tabIndex={-1} className="outline-none">
+              Task settings
+            </SheetTitle>
+            <SheetDescription className="sr-only">
               Manage agent control, review and the work environment.
             </SheetDescription>
           </SheetHeader>
           <div className="thread-settings-body">
+            {reviewSettings}
             {reviewActions && (
               <section className="space-y-2">
                 <h3>Review revision</h3>
@@ -222,6 +233,7 @@ export function Responsibility({
                 </ul>
               )}
             </section>
+            {taskActions}
           </div>
         </SheetContent>
       </Sheet>

@@ -399,7 +399,7 @@ func (s *Server) personalWorkTarget(r *http.Request, item shared.WorkItem) (stri
 }
 
 func (s *Server) workRepository() orchestration.Repository {
-	return orchestration.Repository{DB: s.Store.DB}
+	return orchestration.Repository{DB: s.Store.DB, CheckoutTargets: store.CheckoutTargets}
 }
 
 // Check under the worker lock before publishing a request or binding a planned

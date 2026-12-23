@@ -83,15 +83,16 @@ type Manager struct {
 	console          *console
 }
 type submit struct {
-	WorkItemID          string `json:"-"`
-	WorkKind            string `json:"-"`
-	Model               string `json:"model,omitempty"`
-	ReasoningEffort     string `json:"reasoning_effort,omitempty"`
-	SpecificationDigest string `json:"-"`
-	SourcePath          string `json:"-"`
-	Instruction         string `json:"instruction"`
-	Key                 string `json:"idempotency_key"`
-	Provider            string `json:"provider,omitempty"`
+	Targets             map[string]string `json:"-"`
+	WorkItemID          string            `json:"-"`
+	WorkKind            string            `json:"-"`
+	Model               string            `json:"model,omitempty"`
+	ReasoningEffort     string            `json:"reasoning_effort,omitempty"`
+	SpecificationDigest string            `json:"-"`
+	SourcePath          string            `json:"-"`
+	Instruction         string            `json:"instruction"`
+	Key                 string            `json:"idempotency_key"`
+	Provider            string            `json:"provider,omitempty"`
 }
 type Message struct {
 	Role       string     `json:"role"`
@@ -314,10 +315,10 @@ func (m *Manager) submitLocked(s submit) (shared.Task, int, error) {
 	}
 	m.history(shared.HistoryRecord{ID: stableHistoryID(id, "user.message", "prompt"), EpisodeID: id, Source: source, Kind: "user.message", Role: "user", Content: s.Instruction})
 	m.event("workspace", "task.queued", id, "", "")
-	go m.execute(ctx, id, s.Instruction, s.Provider, s.Model, s.ReasoningEffort, s.WorkKind, s.WorkItemID)
+	go m.execute(ctx, id, s.Instruction, s.Provider, s.Model, s.ReasoningEffort, s.WorkKind, s.WorkItemID, s.Targets)
 	return accepted.Task, 202, nil
 }
-func (m *Manager) execute(ctx context.Context, id, instruction, provider, model, effort, workKind, workID string) {
+func (m *Manager) execute(ctx context.Context, id, instruction, provider, model, effort, workKind, workID string, targets map[string]string) {
 	defer m.wg.Done()
 	m.serial.Lock()
 	defer m.serial.Unlock()
@@ -334,7 +335,7 @@ func (m *Manager) execute(ctx context.Context, id, instruction, provider, model,
 	var result, code string
 	if workID != "" {
 		treeCtx, cancel := context.WithTimeout(ctx, gitSnapshotTimeout)
-		root, err := m.taskCheckout(treeCtx, workID, true)
+		root, err := m.checkoutWithTargets(treeCtx, workID, true, targets)
 		cancel()
 		if err != nil {
 			code = "WORKTREE_UNAVAILABLE"

@@ -15,6 +15,9 @@ func TestMutationOriginAndMarker(t *testing.T) {
 	h := interactiveFixture(t, upstream.URL, "control-token")
 	const origin = "http://127.0.0.1:8080"
 	for _, path := range []string{
+		"/projects/one/review-policy",
+		"/projects/one/features",
+		"/projects/one/features/feature_one/build",
 		"/projects/one/design-room/rename-thread",
 		"/projects/one/design-room/thread-state",
 		"/projects/one/design-room/threads",

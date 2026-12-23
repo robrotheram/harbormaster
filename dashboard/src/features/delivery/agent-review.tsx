@@ -60,34 +60,6 @@ export function AgentReview({
       await client.invalidateQueries({ queryKey: workKeys.list(project) });
     },
   });
-  const attempts = useQuery({
-    queryKey: workKeys.attempts(project, review?.id || ""),
-    queryFn: ({ signal }) => workApi.attempts(project, review!.id, signal),
-    enabled: !!review,
-    refetchInterval: 5000,
-  });
-  const latest = attempts.data
-    ?.slice()
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  const finished =
-    latest &&
-    ![
-      "queued",
-      "running",
-      "dispatching",
-      "blocked",
-      "cancel_requested",
-    ].includes(latest.state);
-  const result = useQuery(
-    resultOptions(
-      project,
-      attempt.workspace_id,
-      latest?.task_id,
-      !!finished,
-      false,
-      latest,
-    ),
-  );
   return (
     <section
       className="review-agent"
@@ -120,30 +92,78 @@ export function AgentReview({
           </Button>
         </>
       ) : (
-        <>
-          <Link
-            to="/projects/$projectId/$section"
-            params={{ projectId: project, section: "work" }}
-            search={{ work: review.id }}
-          >
-            Open agent review conversation
-          </Link>
-          {dispatchError ? (
-            <>
-              <ErrorNotice error={dispatchError} />
-              <p>
-                The review was saved. Open its conversation to retry starting
-                it.
-              </p>
-            </>
-          ) : (
-            <p role="status">
-              {latest ? `Review: ${latest.state}` : "Review queued…"}
-            </p>
-          )}
-        </>
+        <AgentReviewResult
+          review={review}
+          dispatchError={dispatchError}
+          disabled={disabled}
+          onFindings={onFindings}
+        />
       )}
       {start.isError && <ErrorNotice error={start.error} />}
+    </section>
+  );
+}
+
+export function AgentReviewResult({
+  review,
+  dispatchError,
+  disabled,
+  onFindings,
+}: {
+  review: WorkItem;
+  dispatchError?: unknown;
+  disabled?: boolean;
+  onFindings?: (text: string) => void;
+}) {
+  const project = review.project_id;
+  const attempts = useQuery({
+    queryKey: workKeys.attempts(project, review.id),
+    queryFn: ({ signal }) => workApi.attempts(project, review.id, signal),
+    refetchInterval: 5000,
+  });
+  const latest = attempts.data
+    ?.slice()
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const finished =
+    latest &&
+    ![
+      "queued",
+      "running",
+      "dispatching",
+      "blocked",
+      "cancel_requested",
+    ].includes(latest.state);
+  const result = useQuery(
+    resultOptions(
+      project,
+      latest?.workspace_id || review.workspace_id,
+      latest?.task_id,
+      !!finished,
+      false,
+      latest,
+    ),
+  );
+  return (
+    <>
+      <Link
+        to="/projects/$projectId/$section"
+        params={{ projectId: project, section: "work" }}
+        search={{ work: review.id }}
+      >
+        Open agent review conversation
+      </Link>
+      {dispatchError ? (
+        <>
+          <ErrorNotice error={dispatchError} />
+          <p>
+            The review was saved. Open its conversation to retry starting it.
+          </p>
+        </>
+      ) : (
+        <p role="status">
+          {latest ? `Review: ${latest.state}` : "Review queued…"}
+        </p>
+      )}
       {attempts.isError && <ErrorNotice error={attempts.error} />}
       {result.isError && <ErrorNotice error={result.error} />}
       {result.data?.content && (
@@ -159,22 +179,24 @@ export function AgentReview({
               result.
             </p>
           )}
-          <Button
-            variant="outline"
-            disabled={
-              disabled ||
-              new TextEncoder().encode(result.data.content).length > 14000
-            }
-            onClick={() =>
-              onFindings(
-                `Agent review findings to address:\n\n${result.data!.content}`,
-              )
-            }
-          >
-            Add findings to change notes
-          </Button>
+          {onFindings && (
+            <Button
+              variant="outline"
+              disabled={
+                disabled ||
+                new TextEncoder().encode(result.data.content).length > 14000
+              }
+              onClick={() =>
+                onFindings(
+                  `Agent review findings to address:\n\n${result.data!.content}`,
+                )
+              }
+            >
+              Add findings to change notes
+            </Button>
+          )}
         </>
       )}
-    </section>
+    </>
   );
 }

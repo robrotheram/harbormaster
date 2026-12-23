@@ -70,7 +70,9 @@ test("an owner and an independent tester reproduce a failure and verify a releas
               workspace_id: "ws_1",
               created_at: now,
               updated_at: now,
-              approval: integrated ? { integrated_at: now } : undefined,
+              approval: integrated
+                ? { attempt: "attempt_1", integrated_at: now }
+                : undefined,
             },
           })) || [],
       });

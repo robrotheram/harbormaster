@@ -18,7 +18,6 @@ type Props = {
   spaces: BuildSpace[];
   space?: BuildSpace;
   items: WorkItem[];
-  current?: boolean;
 };
 
 export function AddThread(props: Props) {
@@ -31,16 +30,12 @@ export function AddThread(props: Props) {
       t.file_space !== "worker" &&
       !grouped.has(t.id),
   );
-  if (!items.length && (!open || props.current)) return null;
+  if (!items.length && !open) return null;
   return (
     <>
-      <Button
-        size="sm"
-        variant={props.current ? "ghost" : "outline"}
-        onClick={() => setOpen(true)}
-      >
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
         <FolderInput />
-        {props.current ? "Add to workspace" : "Add existing chat"}
+        Add existing chat
       </Button>
       {open && (
         <ThreadPicker {...props} items={items} close={() => setOpen(false)} />
@@ -54,7 +49,6 @@ function ThreadPicker({
   space,
   spaces,
   items,
-  current,
   close,
 }: Props & { close: () => void }) {
   const client = useQueryClient();
@@ -62,7 +56,7 @@ function ThreadPicker({
   const { cards } = useThreadBoard(project);
   const available = items.filter((t) => !outputsOnlyFor(cards.get(t.id)?.work));
   const titles = useThreadTitles(project, available, cards);
-  const [work, setWork] = useState(current ? items[0].id : "");
+  const [work, setWork] = useState("");
   const [destination, setDestination] = useState(space?.id || "");
   const [id] = useState(() => crypto.randomUUID());
   const [name, setName] = useState("");
@@ -77,7 +71,7 @@ function ThreadPicker({
     onSuccess: async (result) => {
       await client.invalidateQueries({ queryKey: buildSpacesKey(project) });
       close();
-      if (!space && !current)
+      if (!space)
         void navigate({
           to: "/projects/$projectId/$section",
           params: { projectId: project, section: "build" },
@@ -92,7 +86,7 @@ function ThreadPicker({
     (!destination || spaces.some((s) => s.id === destination));
   return (
     <Modal
-      title={current ? "Add to workspace" : "Add existing chat"}
+      title="Add existing chat"
       closeDisabled={add.isPending}
       onClose={close}
     >
@@ -105,26 +99,22 @@ function ThreadPicker({
           Keep the same checkout and private conversation. This won’t start a
           new run.
         </p>
-        {current ? (
-          <p className="font-medium wrap-anywhere">{titles.titles.get(work)}</p>
-        ) : (
-          <label>
-            Agent chat
-            <NativeSelect
-              value={work}
-              disabled={add.isPending}
-              onChange={(e) => setWork(e.target.value)}
-            >
-              <option value="">Choose a chat</option>
-              {available.map((t) => (
-                <option key={t.id} value={t.id}>
-                  #{cards.get(t.id)?.number || t.id.slice(-7)} ·{" "}
-                  {titles.titles.get(t.id)}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-        )}
+        <label>
+          Agent chat
+          <NativeSelect
+            value={work}
+            disabled={add.isPending}
+            onChange={(e) => setWork(e.target.value)}
+          >
+            <option value="">Choose a chat</option>
+            {available.map((t) => (
+              <option key={t.id} value={t.id}>
+                #{cards.get(t.id)?.number || t.id.slice(-7)} ·{" "}
+                {titles.titles.get(t.id)}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
         {!space && spaces.length > 0 && (
           <label>
             Workspace

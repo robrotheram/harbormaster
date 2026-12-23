@@ -1,0 +1,142 @@
+.task-editor {
+  container: task-editor / inline-size;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--background);
+}
+.task-editor-sidebar,
+.task-editor-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.task-editor-sidebar {
+  flex: none;
+  width: clamp(15rem, 22%, 19rem);
+  border-right: 1px solid var(--border);
+  background: var(--navigation-surface);
+}
+.task-editor-main {
+  flex: 1;
+}
+.task-editor .explorer-directory {
+  border: 0;
+  margin: 0;
+}
+.task-editor .tree-filter {
+  margin-block: 6px 10px;
+}
+.task-editor .explorer-file {
+  min-height: 30px;
+}
+.task-editor .explorer-file[aria-current] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--sidebar-primary) 20%, var(--background));
+}
+.task-editor-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.task-editor-bar [data-slot="button"],
+.task-editor .tree-filter input,
+.task-editor .explorer-file {
+  border-radius: 6px;
+}
+.task-editor-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 13px/1.5 var(--font-mono);
+}
+.task-editor .task-editor-back {
+  display: none;
+}
+.task-editor-code {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.task-editor-code .cm-editor {
+  height: 100%;
+  background: var(--background);
+  color: var(--foreground);
+  outline: none;
+  font-size: 13px;
+}
+.task-editor-code .cm-editor .cm-scroller {
+  font-family: var(--font-mono);
+  line-height: 1.7;
+}
+.task-editor-code .cm-content {
+  padding-block: 10px;
+  caret-color: var(--foreground);
+}
+.task-editor-code .cm-line {
+  padding-inline: 12px;
+}
+.task-editor-code .cm-editor .cm-gutters,
+.task-editor-code .cm-editor .cm-panels {
+  background: var(--navigation-surface);
+  border-color: var(--border);
+  color: var(--muted-foreground);
+}
+.task-editor-code .cm-lineNumbers .cm-gutterElement {
+  min-width: 3em;
+  padding-inline: 10px;
+}
+.task-editor-code .cm-activeLine,
+.task-editor-code .cm-activeLineGutter {
+  background: color-mix(in srgb, var(--sidebar-primary) 9%, transparent);
+}
+.task-editor-code .cm-editor .cm-cursor {
+  border-left-color: var(--foreground);
+}
+.task-editor-code .cm-editor.cm-focused .cm-selectionBackground,
+.task-editor-code .cm-editor .cm-selectionBackground {
+  background: color-mix(in srgb, var(--sidebar-primary) 32%, var(--background));
+}
+.task-editor-code .cm-search .cm-textfield,
+.task-editor-code .cm-search .cm-button {
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+@container task-editor (width < 42rem) {
+  .task-editor-sidebar {
+    width: 100%;
+    border-right: 0;
+  }
+  .task-editor[data-open="true"] .task-editor-sidebar,
+  .task-editor[data-open="false"] .task-editor-main {
+    display: none;
+  }
+  .task-editor .task-editor-back {
+    display: inline-flex;
+  }
+  .task-editor .explorer-file {
+    min-height: 38px;
+  }
+  .task-editor-bar {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .task-editor-bar [data-slot="button"] {
+    min-height: 34px;
+    min-width: 34px;
+  }
+  .task-editor-code .cm-content,
+  .task-editor-code .cm-gutters {
+    font-size: 16px;
+  }
+}

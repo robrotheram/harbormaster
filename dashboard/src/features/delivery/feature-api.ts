@@ -14,6 +14,20 @@ export type FeatureBrief = {
   design?: string;
   design_revision?: number;
 };
+export type EvidencePath = {
+  work_id: string;
+  repository: string;
+  path: string;
+};
+export type ReviewPolicy = "" | "ci" | "provider";
+export type CandidateBuild = {
+  app_url: string;
+  expires_at: string;
+  services: { name: string; tree: string; digest: string; url?: string }[];
+  actor: string;
+  at: string;
+};
+export type ReviewLink = { connection_id: string; number: number };
 export type Feature = FeatureBrief & {
   id: string;
   project_id: string;
@@ -21,6 +35,15 @@ export type Feature = FeatureBrief & {
   brief: number;
   updated_at: string;
   work_ids: string[];
+  review_policy?: ReviewPolicy;
+  targets?: Record<string, string>;
+  reviews?: Record<string, ReviewLink>;
+  review_links_confirmed?: boolean;
+  file_delta?: {
+    previous: number;
+    changed: EvidencePath[];
+    removed: EvidencePath[];
+  };
   changed_services?: string[];
   freshness?: "stale" | "conflict" | "unavailable";
   conflicts?: string[];
@@ -51,12 +74,20 @@ export type Feature = FeatureBrief & {
     brief: number;
     versions: Record<string, string>;
     attempts: Record<string, string>;
+    build?: CandidateBuild;
+    evidence?: {
+      files: (EvidencePath & { status: string; fingerprint: string })[];
+      truncated?: boolean;
+    };
     repositories: {
+      branch?: string;
+      source_head?: string;
       name: string;
       tree: string;
       target: string;
       changed: boolean;
     }[];
+    landed?: Record<string, string>;
     test_plan: string;
     environment?: string;
   };
@@ -69,12 +100,18 @@ export function useFeatures(project: string) {
   return useQuery({
     queryKey: featureKey(project),
     queryFn: async ({ signal }) => {
-      const response = await request<{ items: Feature[] }>(
-        featureURL(project),
-        undefined,
-        signal,
-      );
-      return { items: requireProject(response.items || [], project) };
+      const response = await request<{
+        items: Feature[];
+        review_policy?: ReviewPolicy;
+      }>(featureURL(project), undefined, signal);
+      const review_policy = response.review_policy ?? "";
+      return {
+        review_policy,
+        items: requireProject(response.items || [], project).map((f) => ({
+          ...f,
+          review_policy,
+        })),
+      };
     },
     refetchInterval: 10000,
   });

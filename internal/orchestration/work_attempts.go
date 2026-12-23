@@ -170,6 +170,12 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 		}
 	}
 	a = shared.WorkAttempt{ChatOwnerID: item.ChatOwnerID, FileSpace: fileSpace, Provider: item.Provider, Model: item.Model, ReasoningEffort: item.ReasoningEffort, SelectionRecorded: true, ID: shared.NewID("attempt_"), WorkItemID: id, WorkspaceID: item.WorkspaceID, SpecificationPath: item.SpecificationPath, SpecificationDigest: item.SpecificationDigest, State: "queued", Artifacts: []shared.WorkArtifact{}, CreatedAt: now.UTC(), UpdatedAt: now.UTC()}
+	if r.CheckoutTargets != nil && item.Kind == "software" && fileSpace != "worker" {
+		a.CheckoutTargets, err = r.CheckoutTargets(ctx, tx, project, id)
+		if err != nil {
+			return a, err
+		}
+	}
 	if revision != nil {
 		a.ParentAttemptID = revision.ExpectedAttemptID
 	}
@@ -181,6 +187,7 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 		return a, err
 	}
 	item.Approval = nil
+	item.ProviderIntegration = nil
 	item.LatestAttemptID = a.ID
 	item.State = "queued"
 	item.UpdatedAt = now.UTC()

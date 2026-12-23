@@ -1,0 +1,43 @@
+.feature-focus-file {
+  border-top: 1px solid var(--border);
+  padding-block: 4px;
+}
+.feature-focus-file:last-of-type {
+  border-bottom: 1px solid var(--border);
+}
+.feature-focus-file .feature-focus-path {
+  flex: 1 1 13rem;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  padding: 6px 4px;
+  text-align: left;
+  font: 12px/1.5 var(--font-mono);
+  white-space: normal;
+}
+.feature-focus-path[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.feature-focus-file .feature-actions + .feature-actions {
+  justify-content: space-between;
+  margin-block: 4px 8px;
+}
+.feature-focus-patch,
+.feature-focus-agent pre {
+  border: 1px solid var(--border);
+  max-height: 24rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.feature-focus-agent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.feature-focus-agent pre {
+  margin-top: 8px;
+  white-space: pre-wrap;
+  font: 12px/1.55 var(--font-mono);
+  padding: 8px;
+}

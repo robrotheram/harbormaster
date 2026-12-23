@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash"
@@ -26,6 +27,13 @@ func (m *Manager) featureCandidate(w http.ResponseWriter, ctx context.Context, q
 	var source bytes.Buffer
 	archive := zip.NewWriter(&source)
 	result := shared.FeatureCandidate{Inputs: map[string]string{}, Versions: map[string]string{}}
+	if len(q.Landed) > 0 {
+		result.Landed = make(map[string]string)
+	}
+	evidenceBytes := shared.FeatureEvidenceLimit - 2 // JSON array brackets
+	if q.Evidence {
+		result.Evidence = &shared.FeatureEvidence{Files: []shared.FeatureFile{}}
+	}
 	var conflicts []string
 	var conflictRepo, conflictTarget string
 	digests, inputs := map[string]hash.Hash{}, map[string]hash.Hash{}
@@ -37,7 +45,7 @@ func (m *Manager) featureCandidate(w http.ResponseWriter, ctx context.Context, q
 		remaining := int64(shared.FileReviewLimit)
 		for n, repo := range m.reviewRepositories() {
 			rel := m.repositoryDirectory(repo.Name)
-			var combined string
+			var combined, landedTree string
 			var target reviewGit
 			var tree shared.FeatureTree
 			for i, id := range q.WorkIDs {
@@ -47,7 +55,14 @@ func (m *Manager) featureCandidate(w http.ResponseWriter, ctx context.Context, q
 					return err
 				}
 				target = main
-				p := approvalRepository{main: main, task: branch, ref: "refs/heads/task/" + id}
+				if commit := q.Landed[repo.Name]; i == 0 && commit != "" {
+					// Check local objects before writing any temporary preview commits.
+					// A tag or abbreviated object ID must never stand in for a commit.
+					if id, err := main.value("rev-parse", "--verify", commit+"^{commit}"); err == nil && id == commit {
+						landedTree, _ = main.value("rev-parse", "--verify", commit+"^{tree}")
+					}
+				}
+				p := approvalRepository{main: main, task: branch, ref: "refs/heads/task/" + id, branchName: q.Targets[repo.Name]}
 				var nested []shared.ProjectRepository
 				if len(m.cfg.Repositories) > 1 && rel == "" {
 					nested = m.cfg.Repositories
@@ -60,12 +75,34 @@ func (m *Manager) featureCandidate(w http.ResponseWriter, ctx context.Context, q
 				fmt.Fprintf(inputs[id], "%s\x00%s\x00%s\x00%s\x00", task, p.head, mainRef, p.tree)
 				if i == 0 {
 					combined = p.target
-					tree = shared.FeatureTree{Name: repo.Name, Target: p.target}
-				} else if tree.Target != p.target {
+					tree = shared.FeatureTree{Name: repo.Name, Target: p.target, Branch: strings.TrimPrefix(mainRef, "refs/heads/")}
+				} else if tree.Target != p.target || tree.Branch != strings.TrimPrefix(mainRef, "refs/heads/") {
 					return errReviewChanged
 				}
 				if len(p.changed) == 0 && p.ahead == 0 {
 					continue
+				}
+				if !tree.Changed && len(p.changed) == 0 {
+					tree.SourceHead = p.head
+				} else {
+					tree.SourceHead = ""
+				}
+				if e := result.Evidence; e != nil && !e.Truncated {
+					_, files, err := p.reviewFiles(rel)
+					if err != nil {
+						// Missing advisory evidence must not block testing the candidate.
+						result.Evidence = nil
+					}
+					for _, file := range files {
+						row := shared.FeatureFile{WorkID: id, Repository: repo.Name, WorktreeReviewFile: file}
+						data, _ := json.Marshal(row)
+						evidenceBytes -= len(data) + 1
+						if evidenceBytes < 0 {
+							e.Truncated = true
+							break
+						}
+						e.Files = append(e.Files, row)
+					}
 				}
 				head := p.head
 				if len(p.changed) > 0 {
@@ -97,6 +134,9 @@ func (m *Manager) featureCandidate(w http.ResponseWriter, ctx context.Context, q
 				return err
 			}
 			result.Repositories = append(result.Repositories, tree)
+			if landedTree != "" && landedTree == tree.Tree {
+				result.Landed[repo.Name] = q.Landed[repo.Name]
+			}
 			if q.Source {
 				if err := writeFeatureTree(archive, target, tree.Tree, rel, &remaining); err != nil {
 					return err

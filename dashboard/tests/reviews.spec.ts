@@ -541,6 +541,99 @@ test("preview gets a fresh single-use link after reopening or a readiness change
   ).toBeEnabled();
 });
 
+async function routeMarkupBridge(page: Page) {
+  await page.route(
+    "http://preview-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.localhost:4173/.workbench/preview-review.js",
+    (route) =>
+      route.fulfill({
+        path: "dist/preview-review.js",
+        contentType: "application/javascript",
+      }),
+  );
+}
+
+test.describe("preview pins", () => {
+  test.use({ hasTouch: true });
+  test("tap and keyboard pins share one editable draft and do not activate the app", async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { writes } = await setup(page);
+    await mockLiveReviewPreview(
+      page,
+      () => true,
+      `
+      <!doctype html><style>body { margin: 0 } button { width: 100%; height: 100vh; font: 20px system-ui; background: #eef6ff; }</style>
+      <button onclick="this.textContent='Paid'">Pay now</button>
+      <script defer src="/.workbench/preview-review.js" data-parent-origin="http://127.0.0.1:4173"></script>
+    `,
+    );
+    await routeMarkupBridge(page);
+    const preview = page.getByTitle("Application preview", { exact: true });
+    const child = preview.contentFrame();
+    const checkout = child.getByRole("button");
+    await expect(checkout).toHaveText("Pay now");
+    const markup = page.getByRole("button", { name: "Markup" });
+    const notes = page.getByRole("group", { name: "Preview changes" });
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await markup.tap();
+    await expect(markup).toHaveAttribute("aria-pressed", "true");
+    const rect = (await preview.boundingBox())!;
+    await page.touchscreen.tap(rect.x + rect.width - 10, rect.y + 56);
+    const first = notes.getByRole("textbox", { name: "Pin 1" });
+    await expect(first).toBeFocused();
+    await expect(checkout).toHaveText("Pay now");
+    await expect(child.locator('[data-review-area="1"]')).toBeVisible();
+    await first.fill("Show the total.");
+    await markup.press("Enter");
+    await expect(
+      page.getByRole("status").filter({ hasText: "Move with arrow keys" }),
+    ).toBeVisible();
+    await markup.press("Escape");
+    await expect(markup).toHaveAttribute("aria-pressed", "false");
+    await markup.press("Enter");
+    await markup.press("ArrowRight");
+    await markup.press("Enter");
+    await expect(notes.getByRole("textbox")).toHaveCount(1);
+    const second = notes.getByRole("textbox", { name: "Pin 2" });
+    await expect(second).toBeFocused();
+    await expect(send).toBeDisabled();
+    await expect(notes.getByRole("status")).toHaveText("1 empty");
+    await second.fill("Move the payment button.");
+    await notes.getByRole("button", { name: /Edit note 1,/ }).press("Enter");
+    await expect(first).toHaveValue("Show the total.");
+    await first.fill("Show the order total.");
+    await expect(send).toBeEnabled();
+    await expect(checkout).toHaveText("Pay now");
+    expect(
+      writes.filter(({ path }) => path.endsWith("/continue")),
+    ).toHaveLength(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    if (process.env.REVIEW_SCREENSHOTS)
+      await page.screenshot({ path: info.outputPath("markup-phone.png") });
+    await page.setViewportSize({ width: 1280, height: 960 });
+    await markup.click();
+    const updated = (await preview.boundingBox())!;
+    await page.mouse.click(updated.x + 100, updated.y + 70);
+    await expect(notes.getByRole("textbox", { name: "Pin 3" })).toBeFocused();
+    await expect(checkout).toHaveText("Pay now");
+    if (process.env.REVIEW_SCREENSHOTS)
+      await page.screenshot({ path: info.outputPath("markup-desktop.png") });
+    await notes.getByRole("button", { name: "Remove pin 3" }).click();
+    await expect(child.locator('[data-review-area="3"]')).toHaveCount(0);
+    await notes.getByRole("button", { name: /Edit note 2,/ }).click();
+    await expect(second).toHaveValue("Move the payment button.");
+    await send.click();
+    const sent = () => writes.filter(({ path }) => path.endsWith("/continue"));
+    await expect.poll(() => sent().length).toBe(1);
+    expect(sent()[0].body.instruction).toContain("1. Show the order total.");
+    expect(sent()[0].body.instruction).toContain("2. Move the payment button.");
+    expect(sent()[0].body.screenshots).toHaveLength(1);
+  });
+});
+
 test("preview areas follow scrolling and ship together with their comments in one image", async ({
   page,
 }) => {
@@ -560,14 +653,7 @@ test("preview areas follow scrolling and ship together with their comments in on
     <script defer src="/.workbench/preview-review.js" data-parent-origin="http://127.0.0.1:4173"></script>
   `,
   );
-  await page.route(
-    "http://preview-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.localhost:4173/.workbench/preview-review.js",
-    (route) =>
-      route.fulfill({
-        path: "dist/preview-review.js",
-        contentType: "application/javascript",
-      }),
-  );
+  await routeMarkupBridge(page);
   const preview = page.getByTitle("Application preview", { exact: true });
   await expect(preview).toBeVisible();
   const toolbar = page.locator(".preview-toolbar");

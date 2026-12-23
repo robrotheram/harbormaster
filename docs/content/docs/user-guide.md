@@ -25,7 +25,7 @@ Everything you do with an agent belongs to a project. The project name in the si
 | --- | --- |
 | **Overview** | See which features need you, where services overlap, and what to test next. Switch to **Tasks** for individual work items. |
 | **Conversations** | Find chats across workspaces and Design, see what needs your attention, or follow a feature. |
-| **Workspaces** | Start building, resume recent work, or switch agents to chat, inspect files and review changes. |
+| **Workspaces** | Start building, resume recent work, or switch agents to chat, edit files and review changes. |
 | **Design room** | Edit the shared whiteboard, publish documentation, and turn proposals into tasks. |
 | **Project files** | Browse project and task checkouts or save a file version for offline review. |
 | **Datasets** | [Upload and preview CSV or Parquet files](data-science-workbench.md) for everyone in the project. |
@@ -51,7 +51,7 @@ The bottom of the sidebar has **Projects** and **Connections**. Platform operato
 1. In **Overview** or **Conversations**, select **Start building**. You can also open **Workspaces** in the sidebar.
 2. Describe what you want the agent to build. For example, "Let a customer cancel a paid order before it ships."
 3. To name your workspace or choose a worker, select the sliders icon (**Advanced options**). The default workspace name comes from the first line of your request.
-4. Select **Build**. Harbormaster creates the task and opens **Preview**. Use **Chat** to talk to the agent, **Files** to inspect its changes and **Review** to discuss or approve a revision.
+4. Select **Build**. Harbormaster creates the task and opens **Preview**. Use **Chat** to talk to the agent, **Editor** to [edit the task's files](#edit-a-task-worktree) and **Review** to discuss or approve a revision.
 
 If the request fails after Harbormaster creates the thread, select **Retry build** to reuse it. Select **Open draft** to check the thread first.
 
@@ -59,9 +59,11 @@ If the request fails after Harbormaster creates the thread, select **Retry build
 
 Select **Add agent** to start a separate checkout in the same workspace. If the first worker is busy, choose another worker or select **Create parallel worker** when available. To continue the same checkout, send the original agent a follow-up instead.
 
-Open **Workspaces** to see all your workspaces in this project. The expanded sidebar shows recent workspaces while you’re working here. Expand a workspace or use the agent count above the chat to switch agents. If you’re looking at **Files**, you’ll see the next agent’s files. Each chat keeps its own unsent draft in this tab. Select the workspace name or **Workspace overview** to see all its agents or [create a shared feature](issue-board.md#create-a-feature-from-a-workspace).
+Expand a workspace in the sidebar to switch agents. In a thread, select the ticket button beside the title to open **Task details**. Use the agent count in the drawer to switch agents. Save changes in **Editor** before switching to another task's files. Each chat keeps its own unsent draft in this tab. Select the workspace name or **Workspace overview** to see all its agents or [create a shared feature](issue-board.md#create-a-feature-from-a-workspace).
 
-Under **Workspaces**, **Recent work** lists your active software chats that don’t belong to a named workspace. Open one and select **Add to workspace** to group it without changing the checkout or starting a run. You can also select **Add existing chat** on the workspace page. Chats that use a worker’s own files stay separate.
+Under **Workspaces**, use **Find a workspace or thread** to search by name, task number, agent, feature, or service. Search includes archived threads. To browse only archived threads, clear the search and select **Archived**. In **Threads**, select **Chat** to continue a conversation. For a task that awaits review, select **Review** to inspect the changes.
+
+To group an active software chat, select **Add existing chat** in **Workspaces**. Choose a chat and a new or existing workspace. The chat keeps its checkout. Adding it to a workspace does not start a run. Chats that use a worker's own files stay separate.
 
 Your workspace name and chats stay private. The team can review task outputs. Project administrators can audit recorded messages.
 
@@ -71,13 +73,13 @@ Open **Conversations** in the project sidebar. Each person has a separate list i
 
 **Activity** starts with **Needs your attention** when you have a decision or a problem to investigate. Select **Review changes** to inspect a revision or **Test the example** to open the feature for testing. A review assigned to you can appear here even when a teammate controls the task. The link opens their shared outputs.
 
-**Running** shows your active runs. A task marked **Ready to start** has no agent running yet. **Waiting for capacity** means the dispatcher will retry automatically. Check the task number, worker and model before sending a follow-up. If the next message will use another worker, the thread shows **Next message goes to** above the composer.
+**Running** shows your active runs. A task marked **Ready to start** has no agent running yet. **Waiting for capacity** means the dispatcher will retry automatically. Open **Task settings** and check **Environment** for the task number, worker and model before sending a follow-up. If the next message will use another worker, the thread shows **Next message goes to** above the composer.
 
 ### Follow a feature
 
 Select **By feature** to see related work across services. For example, expand **Guest checkout** to see the Orders and Payments tasks together. The running count includes linked tasks from teammates. If some belong to others, the heading also shows how many are yours.
 
-1. Select **Private chat** in the feature heading, on the feature page or in the brief inside a task. This opens your own Design conversation for that feature. You can also reopen it from the thread list.
+1. Select **Private chat** in the feature heading, on the feature page, or in the brief under **Task details**. This opens your own Design conversation for that feature. You can also reopen it from the thread list.
 2. Ask about the architecture or what needs testing. Suggested questions fill the message box so you can edit them before sending. The assistant uses the shared brief, your responsibilities and current task statuses. It cannot dispatch work or accept changes.
 3. Select **Linked tasks** to continue in **Your chat**, inspect **Shared outputs**, or open **Task details** for planned work. Send directions to each agent in its own thread.
 4. Select **Open feature** to record a shared decision, test result or acceptance.
@@ -194,7 +196,7 @@ Open a proposal in your design thread and select **Reply** to discuss it private
 
 Opening a project takes you to **Overview**. Choose **New feature** to describe the outcome and the example that would convince you it works. From a published Design room plan, **Start feature** opens the same form with a copy of the selected passage when it matches the saved Markdown, or the whole plan. Check the attached text and revision before saving. To attach or update a plan on an existing feature, select **Edit brief**, expand **Published design** and select **Use this design**. Saving keeps the previous version in **Previous briefs**.
 
-Open the feature and select **Start building** to start an agent with the brief. Use **Add task** to plan work for another controller or a later start. A task can change several services. When the combined work is ready, send one test request from the feature. See [Plan and test a feature](issue-board.md#plan-and-test-a-feature) for the steps from assignment to release.
+Open the feature and select **Start building** to start an agent with the brief. Use **Add task** to plan work for another controller or a later start. A task can change several services. To test the combined work, select **Ready to test** in the feature. See [Plan and test a feature](issue-board.md#plan-and-test-a-feature) for the steps from assignment to release.
 
 ## Plan a task
 
@@ -217,25 +219,51 @@ Opening a file adds a tab. Select a tab to return to that file, or use its close
 
 Checkout and linked repository files support reads and downloads up to 16 MiB. Markdown opens as a formatted document and SVG opens as an image. Choose **Source** to inspect the original text. Use **Previous** and **Next** to read long source files in sections. **Download** includes the complete contents.
 
-Each task starts from the current main checkout commit in **every repository**. Each repository has its own `task/WORK_ID` branch. Workers that mount the project volume can resume all of those branches and their uncommitted edits. Earlier tasks that started in a worker's private directory continue to use that directory.
+Each task starts from the [selected target branch](issue-board.md#choose-where-to-review-and-merge) in each repository. By default, it uses the current commit of the shared checkout. Each repository has its own `task/WORK_ID` branch. Workers that mount the project volume can resume all of those branches and their uncommitted edits. Earlier tasks that started in a worker's private directory continue to use that directory.
 
-For a small correction, open **Checkout files** from the feature, choose an existing UTF-8 text file up to 16 KiB and select **Edit file**. Only the controller of a task awaiting review can save edits here. **Save to worktree** checks the file is unchanged since you opened it. If someone else saved first, copy your draft before closing and compare it with the refreshed file. A new edit needs another review.
+To correct an existing file in **Project files**, open **Checkout files** from the feature. Choose a UTF-8 text file up to 1 MiB and select **Edit file**. Select **Save to worktree** to apply the correction. The same [permissions and review rules](#edit-a-task-worktree) apply in the thread's **Editor**.
 
-The ordinary worker terminal opens in `/project/main`. From an idle feature task, an authorized controller with terminal access can choose **Open terminal** to start in the task checkout. The shell can reach the rest of the mounted project. Confirm the directory before running a command. Keep upstream branch protections in place.
+The ordinary worker terminal opens in `/project/main`. If you control an idle task and have terminal access, choose **Open terminal to commit or push** in **Finish review** to start in the task checkout. The shell can reach the rest of the mounted project. Confirm the directory and branch before running a command.
+
+### Edit a task worktree
+
+Open the software thread in **Workspaces** and select **Editor**. You can change files if you control the task and are viewing its latest attempt in **Awaiting review** or **Changes requested**. Pinned revisions are read-only. Threads that use private worker files keep the **Files** tab.
+
+Use HTTPS or localhost so your browser can verify the original file before an edit or deletion.
+
+- To edit a file, expand its folder in the tree and select the file. Make your changes in the editor.
+- To create a file, select **New file**. Enter a path relative to the worktree, such as `src/components/Badge.tsx`. Saving creates any missing folders.
+- To delete a file, select it in the tree and choose **Delete file**. Check the path before you confirm. You can delete regular files up to 16 MiB, including binary files.
+
+For new or edited files, select **Save** or press Ctrl+S on Windows and Linux or Command+S on macOS. The editor accepts UTF-8 text up to 1 MiB. If the file changed since you opened it, copy your draft before reloading and compare it with the latest contents.
+
+Saving or deleting changes the task worktree without starting an agent run. Harbormaster clears any approval and returns the same attempt to review. Open **Review** to check the diff. If a linked feature was in testing or accepted, it returns to **Building**. Earlier test results apply only to the previous revision.
+
+Use **Run files** to inspect changes and outputs recorded for a run.
 
 ### Approve thread changes
 
-Open the thread’s **Review** tab. Scroll through the diffs or select a path in the file tree. Mark files **Viewed** to fold them and track your progress. Use **Discussion** to see all comments. Review includes changes from every project repository.
+Open **Review** and select **Ticket** beside the title. [The ticket drawer](reviews.md#choose-where-to-start) shows the shared description, linked feature and any linked GitHub or GitLab CI checks. Select the file under **Review next** to jump to a suggested change. For your own run, compare **Agent reply** with **Your request**. Both stay private.
 
-For a linked feature, open its example and confirm the tester has accepted the current candidate. Use **Discussion** to ask questions without starting a run. Mark a comment **Block integration** if the change must wait for a response.
+For a large diff, select **Suggested** at the bottom of the file sidebar when available. Inspect the files you choose. **Viewed** tracks your progress in the current list. Choose **All files** to return to the full diff. You can approve the whole revision with any number of files marked **Viewed**, including zero.
 
-Select **Finish review** and then **Approve revision**. This records the decision for the current version. The controller can then select **Integrate** and **Merge into local Main**, or **Complete task** when no changes remain. If some repositories merged before a failure, check **Partially integrated** before retrying. See [Review a task](reviews.md#decide-the-revision).
+In **Suggested**, use the review toolbar to [ask an agent for a second opinion](reviews.md#ask-an-agent-for-a-second-opinion) on up to three selected changes if you can start tasks. Open **Preview** and select **Web** to test the app. As the controller, use **Markup** to [send private notes to the agent](reviews.md#send-visual-feedback). Sending starts a new run and supersedes the current review.
 
-Open **Review options** (the three dots) for archive and discard actions. **Archive thread** hides the thread and keeps its files. To bring it back, open the archived thread and select **Restore thread** in **Review options**. To abandon a task with a project worktree, select **Discard work…**. Check the affected files and unmerged commits across all repositories, then select **Discard work and close task**. This restores edited files, removes new files, and closes the task without approval.
+Select the speech bubble beside a file to open its threads in **Discussion**. Select **Show all discussions** beside the file name to clear the filter. Team comments leave the agent idle. Mark a comment **Block integration** if the change must wait for a response.
+
+You can [commit and push a task branch](reviews.md#publish-a-task-branch) before integration using the worker's Git credentials. Harbormaster shows linked CI results for information. It leaves remote push and merge decisions to the repository and never pushes automatically.
+
+With **Local review**, select **Finish review**. For a **Local and reversible** feature in **Building** with no named tester, you can proceed directly. If the feature has an active test, a named tester, or shared or critical risk, [complete the feature test](issue-board.md#try-the-combined-result) before approval.
+
+Check each target branch and commit before you select **Approve**. The controller can then select **Integrate** and confirm the displayed local targets, or select **Complete task** when no changes remain. With **GitHub or GitLab review**, open the linked request to review and merge. See [Review a task](reviews.md#decide-the-revision).
+
+In **Task settings**, select **Archive thread** to hide the thread and keep its files. To bring it back, open the archived thread and select **Restore thread** in **Task settings**.
+
+To abandon a task with a project worktree, open **Task settings** in **Review** and select **Discard work…**. Check the affected files and unmerged commits across all repositories before you select **Discard work and close task**. This restores edited files, removes new files, and closes the task without approval.
 
 Use the pencil beside the thread title to rename it.
 
-If Review lists conflicts, resolve them in the thread worktree and select **Refresh review**.
+If **Review** lists conflicts, resolve them in the thread worktree. In **Task settings**, select **Refresh review**.
 
 ### Configure a remote
 

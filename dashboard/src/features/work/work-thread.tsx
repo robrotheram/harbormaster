@@ -37,9 +37,10 @@ import {
   readScreenshot,
 } from "@/features/delivery/review-screenshot-image";
 import { repositoryEndpoint, reviewQuery } from "@/features/project-files/api";
+import type { ReviewPosition } from "./review-guide";
 import { DiscardThread } from "./discard-thread";
 import { RenameThread } from "./rename-thread";
-import { boardKey } from "@/features/delivery/board-api";
+import { boardKey, type BoardCard } from "@/features/delivery/board-api";
 import { featureKey } from "@/features/delivery/feature-api";
 import { useUserSession } from "@/features/auth/session";
 import { WorkspaceSettings } from "@/features/workspaces/settings";
@@ -56,6 +57,8 @@ import { useCompletedReports } from "./completed-report";
 import { replyOutputs } from "./reply-outputs";
 import { instructionOptions } from "./conversation-title";
 import { ThreadComposer } from "./thread-composer";
+import { ThreadDetails } from "./thread-details";
+import { AgentUpdate } from "./review-brief";
 import { ThreadFeature } from "./thread-feature";
 import {
   nextThreadWorker,
@@ -89,9 +92,10 @@ import {
   RotateCcw,
   CircleAlert,
   Server,
-  GitBranch,
   Play,
   Database,
+  ArrowLeft,
+  FilePenLine,
   FileText,
   Loader2,
   Square,
@@ -152,6 +156,9 @@ import { WorkPreview, type PreviewView } from "./work-preview";
 import { MessageContent, WorkspaceImage } from "./message-content";
 
 const filePages = [{ view: "files", label: "Files", Icon: FileText }] as const;
+const editorPages = [
+  { view: "files", label: "Editor", Icon: FilePenLine },
+] as const;
 const analysisPages = [
   { view: "datasets", label: "Datasets", Icon: Database },
   { view: "report", label: "Report", Icon: FileText },
@@ -164,6 +171,8 @@ const WorkReport = lazy(() =>
   })),
 );
 
+const WorktreeEditor = lazy(() => import("./worktree-editor"));
+
 const ThreadReview = lazy(async () => ({
   default: (await import("./thread-review")).ThreadReview,
 }));
@@ -172,19 +181,17 @@ export function WorkConversation({
   project,
   id,
   title,
-  taskNumber,
+  cards,
   onArchiveChange,
   mobileThreadSwitch,
   build,
-  owner,
 }: {
   project: Project;
   id: string;
   title?: string;
-  taskNumber?: number;
-  owner?: string;
+  cards: ReadonlyMap<string, BoardCard>;
   mobileThreadSwitch?: ReactNode;
-  build?: { space?: BuildSpace; spaces?: BuildSpace[] };
+  build?: { space?: BuildSpace };
   onArchiveChange: (archived: boolean) => void;
 }) {
   const client = useQueryClient();
@@ -289,6 +296,7 @@ export function WorkConversation({
       setLayout(route.view === "conversation" ? "closed" : "workspace");
   }, [route.view, id, sharedRevision, !!item]);
   const reviewOpen = route.view === "review" && route.work === id;
+  const [guide, setGuide] = useState<ReviewPosition>();
   const [discussionRequest, setDiscussionRequest] = useState(0);
   useEffect(() => {
     if (!reviewOpen) setDiscussionRequest(0);
@@ -301,12 +309,17 @@ export function WorkConversation({
   const filesOpen = sharedRevision
     ? workspaceOpen
     : route.view === "files" && route.work === id;
+  const [runFiles, setRunFiles] = useState(false);
+  useEffect(() => {
+    if (!filesOpen) setRunFiles(false);
+  }, [filesOpen]);
   const workspaceVisible = useRef(workspaceOpen);
   workspaceVisible.current = workspaceOpen || reviewOpen;
   const [unreadReply, setUnreadReply] = useState(false);
   const observedReplies = useRef(new Map<string, string>());
   const [reply, setReply] = useState({
-    requestText: "",
+    requestText: "" as string | undefined,
+    lastReply: "",
     attempt: "",
     content: "",
     loading: true,
@@ -316,7 +329,8 @@ export function WorkConversation({
       attempt: string,
       content: string,
       loading: boolean,
-      requestText: string,
+      requestText: string | undefined,
+      lastReply: string,
     ) => {
       const previous = observedReplies.current.get(attempt);
       if (
@@ -332,9 +346,10 @@ export function WorkConversation({
         old.attempt === attempt &&
         old.content === content &&
         old.requestText === requestText &&
+        old.lastReply === lastReply &&
         old.loading === loading
           ? old
-          : { attempt, content, loading, requestText },
+          : { attempt, content, loading, requestText, lastReply },
       );
     },
     [],
@@ -593,7 +608,14 @@ export function WorkConversation({
   };
   const session = useUserSession();
   const roster = useQuery(memberOptions(project.id));
-  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  // Keep the diff and its scroll position mounted while either sheet is open.
+  const [reviewDetails, setReviewDetails] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const [reviewSettings, setReviewSettings] = useState<HTMLDivElement | null>(
+    null,
+  );
   const local = session.status === "local";
   const user = roster.data?.user_id;
   const controlsAgent =
@@ -1069,11 +1091,12 @@ export function WorkConversation({
           : "Stop"}
     </TooltipButton>
   );
+  const card = cards.get(id);
   const shownWorker = fileAttempt?.workspace_id ?? item.workspace_id;
   const context = threadContext(
     item,
     workers.data?.find((w) => w.id === shownWorker),
-    taskNumber,
+    card?.number,
     fileAttempt,
   );
   const handoff =
@@ -1085,6 +1108,16 @@ export function WorkConversation({
           destination,
         )
       : undefined;
+  const privateRun =
+    !sharedRevision &&
+    !outputsOnlyFor(card?.work) &&
+    !!latest &&
+    !outputsOnlyFor(latest) &&
+    reply.attempt === latest.id &&
+    fileAttempt?.id === latest.id &&
+    !attemptQuery.isError &&
+    !reply.loading;
+  const agentReply = privateRun && !running ? reply.lastReply : "";
   const threadTitle = (
     <div className="conversation-heading-title">
       <div className="thread-heading-summary min-w-0">
@@ -1109,36 +1142,51 @@ export function WorkConversation({
               onClose={() => setRenaming(false)}
             />
           )}
+          <ThreadDetails
+            item={item}
+            title={title}
+            card={card}
+            cards={cards}
+            roster={roster.data}
+            open={detailsOpen}
+            onOpenChange={setDetailsOpen}
+          >
+            {item.kind === "software" && item.file_space !== "worker" && (
+              <ThreadFeature
+                key={id}
+                item={item}
+                ticketTitle={card?.title || title}
+                description={card?.description}
+                canReadFirst={
+                  !outputsOnly &&
+                  !outputsOnlyFor(card?.work) &&
+                  !!attempts[0] &&
+                  !outputsOnlyFor(attempts[0])
+                }
+              />
+            )}
+            {reviewOpen && (
+              <div ref={setReviewDetails} className="empty:hidden" />
+            )}
+            {privateRun && (
+              <AgentUpdate
+                key={reply.attempt}
+                item={item}
+                attempt={latest}
+                request={reply.requestText}
+                answer={agentReply}
+              />
+            )}
+            {inSpace && build?.space && (
+              <SpaceBar item={item} title={title} space={build.space} />
+            )}
+          </ThreadDetails>
         </div>
         <div className="thread-heading-state gap-2 empty:hidden">
           {item.state !== "closed" && workStage(item.state) !== "review" && (
             <State value={workStatus(item.state)} />
           )}
           {voice.open && running && stopTask}
-        </div>
-        <div
-          className="thread-context"
-          title={`${item.id} · ${context.workspace} (${shownWorker}) · ${context.agent}`}
-        >
-          <span className="thread-context-task">
-            {item.file_space === "worktree" && (
-              <GitBranch size={13} aria-hidden />
-            )}
-            <span className="sr-only">
-              {item.file_space === "worktree" ? "Worktree" : "Task"}{" "}
-            </span>
-            {context.task}
-          </span>
-          <span className="thread-context-worker">
-            <span className="sr-only">
-              {inSpace ? "Worker " : "Workspace "}
-            </span>
-            {context.workspace}
-          </span>
-          <span className="thread-context-agent">
-            <span className="sr-only">Agent </span>
-            {context.agent}
-          </span>
         </div>
       </div>
     </div>
@@ -1166,7 +1214,14 @@ export function WorkConversation({
         .reverse()}
     </NativeSelect>
   );
-  const workspacePages = dataScience ? analysisPages : filePages;
+  const editor =
+    item.file_space === "worktree" && !sharedRevision && !dataScience;
+  const editorOpen = editor && !route.attempt && !runFiles;
+  const workspacePages = dataScience
+    ? analysisPages
+    : editor
+      ? editorPages
+      : filePages;
   const selectPreview = () => {
     if (!workspaceOpen || !primaryTool) void showWorkspace("workspace");
     else if (!dataScience && !desktop) setPreviewView("web");
@@ -1199,7 +1254,7 @@ export function WorkConversation({
             <Icon size={15} /> {label}
           </Button>
         ))}
-        {!compact && runPicker}
+        {!compact && !editor && runPicker}
       </div>
     );
   const views = {
@@ -1215,8 +1270,8 @@ export function WorkConversation({
       select: selectPreview,
     },
     files: {
-      label: "Files",
-      icon: FileText,
+      label: editor ? "Editor" : "Files",
+      icon: editor ? FilePenLine : FileText,
       select: () => void showWorkspace("files"),
     },
     workspace: {
@@ -1361,7 +1416,6 @@ export function WorkConversation({
         />
       )}
       <div className="conversation-main">
-        {inSpace && <SpaceBar item={item} title={title} {...build} />}
         <header ref={alignThreadRail} className="conversation-thread-heading">
           {!compact && threadTitle}
           <div
@@ -1375,7 +1429,50 @@ export function WorkConversation({
             {compact && threadTitle}
             {(!compact || agentViews) && viewSwitch}
             <Responsibility
-              settingsTrigger={settingsTrigger}
+              reviewSettings={
+                reviewOpen ? (
+                  <div ref={setReviewSettings} className="empty:hidden" />
+                ) : undefined
+              }
+              taskActions={
+                (controlsAgent || (reviewOpen && canDiscard && latest)) && (
+                  <section
+                    className="flex flex-wrap gap-2 border-t pt-5"
+                    aria-label="Task actions"
+                  >
+                    {controlsAgent && (
+                      <SheetClose asChild>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={archive.isPending}
+                          onClick={() =>
+                            archive.mutate(!item.archived, {
+                              onSuccess: (updated) =>
+                                onArchiveChange(!!updated.archived),
+                            })
+                          }
+                        >
+                          <ArchiveIcon aria-hidden />
+                          {archiveLabel}
+                        </Button>
+                      </SheetClose>
+                    )}
+                    {reviewOpen && canDiscard && latest && (
+                      <SheetClose asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive"
+                          onClick={() => setDiscardAttempt(latest.id)}
+                        >
+                          Discard work…
+                        </Button>
+                      </SheetClose>
+                    )}
+                  </section>
+                )
+              }
               item={item}
               running={running}
               reviewActions={
@@ -1506,7 +1603,7 @@ export function WorkConversation({
               <p className="wrap-anywhere">
                 {context.workspace} · {context.agent}
               </p>
-              {owner && <p>Task assignee: {owner}</p>}
+              {card?.owner && <p>Task assignee: {card.owner}</p>}
             </Responsibility>
           </div>
           {compact && !agentViews && (
@@ -1516,6 +1613,7 @@ export function WorkConversation({
             </div>
           )}
         </header>
+        {archive.isError && <ErrorNotice error={archive.error} />}
         {(outputsOnly || (filesOpen && outputsOnlyFor(fileAttempt))) && (
           <div className="shared-thread-notice">
             <span>
@@ -1527,18 +1625,6 @@ export function WorkConversation({
         {outputsOnly && attemptQuery.isError && (
           <QueryErrorNotice query={attemptQuery} />
         )}
-        {!outputsOnly &&
-          !reviewOpen &&
-          item.kind === "software" &&
-          item.file_space !== "worker" && (
-            <ThreadFeature
-              key={id}
-              item={item}
-              roster={roster.data}
-              local={local}
-              canReadFirst={!!attempts[0] && !outputsOnlyFor(attempts[0])}
-            />
-          )}
         {!outputsOnly &&
           reviewingCheckout &&
           latest &&
@@ -1585,6 +1671,8 @@ export function WorkConversation({
                 roster={roster.data}
                 latest={latest}
                 discussionRequest={discussionRequest}
+                guide={guide}
+                setGuide={setGuide}
                 controls={controlsAgent}
                 running={!!running}
                 finishAttempt={
@@ -1595,23 +1683,11 @@ export function WorkConversation({
                     ? latest?.id
                     : undefined
                 }
-                onSettings={() => settingsTrigger.current?.click()}
+                detailsHost={reviewDetails}
+                settingsHost={reviewSettings}
+                onCloseDetails={() => setDetailsOpen(false)}
                 onFiles={() => void showWorkspace("files")}
-                requestText={
-                  !outputsOnly &&
-                  !outputsOnlyFor(latest) &&
-                  reply.attempt === latest?.id
-                    ? reply.requestText
-                    : ""
-                }
-                handoff={
-                  !outputsOnly &&
-                  !outputsOnlyFor(latest) &&
-                  !running &&
-                  reply.attempt === latest?.id
-                    ? reply.content
-                    : ""
-                }
+                agentReply={agentReply}
                 onRequestChanges={
                   canReview && latest
                     ? (suggestions) => {
@@ -1630,48 +1706,12 @@ export function WorkConversation({
                     : undefined
                 }
                 completing={mutation.isPending}
-                taskActions={
-                  <div
-                    className="review-task-actions"
-                    role="group"
-                    aria-label="Task actions"
-                  >
-                    {controlsAgent && (
-                      <TooltipButton
-                        variant="ghost"
-                        size="icon"
-                        aria-label={archiveLabel}
-                        disabled={archive.isPending}
-                        onClick={() =>
-                          archive.mutate(!item.archived, {
-                            onSuccess: (updated) =>
-                              onArchiveChange(!!updated.archived),
-                          })
-                        }
-                      >
-                        <ArchiveIcon aria-hidden />
-                      </TooltipButton>
-                    )}
-
-                    {canDiscard && latest && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive"
-                        onClick={() => setDiscardAttempt(latest.id)}
-                      >
-                        Discard work…
-                      </Button>
-                    )}
-                  </div>
-                }
               />
             </Suspense>
             {changeDialog}
             {mutation.isError && mutation.variables === "accept" && (
               <ErrorNotice error={mutation.error} />
             )}
-            {archive.isError && <ErrorNotice error={archive.error} />}
             {discardAttempt && discardAttempt === latest?.id && canDiscard && (
               <DiscardThread
                 project={project.id}
@@ -2021,36 +2061,85 @@ export function WorkConversation({
         )}
         {filesOpen && !waitingForAccess && (
           <div className="thread-workspace">
-            {!sharedRevision && (compact || agentViews) && runPicker && (
-              <div className="shrink-0 border-b px-3 py-1">{runPicker}</div>
+            {editorOpen ? (
+              <Suspense
+                fallback={
+                  <p className="p-4 text-sm" role="status">
+                    Loading editor…
+                  </p>
+                }
+              >
+                <WorktreeEditor
+                  key={[project.id, item.id, item.workspace_id].join(":")}
+                  project={project.id}
+                  item={item}
+                  running={!!running}
+                  canWrite={
+                    !!latest &&
+                    fileAttempt?.id === item.latest_attempt_id &&
+                    !attemptQuery.isError &&
+                    !running &&
+                    !mutation.isPending &&
+                    controlsAgent &&
+                    canCorrectCheckout(item, roster.data)
+                  }
+                  onHistory={() => setRunFiles(true)}
+                />
+              </Suspense>
+            ) : (
+              <>
+                {editor ? (
+                  <div className="thread-workspace-tools">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setRunFiles(false);
+                        void showWorkspace("files", true);
+                      }}
+                    >
+                      <ArrowLeft /> Back to editor
+                    </Button>
+                    {runPicker}
+                  </div>
+                ) : (
+                  !sharedRevision &&
+                  (compact || agentViews) &&
+                  runPicker && (
+                    <div className="shrink-0 border-b px-3 py-1">
+                      {runPicker}
+                    </div>
+                  )
+                )}
+                <WorkFiles
+                  key={
+                    project.id +
+                    ":" +
+                    item.id +
+                    ":" +
+                    item.workspace_id +
+                    ":" +
+                    sharedRevision
+                  }
+                  outputsOnly={sharedRevision}
+                  project={project.id}
+                  item={item}
+                  attempt={fileAttempt}
+                  attempts={attempts}
+                  pinnedAttempt={route.attempt}
+                  sources={fileAttempt?.id === latest?.id ? outputSources : []}
+                  canReview={!sharedRevision && canReview}
+                  canRequest={
+                    !sharedRevision &&
+                    controlsAgent &&
+                    canContinue &&
+                    !mutation.isPending &&
+                    !attemptQuery.isError
+                  }
+                  onAsk={selectElement}
+                />
+              </>
             )}
-            <WorkFiles
-              key={
-                project.id +
-                ":" +
-                item.id +
-                ":" +
-                item.workspace_id +
-                ":" +
-                sharedRevision
-              }
-              outputsOnly={sharedRevision}
-              project={project.id}
-              item={item}
-              attempt={fileAttempt}
-              attempts={attempts}
-              pinnedAttempt={route.attempt}
-              sources={fileAttempt?.id === latest?.id ? outputSources : []}
-              canReview={!sharedRevision && canReview}
-              canRequest={
-                !sharedRevision &&
-                controlsAgent &&
-                canContinue &&
-                !mutation.isPending &&
-                !attemptQuery.isError
-              }
-              onAsk={selectElement}
-            />
           </div>
         )}
         {workspaceOpen && runAction && (
@@ -2059,7 +2148,12 @@ export function WorkConversation({
         {!outputsOnly && (
           <footer
             className="thread-footer"
-            hidden={datasetsOpen || reportOpen || reviewOpen}
+            hidden={
+              datasetsOpen ||
+              reportOpen ||
+              reviewOpen ||
+              (editorOpen && filesOpen)
+            }
           >
             <div className="conversation-composer">
               {mutation.isError &&
@@ -2405,7 +2499,8 @@ const RunConversation = memo(function RunConversation({
     attempt: string,
     content: string,
     loading: boolean,
-    requestText: string,
+    requestText: string | undefined,
+    lastReply: string,
   ) => void;
   onOlder: () => void;
   onAsk: (message: string) => void;
@@ -2550,19 +2645,32 @@ const RunConversation = memo(function RunConversation({
       (history.isPending || (!active && needsFinalRead && !hasReply))) ||
     (loadResult && result.isPending);
   const requestRecord = records.findLast((r) => r.kind === "user.message");
+  // Only offer a saved request for missing pages, never for a redacted record.
   const requestText =
-    requestRecord?.content && !requestRecord.redacted
-      ? reviewMessageText(userMessage(requestRecord.content, attempt))
-      : "";
-  useEffect(() => {
-    onReply?.(attempt.id, replyContent, replyLoading, requestText);
-  }, [onReply, attempt.id, replyContent, replyLoading, requestText]);
+    !requestRecord &&
+    history.isSuccess &&
+    (cursor ?? history.data.page.next_before)
+      ? undefined
+      : requestRecord?.content && !requestRecord.redacted
+        ? reviewMessageText(userMessage(requestRecord.content, attempt))
+        : "";
   const lastReply = records.findLast(
     (r) => r.kind === "assistant.message" && !r.redacted && r.content?.trim(),
   );
   const lastMessage = records.findLast(
     (r) => r.kind === "user.message" || r.kind === "assistant.message",
   );
+  // Preview and saved outputs need the whole response. The ticket only
+  // quotes the last answer, never an earlier answer from a multi-turn run.
+  const answer =
+    lastMessage?.kind === "assistant.message"
+      ? lastMessage.redacted
+        ? ""
+        : (lastMessage.content?.trim() ?? "")
+      : (fallbackResult?.content?.trim() ?? "");
+  useEffect(() => {
+    onReply?.(attempt.id, replyContent, replyLoading, requestText, answer);
+  }, [onReply, attempt.id, replyContent, replyLoading, requestText, answer]);
   const next = cursor ?? history.data?.page.next_before;
   const showSubmitted =
     submittedText &&

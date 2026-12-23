@@ -73,41 +73,67 @@ function navigateRows(event: KeyboardEvent<HTMLUListElement>) {
   target?.focus();
 }
 
-export function PathBrowser({
-  paths,
-  selected,
-  previewOpen,
-  onFile,
-  onBack,
-  backLabel,
-  preview,
-  navigation,
-  heading,
-  loading,
-  error,
-  retry,
-  uploads,
-  uploadPrefix,
-  previewUploadFolder,
-  onFolder,
-}: {
+type DirectoryProps = {
   paths?: string[];
   selected: string;
-  previewOpen?: boolean;
   onFile: (path: string) => void;
-  onBack: () => void;
-  backLabel?: string;
-  preview: ReactNode;
-  navigation: ReactNode;
   heading?: string;
   loading: boolean;
   error: unknown;
   retry: () => void;
   uploads?: TreeUpload[];
   uploadPrefix?: string;
-  previewUploadFolder?: string;
   onFolder?: (folder: string) => void;
+};
+
+export function PathBrowser({
+  previewOpen,
+  onBack,
+  backLabel,
+  preview,
+  navigation,
+  previewUploadFolder,
+  ...props
+}: DirectoryProps & {
+  previewOpen?: boolean;
+  onBack: () => void;
+  backLabel?: string;
+  preview: ReactNode;
+  navigation: ReactNode;
+  previewUploadFolder?: string;
 }) {
+  const directory = useFileDirectory(props);
+  return (
+    <ExplorerFrame
+      selected={props.selected}
+      previewOpen={previewOpen}
+      previewUploadFolder={previewUploadFolder}
+      onBack={onBack}
+      backLabel={backLabel}
+      navigation={navigation}
+      preview={preview}
+      directory={directory}
+    />
+  );
+}
+
+export function FileDirectory(props: DirectoryProps) {
+  const directory = useFileDirectory(props);
+  return directory((action) => action());
+}
+
+function useFileDirectory({
+  paths,
+  selected,
+  onFile,
+  heading,
+  loading,
+  error,
+  retry,
+  uploads,
+  uploadPrefix,
+  onFolder,
+}: DirectoryProps) {
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [foldedMatches, setFoldedMatches] = useState<Set<string>>(new Set());
@@ -230,70 +256,59 @@ export function PathBrowser({
         );
       });
   }
-  return (
-    <ExplorerFrame
-      selected={selected}
-      previewOpen={previewOpen}
-      previewUploadFolder={previewUploadFolder}
-      onBack={onBack}
-      backLabel={backLabel}
-      navigation={navigation}
-      preview={preview}
-      directory={(open) => (
-        <div
-          className="explorer-directory"
-          data-upload-folder={uploadPrefix?.replace(/\/$/, "")}
-        >
-          {heading && (
-            <p className="tree-context" title={heading}>
-              {heading}
-            </p>
+  return (open: (action: () => void) => void) => (
+    <div
+      className="explorer-directory"
+      data-upload-folder={uploadPrefix?.replace(/\/$/, "")}
+    >
+      {heading && (
+        <p className="tree-context" title={heading}>
+          {heading}
+        </p>
+      )}
+      {(!!paths?.length || !!uploads?.length) && (
+        <div className="tree-filter">
+          <Search aria-hidden="true" className="filter-icon" />
+          <Input
+            ref={filterInput}
+            aria-label="Filter repository files"
+            placeholder="Filter files"
+            className="h-8 pr-8 pl-8 text-xs"
+            value={filter}
+            onChange={(e) => {
+              setFoldedMatches(new Set());
+              setFilter(e.target.value);
+            }}
+          />
+          {filter && (
+            <TooltipButton
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Clear filter"
+              onClick={() => {
+                setFilter("");
+                filterInput.current?.focus();
+              }}
+            >
+              <X aria-hidden="true" />
+            </TooltipButton>
           )}
-          {(!!paths?.length || !!uploads?.length) && (
-            <div className="tree-filter">
-              <Search aria-hidden="true" className="filter-icon" />
-              <Input
-                ref={filterInput}
-                aria-label="Filter repository files"
-                placeholder="Filter files"
-                className="h-8 pr-8 pl-8 text-xs"
-                value={filter}
-                onChange={(e) => {
-                  setFoldedMatches(new Set());
-                  setFilter(e.target.value);
-                }}
-              />
-              {filter && (
-                <TooltipButton
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Clear filter"
-                  onClick={() => {
-                    setFilter("");
-                    filterInput.current?.focus();
-                  }}
-                >
-                  <X aria-hidden="true" />
-                </TooltipButton>
-              )}
-            </div>
-          )}
-          {loading && (
-            <p role="status" className="px-4 text-sm">
-              Loading files…
-            </p>
-          )}
-          {!!error && <ErrorNotice error={error} onRetry={retry} />}
-          {!loading && !error && !tree.size && (
-            <p className="px-4 text-xs text-muted-foreground">
-              {query ? "No matching files." : "No files here yet."}
-            </p>
-          )}
-          <ul aria-label="Folder contents" onKeyDown={navigateRows}>
-            {rows(tree, open)}
-          </ul>
         </div>
       )}
-    />
+      {loading && (
+        <p role="status" className="px-4 text-sm">
+          Loading files…
+        </p>
+      )}
+      {!!error && <ErrorNotice error={error} onRetry={retry} />}
+      {!loading && !error && !tree.size && (
+        <p className="px-4 text-xs text-muted-foreground">
+          {query ? "No matching files." : "No files here yet."}
+        </p>
+      )}
+      <ul aria-label="Folder contents" onKeyDown={navigateRows}>
+        {rows(tree, open)}
+      </ul>
+    </div>
   );
 }

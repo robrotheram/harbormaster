@@ -31,6 +31,11 @@ func (rt *featureRuntime) BrowseProject(ctx context.Context, project string, in 
 	for _, id := range in.Query.Candidate.WorkIDs {
 		out.Inputs[id] = rt.version
 		out.Versions[id] = rt.version
+		if in.Query.Candidate.Evidence {
+			out.Evidence = &shared.FeatureEvidence{Files: []shared.FeatureFile{{
+				WorkID: id, WorktreeReviewFile: shared.WorktreeReviewFile{Path: "reserve.go", Status: "M", Fingerprint: rt.version},
+			}}}
+		}
 	}
 	if in.Query.Candidate.Source {
 		out.Source = []byte("test code")
@@ -115,7 +120,7 @@ func TestFeatureReviewThroughRelease(t *testing.T) {
 	rt.version = strings.Repeat("b", 64)
 	act(reviewer, "accept", "Wrong candidate", 409)
 	act(owner, "ready", "Replay twice", 200)
-	if feature.Snapshot.Number != 3 || len(feature.Previous) != 2 {
+	if feature.Snapshot.Number != 3 || len(feature.Previous) != 2 || feature.Previous[0].Evidence != nil || feature.Previous[1].Evidence == nil {
 		t.Fatal(feature)
 	}
 	ingress := dashboardIngress(t, s)
@@ -140,6 +145,8 @@ func TestFeatureReviewThroughRelease(t *testing.T) {
 	}
 	if view := status(); view.Freshness != "" || view.CurrentVersions[id] != rt.version {
 		t.Fatal("missing current version", view)
+	} else if d := view.FileDelta; d == nil || d.Previous != 2 || len(d.Changed) != 1 || d.Changed[0] != (featurePath{WorkID: id, Path: "reserve.go"}) || len(d.Removed) != 0 {
+		t.Fatal("expected changes from the previous saved candidate", d)
 	}
 	rt.mainTarget = strings.Repeat("e", 40)
 	// A cached display result can never authorize a write.
@@ -185,6 +192,11 @@ func TestMatchingFeatureTrees(t *testing.T) {
 		t.Fatal("unrelated target accepted")
 	}
 	after[1].Target = "original"
+	after[1].Branch = "develop"
+	if matchingFeatureTrees(before, after, landed) {
+		t.Fatal("unrelated branch accepted")
+	}
+	after[1].Branch = ""
 	after[0].Tree = "new-code"
 	if matchingFeatureTrees(before, after, landed) {
 		t.Fatal("changed tree accepted")

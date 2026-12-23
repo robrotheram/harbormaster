@@ -314,19 +314,33 @@ These endpoints require project access and a human identity or local operator. P
 
 | Request | Contract |
 | --- | --- |
-| `GET /v1/projects/{id}/features` | Returns `items` with current briefs, linked task IDs, service scope, candidate manifests, observations, history and candidate checks. |
+| `POST /v1/projects/{id}/review-policy` | Project administrators send the stored value in `previous` and set `policy` to `""` for local review or `provider` for upstream review. A stale `previous` returns HTTP 409. The legacy value `ci` behaves as local review and is valid only as a stored value or in `previous`. Sending `policy: "ci"` returns HTTP 400. |
+| `GET /v1/projects/{id}/features` | Returns `review_policy` and `items` with current briefs, linked task IDs, service scope, candidate manifests, observations, history and candidate checks. |
 | `POST /v1/projects/{id}/features` | Send `action: "create"` with a brief and an idempotency key. Further actions send the feature `id` and current `revision`. A stale revision or conflicting work link returns HTTP 409. |
+| `GET /v1/projects/{id}/features/{feature}/reviews` | Returns the feature `revision` and `items` with request details, source checks, and a comparison with the saved candidate. A failed provider lookup reports `unavailable`. |
+| `POST /v1/projects/{id}/features/{feature}/build` | A project administrator can attach one deployment record during testing. Supply `revision`, `candidate`, `app_url`, `expires_at` in RFC 3339 format, and `services`. |
+| `GET /v1/projects/{id}/features/{feature}/build?candidate={number}` | Returns the recorded build after checking the expiry and current candidate in testing or accepted. |
 | `GET /v1/projects/{id}/features/{feature}/source/{candidate}` | Rebuild and compare the current manifest before returning the combined ZIP. The candidate is the numeric snapshot number. |
+
+For `action: "review_settings"`, send both complete maps keyed by project repository name. Use the empty key for the project root. The `targets` map contains local branch names. Missing entries follow the shared checkout. The `reviews` map contains a project-granted `connection_id` and a positive request `number` per linked repository. The owner can save links to display CI status. Only administrators can change targets or confirm links for provider integration. A target change returns linked work to the building stage. Each new work attempt stores its starting targets.
+
+A build's `services` array must match every candidate repository exactly once. Each entry has a `name`, Git `tree`, `digest` with the prefix `sha256:` and 64 lowercase hexadecimal digits, and optional `url`. App and service URLs must use HTTPS without credentials, query strings, or fragments. The server records the administrator and time. It does not contact the deployment. An expired record prevents acceptance.
 
 For `action: "create"`, omit task fields for a draft. To link existing tasks, supply either `work` for one ID or `work_ids` for 1 to 16 distinct IDs. The server checks each task's project, controller permissions, and eligibility. The array excludes private drafts with no attempt or published board task. Closed, completed, worker-local, and nonsoftware tasks are ineligible.
 
 The server saves the feature and all links in one transaction. A task can belong to one feature. A successful creation returns HTTP 201. Retrying with the same `idempotency_key` for that caller and project returns the existing feature with HTTP 200. Linking does not restart work or copy chat messages or workspace names into the brief.
 
-A brief includes `title`, `example`, `risk` (`local`, `shared` or `critical`) and arrays for `services`, `test_services` and `contracts`. The owner or administrator can edit the brief, create a linked task or link an existing one. Members can record a `decision`. A `ready` request supplies the test plan in `note` and an optional HTTPS `environment`. The nominated tester supplies an observation with `accept` or `fail`. A candidate records the brief number, attempts, task versions, independent source fingerprints and resulting trees for each repository. Only a matching accepted candidate permits a linked worktree approval or integration.
+A brief includes `title`, `example`, `risk` (`local`, `shared` or `critical`) and arrays for `services`, `test_services` and `contracts`. The owner or administrator can edit the brief, create a linked task or link an existing one. Members can record a `decision`. A `ready` request supplies the test plan in `note` and an optional HTTPS `environment`. The nominated tester supplies an observation with `accept` or `fail`. A candidate records the brief number, attempts, task versions, independent source fingerprints and resulting trees for each repository.
 
-For features in testing or accepted, the list reports `freshness` as `stale`, `conflict` or `unavailable` when the candidate needs attention. Optional `main_changes` lists repositories with `name`, `before` and `after` commit IDs. The `conflicts` array lists reviewable paths. A matching candidate can include `current_versions` for remaining tasks when another task has landed. Display checks can be cached for 30 seconds. Acceptance, approval, integration and source downloads check the live candidate directly.
+In local review, linked tasks can proceed directly to approval and integration when the feature has `risk: "local"`, `stage: "building"` and an empty `reviewer`. Otherwise a linked task needs an accepted candidate matching its current attempt and revision. This includes an active manual test, a named feature tester, and features with shared or critical risk.
 
-After the task integrations, the owner records `integrated`, `release` and `verify` separately. Each request includes a note. The `abandon` and `reopen` actions also retain the reason. These transitions do not publish a remote change.
+For features in testing or accepted, the list reports `freshness` as `stale`, `conflict` or `unavailable` when the candidate needs attention. Optional `main_changes` lists repositories with `name`, `before` and `after` commit IDs. The `conflicts` array lists reviewable paths. A matching candidate can include `current_versions` for remaining tasks when another task has landed. Display checks can be cached for 30 seconds. Acceptance and source downloads check the live candidate directly, as do approval and integration when a feature test is required.
+
+A snapshot can include bounded `evidence.files` entries with a task ID, repository, path, status, and fingerprint. When consecutive file lists are complete, the response includes `file_delta`. The `changed` entries have a new fingerprint or path. The `removed` entries no longer appear in the proposal. A proposed deletion counts as a change.
+
+In `provider` mode, the owner or administrator sends `action: "provider_integration"` and a note after acceptance. The server reads every changed repository's merged request and checks the target branch and any recorded source head. The worker must resolve the provider's merge commit locally and match its tree to the accepted tree. The server records `snapshot.landed`, closes the linked tasks, and saves each new task's `provider_integration` receipt in one transaction. The feature enters `integrated`. This action never creates a local approval or updates a Git ref.
+
+After local task integrations, the owner records `integrated`, `release` and `verify` separately. Each request includes a note. For a feature eligible for direct local review, `integrated` checks that every linked task is complete and has an integration receipt for its latest attempt. It saves those attempt IDs in `integrated_attempts` and keeps any earlier test snapshots in `previous` without recording a test result. Release and verification recheck those attempts. The `abandon` and `reopen` actions also retain the reason. These transitions do not publish a remote change.
 
 ## Worktree approval and integration
 
@@ -335,13 +349,21 @@ Project members use `POST /v1/projects/{id}/checkouts/{work_id}/repository` with
 | Action | Required fields | Result |
 | --- | --- | --- |
 | `approval-preview` | None for the full change list | Returns the candidate version, changed files, conflicts and repository heads. Include `version` and `path` to inspect one file. |
-| `edit` | `attempt`, `path`, `version`, `message` | The controller replaces one existing UTF-8 file up to 16 KiB in `awaiting_review` or `changes_requested`. Use the original file’s SHA-256 digest as `version` and the complete new text as `message`. Unchanged content returns HTTP 409. A successful edit clears approval and returns the same attempt to review. |
+| `create` | `attempt`, `path`, `message` | Creates a text file at an unused path. Omit `version`. |
+| `edit` | `attempt`, `path`, `version`, `message` | Replaces an existing UTF-8 text file up to 1 MiB. Unchanged content returns HTTP 409. |
+| `delete` | `attempt`, `path`, `version` | Removes a regular file up to 16 MiB, including a binary file. Omit `message`. |
 | `approve` | `attempt`, `version` | Records the eligible human reviewer's decision after a read-only preview. The optional `message` records an observation. The work stays in `awaiting_review`. |
-| `integrate` | `attempt`, `version` | The controller merges the approved candidate into local Main. The optional `message` supplies the commit message. Success marks the work `completed`. |
+| `integrate` | `attempt`, `version` | The controller merges the approved candidate into its selected local branches. The optional `message` supplies the commit message. Success marks the work `completed`. |
+
+Only the task controller can use `create`, `edit`, or `delete` on the latest attempt in `awaiting_review` or `changes_requested`. Use a worktree-relative `path`. For `create` and `edit`, supply the complete UTF-8 text in `message`, up to 1 MiB without NUL bytes. Use `""` for an empty file.
+
+For `edit` and `delete`, set `version` to the lowercase hexadecimal SHA-256 digest of the original file bytes. A stale file digest or an existing `create` destination returns HTTP 409. On success, `review.version` identifies the bytes written or deleted. The task loses its approval and returns to `awaiting_review` on the same attempt without starting another run.
+
+The control plane resolves review targets from the feature. Clients cannot override them on a checkout request. In `provider` mode, local worktree approval and integration are disabled. Neither mode imports branch protection settings or required checks. The linked review endpoint reads up to 100 check runs and 100 commit statuses on GitHub or the head pipeline on GitLab. Missing, incomplete or failed checks do not block a local commit, approval or integration. The remote enforces its own push and merge rules.
 
 The current work item's `approval` includes the reviewer, time, attempt, version and repository details. Successful integration adds `integrated_at` and `integrated_by`. The attempt retains previous decisions in `approvals`. The reviewer and controller can be different people.
 
-A task change request or a saved correction returns a linked feature in testing or accepted to `building` and preserves its history. Approval and integration check the current version and the accepted snapshot of any linked feature. Integration also checks required dependencies. A changed candidate or Main requires a fresh approval. The management endpoint rejects legacy merge actions. Only the authorized integration path can publish changes to Main through this endpoint.
+A task change request or a successful `create`, `edit`, or `delete` returns a linked feature in `testing` or `accepted` to `building` and preserves its history. Approval and integration check the current task version and any required feature snapshot. Integration also checks required dependencies. A changed candidate or target requires a fresh approval. The management endpoint rejects legacy merge actions. Only the authorized integration path can update a local target branch through this endpoint. To push a task branch separately, an authorized controller can use Git in the [task terminal](../reviews.md#publish-a-task-branch).
 
 ## Task review discussion
 

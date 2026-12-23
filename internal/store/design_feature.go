@@ -83,7 +83,7 @@ func (s *Store) FeatureTaskStatuses(ctx context.Context, f Feature, viewer strin
 		task.OpenReview = work.ReviewerID == ""
 		task.YouReview = !task.OpenReview && work.ReviewerID == viewer
 		if f.Snapshot != nil {
-			integrated := work.State == "completed" && work.Approval != nil && work.Approval.IntegratedAt != nil
+			integrated := f.TaskIntegrated(work)
 			task.CandidateChanged = work.LatestAttemptID == "" || work.LatestAttemptID != f.Snapshot.Attempts[work.ID] ||
 				(work.State != "awaiting_review" && !integrated)
 		}

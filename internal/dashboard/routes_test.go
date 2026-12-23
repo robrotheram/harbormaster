@@ -171,6 +171,12 @@ func TestScopedQueries(t *testing.T) {
 		{"task templates", "GET", "/workspaces", "project_id=default&templates=1", []string{"/workspaces?templates=2", "/workspaces?templates=1&templates=1", "/workspaces/ws_one?templates=1"}},
 		{"forge pagination", "GET", "/forge-connections/forge_one/issues", "project_id=default&page=2", []string{"/workspaces?project_id=default&page=2", "/forge-connections/forge_one/issues?page=1&page=2"}},
 		{"board presence", "GET", "/projects/default/design-room/live", "presence=1", []string{"/projects/default/design-room?presence=1", "/projects/default/design-room/live?presence=1&presence=2"}},
+		{"test build", "GET", "/projects/default/features/feature_one/build", "candidate=12", []string{
+			"/projects/default/features/feature_one/build?candidate=0",
+			"/projects/default/features/feature_one/build?candidate=abc",
+			"/projects/default/features/feature_one/build?candidate=1&candidate=2",
+			"/projects/default/features/feature_one/reviews?candidate=1",
+		}},
 		{"history", "GET", "/workspaces/ws_one/history", "episode=task_one&after=20", []string{"/workspaces/ws_one/history?episode=../bad&after=20", "/workspaces/ws_one/history?episode=task_one&episode=task_two", "/workspaces/ws_one/history?episode=task_one&unexpected=1", "/workspaces/ws_one/logs?episode=task_one"}},
 		{"graph", "POST", "/projects/project_one/checkouts/main/repository", "view=graph", []string{"/projects/project_one/checkouts/main/repository?view=other", "/projects/project_one/checkouts/main/repository?view=graph&view=graph"}},
 		{"title", "GET", "/work-items/work_one/instruction", "project_id=project_one&revision=first", []string{"/work-items/work_one/instruction?revision=other", "/work-items/work_one/instruction?project_id=project_one&revision=first&revision=first", "/work-items/work_one/attempts?project_id=project_one&revision=first"}},

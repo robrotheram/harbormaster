@@ -20,6 +20,16 @@ const build = (page: Page) =>
   page.getByRole("button", { name: "Build", exact: true });
 const bar = (page: Page) =>
   page.getByRole("navigation", { name: "Current workspace" });
+const taskDetails = (page: Page) =>
+  page.getByRole("button", { name: /^Task details/ });
+async function openWorkspaceDetails(page: Page) {
+  await taskDetails(page).click();
+  await expect(bar(page)).toBeVisible();
+}
+async function closeWorkspaceDetails(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveCount(0);
+}
 const projectLink = (page: Page, name: "Workspaces" | "Conversations") =>
   page
     .getByRole("navigation", { name: "Project navigation" })
@@ -36,9 +46,8 @@ async function expectSeparateProjectLinks(page: Page) {
     .toBe(true);
 }
 async function expectWorkspaceContext(page: Page) {
-  await expect(
-    bar(page).getByRole("link", { name: "Add agent" }),
-  ).toBeVisible();
+  await expect(taskDetails(page)).toBeVisible();
+  await expect(bar(page)).toHaveCount(0);
   await expect(projectLink(page, "Workspaces")).toHaveAttribute(
     "aria-current",
     "page",
@@ -225,6 +234,7 @@ async function factory(page: Page) {
         workers.find((w) => w.id === item.workspace_id)!.active_runs++;
         return reply(attempt());
       }
+      if (path.endsWith("/files")) return reply({ paths: [] });
       if (path.endsWith("/instruction"))
         return reply({
           work_item_id: item.id,
@@ -251,11 +261,13 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
   expect(f.posts).toEqual([]);
   await capture(page, info, "start");
   await build(page).click();
+  await openWorkspaceDetails(page);
   await expect(
     bar(page).getByRole("link", {
       name: /Workspace overview|Add a private fraud check/,
     }),
   ).toBeVisible();
+  await closeWorkspaceDetails(page);
   await expect(
     page.getByRole("region", { name: "Build progress" }),
   ).toBeVisible();
@@ -267,7 +279,7 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
   await expect(page).toHaveURL(/work=work_1.*view=workspace/);
   await capture(page, info, "first");
   const audit = await new AxeBuilder({ page })
-    .include(".space-bar")
+    .include(".conversation-thread-heading")
     .include(".space-tree")
     .include('[aria-label="Build progress"]')
     .analyze();
@@ -292,7 +304,7 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
   await views.getByRole("button", { name: "Chat" }).click();
   await composer.fill(draft);
   for (const [name, view] of [
-    ["Files", "files"],
+    ["Editor", "files"],
     ["Review", "review"],
     ["Preview", "workspace"],
     ["Chat", "conversation"],
@@ -304,6 +316,7 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
     await expectWorkspaceContext(page);
   }
   await expect(composer).toHaveValue(draft);
+  await openWorkspaceDetails(page);
   await bar(page).getByRole("link", { name: "Add agent" }).click();
   await expect(page).toHaveURL(/#add-agent$/);
   const rename = page.getByRole("button", {
@@ -322,7 +335,9 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
   await page.getByRole("button", { name: "Create parallel worker" }).click();
   await expect(addAgent(page)).toBeEnabled();
   await requestBox(page).press("Control+Enter");
+  await openWorkspaceDetails(page);
   await expect(bar(page)).toContainText("Checkout");
+  await closeWorkspaceDetails(page);
   await expect(page).toHaveURL(/work=work_2/);
   expect(f.spaces).toEqual([
     {
@@ -333,20 +348,24 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
   ]);
   expect(f.work.map((w) => w.workspace_id)).toEqual(["ws_one", "ws_two"]);
   await expect(composer).toHaveValue("");
-  await views.getByRole("button", { name: "Files" }).click();
+  await views.getByRole("button", { name: "Editor" }).click();
   await expect(page).toHaveURL(/work=work_2.*view=files/);
+  await openWorkspaceDetails(page);
   await page.getByRole("button", { name: /Switch agent/ }).click();
   await page.getByRole("menuitem", { name: /#41/ }).click();
   await expect(page).toHaveURL(/work=work_1.*view=files/);
   await expect(
-    views.getByRole("button", { name: "Files", pressed: true }),
+    views.getByRole("button", { name: "Editor", pressed: true }),
   ).toBeVisible();
+  await expect(composer).toBeHidden();
+  await views.getByRole("button", { name: "Chat" }).click();
   await expect(composer).toHaveValue(draft);
+  await openWorkspaceDetails(page);
   await bar(page).getByRole("link", { name: "Checkout" }).click();
   await expect(
     page
       .getByRole("region", { name: "Workspace agents" })
-      .getByRole("link", { name: /^Files for / }),
+      .getByRole("link", { name: /^Editor for / }),
   ).toHaveCount(2);
   await expect
     .poll(async () => {
@@ -385,7 +404,9 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
     views.getByRole("button", { name: "Chat", pressed: true }),
   ).toBeVisible();
   await expectWorkspaceContext(page);
+  await openWorkspaceDetails(page);
   await expect(bar(page)).toContainText("Checkout");
+  await closeWorkspaceDetails(page);
   await expect(workspaceShortcut).toHaveAttribute("aria-expanded", "true");
   await capture(page, info, "chat");
   await expect(composer).toHaveValue(draft);
@@ -402,16 +423,18 @@ test("retry dispatch in place and share only selected outputs before building fr
   await requestBox(page).fill(prompt);
   await build(page).click();
   await page.getByRole("button", { name: "Retry build" }).click();
-  await expect(bar(page)).toBeVisible();
+  await expect(taskDetails(page)).toBeVisible();
   const sends = f.posts.filter((p) => p.path.endsWith("/continue"));
   expect(sends).toHaveLength(2);
   expect(sends[0].body.idempotency_key).toBe(sends[1].body.idempotency_key);
   expect(f.work).toHaveLength(1);
   f.workers[0].active_runs = 0;
+  await openWorkspaceDetails(page);
   await bar(page).getByRole("link", { name: "Add agent" }).click();
   await page.reload();
   await requestBox(page).fill("Explore an alternative");
   await addAgent(page).click();
+  await openWorkspaceDetails(page);
   await bar(page).getByRole("link", { name: "Add agent" }).click();
   await page
     .getByRole("button", { name: "Create feature from workspace" })
@@ -506,6 +529,7 @@ test("narrow workspaces retain the prompt and agent controls", async ({
   await expect(page).toHaveURL(/work=work_1.*view=conversation/);
   await fits();
   await capture(page, info, "mobile-chat");
+  await openWorkspaceDetails(page);
   await bar(page).getByRole("link", { name: "Add agent" }).click();
   await expect(
     page.getByRole("region", { name: "Workspace agents" }),
@@ -570,7 +594,7 @@ test("group a previous software chat without starting a run or offering a teamma
       privateReads.push(request.url());
   });
   await page.goto("/app/projects/A/build");
-  const recent = page.getByRole("region", { name: "Recent work" });
+  const recent = page.getByRole("region", { name: "Threads", exact: true });
   await expect(
     recent.getByRole("link", { name: /^Earlier investigation #41/ }),
   ).toHaveAttribute("href", /work=work_1.*view=workspace/);
@@ -599,7 +623,7 @@ test("group a previous software chat without starting a run or offering a teamma
   await expect(
     page.getByRole("region", { name: "Your workspaces" }),
   ).toContainText("Returns");
-  await expect(recent).toHaveCount(0);
+  await expect(recent).toContainText("Returns");
   await projectLink(page, "Conversations").click();
   await page
     .getByLabel("Filter by workspace")
@@ -609,7 +633,7 @@ test("group a previous software chat without starting a run or offering a teamma
   expect(f.errors).toEqual([]);
 });
 
-test("an existing chat can join a workspace in place without losing a draft or sending a run", async ({
+test("a standalone chat stays uncluttered and reachable from Workspaces without losing a draft", async ({
   page,
 }, info) => {
   const f = await factory(page);
@@ -630,7 +654,7 @@ test("an existing chat can join a workspace in place without losing a draft or s
   f.instructions.set(past.id, "Investigate duplicate orders");
   f.spaces.push({ id: "billing", name: "Billing", work_ids: [] });
   await page.goto("/app/projects/A/build");
-  const recent = page.getByRole("region", { name: "Recent work" });
+  const recent = page.getByRole("region", { name: "Threads", exact: true });
   await expect(recent).toContainText("Investigate duplicate orders");
   await capture(page, info, "recent");
   await recent.getByRole("link", { name: "Chat" }).click();
@@ -645,24 +669,17 @@ test("an existing chat can join a workspace in place without losing a draft or s
   ).toBeVisible();
   const composer = page.getByRole("textbox", { name: "Message to your agent" });
   await composer.fill("Check the retry first");
-  await bar(page).getByRole("button", { name: "Add to workspace" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByLabel("Agent chat")).toHaveCount(0);
-  await dialog
-    .getByRole("combobox", { name: "Workspace", exact: true })
-    .selectOption("billing");
-  expect(f.posts).toEqual([]);
-  await dialog.getByRole("button", { name: "Add to workspace" }).click();
-  await expect(bar(page)).toContainText("Billing");
   await expectWorkspaceContext(page);
-  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await expect(
+    page.getByRole("button", { name: "Add to workspace" }),
+  ).toHaveCount(0);
+  await expect(
+    page.locator("main").getByRole("link", { name: "All workspaces" }),
+  ).toHaveCount(0);
+  await projectLink(page, "Workspaces").click();
+  await recent.getByRole("link", { name: "Chat" }).click();
   await expect(composer).toHaveValue("Check the retry first");
-  expect(f.posts).toEqual([
-    {
-      path: "/projects/A/build-spaces",
-      body: { id: "billing", work: "work_1" },
-    },
-  ]);
+  expect(f.posts).toEqual([]);
   expect(f.errors).toEqual([]);
 });
 
@@ -693,7 +710,7 @@ test("use an idle worker with a required model while the Project Agent runs", as
   await expect(model).toBeEnabled();
   await model.selectOption({ index: 1 });
   await build(page).click();
-  await expect(bar(page)).toBeVisible();
+  await expect(taskDetails(page)).toBeVisible();
   expect(f.posts.map((p) => p.path)).toEqual([
     "/work-items",
     "/projects/A/build-spaces",
@@ -755,7 +772,7 @@ test("switch among workspaces without mixing unsent prompts", async ({
   ).toBeVisible();
   await capture(page, info, "overview");
   await requestBox(page).fill("New project request");
-  await page.getByLabel("Find a workspace").fill("delivery tracking");
+  await page.getByLabel("Find a workspace or thread").fill("delivery tracking");
   await expect(list.getByRole("link")).toHaveCount(1);
   await list.getByRole("link").click();
   await expect(requestBox(page)).toHaveValue("");
@@ -824,6 +841,7 @@ test("the agent picker stays within a four-service workspace and drops the previ
     .getByRole("group", { name: "Agent view" })
     .getByRole("button", { name: "Chat" })
     .click();
+  await openWorkspaceDetails(page);
   await bar(page)
     .getByRole("button", { name: /4 agents/ })
     .click();
@@ -839,6 +857,7 @@ test("the agent picker stays within a four-service workspace and drops the previ
   await menu.getByRole("menuitem", { name: /Mail.*#44/ }).click();
   await expect(page).toHaveURL(/work=work_3.*view=conversation/);
   await expectWorkspaceContext(page);
+  await openWorkspaceDetails(page);
   await expect(bar(page)).toContainText(space.name);
   expect(f.posts).toEqual([]);
   expect(f.errors).toEqual([]);

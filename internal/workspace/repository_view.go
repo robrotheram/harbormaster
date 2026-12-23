@@ -42,7 +42,7 @@ func (m *Manager) serveRepositoryView(w http.ResponseWriter, r *http.Request, q 
 	id := r.PathValue("work")
 	ctx, cancel := context.WithTimeout(r.Context(), gitSnapshotTimeout)
 	defer cancel()
-	if q.Review != nil && q.Review.Action == "edit" {
+	if q.Review != nil && q.Review.FileMutation() {
 		m.editWorktreeFile(w, ctx, id, *q.Review)
 		return
 	}

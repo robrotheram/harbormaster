@@ -1,32 +1,101 @@
-.thread-context {
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
 .thread-context-task {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  --ticket-ink: color-mix(in oklab, var(--primary) 52%, var(--foreground));
+  border-radius: 7px;
+  border-color: color-mix(in oklab, var(--ticket-ink) 23%, var(--border));
+  background: color-mix(in oklab, var(--ticket-ink) 8%, var(--background));
+  color: var(--ticket-ink);
+  font-size: 13px;
+  font-weight: 550;
   font-variant-numeric: tabular-nums;
 }
-
-.thread-context-worker,
-.thread-context-agent {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.thread-context-task:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  border-color: color-mix(in oklab, var(--ticket-ink) 55%, var(--border));
+  background: color-mix(in oklab, var(--ticket-ink) 15%, var(--background));
 }
-
-.thread-context-agent {
-  border-inline-start: 1px solid var(--border);
-  padding-inline-start: 8px;
+.thread-details-sheet {
+  --ticket-ink: color-mix(in oklab, var(--primary) 52%, var(--foreground));
+}
+.thread-details-sheet .ticket-properties {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 2rem;
+  font-size: 13px;
+}
+.ticket-properties > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.ticket-properties dt {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.ticket-properties dd {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+.thread-details-sheet a {
+  color: var(--ticket-ink);
+  text-underline-offset: 3px;
+}
+.thread-details-sheet a:has(> svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.thread-details-sheet a:has(> svg):hover {
+  text-decoration: underline;
+}
+.thread-details-sheet a > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.thread-details-sheet .review-brief {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.thread-details-sheet .ticket-next-file {
+  height: auto;
+  justify-content: flex-start;
+  gap: 10px;
+  border-radius: 6px;
+  padding: 9px 10px;
+  background: var(--muted);
+  text-align: left;
+  white-space: normal;
+}
+.thread-details-sheet .ticket-next-file:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--ticket-ink) 12%, var(--muted));
+}
+.thread-details-sheet .ticket-next-file > svg {
+  color: var(--ticket-ink);
+}
+.thread-details-sheet .ticket-reply {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.ticket-reply[data-clipped="true"] {
+  mask-image: linear-gradient(to bottom, black 75%, transparent);
+}
+.ticket-reply:not([data-expanded="true"]) {
+  max-height: 6lh;
+  overflow: hidden;
+}
+.thread-details-sheet .ticket-markdown .task-list-item {
+  list-style-type: none;
+}
+.thread-details-sheet .ticket-markdown .task-list-item input {
+  margin-inline: -1.4em 0.2em;
+}
+.thread-details-sheet .message-markdown > :first-child {
+  margin-top: 0;
+}
+.thread-details-sheet [data-slot="button"] {
+  border-radius: 6px;
 }
 
 .thread-handoff {
@@ -63,13 +132,6 @@
 }
 
 @media (width < 40rem) {
-  .thread-context {
-    flex-basis: 100%;
-    gap: 5px;
-  }
-  .thread-context-agent {
-    padding-inline-start: 5px;
-  }
   .unified-thread[data-agent-views] .thread-mobile-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto 34px;
@@ -80,24 +142,26 @@
   .unified-thread[data-agent-views] .thread-heading-summary {
     display: contents;
   }
-  [data-agent-views] .thread-title-line {
-    grid-column: 1 / 3;
-    grid-row: 1;
-  }
   .work-page [data-agent-views] .thread-title-line h2 {
     -webkit-line-clamp: 2;
     font-size: 15px;
   }
-  [data-agent-views] .thread-settings-trigger {
-    grid-area: 1 / 3;
+  [data-agent-views] .thread-heading-state {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
-  [data-agent-views] .thread-mobile-bar .thread-view-picker {
-    grid-column: 2 / 4;
-    grid-row: 2 / 4;
+  [data-agent-views] .thread-view-picker button {
+    width: auto;
+    gap: 4px;
   }
-  [data-agent-views] .thread-heading-state,
-  [data-agent-views] .thread-context {
-    grid-column: 1;
+  .thread-context-task {
+    height: 34px;
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .thread-ticket-label,
+  [data-agent-views] .thread-view-picker button > svg:first-child {
+    display: none;
   }
 }
 @container (width < 22rem) {

@@ -106,7 +106,8 @@ export function BuildProgress({
             <MessagesSquare /> View activity
           </Button>
           <Button size="sm" variant="outline" onClick={onFiles}>
-            <FileCode2 /> Open files
+            <FileCode2 />{" "}
+            {item.file_space === "worktree" ? "Open editor" : "Open files"}
           </Button>
         </div>
       </section>

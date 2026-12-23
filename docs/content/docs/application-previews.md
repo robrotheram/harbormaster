@@ -2,14 +2,16 @@
 title = "Preview a website or desktop app"
 +++
 
-Open **Conversations** in the project sidebar and select one of your running or finished tasks. Select **Workspace** at the top of the thread, then **Preview** to inspect the app alongside your conversation.
+Open your thread in **Workspaces** and select **Preview**. If the thread has a **Workspace** tab, open **Preview** there. Select **Review** to return to the code.
 
 ## Open a website
 
 1. In **Preview**, select **Web**.
 2. If Harbormaster finds a running website inside the worker, select **Open detected app**.
 3. If no server is running, select **Ask agent to run app**. Review the prepared message and select **Send**. Return to **Web** when the app is ready.
-4. To show the agent a change you want, select **Markup**, mark the area, and describe the change in the message draft. Send the message when you are ready.
+4. To [send visual feedback](reviews.md#send-visual-feedback), select **Markup**. Click or tap to place a pin, or drag a rectangle. Add a note for each change. Select a number to edit its note.
+
+When you send your notes, the agent receives one annotated image and starts a new run. This replaces the current review. To discuss a change with teammates without starting a run, use **Discussion** in **Review**.
 
 ![The Web preview beside the thread, with Ask agent to run app and the preview options control.](../../static/screenshots/web-preview.png)
 

@@ -17,36 +17,26 @@ export function RepositoryResults({ data }: { data?: WorktreeReview }) {
   const integrated = repos.filter((r) => r.integrated_head).length;
   const pending = repos.filter((r) => r.pending).length;
   const interrupted = repos.some((r) => r.expected_head && !r.integrated_head);
-  const summary = interrupted
-    ? integrated
-      ? "Partially integrated"
-      : "Integration interrupted"
-    : pending
-      ? "Proposed changes"
-      : "Main checkout";
+  if (!interrupted) return null;
+  const summary = integrated
+    ? "Partially integrated"
+    : "Integration interrupted";
 
   return (
-    <details
-      className="border-b border-border px-3 py-2 text-xs"
-      open={interrupted || undefined}
-    >
+    <details className="border-b border-border px-3 py-2 text-xs" open>
       <summary className="cursor-pointer select-none py-1">
-        <strong className={interrupted ? "text-[var(--review-red)]" : ""}>
-          {summary}
-        </strong>
+        <strong className="text-[var(--review-red)]">{summary}</strong>
         <span className="ml-2 text-muted-foreground">
           {integrated ? `${integrated} integrated locally · ` : ""}
           {pending ? `${pending} pending · ` : ""}
           {repos.length} {repos.length === 1 ? "repository" : "repositories"}
         </span>
       </summary>
-      {interrupted && (
-        <p role="status">
-          {pending
-            ? "Resolve the failed merge and refresh this review. Recheck the remaining changes before accepting them. Integration skips commits already in Main."
-            : "The expected commit is missing from Main. Check the commit history before proceeding."}
-        </p>
-      )}
+      <p role="status">
+        {pending
+          ? "Resolve the failed merge and refresh this review. Recheck the remaining changes before accepting them. Integration skips commits already on the target branch."
+          : "The expected commit is missing from the target branch. Check the commit history before proceeding."}
+      </p>
       <ul className="mt-1 divide-y divide-border">
         {repos.map((repo) => (
           <li
@@ -70,7 +60,7 @@ export function RepositoryResults({ data }: { data?: WorktreeReview }) {
             <span className="basis-full text-muted-foreground">
               {repo.expected_head && (
                 <>
-                  Expected Main <Revision value={repo.expected_head} /> ·{" "}
+                  Expected target <Revision value={repo.expected_head} /> ·{" "}
                 </>
               )}
               {repo.integrated_head && (
@@ -78,9 +68,7 @@ export function RepositoryResults({ data }: { data?: WorktreeReview }) {
                   Result <Revision value={repo.integrated_head} /> ·{" "}
                 </>
               )}
-              Main <Revision value={repo.target} /> · Task{" "}
-              <Revision value={repo.head} /> · Tree{" "}
-              <Revision value={repo.tree} />
+              {repo.branch || "Target"} <Revision value={repo.target} />
             </span>
           </li>
         ))}

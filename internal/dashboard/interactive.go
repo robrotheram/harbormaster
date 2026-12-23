@@ -234,6 +234,12 @@ func newInteractiveHandler(readURL, controlURL, readToken, token, localOperator 
 			upload := r.Method == http.MethodPost && len(parts) == 5 && (parts[0] == "workspaces" || parts[0] == "projects") && parts[2] == "analysis" && parts[3] == "datasets" && parts[4] == "upload"
 			validQuery := true
 			for key, values := range query {
+				if key == "candidate" && len(values) == 1 && r.Method == http.MethodGet && len(parts) == 5 &&
+					parts[0] == "projects" && parts[2] == "features" && parts[4] == "build" {
+					if n, err := strconv.Atoi(values[0]); err == nil && n > 0 && strconv.Itoa(n) == values[0] {
+						continue
+					}
+				}
 				if key == "audit" && len(values) == 1 && values[0] == "1" && r.Method == http.MethodGet && len(parts) >= 3 && parts[0] == "projects" && parts[2] == "design-room" && (len(parts) == 3 || (len(parts) == 4 && (parts[3] == "discussion" || parts[3] == "threads"))) {
 					continue
 				}

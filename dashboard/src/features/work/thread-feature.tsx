@@ -12,11 +12,12 @@ import {
   DialogDescription,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { featureStatus } from "@/features/delivery/feature-queue";
 import { FeatureConversationButton } from "@/features/delivery/feature-conversation";
 import { useFeatures, type Feature } from "@/features/delivery/feature-api";
 import { privateContentOptions } from "@/shared/private-content";
 import { workApi, type WorkItem } from "./api";
-import type { Roster } from "./responsibility";
+import { TicketCI } from "./ticket-ci";
 
 // Only the first request has a known relationship to the dispatched brief.
 // Follow-up messages can include pasted excerpts from any revision.
@@ -64,16 +65,16 @@ export function briefText(f: Feature) {
 
 export function ThreadFeature({
   item,
-  roster,
-  local,
+  ticketTitle,
+  description,
   canReadFirst,
 }: {
   item: WorkItem;
-  roster?: Roster;
-  local: boolean;
+  ticketTitle?: string;
+  description?: string;
   canReadFirst: boolean;
 }) {
-  const { project_id: project, controller_id: controller } = item;
+  const project = item.project_id;
   const features = useFeatures(project);
   const feature = features.data?.items.find((f) =>
     f.work_ids.includes(item.id),
@@ -92,52 +93,65 @@ export function ThreadFeature({
     retry: false,
   });
   if (!feature) return null;
-  const name = !controller
-    ? local
-      ? "Local operator"
-      : "Unassigned"
-    : controller === roster?.user_id
-      ? "You"
-      : roster?.items.find((m) => m.user_id === controller)?.email ||
-        "Project member";
   const first = canReadFirst ? firstBrief(feature, original.data) : undefined;
   const changed = first && first !== feature.brief;
+  const sameTitle = feature.title.trim() === ticketTitle?.trim();
   return (
-    <section
-      aria-label="Linked feature"
-      className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/30 px-[var(--thread-gutter)] py-1 text-xs"
-    >
-      <Link
-        className="flex min-w-0 flex-[1_1_10rem] items-center gap-1 font-medium hover:underline"
-        title={feature.title}
-        to="/projects/$projectId/$section"
-        params={{ projectId: project, section: "team" }}
-        search={{ feature: feature.id }}
+    <>
+      <section
+        aria-label="Linked feature"
+        className="grid min-w-0 gap-2 px-5 py-4"
       >
-        <span className="sr-only">Open feature</span>
-        <span className="truncate">{feature.title}</span>
-        <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-      </Link>
-      <span className="max-w-full truncate text-muted-foreground" title={name}>
-        Controller · {name}
-      </span>
-      <Dialog>
-        <DialogTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-auto whitespace-normal py-1"
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <Link
+            className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
+            aria-label={"Open feature " + feature.title}
+            title={feature.title}
+            to="/projects/$projectId/$section"
+            params={{ projectId: project, section: "team" }}
+            search={{ feature: feature.id }}
           >
-            <FileText aria-hidden />
-            {changed ? `First request · brief ${first} → ` : ""}Brief{" "}
-            {feature.brief}
-          </Button>
-        </DialogTrigger>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto [overflow-wrap:anywhere]">
-          <BriefDialog key={feature.revision} feature={feature} first={first} />
-        </DialogContent>
-      </Dialog>
-    </section>
+            <span>{sameTitle ? "Linked feature" : feature.title}</span>
+            <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+          </Link>
+          <span className="mr-auto text-xs text-muted-foreground">
+            {featureStatus(feature)}
+          </span>
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-auto whitespace-normal py-1"
+              >
+                <FileText aria-hidden />
+                {changed ? `First request · brief ${first} → ` : ""}Brief{" "}
+                {feature.brief}
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-h-[85dvh] overflow-y-auto [overflow-wrap:anywhere]">
+              <BriefDialog
+                key={feature.revision}
+                feature={feature}
+                first={first}
+              />
+            </DialogContent>
+          </Dialog>
+        </div>
+        {feature.example?.trim() &&
+          feature.example.trim() !== description?.trim() && (
+            <div className="grid gap-1">
+              <h3 className="text-xs text-muted-foreground">
+                Expected behavior
+              </h3>
+              <p className="whitespace-pre-wrap leading-relaxed">
+                {feature.example}
+              </p>
+            </div>
+          )}
+      </section>
+      <TicketCI feature={feature} />
+    </>
   );
 }
 

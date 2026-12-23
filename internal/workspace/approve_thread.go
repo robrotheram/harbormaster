@@ -21,6 +21,8 @@ var errReviewFileTooLarge = errors.New("review file too large")
 var errStagedChanges = errors.New("staged changes differ from the working files")
 
 type approvalRepository struct {
+	branchName, targetRef   string
+	alternate               bool
 	task, main              reviewGit
 	head, target, tree, ref string
 	changed                 []string
@@ -30,6 +32,34 @@ type approvalRepository struct {
 
 func (p approvalRepository) writeVersion(digest io.Writer, task, mainRef string) {
 	fmt.Fprintf(digest, "%s\x00%s\x00%s\x00%s\x00%s\x00", task, p.head, mainRef, p.target, p.tree)
+}
+
+// Task approval and feature comparisons must describe the same diff,
+// including uncommitted content from the prepared tree.
+func (p approvalRepository) reviewFiles(rel string) (string, []shared.WorktreeReviewFile, error) {
+	base, err := p.task.value("merge-base", p.head, p.target)
+	if err != nil {
+		return "", nil, err
+	}
+	entries, err := p.task.paths("diff", "--no-renames", "--raw", "--no-abbrev", "-z", base, p.tree, "--")
+	if err != nil || len(entries)%2 != 0 {
+		return "", nil, errReviewUnavailable
+	}
+	var files []shared.WorktreeReviewFile
+	for i := 0; i < len(entries); i += 2 {
+		header, path := entries[i], entries[i+1]
+		fields := strings.Fields(header)
+		if !reviewableProjectPath(path) || len(fields) != 5 {
+			return "", nil, errReviewUnavailable
+		}
+		display := filepath.Join(rel, path)
+		// Git's raw header includes both modes, both blob IDs and the status.
+		files = append(files, shared.WorktreeReviewFile{
+			Path: display, Status: fields[4],
+			Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(display+"\x00"+header))),
+		})
+	}
+	return base, files, nil
 }
 
 // Hold the project lock across the version check and every Git operation.
@@ -58,7 +88,7 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			if err != nil {
 				return err
 			}
-			p := approvalRepository{main: target, task: source, ref: "refs/heads/task/" + id, index: i}
+			p := approvalRepository{branchName: req.Targets[repo.Name], main: target, task: source, ref: "refs/heads/task/" + id, index: i}
 			var nested []shared.ProjectRepository
 			if len(m.cfg.Repositories) > 1 && rel == "" {
 				nested = m.cfg.Repositories
@@ -69,37 +99,19 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			}
 			p.writeVersion(digest, task, mainRef)
 			row := shared.WorktreeRepository{
-				Name: repo.Name, Head: p.head, Target: p.target, Tree: p.tree,
+				Name: repo.Name, Branch: strings.TrimPrefix(mainRef, "refs/heads/"), Head: p.head, Target: p.target, Tree: p.tree,
 				Pending: len(p.changed) > 0 || p.ahead > 0,
 			}
 			receipts[repo.Name].reconcile(p.main, &row)
 			result.Repositories = append(result.Repositories, row)
-			base, err := p.task.value("merge-base", p.head, p.target)
+			base, files, err := p.reviewFiles(rel)
 			if err != nil {
 				return err
 			}
-			entries, err := p.task.paths("diff", "--no-renames", "--raw", "--no-abbrev", "-z", base, p.tree, "--")
-			if err != nil || len(entries)%2 != 0 {
-				return errReviewUnavailable
-			}
-			for j := 0; j < len(entries); j += 2 {
-				path := entries[j+1]
-				if !reviewableProjectPath(path) {
-					return errReviewUnavailable
-				}
-				display := filepath.Join(rel, path)
-				// Git's raw header includes both modes, both blob IDs and
-				// the status. File progress can survive unrelated Main changes.
-				fields := strings.Fields(entries[j])
-				if len(fields) != 5 {
-					return errReviewUnavailable
-				}
-				status := fields[4]
-				result.Files = append(result.Files, shared.WorktreeReviewFile{
-					Path: display, Status: status,
-					Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(display+"\x00"+entries[j]))),
-				})
-				if req.Path == display {
+			result.Files = append(result.Files, files...)
+			for _, file := range files {
+				if req.Path == file.Path {
+					path := strings.TrimPrefix(file.Path, rel+"/")
 					foundPath = true
 					if req.FileSide != "" {
 						// Both the path and the tree come from this diff, never an arbitrary ref.
@@ -107,7 +119,7 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 						if req.FileSide == "before" {
 							tree = base
 						}
-						if req.FileSide == "before" && status == "A" || req.FileSide == "after" && status == "D" {
+						if req.FileSide == "before" && file.Status == "A" || req.FileSide == "after" && file.Status == "D" {
 							return errReviewChanged
 						}
 						fileGit, fileObject = p.task, tree+":"+path
@@ -190,7 +202,7 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			return errReviewChanged
 		}
 		for _, p := range plans {
-			if err := p.main.checkMergeTarget(p.target); err != nil {
+			if err := p.checkTarget(); err != nil {
 				return err
 			}
 		}
@@ -216,13 +228,19 @@ func (p *approvalRepository) prepare(index string, nested []shared.ProjectReposi
 	if err != nil || !strings.HasPrefix(mainRef, "refs/heads/") || strings.HasPrefix(mainRef, "refs/heads/task/") {
 		return "", errReviewUnavailable
 	}
+	if p.branchName != "" {
+		targetRef := "refs/heads/" + p.branchName
+		p.alternate = targetRef != mainRef
+		mainRef = targetRef
+	}
+	p.targetRef = mainRef
 	if _, err = p.task.idleGitDir(); err != nil {
 		return "", err
 	}
 	if p.head, err = p.task.value("rev-parse", "HEAD"); err != nil {
 		return "", err
 	}
-	if p.target, err = p.main.value("rev-parse", "HEAD"); err != nil {
+	if p.target, err = p.main.value("rev-parse", "--verify", mainRef+"^{commit}"); err != nil {
 		return "", err
 	}
 	if p.tree, err = p.task.snapshot(index, p.head, nested...); err != nil {
