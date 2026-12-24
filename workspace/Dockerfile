@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trim
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/workspace-mcp ./cmd/workspace-mcp
 
 # Install the shared web tools without fetching either native provider.
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS task-tools
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS task-tools
 WORKDIR /tools
 COPY workspace/package.json workspace/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --omit=dev --omit=optional --no-audit --no-fund
@@ -100,7 +100,7 @@ EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/service"]
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s CMD ["wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
 
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS debian-build-tools
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS debian-build-tools
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential meson pkg-config xz-utils \
         libxshmfence-dev libdrm-dev libx11-dev x11proto-dev xtrans-dev libpixman-1-dev libxkbfile-dev \
         libxfont-dev libxcvt-dev libwayland-dev libwayland-bin wayland-protocols libssl-dev x11-xkb-utils xkb-data && \
@@ -123,7 +123,7 @@ COPY --from=mise-download /opt/mise/${TARGETARCH}/mise /tmp/mise
 RUN --network=none strip -o /usr/local/bin/mise /tmp/mise && chmod 755 /usr/local/bin/mise && mise --version
 
 # T3's standalone executable needs glibc, libatomic and its adjacent assets.
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS workspace-tools
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS workspace-tools
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep libatomic1 libc-bin libc6 libzstd1 && \
     rm -rf /var/lib/apt/lists/*
