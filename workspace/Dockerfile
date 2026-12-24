@@ -39,7 +39,7 @@ ADD --checksum=sha256:7311b4bcda22cfc19cb99680eb1c35cfc1ea885981310639f0429fe294
 
 # The worker has no GPU device. Build the X11 bridge with software rendering
 # so X11 clients don't require a Mesa/LLVM stack in every image.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS xwayland-build
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS xwayland-build
 RUN apk add --no-cache build-base xz meson libxshmfence-dev libdrm-dev libx11-dev xorgproto xtrans \
         pixman-dev libxkbfile-dev libxfont2-dev libxcvt-dev wayland-dev wayland-protocols openssl-dev xkbcomp xkeyboard-config
 COPY --from=xwayland-source /xwayland.tar.xz /tmp/xwayland.tar.xz
@@ -64,7 +64,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
       awk '/=> \/(lib|usr\/lib)/ {print $3} /^( |\t)*\/lib.*ld-linux/ {print $1}' | sort -u | xargs cp -L --parents -t /out && \
     echo /usr/local/lib > /out/ld.conf && ldconfig -r /out -f /ld.conf && rm /out/ld.conf
 
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS workspace-task
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS workspace-task
 RUN apk add --no-cache bash ca-certificates git ripgrep libstdc++ nodejs mise \
         dbus foot font-dejavu xwayland-satellite xkbcomp xkeyboard-config libxfont2 libxcvt && \
     rm /usr/share/fonts/dejavu/*Condensed* /usr/share/fonts/dejavu/*ExtraLight* && \
