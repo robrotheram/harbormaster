@@ -38,6 +38,10 @@ export function useUserSession() {
   return useContext(SessionContext);
 }
 
+export function sessionIdentity(session: UserSession) {
+  return session.status === "authenticated" ? session.user.id : session.status;
+}
+
 export function usePlatformAdmin() {
   const session = useUserSession();
   return (

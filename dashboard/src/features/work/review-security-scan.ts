@@ -5,22 +5,17 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useUserSession } from "@/features/auth/session";
+import { sessionIdentity, useUserSession } from "@/features/auth/session";
 import { request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
 import {
   excerptBlock,
   normalizeScan,
-  urgentFinding,
+  summarizeFindings,
   type ProjectScan,
 } from "./review-security.model";
 
 type Revision = { work: string; attempt: string; version: string };
-
-function useIdentity() {
-  const session = useUserSession();
-  return session.status === "authenticated" ? session.user.id : session.status;
-}
 
 function scanOptions(
   project: string,
@@ -71,19 +66,18 @@ export function useReviewSecurity(
   enabled = true,
 ) {
   const client = useQueryClient();
-  const identity = useIdentity();
+  const identity = sessionIdentity(useUserSession());
   const revision = { work, attempt, version };
   const options = scanOptions(project, identity, revision);
   const active = enabled && !!options.enabled;
   const query = useQuery({ ...options, enabled: active });
   const data = active && query.isSuccess ? query.data : undefined;
-  const counts = useMemo(() => {
-    const findings = data?.findings ?? [];
-    const current = findings.filter((row) => row.change !== "Fixed");
-    return { findings, current, urgent: current.filter(urgentFinding) };
-  }, [data]);
+  const summary = useMemo(
+    () => summarizeFindings(data?.findings),
+    [data?.findings],
+  );
   return {
-    ...counts,
+    ...summary,
     version,
     scanner: data?.scanner,
     skipped: data?.skipped ?? [],
@@ -111,7 +105,7 @@ export function useExcerptChecks(
   project: string,
   files: (Revision & { path: string })[],
 ) {
-  const identity = useIdentity();
+  const identity = sessionIdentity(useUserSession());
   const revisions = [...new Map(files.map((f) => [f.work, f])).values()];
   const queries = useQueries({
     queries: revisions.map((file) => ({

@@ -26,7 +26,7 @@ import {
   type WorktreeReview,
 } from "@/features/project-files/api";
 import { usePersonalWork } from "./personal-work";
-import { useUserSession } from "../auth/session";
+import { sessionIdentity, useUserSession } from "../auth/session";
 import { workKeys } from "./api";
 import { boardKey } from "@/features/delivery/board-api";
 import { FileCode, type LineReference } from "../file-viewer/file-code";
@@ -71,13 +71,12 @@ import {
   type FilePriority,
 } from "./review-focus";
 import { reviewStorage, sinceReview } from "./review-focus-progress";
+import { useReviewSecurity } from "./review-security-scan";
+import { findingNotes, type Finding } from "./review-security.model";
 import {
-  useReviewSecurity,
   ReviewSecurityStatus,
   ReviewSecurityWarning,
   ReviewSecurityTable,
-  findingNotes,
-  type Finding,
   type ActionKind,
 } from "./review-security";
 import {
@@ -448,8 +447,7 @@ export function ThreadReview({
   const { fileReviews, setFileReview } = usePersonalWork();
   const viewed = fileReviews[work];
   const session = useUserSession();
-  const identity =
-    session.status === "authenticated" ? session.user.id : session.status;
+  const identity = sessionIdentity(session);
   const storage = useMemo(
     () => reviewStorage(identity, session.status === "authenticated"),
     [identity, session.status],
@@ -839,10 +837,13 @@ export function ThreadReview({
     attempt && version
       ? (question: string) => compose({ question, attempt, version })
       : undefined;
-  const securityPaths = files
-    .filter((file) => file.fingerprint)
-    .map((file) => file.path);
-  const findingsByPath = new Set(scan.current.map((row) => row.path));
+  const securityPaths = useMemo(
+    () =>
+      new Set(
+        files.filter((file) => file.fingerprint).map((file) => file.path),
+      ),
+    [files],
+  );
   const focusedFinding = focusId
     ? scan.findings.find((row) => row.id === focusId)
     : undefined;
@@ -871,7 +872,7 @@ export function ThreadReview({
       setPane("discussion");
     },
     onFile: (finding: Finding) => {
-      if (!finding.path || !securityPaths.includes(finding.path)) return;
+      if (!finding.path || !securityPaths.has(finding.path)) return;
       jump(finding.path, "diff", findingLine(finding.line));
       setFocusId(finding.id);
     },
@@ -882,7 +883,7 @@ export function ThreadReview({
       if (kind !== "discuss") return onFindingAction?.(kind, rows, version);
       const finding = rows[0];
       if (!draft) return;
-      if (finding.path && securityPaths.includes(finding.path)) {
+      if (finding.path && securityPaths.has(finding.path)) {
         compose({
           path: finding.path,
           attempt,
@@ -1406,7 +1407,7 @@ export function ThreadReview({
                     onDiscussion={openFileDiscussion}
                     compose={compose}
                   >
-                    {canScan && findingsByPath.has(path) && (
+                    {canScan && scan.byPath.has(path) && (
                       <ReviewSecurityTable
                         {...securityProps}
                         filePath={path}

@@ -7,7 +7,7 @@ import {
   findingRows,
   normalizeScan,
   noFilters,
-  urgentFinding,
+  summarizeFindings,
   warningText,
   type Finding,
   type ProjectScan,
@@ -90,7 +90,7 @@ it("counts each urgent occurrence once and keeps unknown comparisons out of the 
     { ...secret, id: "five", change: "Unknown" },
     { ...secret, id: "six", change: "Fixed" },
   ];
-  const urgent = findings.filter(urgentFinding);
+  const { urgent } = summarizeFindings(findings);
   expect(warningText(urgent)).toBe(
     "2 new suspected secrets and 1 new Critical finding",
   );
@@ -100,7 +100,6 @@ it("counts each urgent occurrence once and keeps unknown comparisons out of the 
       findings,
       { ...noFilters, change: "Fixed", query: "other" },
       order,
-      undefined,
       true,
     ).rows,
   ).toEqual([secret, first, findings[2]]);
@@ -134,7 +133,8 @@ it("filters the overall table independently from current file findings", () => {
     query: "INFRA",
   };
   expect(findingRows(findings, filters, order).rows).toEqual([findings[0]]);
-  expect(findingRows(findings, filters, order, first.path).rows).toEqual([
+  const file = summarizeFindings(findings).byPath.get(first.path!)!;
+  expect(findingRows(file, noFilters, order).rows).toEqual([
     first,
     findings[1],
   ]);

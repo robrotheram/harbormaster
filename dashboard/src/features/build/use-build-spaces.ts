@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useUserSession } from "@/features/auth/session";
+import { sessionIdentity, useUserSession } from "@/features/auth/session";
 import type { WorkItem } from "@/features/work/api";
 import { workProfiles } from "@/features/work/profiles";
 import { buildSpacesOptions, type BuildSpace } from "./api";
@@ -8,9 +8,7 @@ export function useBuildSpaces(
   project: string,
   options?: { enabled?: boolean; subscribed?: boolean },
 ) {
-  const session = useUserSession();
-  const identity =
-    session.status === "authenticated" ? session.user.id : session.status;
+  const identity = sessionIdentity(useUserSession());
   return useQuery({ ...buildSpacesOptions(project, identity), ...options });
 }
 

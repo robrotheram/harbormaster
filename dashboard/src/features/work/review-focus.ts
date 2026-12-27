@@ -1,6 +1,6 @@
 import type { Project } from "@/shared/types";
 import type { Feature } from "../delivery/feature-api";
-import type { Finding } from "./review-security";
+import type { Finding } from "./review-security.model";
 import type { WorktreeReview } from "../project-files/api";
 import { reportedPaths, type Thread } from "./review-context";
 

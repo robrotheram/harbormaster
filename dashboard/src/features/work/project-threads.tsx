@@ -34,7 +34,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { useUserSession } from "@/features/auth/session";
+import { sessionIdentity, useUserSession } from "@/features/auth/session";
 import { endpoint, type DesignThread } from "@/features/design-room/room-sync";
 import { threadRows } from "@/features/design-room/thread-rows";
 import { useFeatures } from "@/features/delivery/feature-api";
@@ -140,8 +140,7 @@ export function ProjectThreadList({
   design,
 }: Props) {
   const session = useUserSession();
-  const identity =
-    session.status === "authenticated" ? session.user.id : session.status;
+  const identity = sessionIdentity(session);
   const personal = usePersonalWork();
   const {
     drafts,

@@ -43,8 +43,6 @@ import {
 import type { ReviewSecurity } from "./review-security-scan";
 import "./review-security.css";
 
-export { useReviewSecurity, type ReviewSecurity } from "./review-security-scan";
-export { findingNotes, type Finding } from "./review-security.model";
 export type ActionKind = "changes" | "task" | "instructions" | "discuss";
 
 const coverage = {
@@ -158,7 +156,7 @@ export function ReviewSecurityWarning({
 
 type Props = {
   scan: ReviewSecurity;
-  paths: string[];
+  paths: ReadonlySet<string>;
   visible: boolean;
   canRequest: boolean;
   canCreate?: boolean;
@@ -279,8 +277,8 @@ function Findings({
   notes,
   onThread,
 }: Props) {
-  const { findings } = scan;
   const compact = filePath !== undefined;
+  const findings = compact ? (scan.byPath.get(filePath) ?? []) : scan.findings;
   const urgent = !compact && !!urgentOnly;
   const [filters, setFilters] = useState(noFilters);
   const [order, setOrder] = useState<Order>({
@@ -297,13 +295,13 @@ function Findings({
     total,
     fixed,
   } = useMemo(
-    () => findingRows(findings, filters, order, filePath, urgent),
-    [findings, filters, order, filePath, urgent],
+    () => findingRows(findings, filters, order, urgent),
+    [findings, filters, order, urgent],
   );
   const pages = Math.ceil(matches.length / pageSize);
-  const focusPage = Math.floor(
-    matches.findIndex((f) => f.id === focusId) / pageSize,
-  );
+  const focusPage = focusId
+    ? Math.floor(matches.findIndex((f) => f.id === focusId) / pageSize)
+    : 0;
   const current = Math.max(0, Math.min(page ?? focusPage, pages - 1));
   const rows = matches.slice(current * pageSize, (current + 1) * pageSize);
   const actionable = scan.status === "complete" || scan.status === "partial";
@@ -329,8 +327,6 @@ function Findings({
     target.current?.focus();
   }, [focusId, visible]);
 
-  const status = (change: string) =>
-    findings.filter((f) => f.change === change).length;
   function openFile(f: Finding) {
     setSelected([]);
     onFile(f);
@@ -458,10 +454,11 @@ function Findings({
         </TableHeader>
         <TableBody>
           {rows.map((f) => {
+            const label = `${f.name}, ${f.rule}, ${location(f)}`;
             const open = expanded === f.id;
             const picked = selected.includes(f.id);
             const tagged = notes?.[f.id] ?? [];
-            const changed = !!f.path && paths.includes(f.path);
+            const changed = !!f.path && paths.has(f.path);
             const state = (
               <span className={"sf-state sf-" + f.change}>{f.change}</span>
             );
@@ -471,7 +468,7 @@ function Findings({
                   {selectable && (
                     <TableCell className="sf-check">
                       <Checkbox
-                        aria-label={"Select " + f.name}
+                        aria-label={"Select " + label}
                         checked={picked}
                         onCheckedChange={(checked) =>
                           setSelected(
@@ -494,7 +491,7 @@ function Findings({
                       variant="ghost"
                       size="sm"
                       className="sf-entry"
-                      aria-label={"Details for " + f.name}
+                      aria-label={"Details for " + label}
                       aria-expanded={open}
                       ref={focusId === f.id ? target : undefined}
                       onClick={() => setExpanded(open ? "" : f.id)}
@@ -562,7 +559,7 @@ function Findings({
                       )}
                       {tagged.map((thread) => (
                         <div key={thread.id} className="sf-note">
-                          <p>{thread.messages[0].text}</p>
+                          <p>{thread.messages[0]?.text}</p>
                           {onThread && (
                             <Button
                               size="sm"
@@ -675,7 +672,7 @@ function Findings({
           <option value="">All current</option>
           {changes.map((c) => (
             <option key={c} value={c}>
-              {c} ({status(c)})
+              {c} ({scan.counts[c]})
             </option>
           ))}
         </NativeSelect>
@@ -693,8 +690,8 @@ function Findings({
           </>
         ) : (
           <span role="status">
-            {status("New")} new · {status("Existing")} existing ·{" "}
-            {status("Unknown")} unknown
+            {scan.counts.New} new · {scan.counts.Existing} existing ·{" "}
+            {scan.counts.Unknown} unknown
           </span>
         )}
       </div>

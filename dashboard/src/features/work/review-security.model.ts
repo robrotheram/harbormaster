@@ -56,6 +56,7 @@ export function normalizeScan(scan: ProjectScan, version: string) {
         (!Number.isSafeInteger(row.line) || row.line <= 0)) ||
       (row.version != null && typeof row.version !== "string") ||
       (row.fix != null && typeof row.fix !== "string") ||
+      (row.returned !== undefined && typeof row.returned !== "boolean") ||
       typeof row.repo !== "string" ||
       !levels.includes(row.severity) ||
       !changes.includes(row.change) ||
@@ -96,10 +97,28 @@ export function normalizeScan(scan: ProjectScan, version: string) {
   };
 }
 
-export function urgentFinding(f: Finding) {
+function urgentFinding(f: Finding) {
   return (
     f.change === "New" && (f.severity === "Critical" || f.type === "Secret")
   );
+}
+
+export function summarizeFindings(findings: Finding[] = []) {
+  const counts = { New: 0, Existing: 0, Unknown: 0, Fixed: 0 };
+  const byPath = new Map<string, Finding[]>();
+  const current: Finding[] = [];
+  const urgent: Finding[] = [];
+  for (const f of findings) {
+    counts[f.change]++;
+    if (f.change === "Fixed") continue;
+    current.push(f);
+    if (urgentFinding(f)) urgent.push(f);
+    if (!f.path) continue;
+    const rows = byPath.get(f.path);
+    if (rows) rows.push(f);
+    else byPath.set(f.path, [f]);
+  }
+  return { findings, current, urgent, counts, byPath };
 }
 
 export function warningText(urgent: Finding[]) {
@@ -120,28 +139,23 @@ export function findingRows(
   findings: Finding[],
   filters: typeof noFilters,
   order: Order,
-  path?: string,
   urgentOnly = false,
 ) {
-  const fixed = !urgentOnly && path === undefined && filters.change === "Fixed";
-  const scope = findings.filter(
-    (f) =>
-      (f.change === "Fixed") === fixed &&
-      (path === undefined || f.path === path),
-  );
+  const fixed = !urgentOnly && filters.change === "Fixed";
+  const scope = findings.filter((f) => (f.change === "Fixed") === fixed);
   const term = filters.query.trim().toLowerCase();
   const rows = scope
     .filter((f) => {
-      if (path !== undefined) return true;
       if (urgentOnly) return urgentFinding(f);
       return (
         (!filters.severity || filters.severity === f.severity) &&
         (!filters.type || filters.type === f.type) &&
         (!filters.change || filters.change === f.change) &&
-        [f.name, f.version, f.rule, f.repo, f.path, f.type]
-          .join(" ")
-          .toLowerCase()
-          .includes(term)
+        (!term ||
+          [f.name, f.version, f.rule, f.repo, f.path, f.type]
+            .join(" ")
+            .toLowerCase()
+            .includes(term))
       );
     })
     .sort((a, b) => {

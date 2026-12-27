@@ -9,7 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { useUserSession } from "@/features/auth/session";
+import { sessionIdentity, useUserSession } from "@/features/auth/session";
 import { AgentReviewResult } from "@/features/delivery/agent-review";
 import { matchingTaskPatch } from "@/features/delivery/feature-review-focus.model";
 import { repositoryEndpoint, reviewQuery } from "@/features/project-files/api";
@@ -35,9 +35,7 @@ export function useAgentReview(
   attempt: string,
   version: string,
 ) {
-  const session = useUserSession();
-  const identity =
-    session.status === "authenticated" ? session.user.id : session.status;
+  const identity = sessionIdentity(useUserSession());
   // The reviewer can leave to try the app while the agent works. Keep only
   // the task metadata in this session's cache, never its prompt or answer.
   const reviewKey = [

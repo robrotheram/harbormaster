@@ -1,12 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useUserSession } from "@/features/auth/session";
+import { sessionIdentity, useUserSession } from "@/features/auth/session";
 import { privateContentOptions } from "@/shared/private-content";
 import { visualizationDetailsAPI, type VisualizationDetails } from "./api";
 
 function useVisualizationDetailsKey(project: string) {
   const session = useUserSession();
-  const owner =
-    session.status === "authenticated" ? session.user.id : session.status;
+  const owner = sessionIdentity(session);
   return ["project", project, "visualization-details", session.status, owner];
 }
 

@@ -1,7 +1,7 @@
 import type { FeatureFilters } from "@/features/delivery/feature-board";
 import type { ReviewArea } from "@/features/delivery/review-preview-markup";
 import type { ReviewScreenshot } from "@/features/delivery/review-screenshot-editor";
-import { useUserSession } from "@/features/auth/session";
+import { sessionIdentity, useUserSession } from "@/features/auth/session";
 import type { VisualizationRevision } from "@/features/analysis/api";
 import type { ReportDraft } from "@/features/analysis/report-model";
 import {
@@ -133,9 +133,7 @@ const PersonalWork = createContext<ReturnType<typeof usePersonalState> | null>(
   null,
 );
 export function PersonalWorkProvider({ children }: { children: ReactNode }) {
-  const session = useUserSession();
-  const identity =
-    session.status === "authenticated" ? session.user.id : session.status;
+  const identity = sessionIdentity(useUserSession());
   return <PersonalSession key={identity}>{children}</PersonalSession>;
 }
 function PersonalSession({ children }: { children: ReactNode }) {
