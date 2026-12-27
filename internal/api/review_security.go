@@ -12,6 +12,8 @@ import (
 	"agent-workbench/internal/store"
 )
 
+const reviewScanTTL = 10 * time.Minute
+
 type reviewScanKey struct{ project, work string }
 
 type reviewScan struct {
@@ -122,7 +124,7 @@ func (c *reviewScanCache) request(key reviewScanKey, attempt string, in shared.P
 	data, _ := json.Marshal(in)
 	old := c.entries[key]
 	if old != nil && old.attempt == attempt && old.inputs == string(data) {
-		if old.cancel != nil || (!refresh && time.Since(old.started) < 10*time.Minute) {
+		if old.cancel != nil || (!refresh && time.Since(old.started) < reviewScanTTL) {
 			return old.report
 		}
 	}
@@ -253,7 +255,7 @@ func (c *reviewScanCache) finding(item shared.WorkItem, version, id, path string
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry := c.entries[reviewScanKey{item.ProjectID, item.ID}]
-	if entry == nil || entry.version != version || entry.attempt != item.LatestAttemptID {
+	if entry == nil || entry.version != version || entry.attempt != item.LatestAttemptID || time.Since(entry.started) >= reviewScanTTL {
 		return false
 	}
 	for _, f := range entry.report.Findings {

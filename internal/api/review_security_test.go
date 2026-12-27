@@ -215,6 +215,10 @@ func TestReviewScanKeepsOnlyComparableHistory(t *testing.T) {
 			t.Fatal("used a partial scan", got)
 		}
 		time.Sleep(11 * time.Minute)
+		item := shared.WorkItem{ProjectID: key.project, ID: key.work, LatestAttemptID: "attempt"}
+		if cache.finding(item, "v8", "issue", "") {
+			t.Fatal("expired scan still accepts finding comments")
+		}
 		scan("v8", "base", "scanner", "complete", "Existing", false)
 	})
 }
