@@ -10,6 +10,7 @@ coverage.out
 **/node_modules
 dashboard/dist
 dashboard/artifacts
+dashboard/prototypes
 
 .codex
 dashboard/playwright-report

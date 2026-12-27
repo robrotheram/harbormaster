@@ -112,14 +112,16 @@ COPY --from=xwayland-source /xwayland.tar.xz /tmp/xwayland.tar.xz
 WORKDIR /src
 RUN --mount=type=bind,source=workspace/build-xwayland.sh,target=/tmp/build-xwayland.sh sh /tmp/build-xwayland.sh
 
-FROM scratch AS mise-download
-ADD --checksum=sha256:be6f46a4cc3d5532acf359f163cf7ce80ceb43e5718d7b9049165a340fb02e2d https://github.com/jdx/mise/releases/download/v2026.11.11/mise-v2026.11.11-linux-x64 /opt/mise/amd64/mise
-ADD --checksum=sha256:2fd4b495e19d8a10dcfc0e0badea539fd745bd697473b59d18acc2ee8ef8c815 https://github.com/jdx/mise/releases/download/v2026.11.11/mise-v2026.11.11-linux-arm64 /opt/mise/arm64/mise
+FROM debian-build-tools AS mise-amd64
+ADD --checksum=sha256:be6f46a4cc3d5532acf359f163cf7ce80ceb43e5718d7b9049165a340fb02e2d https://github.com/jdx/mise/releases/download/v2026.11.11/mise-v2026.11.11-linux-x64 /tmp/mise
+
+FROM debian-build-tools AS mise-arm64
+ADD --checksum=sha256:2fd4b495e19d8a10dcfc0e0badea539fd745bd697473b59d18acc2ee8ef8c815 https://github.com/jdx/mise/releases/download/v2026.11.11/mise-v2026.11.11-linux-arm64 /tmp/mise
 
 # Strip the pinned binary before copying it to the runtime image.
-FROM debian-build-tools AS mise-build
-ARG TARGETARCH
-COPY --from=mise-download /opt/mise/${TARGETARCH}/mise /tmp/mise
+# TARGETARCH selects one of the two checksum-pinned stages above.
+# hadolint ignore=DL3006
+FROM mise-${TARGETARCH} AS mise-build
 RUN --network=none strip -o /usr/local/bin/mise /tmp/mise && chmod 755 /usr/local/bin/mise && mise --version
 
 # T3's standalone executable needs glibc, libatomic and its adjacent assets.
@@ -200,14 +202,18 @@ COPY --from=firecracker-init-build /out/awb-init /sbin/awb-init
 ENTRYPOINT ["/sbin/awb-init"]
 
 # Only the Docker review reader and its one-shot database updater use Trivy.
-FROM scratch AS trivy-download
-ADD --checksum=sha256:bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz /amd64.tar.gz
-ADD --checksum=sha256:ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3 https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-ARM64.tar.gz /arm64.tar.gz
-
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS trivy-build
-ARG TARGETARCH
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS trivy-base
 WORKDIR /opt/review
-COPY --from=trivy-download /${TARGETARCH}.tar.gz /tmp/trivy.tar.gz
+
+FROM trivy-base AS trivy-amd64
+ADD --checksum=sha256:bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz /tmp/trivy.tar.gz
+
+FROM trivy-base AS trivy-arm64
+ADD --checksum=sha256:ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3 https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-ARM64.tar.gz /tmp/trivy.tar.gz
+
+# TARGETARCH selects one of the two checksum-pinned stages above.
+# hadolint ignore=DL3006
+FROM trivy-${TARGETARCH} AS trivy-build
 RUN --network=none tar xzf /tmp/trivy.tar.gz trivy LICENSE && ./trivy --version
 
 FROM workspace-base AS workspace
