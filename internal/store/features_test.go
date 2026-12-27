@@ -93,7 +93,7 @@ func testProviderCompletion(t *testing.T, s *Store, f Feature) {
 	originalRevision := f.Revision
 	first, second := f.WorkIDs[0], f.WorkIDs[1]
 	cards, err := s.BoardItems(ctx, f.ProjectID, second, first)
-	if err != nil || cards[0].Title != "Update API" || cards[1].Title != "Write test" || cards[0].Number == cards[1].Number {
+	if err != nil || cards[0].Title != "Update API" || cards[1].Title != "Write test" || cards[0].Number != 1 || cards[1].Number != 2 {
 		t.Fatal("linked tasks out of order or missing references", cards, err)
 	}
 	checkRollback := func() {

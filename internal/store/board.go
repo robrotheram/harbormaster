@@ -127,7 +127,8 @@ func (s *Store) BoardItems(ctx context.Context, project string, ids ...string) (
 		values[i] = fmt.Sprintf("(%d,$%d)", i, i+2)
 		args[i+1] = id
 	}
-	rows, err := s.DB.QueryContext(ctx, `WITH requested(pos,id) AS (VALUES `+strings.Join(values, ",")+`)
+	requested := `WITH requested(pos,id) AS (VALUES ` + strings.Join(values, ",") + `)`
+	rows, err := s.DB.QueryContext(ctx, requested+`
 		SELECT w.pos, b.metadata, COALESCE(r.number,0), COALESCE(t.id,''), COALESCE(t.thread_id,''),
 		       COALESCE(d.state='deleted',false), COALESCE(d.owner_id,'operator')
 		FROM requested w
@@ -143,6 +144,7 @@ func (s *Store) BoardItems(ctx context.Context, project string, ids ...string) (
 	if !scoped || viewer == shared.SubscriptionIdentity("local", "operator") {
 		viewer = "operator"
 	}
+	needsReferences := false
 	for rows.Next() {
 		var i, number int
 		var metadata []byte
@@ -163,6 +165,7 @@ func (s *Store) BoardItems(ctx context.Context, project string, ids ...string) (
 			thread = ""
 		}
 		item.DesignTicketID, item.DesignThreadID, item.DesignThreadDeleted = ticketID, thread, deleted
+		needsReferences = needsReferences || number == 0
 		item.Number = number
 		items[i] = item
 	}
@@ -170,12 +173,9 @@ func (s *Store) BoardItems(ctx context.Context, project string, ids ...string) (
 		return nil, err
 	}
 	// Finish reading before taking the project lock on SQLite's single connection.
-	for i := range items {
-		if items[i].Number == 0 {
-			items[i].Number, err = s.allocateWorkReference(ctx, project, ids[i])
-			if err != nil {
-				return nil, err
-			}
+	if needsReferences {
+		if err := s.allocateWorkReferences(ctx, requested, args, items); err != nil {
+			return nil, err
 		}
 	}
 	return items, nil
