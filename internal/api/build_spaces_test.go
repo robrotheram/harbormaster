@@ -38,9 +38,10 @@ func TestPersonalBuildSpaces(t *testing.T) {
 		}
 		return item.ID
 	}
-	first := create(project.ID, "software", "orders")
-	second := create(project.ID, "software", "inventory")
+	first := create(project.ID, shared.WorkKindDesktop, "orders")
+	second := create(project.ID, shared.WorkKindDataScience, "inventory")
 	research := create(project.ID, "research", "research")
+	digest := create(project.ID, "digest", "digest")
 	foreign := create(other.ID, "software", "other-project")
 	id := "b1bc74d4-a190-4c43-938c-43fd0465440c"
 	post := func(email, body string, status int) store.BuildSpace {
@@ -89,6 +90,7 @@ func TestPersonalBuildSpaces(t *testing.T) {
 	post(alice, fmt.Sprintf(`{"id":%q,"work":%q}`, id, first), 404)
 	post(alice, fmt.Sprintf(`{"id":%q,"name":"Missing"}`, id), 404)
 	post(alice, attach(research), 404)
+	post(alice, attach(digest), 404)
 	post(alice, attach(foreign), 404)
 	list(humanRequest(t, s, alice, "GET", path, ""))
 	space := post(alice, attach(first), 200)

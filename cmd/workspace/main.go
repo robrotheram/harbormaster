@@ -106,6 +106,15 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "refresh-review-db" {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+		defer cancel()
+		if err := workspace.RefreshReviewDB(ctx); err != nil {
+			slog.Error("Trivy database refresh failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && (os.Args[1] == "project-browse" || os.Args[1] == "project-browse-read" || os.Args[1] == "project-browse-prepare") {
 		var input shared.ProjectBrowseRequest
 		var err error

@@ -10,7 +10,7 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-// A build space is a private grouping of independent software threads. It
+// A build space is a private grouping of independent work threads. It
 // survives worker replacement and does not own a checkout or a shared task.
 type BuildSpace struct {
 	ID      string   `json:"id"`
@@ -79,7 +79,8 @@ func readBuildSpaces(ctx context.Context, db interface {
 		if err := json.Unmarshal(raw, &item); err != nil {
 			return nil, err
 		}
-		if item.Kind == "software" && (item.WorkspaceID != "" || item.SpecificationPath != "") && owns(item) {
+		profile := item.Kind == "software" || item.Kind == shared.WorkKindDesktop || item.Kind == shared.WorkKindDataScience
+		if profile && (item.WorkspaceID != "" || item.SpecificationPath != "") && owns(item) {
 			space := &spaces[len(spaces)-1]
 			space.WorkIDs = append(space.WorkIDs, item.ID)
 		}

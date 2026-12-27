@@ -43,9 +43,21 @@ type SelectionProps = {
   requireModel?: boolean;
 };
 
-export function AgentSelection(props: SelectionProps) {
-  const query = useAgentModels(props.workspace);
-  return <AgentModelPicker {...props} query={query} />;
+export function defaultAgentModel(catalog?: Catalog): AgentModel | undefined {
+  const configured = catalog?.items.find(
+    (option) =>
+      option.provider === catalog.default_provider &&
+      option.model === catalog.default_model,
+  );
+  // Only infer a model when all choices use the same subscription provider.
+  return (
+    configured ??
+    (catalog?.items.every(
+      (item) => item.provider === catalog.items[0]?.provider,
+    )
+      ? catalog.items[0]
+      : undefined)
+  );
 }
 
 export function AgentModelPicker({
@@ -203,17 +215,19 @@ export function AgentModelPicker({
       <Popover.Portal>
         <Popover.Content
           className="thread-model-popover"
+          aria-label="Model settings"
           side="top"
           align="start"
           sideOffset={10}
         >
-          <h3>Model for your next message</h3>
           {picker}
-          <p>
-            {query.isError
-              ? "The model list is unavailable. You can continue with the configured model or retry loading the list."
-              : "Changing the model applies to your next message. Earlier runs keep their original selection."}
-          </p>
+          {query.isError && (
+            <p role="alert">
+              {requireModel
+                ? "Retry loading the model list to choose a model."
+                : "The model list is unavailable. You can continue with the configured model or retry loading the list."}
+            </p>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

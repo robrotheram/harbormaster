@@ -15,7 +15,11 @@ import {
 } from "@/features/workspaces/api";
 import { capabilityOptions } from "@/features/delivery/capabilities";
 import type { AgentModel } from "./api";
-import { AgentModelPicker, useAgentModels } from "./agent-selection";
+import {
+  AgentModelPicker,
+  defaultAgentModel,
+  useAgentModels,
+} from "./agent-selection";
 
 function agentAvailability(worker?: Workspace) {
   if (worker?.shared) return "Uses the shared workspace.";
@@ -99,25 +103,13 @@ export function useAgentTarget(
       !worker?.shared,
   );
   const models = useAgentModels(worker?.ready ? worker.id : undefined);
-  const catalog = models.data;
-  const configured = catalog?.items.find(
-    (option) =>
-      option.provider === catalog.default_provider &&
-      option.model === catalog.default_model,
-  );
-  // Only infer a model when all choices use the same subscription provider.
-  const fallback =
-    configured ??
-    (catalog?.items.every(
-      (item) => item.provider === catalog.items[0]?.provider,
-    )
-      ? catalog.items[0]
-      : undefined);
   const preferred =
     model && model.id === worker?.id ? model.selection : undefined;
   const selection =
     preferred ??
-    (requireModel && !id && !worker?.shared ? fallback : undefined);
+    (requireModel && !id && !worker?.shared
+      ? defaultAgentModel(models.data)
+      : undefined);
   const available =
     workers.isSuccess && capabilities.isSuccess && (!id || !!worker);
   return {
@@ -133,6 +125,7 @@ export function useAgentTarget(
     models,
     selection,
     workspace: id,
+    available,
     canSubmit:
       available &&
       !prepare.isPending &&

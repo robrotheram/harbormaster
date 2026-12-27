@@ -134,6 +134,10 @@ async function conversationFixture(page: Page) {
     const req = route.request(),
       url = new URL(req.url()),
       path = url.pathname;
+    if (path.endsWith("/checkouts/work_one/security"))
+      return route.fulfill({
+        json: { version: req.postDataJSON().version, status: "complete" },
+      });
     if (path.endsWith("/models"))
       return route.fulfill({
         json: {
@@ -6257,7 +6261,8 @@ test("collaborative review links comments to a diff, preserves replies and track
   await expect(update.getByText("Private")).toBeVisible();
   await update.getByText("Your request").click();
   await expect(update.getByText("Build a simple GPUI app")).toBeVisible();
-  await expect(brief).toContainText("Mentioned by the agent");
+  await expect(brief).toContainText("Application code changed");
+  await expect(brief).toContainText("2/5");
   await expect(brief.getByRole("button", { name: /^Review / })).toHaveCount(1);
   await brief.getByRole("button", { name: "Review src/main.rs" }).click();
   await expect(brief).toHaveCount(0);

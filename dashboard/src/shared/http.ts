@@ -9,6 +9,10 @@ const messages: Record<string, string> = {
     "A project administrator must confirm the linked repositories and requests in CI & targets.",
   FEATURE_TARGET_LOCKED:
     "Wait for active work to finish. After integration starts, use a new feature to target another branch.",
+  REVIEW_PRIORITIES_CHANGED:
+    "Someone updated the review priorities. Check the latest list and try again.",
+  REVIEW_FINDING_CHANGED:
+    "This finding changed or expired. Refresh Security and check your draft before sending.",
   REVIEW_POLICY_CHANGED:
     "The project review policy changed. Refresh before saving again.",
   PROVIDER_REVIEW_REQUIRED:

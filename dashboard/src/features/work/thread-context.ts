@@ -9,6 +9,15 @@ export function outputsOnlyFor(value?: Pick<WorkItem, "chat_access">) {
   return value?.chat_access === "outputs" || value?.chat_access === "audit";
 }
 
+export function isEmptyThread(item: WorkItem) {
+  return (
+    item.state === "draft" &&
+    !item.latest_attempt_id &&
+    !item.specification_path &&
+    !!item.workspace_id
+  );
+}
+
 // An unstarted task on the board has no evidence to review. A shared task
 // never opens a private conversation, even for a project administrator.
 export function linkedTaskTarget(card: BoardCard) {

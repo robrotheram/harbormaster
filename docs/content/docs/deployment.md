@@ -32,6 +32,8 @@ See [support status](operations/_index.md#support-status) for network policies a
 
 PostgreSQL and the runtime controller use private Compose networks. Keep the default host publications on loopback. If you change `CONTROL_PORT`, set `CONTROLPLANE_URL` to the new URL when you run the operator CLI or `make smoke`.
 
+With project worktrees enabled, the Docker controller [refreshes the Trivy vulnerability database](development/_index.md#refresh-the-trivy-database) on startup and daily. Allow the updater outbound registry access and reserve disk space for two copies of the database during refresh. Reviews can start while the first download runs. Dependency checks become available when it finishes.
+
 ### Prepare a team pilot
 
 Use distinct [hosted sign-ins](authkit.md) for the team. A shared operator login cannot demonstrate that a second person tested a critical change. Give each service its own project repository, enable project worktrees and invite the eight developers. Test access using a regular member account, including opening a feature candidate without access to the author's worker.

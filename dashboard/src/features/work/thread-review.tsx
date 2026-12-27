@@ -1,7 +1,14 @@
 import { createPortal } from "react-dom";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   useMutation,
   useQuery,
@@ -25,6 +32,7 @@ import { boardKey } from "@/features/delivery/board-api";
 import { FileCode, type LineReference } from "../file-viewer/file-code";
 
 import {
+  ArrowLeft,
   PanelLeft,
   SquareTerminal,
   Folder,
@@ -57,7 +65,21 @@ import {
   WrapControl,
   useFileSettings,
 } from "../file-viewer/controls";
-import { reviewFocus } from "./review-focus";
+import {
+  reviewFocus,
+  reviewPriorities,
+  type FilePriority,
+} from "./review-focus";
+import { reviewStorage, sinceReview } from "./review-focus-progress";
+import {
+  useReviewSecurity,
+  ReviewSecurityStatus,
+  ReviewSecurityWarning,
+  ReviewSecurityTable,
+  findingNotes,
+  type Finding,
+  type ActionKind,
+} from "./review-security";
 import {
   AgentReviewButton,
   SuggestedFiles,
@@ -69,7 +91,11 @@ import {
   reviewSuggestions,
   type Thread,
 } from "./review-context";
-import { ReviewBrief } from "./review-brief";
+import {
+  ReviewBrief,
+  PriorityRating,
+  priorityDescription,
+} from "./review-brief";
 import { RepositoryResults } from "./repository-results";
 import { featureKey, useFeatures } from "@/features/delivery/feature-api";
 import { Link } from "@tanstack/react-router";
@@ -82,8 +108,16 @@ const statuses: Record<string, string> = {
   T: "Type changed",
 };
 type FileEntry = NonNullable<WorktreeReview["files"]>[number];
+
+function findingLine(line?: number): LineReference | undefined {
+  return line ? { side: "after", start: line, end: line } : undefined;
+}
 type ReviewProps = {
   file: FileEntry;
+  priority?: FilePriority;
+  onRelated: (path: string) => void;
+  back?: { label: string; open: () => void };
+  children?: ReactNode;
   url: string;
   version: string;
   split: boolean;
@@ -100,6 +134,10 @@ type ReviewProps = {
 };
 function ReviewFile({
   file: { path, status },
+  priority,
+  onRelated,
+  back,
+  children,
   url,
   version,
   split,
@@ -228,6 +266,55 @@ function ReviewFile({
       )}
       {!collapsed && (
         <>
+          {priority &&
+            (!!priority.related.length ||
+              priority.feedback ||
+              priority.reasons.length > 1 ||
+              back) && (
+              <div className="review-references">
+                {back && (
+                  <Button variant="link" size="sm" onClick={back.open}>
+                    <ArrowLeft aria-hidden />
+                    {back.label}
+                  </Button>
+                )}
+                {!!priority.related.length && (
+                  <details>
+                    <summary>
+                      Related changes ({priority.related.length})
+                    </summary>
+                    {priority.related.map((item) => (
+                      <Button
+                        key={item}
+                        variant="link"
+                        size="sm"
+                        onClick={() => onRelated(item)}
+                      >
+                        {item}
+                      </Button>
+                    ))}
+                  </details>
+                )}
+                {priority.feedback && (
+                  <details>
+                    <summary>Test feedback</summary>
+                    <p className="whitespace-pre-wrap">{priority.feedback}</p>
+                  </details>
+                )}
+                {priority.reasons.length > 1 && (
+                  <details>
+                    <summary>
+                      Review reasons ({priority.reasons.length})
+                    </summary>
+                    <ul>
+                      {priority.reasons.map((reason) => (
+                        <li key={reason}>{reason}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            )}
           {patch.isError ? (
             <ErrorNotice error={patch.error} />
           ) : !patch.data ? (
@@ -275,6 +362,7 @@ function ReviewFile({
               )}
             </>
           )}
+          {children}
         </>
       )}
     </article>
@@ -308,8 +396,18 @@ type Props = {
   detailsHost: HTMLDivElement | null;
   settingsHost: HTMLDivElement | null;
   onCloseDetails: () => void;
-  agentReply: string;
-  onRequestChanges?: (suggestions: string[]) => void;
+  onRequestChanges?: (
+    suggestions: string[],
+    findings?: Finding[],
+    version?: string,
+    onSubmitted?: () => void,
+  ) => void;
+  canDraftInstructions?: boolean;
+  onFindingAction?: (
+    kind: "task" | "instructions",
+    rows: Finding[],
+    version: string,
+  ) => void;
   onComplete?: () => void;
   completing: boolean;
 };
@@ -330,7 +428,8 @@ export function ThreadReview({
   detailsHost,
   settingsHost,
   onCloseDetails,
-  agentReply,
+  canDraftInstructions,
+  onFindingAction,
   onRequestChanges,
   onComplete,
   completing,
@@ -351,24 +450,26 @@ export function ThreadReview({
   const session = useUserSession();
   const identity =
     session.status === "authenticated" ? session.user.id : session.status;
-  const progressKey = JSON.stringify([
-    "harbormaster.viewed",
-    identity,
-    project.id,
-    work,
-  ]);
-  const [savedFingerprints] = useState(() => {
-    try {
-      const entries = JSON.parse(sessionStorage.getItem(progressKey) || "[]");
-      if (Array.isArray(entries)) return new Set<string>(entries);
-    } catch {
-      // Session storage is optional. Review still works in a private session.
-    }
-    return new Set<string>();
-  });
-  const [pane, setPane] = useState<"files" | "diff" | "discussion" | "linked">(
-    discussionRequest ? "discussion" : "diff",
+  const storage = useMemo(
+    () => reviewStorage(identity, session.status === "authenticated"),
+    [identity, session.status],
   );
+  const progressKey = JSON.stringify([project.id, work]);
+  const [showRatings, setShowRatings] = useState(storage.showRatings);
+  const [sinceVersion, setSinceVersion] = useState<string>();
+  const [back, setBack] = useState<{
+    from: string;
+    to: string;
+    guide?: ReviewPosition;
+    version?: string;
+    scroll?: number;
+  }>();
+  const [pane, setPane] = useState<
+    "files" | "diff" | "discussion" | "linked" | "security"
+  >(discussionRequest ? "discussion" : "diff");
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [focusId, setFocusId] = useState<string>();
+  const [focusRequest, setFocusRequest] = useState<{ id: string }>();
   const [resolved, setResolved] = useState(false);
   const [discussionFile, setDiscussionFile] = useState<Anchor>();
   useEffect(() => {
@@ -391,6 +492,17 @@ export function ThreadReview({
     : "local Main";
   const files = data?.files ?? [];
   const version = data?.version;
+  // Keep the comparison stable as files are marked, until a new visit or revision.
+  const previous = useMemo(
+    () => storage.load(progressKey),
+    [storage, progressKey, version],
+  );
+  const savedFingerprints = useMemo(
+    () => new Set(previous?.viewed),
+    [previous],
+  );
+  const since = useMemo(() => sinceReview(data, previous), [data, previous]);
+  const sinceOnly = !!since && sinceVersion === version;
   // Previous workers do not report fingerprints. Keep their conservative
   // whole-version behavior while retaining unchanged files on newer workers.
   const checked = useMemo(
@@ -416,28 +528,46 @@ export function ThreadReview({
     !status.isError
       ? savedGuide
       : undefined;
-  const suggestions = useMemo(
+  const features = useFeatures(project.id);
+  const linked = features.data?.items?.find((f) =>
+    f.work_ids.includes(item.id),
+  );
+  const canScan = tree && !!attempt && !!version && !status.isError && !running;
+  const scan = useReviewSecurity(
+    project.id,
+    work,
+    attempt ?? "",
+    version ?? "",
+    canScan,
+  );
+  const priorities = useMemo(
     () =>
-      reviewFocus({
+      reviewPriorities({
         files,
         threads: discussion.threads,
         attempt,
         version,
         conflicts: data?.conflicts,
-        agentReply,
-        viewed: checked,
-        paths: position?.paths,
+        feature: linked,
+        rules: project.review_priorities,
+        findings: scan.current,
+        truncated: data?.truncated,
+        multiple: (data?.repositories?.length ?? 0) > 1,
       }),
     [
       files,
       discussion.threads,
       attempt,
       version,
-      data?.conflicts,
-      agentReply,
-      checked,
-      position?.paths,
+      data,
+      linked,
+      project.review_priorities,
+      scan.current,
     ],
+  );
+  const suggestions = useMemo(
+    () => reviewFocus(priorities, checked, position?.paths),
+    [priorities, checked, position?.paths],
   );
   const guide =
     position && suggestions[position.index]
@@ -455,13 +585,15 @@ export function ThreadReview({
     const paths = suggestions.map((s) => s.path);
     const index = Math.max(0, paths.indexOf(active));
     setGuide({ version, attempt, paths, index });
-    reveal(paths[index]);
+    reveal(paths[index], findingLine(suggestions[index].line));
   };
   const jump = (
     path: string,
     destination: "diff" | "linked" = "diff",
     line?: LineReference,
   ) => {
+    setBack(undefined);
+    setFocusId(undefined);
     if (position) {
       const index = position.paths.indexOf(path);
       setGuide(index < 0 ? undefined : { ...position, index });
@@ -469,7 +601,10 @@ export function ThreadReview({
     setPane(destination);
     reveal(path, line);
   };
+  const jumpToSuggestion = (path: string) =>
+    jump(path, "diff", findingLine(priorities.get(path)?.line));
   const reveal = (path: string, line?: LineReference) => {
+    if (sinceOnly && !since?.has(path)) setSinceVersion(undefined);
     setSelection({ path, line: line ? { ...line } : undefined, version });
     setFolds((prev) => ({ ...prev, [path]: false }));
     setActive(path);
@@ -493,26 +628,15 @@ export function ThreadReview({
         selected.map((f) => [f.path, f.fingerprint || version]),
       ),
     );
-    // Only persist path-and-content digests. A file name or a source line must
-    // never be written into browser storage as part of personal progress.
-    try {
-      sessionStorage.setItem(
-        progressKey,
-        JSON.stringify(
-          selected.flatMap((f) =>
-            f.fingerprint && /^[a-f0-9]{64}$/.test(f.fingerprint)
-              ? [f.fingerprint]
-              : [],
-          ),
-        ),
-      );
-    } catch {
-      // Keep the in-memory state if storage is full or disabled.
-    }
+    if (data) storage.save(progressKey, data, paths);
   };
   const viewedPaths = new Set(checked);
+  const saveProgress = () => {
+    if (data && !status.isError) storage.save(progressKey, data, viewedPaths);
+  };
   const filtered = files.filter(
     (f) =>
+      (!sinceOnly || since.has(f.path)) &&
       (!unreadOnly || !viewedPaths.has(f.path)) &&
       f.path.toLowerCase().includes(filter.trim().toLowerCase()),
   );
@@ -536,6 +660,7 @@ export function ThreadReview({
     },
     onMutate: () => setNotice(""),
     onSuccess: async (_, action) => {
+      if (action === "approve") saveProgress();
       setFinish(false);
       setSelection(undefined);
       setMessage("");
@@ -573,10 +698,6 @@ export function ThreadReview({
   const blockers = open.filter((t) => t.blocking).length;
   const blockingLabel =
     blockers === 1 ? "1 blocking comment" : blockers + " blocking comments";
-  const features = useFeatures(project.id);
-  const linked = features.data?.items?.find((f) =>
-    f.work_ids.includes(item.id),
-  );
   const busy = change.isPending || status.isFetching;
   const actionBusy = tree && busy;
   const provider = features.data?.review_policy === "provider";
@@ -626,6 +747,10 @@ export function ThreadReview({
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   useEffect(() => {
     setFolds({});
+    setBack(undefined);
+    setUrgentOnly(false);
+    setFocusId(undefined);
+    setSinceVersion(undefined);
     setFinish(false);
     setActive("");
     setMessage("");
@@ -641,6 +766,7 @@ export function ThreadReview({
     if (value) setPane("discussion");
   }, []);
   const showDiscussion = pane === "discussion" || pane === "linked";
+  const showSecurity = canScan && pane === "security";
   const linkedDiff = pane === "linked" && selection?.version === version;
   const count = files.length;
   const viewTotal = guide?.suggestions.length ?? count;
@@ -713,11 +839,94 @@ export function ThreadReview({
     attempt && version
       ? (question: string) => compose({ question, attempt, version })
       : undefined;
+  const securityPaths = files
+    .filter((file) => file.fingerprint)
+    .map((file) => file.path);
+  const findingsByPath = new Set(scan.current.map((row) => row.path));
+  const focusedFinding = focusId
+    ? scan.findings.find((row) => row.id === focusId)
+    : undefined;
+  const showUrgent = () => {
+    setFinish(false);
+    setFocusId(undefined);
+    setUrgentOnly(true);
+    setPane("security");
+  };
+  const securityProps = {
+    scan,
+    paths: securityPaths,
+    notes:
+      data && attempt
+        ? findingNotes(scan.findings, data, discussion.threads, attempt)
+        : undefined,
+    canRequest: !!onRequestChanges && !actionBusy,
+    canCreate: !!onFindingAction,
+    canInstruct: !!onFindingAction && controls && !!canDraftInstructions,
+    canDiscuss: !!attempt && !!version && !discussion.post.isPending,
+    onClearUrgent: () => setUrgentOnly(false),
+    onThread: (thread: Thread) => {
+      showAllThreads();
+      setResolved(!!thread.resolved_by);
+      setFocusRequest({ id: thread.id });
+      setPane("discussion");
+    },
+    onFile: (finding: Finding) => {
+      if (!finding.path || !securityPaths.includes(finding.path)) return;
+      jump(finding.path, "diff", findingLine(finding.line));
+      setFocusId(finding.id);
+    },
+    onAction: (kind: ActionKind, rows: Finding[], draft?: string) => {
+      if (!version || !attempt || !rows.length || !canScan) return;
+      if (kind === "changes")
+        return onRequestChanges?.([], rows, version, saveProgress);
+      if (kind !== "discuss") return onFindingAction?.(kind, rows, version);
+      const finding = rows[0];
+      if (!draft) return;
+      if (finding.path && securityPaths.includes(finding.path)) {
+        compose({
+          path: finding.path,
+          attempt,
+          version,
+          draft,
+          finding: finding.id,
+          line: findingLine(finding.line),
+        });
+      } else
+        compose({ question: draft, version, attempt, finding: finding.id });
+    },
+  };
+  const removed =
+    linked?.snapshot?.versions?.[work] === version && version
+      ? linked?.file_delta?.removed.filter((file) => file.work_id === work)
+      : undefined;
+  function backLink(path: string) {
+    if (focusId && focusedFinding?.path === path)
+      return { label: "Back to Security", open: () => setPane("security") };
+    if (back?.to !== path || back.version !== version) return;
+    return {
+      label: "Back to " + back.from,
+      open: () => {
+        setGuide(back.guide);
+        reveal(back.from);
+        setBack(undefined);
+        if (back.scroll !== undefined)
+          requestAnimationFrame(() => {
+            if (feed.current) feed.current.scrollTop = back.scroll ?? 0;
+          });
+      },
+    };
+  }
   return (
     <section
       aria-label="Worktree review"
       className="review-desk"
-      data-pane={showDiscussion ? "discussion" : pane}
+      data-pane={
+        showDiscussion
+          ? "discussion"
+          : pane === "security" && !canScan
+            ? "diff"
+            : pane
+      }
       data-linked={linkedDiff || undefined}
       data-tree={tree}
       data-sidebar={sidebar}
@@ -758,6 +967,17 @@ export function ThreadReview({
           )}
         </div>
         <div className="review-row review-people">
+          {canScan && (
+            <ReviewSecurityStatus
+              scan={scan}
+              active={showSecurity}
+              onOpen={() => {
+                setFocusId(undefined);
+                setUrgentOnly(false);
+                setPane(showSecurity ? "diff" : "security");
+              }}
+            />
+          )}
           {guide && (
             <AgentReviewButton
               key={guide.attempt + guide.version}
@@ -793,6 +1013,7 @@ export function ThreadReview({
           )}
         </div>
       </header>
+      {canScan && <ReviewSecurityWarning scan={scan} onOpen={showUrgent} />}
       {receipt && (
         <p className="review-notice" role="status">
           {memberName(roster, receipt.actor)} recorded the provider merge on{" "}
@@ -920,11 +1141,31 @@ export function ThreadReview({
           Discussion {discussionCount}
         </Button>
       </div>
-      <div className="review-body">
+      {canScan && (
+        <section
+          className="review-security-panel"
+          aria-label="Security"
+          hidden={!showSecurity}
+        >
+          <ReviewSecurityStatus scan={scan} />
+          <ReviewSecurityTable
+            {...securityProps}
+            visible={showSecurity}
+            urgentOnly={urgentOnly}
+            focusId={focusId}
+          />
+        </section>
+      )}
+      <div className="review-body" hidden={showSecurity}>
         {tree && (
           <aside className="review-file-rail" aria-label="Changed files">
             {guide ? (
-              <SuggestedFiles guide={guide} onPick={jump} viewed={checked} />
+              <SuggestedFiles
+                guide={guide}
+                onPick={jumpToSuggestion}
+                viewed={checked}
+                showRatings={showRatings}
+              />
             ) : (
               <>
                 <div className="review-search">
@@ -958,10 +1199,37 @@ export function ThreadReview({
                     Unviewed files only ({count - checked.length})
                   </label>
                 )}
+                {since && (
+                  <label className="review-unread-filter">
+                    <Checkbox
+                      checked={sinceOnly}
+                      disabled={!since.size}
+                      onCheckedChange={(value) =>
+                        setSinceVersion(value === true ? version : undefined)
+                      }
+                    />
+                    <span>Changed since your last review ({since.size})</span>
+                  </label>
+                )}
+                {!!removed?.length && (
+                  <details className="review-removed">
+                    <summary>
+                      Removed since previous candidate ({removed.length})
+                    </summary>
+                    <ul>
+                      {removed.map((file) => (
+                        <li key={file.path}>{file.path}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 <div className="review-file-list">
                   {groupFiles(filtered).map(([dir, entries]) => {
                     const rows = entries.map(({ path, status: code }) => {
                       const notes = byPath.get(path)?.length;
+                      const priority = priorities.get(path);
+                      const description =
+                        priority && priorityDescription(priority, showRatings);
                       const Icon = viewedPaths.has(path)
                         ? CircleCheck
                         : /\.(png|jpg|jpeg|gif|webp|svg)$/i.test(path)
@@ -975,7 +1243,10 @@ export function ThreadReview({
                           size="sm"
                           key={path}
                           className="review-file"
-                          title={path}
+                          title={
+                            description ? path + " · " + description : path
+                          }
+                          aria-description={description}
                           data-viewed={viewedPaths.has(path)}
                           aria-pressed={path === (active || files[0]?.path)}
                           aria-label={path + " " + (statuses[code] ?? code)}
@@ -988,6 +1259,12 @@ export function ThreadReview({
                               <MessageSquare />
                               {notes}
                             </span>
+                          )}
+                          {priority && (
+                            <PriorityRating
+                              priority={priority}
+                              show={showRatings}
+                            />
                           )}
                           <span data-status={code} title={statuses[code]}>
                             {code}
@@ -1081,7 +1358,9 @@ export function ThreadReview({
             <>
               {(guide
                 ? files.filter((f) => f.path === focusedPath)
-                : files
+                : sinceOnly
+                  ? files.filter((f) => since.has(f.path))
+                  : files
               ).map((file) => {
                 const { path } = file;
                 const viewed = viewedPaths.has(path);
@@ -1092,6 +1371,18 @@ export function ThreadReview({
                   <ReviewFile
                     key={data.version + path}
                     file={file}
+                    priority={priorities.get(path)}
+                    onRelated={(to) => {
+                      jump(to);
+                      setBack({
+                        from: path,
+                        to,
+                        version,
+                        guide: position,
+                        scroll: feed.current?.scrollTop,
+                      });
+                    }}
+                    back={backLink(path)}
                     version={data.version}
                     url={url}
                     split={split}
@@ -1114,7 +1405,18 @@ export function ThreadReview({
                     threads={byPath.get(path) ?? []}
                     onDiscussion={openFileDiscussion}
                     compose={compose}
-                  />
+                  >
+                    {canScan && findingsByPath.has(path) && (
+                      <ReviewSecurityTable
+                        {...securityProps}
+                        filePath={path}
+                        visible={!showSecurity}
+                        focusId={
+                          focusedFinding?.path === path ? focusId : undefined
+                        }
+                      />
+                    )}
+                  </ReviewFile>
                 );
               })}
             </>
@@ -1133,6 +1435,7 @@ export function ThreadReview({
           file={discussionFile}
           onShowAll={showAllThreads}
           target={target}
+          focusRequest={focusRequest}
           setTarget={setTarget}
           onJump={(path, line) => jump(path, "linked", line)}
           onClose={() => setPane("diff")}
@@ -1181,6 +1484,18 @@ export function ThreadReview({
             </div>
             {!canFinish && terminal}
             {tree && !!count && (
+              <label className="flex items-center gap-2">
+                <Checkbox
+                  checked={showRatings}
+                  onCheckedChange={(value) => {
+                    setShowRatings(value === true);
+                    storage.setRatings(value === true);
+                  }}
+                />
+                Show priority ratings
+              </label>
+            )}
+            {tree && !!count && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <LayoutControl />
                 <WrapControl className="review-wrap" />
@@ -1222,6 +1537,7 @@ export function ThreadReview({
             {(!!count || item.state === "awaiting_review") && (
               <ReviewBrief
                 suggestions={suggestions}
+                showRatings={showRatings}
                 onAsk={
                   askTeam &&
                   ((question) => {
@@ -1232,7 +1548,7 @@ export function ThreadReview({
                 viewed={checked}
                 onJump={(path) => {
                   onCloseDetails();
-                  jump(path);
+                  jumpToSuggestion(path);
                 }}
               />
             )}
@@ -1253,7 +1569,11 @@ export function ThreadReview({
                 {canApprove && count > 0 && (
                   <p>
                     {count > 1
-                      ? "Check only the files you choose. Approval covers all " +
+                      ? "You viewed " +
+                        checked.length +
+                        " of " +
+                        count +
+                        " files. Approval covers all " +
                         count +
                         " files."
                       : "You can approve this revision without marking files as viewed."}
@@ -1289,6 +1609,13 @@ export function ThreadReview({
                   </span>
                 ))}
               </div>
+            )}
+            {canScan && (
+              <ReviewSecurityWarning
+                scan={scan}
+                onOpen={showUrgent}
+                showCoverage
+              />
             )}
             {!!data?.conflicts?.length && (
               <p role="status">
@@ -1407,6 +1734,9 @@ export function ThreadReview({
                         version,
                         files,
                       ),
+                      undefined,
+                      undefined,
+                      saveProgress,
                     );
                   }}
                 >

@@ -9,7 +9,10 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/signal"
 	"strconv"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -91,7 +94,13 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	if shared.Serve(address, c.Handler()) != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	var background sync.WaitGroup
+	background.Go(func() { c.MaintainReviewDB(ctx) })
+	err = shared.ServeContext(ctx, address, c.Handler())
+	stop()
+	background.Wait()
+	if err != nil {
 		slog.Error("runtime controller stopped")
 		os.Exit(1)
 	}

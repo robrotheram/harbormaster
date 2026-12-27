@@ -67,6 +67,24 @@ Both images build the same software-rendered Xwayland server against their own s
 
 The [worker Dockerfile](../../../../workspace/Dockerfile) uses the repository root as its build context for shared Go code. The `workspace/` directory also holds pinned tool dependencies and the viewer patch. See the [Firecracker guest build](../firecracker.md#installation) for the guest image target.
 
+### Refresh the Trivy database
+
+The full `workspace` image includes a checksum-verified Trivy binary and its embedded checks. The Docker runtime controller keeps the vulnerability database in `harbormaster-trivy-db-v2`, a local volume shared across projects and deployments on the same Docker daemon. Allow about 2 GB for the database and space for a second copy and temporary downloads during updates.
+
+With the isolated project reader enabled, the controller starts a short-lived updater at startup and at midnight UTC. The updater can reach the Trivy registry and write to the volume. It receives no project files, worker credentials or Docker socket. A successful download covers the rest of the UTC day, including controller restarts. The updater validates a staged copy before replacing the active database. Each review uses the same database for both sides of the comparison.
+
+If an update fails, the controller logs a warning and retries within an hour. The last working copy stays available. Check `docker compose logs runtime-controller`, free space and outbound registry access if updates keep failing. The database refresh runs independently of image builds.
+
+Security scans run offline with the database mounted read-only. Until the first download finishes, secret and configuration checks can still run. Missing data or data older than seven days makes a report incomplete. Select **Rescan** after a successful refresh to bypass a cached result. Deployments without the isolated project reader report the scan as unavailable.
+
+To test a built image, run the following command with access to Docker and the Trivy registry. The test creates disposable project and database volumes, checks partial coverage, downloads the database and runs an offline comparison.
+
+```sh
+HARBORMASTER_READER_TEST_IMAGE=harbormaster-workspace:local go test -count=1 -timeout 12m ./internal/runtime/docker -run '^TestLiveProjectVolumeReader$'
+```
+
+The reader compares at most 4,096 regular files and 16 MiB per side across repositories. It returns up to 512 findings and reports skipped inputs. It scans filesystem dependencies, configuration and suspected secrets. It does not scan container images or Git history.
+
 ## Check your changes
 
 Run checks that exercise the changed behavior, then run `make check` from the repository root.

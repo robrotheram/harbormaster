@@ -236,6 +236,7 @@ func (s *Server) postWorkItemReview(w http.ResponseWriter, r *http.Request) erro
 		Decision          string `json:"decision,omitempty"`
 		Feedback          string `json:"feedback,omitempty"`
 		ExpectedAttemptID string `json:"expected_attempt_id"`
+		ExpectedVersion   string `json:"expected_version,omitempty"`
 	}
 	if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
 		return nil
@@ -276,6 +277,14 @@ func (s *Server) postWorkItemReview(w http.ResponseWriter, r *http.Request) erro
 	if decision == "changes_requested" && (feedback == "" || len(feedback) > 4000) {
 		shared.Error(w, 400, "REVIEW_FEEDBACK_REQUIRED")
 		return nil
+	}
+	if in.ExpectedVersion != "" {
+		if decision != "changes_requested" {
+			return invalidRequest
+		}
+		if _, err := s.currentReview(r.Context(), current, in.ExpectedVersion); err != nil {
+			return err
+		}
 	}
 	if decision != "changes_requested" {
 		feedback = ""

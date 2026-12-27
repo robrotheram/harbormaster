@@ -214,6 +214,7 @@ export const workApi = {
     selection?: AgentModel,
     screenshots?: { content: string; note: string }[],
     workspace?: string,
+    expected_version?: string,
   ) =>
     request<Attempt>(path(id) + "/continue", {
       project_id: project,
@@ -223,6 +224,7 @@ export const workApi = {
       ...(screenshots?.length ? { screenshots } : {}),
       ...(workspace ? { workspace_id: workspace } : {}),
       expected_attempt_id,
+      expected_version,
       idempotency_key,
     }),
   list: (project: string, signal?: AbortSignal) =>
@@ -274,12 +276,14 @@ export const workApi = {
     accepted: boolean,
     expected_attempt_id?: string,
     feedback?: string,
+    expected_version?: string,
   ) =>
     request(path(id) + "/review", {
       project_id: project,
       accepted,
       expected_attempt_id,
       feedback,
+      expected_version,
     }),
 };
 export const workOptions = (project: string) => ({

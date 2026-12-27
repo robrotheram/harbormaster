@@ -1,3 +1,4 @@
+import { accessBlocked } from "@/shared/query-policy";
 import { TooltipButton } from "@/shared/tooltip-button";
 import {
   isPersonalBuild,
@@ -8,6 +9,7 @@ import {
 import { useState } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
 import {
+  Archive,
   Check,
   ChevronDown,
   ChevronRight,
@@ -24,7 +26,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { workOptions, type WorkItem } from "@/features/work/api";
 import { useThreadBoard, useThreadTitles } from "@/features/work/thread-titles";
-import { outputsOnlyFor } from "@/features/work/thread-context";
+import { isEmptyThread, outputsOnlyFor } from "@/features/work/thread-context";
 import { workStage, workStatus } from "@/features/work/stages";
 import { label } from "@/shared/format";
 import type { BuildSpace } from "./api";
@@ -79,64 +81,43 @@ export function recentSpaces(
     .sort((a, b) => b.updated.localeCompare(a.updated));
 }
 
-export function SpaceNavigation({
-  project,
-  close,
-}: {
+type NavigationProps = {
   project: string;
+  active: boolean;
   close: () => void;
-}) {
-  const spaces = useBuildSpaces(project);
-  if (!spaces.data || spaces.isError) return null;
-  return <WorkspaceTree project={project} spaces={spaces.data} close={close} />;
+};
+
+export function SpaceNavigation(props: NavigationProps) {
+  const spaces = useBuildSpaces(props.project);
+  // Preserve the last successful list across transient refresh failures only.
+  if (!spaces.data || accessBlocked(spaces.error)) return null;
+  return <WorkspaceTree {...props} spaces={spaces.data} />;
 }
 function WorkspaceTree({
   project,
+  active,
   spaces,
   close,
-}: {
-  project: string;
-  spaces: BuildSpace[];
-  close: () => void;
-}) {
+}: NavigationProps & { spaces: BuildSpace[] }) {
   const route = useSearch({ strict: false });
-  const work = useQuery(workOptions(project));
-  const items = new Map(work.data?.map((item) => [item.id, item]));
-  const current = route.space || spaceForWork(spaces, route.work)?.id;
+  const current = active
+    ? route.space || spaceForWork(spaces, route.work)?.id
+    : undefined;
   const [expanded, setExpanded] = useState<{ at?: string; id: string }>();
   const open = expanded && expanded.at === current ? expanded.id : current;
+  const work = useQuery(workOptions(project));
+  if (accessBlocked(work.error)) return null;
+  const items = new Map(work.data?.map((item) => [item.id, item]));
   const rows = recentSpaces(spaces, items);
   const grouped = new Set(spaces.flatMap((s) => s.work_ids));
-  const recent = [...items.values()]
-    .filter(
-      (item) =>
-        isPersonalBuild(item) &&
-        !grouped.has(item.id) &&
-        (!item.archived || item.id === route.work),
-    )
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-    .filter((item, index) => index < 5 || item.id === route.work);
-  if (!rows.length && !recent.length) return null;
-  const visible = rows.filter(
-    ({ space }, index) =>
-      index < 5 || space.id === current || space.id === open,
-  );
+  // Archiving changes the thread list filter, not the sidebar shortcut.
+  const standalone = [...items.values()]
+    .filter((item) => isPersonalBuild(item) && !grouped.has(item.id))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  if (!rows.length && !standalone.length) return null;
   return (
     <div className="space-tree">
-      {recent.length > 0 && (
-        <AgentLinks
-          project={project}
-          items={recent}
-          active={route.work}
-          close={close}
-        />
-      )}
-      {visible.map(({ space, tasks: all, running }) => {
-        const tasks = all.filter((item) => !item.archived);
-        const shown = tasks.filter(
-          (t, index) => index < 8 || t.id === route.work,
-        );
-        const more = tasks.length > shown.length;
+      {rows.map(({ space, tasks, running }) => {
         return (
           <div key={space.id}>
             <div
@@ -186,7 +167,7 @@ function WorkspaceTree({
               <div className="space-tree-children">
                 <AgentLinks
                   project={project}
-                  items={shown}
+                  items={tasks}
                   active={route.work}
                   spaceName={space.name}
                   close={close}
@@ -195,28 +176,25 @@ function WorkspaceTree({
                   to="/projects/$projectId/$section"
                   params={{ projectId: project, section: "build" }}
                   search={{ space: space.id }}
-                  hash={more ? undefined : "add-agent"}
+                  hash="add-agent"
                   onClick={close}
-                  aria-label={
-                    (more ? "All agents in " : "Add agent to ") + space.name
-                  }
+                  aria-label={"Add agent to " + space.name}
                 >
                   <Plus size={13} />
-                  {more ? "All agents" : "Add agent"}
+                  Add agent
                 </Link>
               </div>
             )}
           </div>
         );
       })}
-      {visible.length < rows.length && (
-        <Link
-          to="/projects/$projectId/$section"
-          params={{ projectId: project, section: "build" }}
-          onClick={close}
-        >
-          All workspaces ({rows.length})
-        </Link>
+      {standalone.length > 0 && (
+        <AgentLinks
+          project={project}
+          items={standalone}
+          active={route.work}
+          close={close}
+        />
       )}
     </div>
   );
@@ -262,7 +240,10 @@ function AgentLinks({
             key={item.id}
             to="/projects/$projectId/$section"
             params={{ projectId: project, section: "work" }}
-            search={{ work: item.id, view }}
+            search={{
+              work: item.id,
+              view: isEmptyThread(item) ? "conversation" : view,
+            }}
             onClick={close}
             title={title + " · #" + task + " · " + state}
             data-current={active === item.id}
@@ -275,12 +256,18 @@ function AgentLinks({
               state
             }
           >
-            <span
-              className="thread-state"
-              data-stage={
-                item.state === "in_progress" ? "queued" : workStage(item.state)
-              }
-            />
+            {item.archived ? (
+              <Archive size={13} aria-hidden />
+            ) : (
+              <span
+                className="thread-state"
+                data-stage={
+                  item.state === "in_progress"
+                    ? "queued"
+                    : workStage(item.state)
+                }
+              />
+            )}
             <span className="truncate">
               {sameTitle ? "Agent #" + task : title}
             </span>

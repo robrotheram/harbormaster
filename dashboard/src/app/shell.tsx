@@ -1,6 +1,10 @@
 import { TooltipButton } from "@/shared/tooltip-button";
 import { SpaceNavigation } from "@/features/build/space-navigation";
-import { isPersonalBuild } from "@/features/build/use-build-spaces";
+import {
+  isPersonalBuild,
+  spaceForWork,
+  useBuildSpaces,
+} from "@/features/build/use-build-spaces";
 import { workOptions } from "@/features/work/api";
 import { PersonalWorkProvider } from "@/features/work/personal-work";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -205,12 +209,21 @@ export function ProjectShell({
     select: (l) => (section === "work" ? l.search.work : undefined),
   });
   // Observe the work page's list without starting another poll in the shell.
+  const spaces = useBuildSpaces(projectID ?? "", {
+    enabled: false,
+    subscribed: !!workId,
+  });
+  const grouped = !!spaceForWork(spaces.data, workId);
   const { data: personalBuild } = useQuery({
     ...workOptions(projectID ?? ""),
     enabled: false,
     subscribed: !!workId,
     select: (items) =>
-      !!workId && isPersonalBuild(items.find((i) => i.id === workId)),
+      !!workId &&
+      isPersonalBuild(
+        items.find((i) => i.id === workId),
+        grouped,
+      ),
   });
   const workspaceTool = useLocation({
     select: (l) =>
@@ -416,14 +429,13 @@ export function ProjectShell({
                       section: item.id,
                     },
                   })}
-                  {inProject &&
-                    selected?.id === item.id &&
-                    !sidebarTooltips && (
-                      <SpaceNavigation
-                        project={navigationProject.id}
-                        close={() => setMobile(false)}
-                      />
-                    )}
+                  {inProject && !sidebarTooltips && (
+                    <SpaceNavigation
+                      project={navigationProject.id}
+                      active={selected?.id === item.id}
+                      close={() => setMobile(false)}
+                    />
+                  )}
                 </div>
               ) : item.id === "design" && inProject && section === "design" ? (
                 <div className="design-nav-section" key={item.id}>

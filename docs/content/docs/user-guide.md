@@ -49,21 +49,24 @@ The bottom of the sidebar has **Projects** and **Connections**. Platform operato
 ## Start building
 
 1. In **Overview** or **Conversations**, select **Start building**. You can also open **Workspaces** in the sidebar.
-2. Describe what you want the agent to build. For example, "Let a customer cancel a paid order before it ships."
-3. To name your workspace or choose a worker, select the sliders icon (**Advanced options**). The default workspace name comes from the first line of your request.
-4. Select **Build**. Harbormaster creates the task and opens **Preview**. Use **Chat** to talk to the agent, **Editor** to [edit the task's files](#edit-a-task-worktree) and **Review** to discuss or approve a revision.
+2. Open the **Software** dropdown beside the agent name to choose a work profile. Tasks launched from a feature always use **Software**.
+3. Select the model name to change the model or reasoning effort. Open the gear icon (**Advanced options**) to name the workspace, choose a worker or see its repositories.
+4. Select **Create workspace**. The workspace opens in chat and defaults to **New workspace** if you left the name blank.
+5. Send your first message in chat when you want the agent to start. You can choose a model before sending.
 
-If the request fails after Harbormaster creates the thread, select **Retry build** to reuse it. Select **Open draft** to check the thread first.
+In the workspace view, **Software** opens a web preview, **Desktop App Development** opens the worker desktop and **Research / Data Science** opens **Analysis**. In a software workspace, use **Chat** to talk to the agent, **Editor** to [edit the task's files](#edit-a-task-worktree) and **Review** to discuss or approve a revision.
+
+If workspace creation fails after Harbormaster creates the thread, select **Retry creation** to reuse it. Select **Open draft** to check the thread first.
 
 ### Work with several agents
 
-Select **Add agent** to start a separate checkout in the same workspace. If the first worker is busy, choose another worker or select **Create parallel worker** when available. To continue the same checkout, send the original agent a follow-up instead.
+Choose a work profile and select **Add agent** to start a separate checkout in the same workspace. Each agent can use a different profile. If the first worker is busy, choose another worker or select **Create parallel worker** when available. To continue the same checkout, send the original agent a follow-up instead.
 
-Expand a workspace in the sidebar to switch agents. In a thread, select the ticket button beside the title to open **Task details**. Use the agent count in the drawer to switch agents. Save changes in **Editor** before switching to another task's files. Each chat keeps its own unsent draft in this tab. Select the workspace name or **Workspace overview** to see all its agents or [create a shared feature](issue-board.md#create-a-feature-from-a-workspace).
+The expanded sidebar lists your named workspaces and standalone software threads across project pages. An archive icon marks archived threads. Opening one keeps it archived. Expand a workspace to switch agents. In a thread, select the ticket button beside the title to open **Task details**. Use the agent count in the drawer to switch agents. Save changes in **Editor** before switching to another task's files. Each chat keeps its own unsent draft in this tab. Select the workspace name or **Workspace overview** to see all its agents or [create a shared feature](issue-board.md#create-a-feature-from-a-workspace).
 
 Under **Workspaces**, use **Find a workspace or thread** to search by name, task number, agent, feature, or service. Search includes archived threads. To browse only archived threads, clear the search and select **Archived**. In **Threads**, select **Chat** to continue a conversation. For a task that awaits review, select **Review** to inspect the changes.
 
-To group an active software chat, select **Add existing chat** in **Workspaces**. Choose a chat and a new or existing workspace. The chat keeps its checkout. Adding it to a workspace does not start a run. Chats that use a worker's own files stay separate.
+To group an active chat with a project checkout, select **Add existing chat** in **Workspaces**. Choose a chat and a new or existing workspace. The chat keeps its checkout. Adding it to a workspace does not start a run. Chats that use a worker's own files stay separate.
 
 Your workspace name and chats stay private. The team can review task outputs. Project administrators can audit recorded messages.
 
@@ -245,7 +248,7 @@ Use **Run files** to inspect changes and outputs recorded for a run.
 
 Open **Review** and select **Ticket** beside the title. [The ticket drawer](reviews.md#choose-where-to-start) shows the shared description, linked feature and any linked GitHub or GitLab CI checks. Select the file under **Review next** to jump to a suggested change. For your own run, compare **Agent reply** with **Your request**. Both stay private.
 
-For a large diff, select **Suggested** at the bottom of the file sidebar when available. Inspect the files you choose. **Viewed** tracks your progress in the current list. Choose **All files** to return to the full diff. You can approve the whole revision with any number of files marked **Viewed**, including zero.
+For a large diff, select **Suggested** at the bottom of the file sidebar when available. Each suggestion includes a rating and a short reason. Clear **Show priority ratings** in **Task settings** to hide the numbers. Open [Security](reviews.md#inspect-security-findings) for Trivy findings across the revision. New Critical findings and suspected secrets show warnings and leave approval available. **Viewed** tracks your progress in the current list. Choose **All files** to return to the full diff. You can approve the whole revision with any number of files marked **Viewed**, including zero.
 
 In **Suggested**, use the review toolbar to [ask an agent for a second opinion](reviews.md#ask-an-agent-for-a-second-opinion) on up to three selected changes if you can start tasks. Open **Preview** and select **Web** to test the app. As the controller, use **Markup** to [send private notes to the agent](reviews.md#send-visual-feedback). Sending starts a new run and supersedes the current review.
 
@@ -257,7 +260,7 @@ With **Local review**, select **Finish review**. For a **Local and reversible** 
 
 Check each target branch and commit before you select **Approve**. The controller can then select **Integrate** and confirm the displayed local targets, or select **Complete task** when no changes remain. With **GitHub or GitLab review**, open the linked request to review and merge. See [Review a task](reviews.md#decide-the-revision).
 
-In **Task settings**, select **Archive thread** to hide the thread and keep its files. To bring it back, open the archived thread and select **Restore thread** in **Task settings**.
+In **Task settings**, select **Archive thread** to move the thread out of the active list and keep its files and sidebar shortcut. To bring it back, open the archived thread and select **Restore thread** in **Task settings**.
 
 To abandon a task with a project worktree, open **Task settings** in **Review** and select **Discard work…**. Check the affected files and unmerged commits across all repositories before you select **Discard work and close task**. This restores edited files, removes new files, and closes the task without approval.
 

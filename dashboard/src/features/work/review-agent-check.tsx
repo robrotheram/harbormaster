@@ -17,6 +17,7 @@ import { ErrorNotice, useRequestKey } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { workApi, workKeys } from "./api";
 import { maxAgentFiles, taskReviewPrompt } from "./review-agent-check.model";
+import { useExcerptChecks } from "./review-security-scan";
 import "./review-agent-check.css";
 
 type Props = {
@@ -92,8 +93,13 @@ export function ReviewAgentCheck({
   });
 
   const showResult = !again && !!review;
+  const requested = showResult ? [] : selected;
+  const checks = useExcerptChecks(
+    project,
+    requested.map((path) => ({ work, attempt, version, path })),
+  );
   const results = useQueries({
-    queries: (showResult ? [] : selected).map((path) => ({
+    queries: requested.map((path) => ({
       ...reviewQuery(repositoryEndpoint(project, work), path, version),
       refetchOnMount: "always" as const,
       refetchOnWindowFocus: false,
@@ -119,9 +125,9 @@ export function ReviewAgentCheck({
   if (!paths.length)
     return <p role="status">No suggested files remain in this revision.</p>;
 
-  const pending = results.some(
-    (result) => result.isPending || result.isFetching,
-  );
+  const pending =
+    checks.pending ||
+    results.some((result) => result.isPending || result.isFetching);
   const patches = results.flatMap((result, i) => {
     const patch = matchingTaskPatch(
       { work_id: work, path: selected[i] },
@@ -134,7 +140,9 @@ export function ReviewAgentCheck({
     (path) => !patches.some((patch) => patch.path === path),
   );
   const instruction =
-    !pending && !unavailable.length ? taskReviewPrompt(patches, question) : "";
+    !pending && !unavailable.length && !checks.withheld.length
+      ? taskReviewPrompt(patches, question)
+      : "";
   const tooLong = new TextEncoder().encode(instruction).length > 61000;
   const busy = start.isPending;
   return (
@@ -193,6 +201,11 @@ export function ReviewAgentCheck({
         <p role="alert">
           No matching text diff for {unavailable.join(", ")}. Deselect these
           files or refresh the review.
+        </p>
+      ) : checks.withheld.length ? (
+        <p role="alert">
+          {checks.withheld.join(" ")} Deselect these files or rescan in Security
+          before sharing excerpts.
         </p>
       ) : tooLong ? (
         <p role="alert">Choose fewer files or shorten your question.</p>

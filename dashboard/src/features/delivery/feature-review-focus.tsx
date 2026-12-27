@@ -15,6 +15,7 @@ import { repositoryEndpoint, reviewQuery } from "@/features/project-files/api";
 import { workApi, workKeys } from "@/features/work/api";
 import { reviewLocation } from "@/features/work/review-context";
 import { useDiscussion } from "@/features/work/review-discussion";
+import { useExcerptChecks } from "@/features/work/review-security-scan";
 import { ErrorNotice, useRequestKey } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { AgentReviewResult } from "./agent-review";
@@ -130,6 +131,15 @@ function AgentRequest({
   start: (instruction: string) => void;
 }) {
   const [question, setQuestion] = useState("");
+  const checks = useExcerptChecks(
+    feature.project_id,
+    files.map((file) => ({
+      work: file.work_id,
+      attempt: feature.snapshot!.attempts[file.work_id],
+      version: file.version,
+      path: file.path,
+    })),
+  );
   const results = useQueries({
     queries: files.map((f) => patchOptions(feature.project_id, f)),
   });
@@ -137,9 +147,9 @@ function AgentRequest({
     matchingPatch(file, file.version, results[i].data),
   );
   const missing = files.filter((_, i) => results[i].isError || !patches[i]);
-  const loading = results.some((r) => r.isPending);
+  const loading = checks.pending || results.some((r) => r.isPending);
   const instruction =
-    !missing.length && files.length
+    !loading && !checks.withheld.length && !missing.length && files.length
       ? reviewPrompt(
           feature,
           patches.flatMap((p) => (p ? [p] : [])),
@@ -165,6 +175,11 @@ function AgentRequest({
         <p role="alert">
           No matching text diff for {missing.map((f) => f.path).join(", ")}.
           Deselect unavailable files or check the full task review.
+        </p>
+      ) : checks.withheld.length ? (
+        <p role="alert">
+          {checks.withheld.join(" ")} Deselect these files or rescan in the full
+          task review before sharing excerpts.
         </p>
       ) : tooLong ? (
         <p role="alert">Choose fewer files or shorten your question.</p>

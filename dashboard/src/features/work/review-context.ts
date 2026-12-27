@@ -4,6 +4,8 @@ import { allowsDirectReview } from "../delivery/feature-queue";
 
 type Changed = { path: string };
 export type Thread = {
+  finding?: string;
+  fingerprint?: string;
   id: string;
   messages: {
     author: string;

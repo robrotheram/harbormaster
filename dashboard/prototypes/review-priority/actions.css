@@ -1,0 +1,45 @@
+.review-action-dialog {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.review-action-dialog [data-slot="dialog-header"] {
+  text-align: left;
+}
+
+.review-action-dialog form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.review-action-dialog :is(textarea, input, select) {
+  min-width: 0;
+  font-weight: 400;
+  font-size: 14px;
+}
+
+.review-action-dialog textarea {
+  field-sizing: fixed;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.review-action-dialog small {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.review-action-dialog #change-length {
+  text-align: right;
+  margin-top: -9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-action-dialog #change-length[role="alert"] {
+  color: var(--red);
+  text-align: left;
+}
+
+.review-action-dialog [data-slot="dialog-footer"] button {
+  min-height: 38px;
+}

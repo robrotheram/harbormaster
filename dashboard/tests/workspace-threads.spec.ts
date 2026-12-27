@@ -176,6 +176,49 @@ test("an archived Project Agent thread opens directly without a workspace or res
   expect(writes).toEqual([]);
 });
 
+test("archived standalone and grouped threads stay accessible in the project sidebar", async ({
+  page,
+}, info) => {
+  const draft = thread("untitled", {
+    archived: true,
+    state: "draft",
+    latest_attempt_id: "",
+    specification_path: "",
+  });
+  const { writes } = await openDirectory(
+    page,
+    [landing, draft],
+    [{ id: "space_new", name: "New workspace", work_ids: [draft.id] }],
+  );
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  const nav = page.getByRole("navigation", { name: "Project navigation" });
+  const shortcut = nav.getByRole("link", {
+    name: /Build a landing page #1 .*Archived/,
+  });
+  await expect(shortcut).toBeVisible();
+  await nav.getByRole("button", { name: "Agents in New workspace" }).click();
+  await expect(
+    nav.getByRole("link", { name: /Untitled conversation #2 .*Archived/ }),
+  ).toHaveAttribute("href", /work=untitled.*view=conversation/);
+  await expect(shortcut).toHaveCount(1);
+  if (process.env.BUILD_SCREENSHOTS)
+    await page.screenshot({ path: info.outputPath("archived.png") });
+  await nav.getByRole("link", { name: "Conversations", exact: true }).click();
+  await expect(page).toHaveURL(/shop\/conversations/);
+  await expect(shortcut).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 760 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(shortcut).toBeVisible();
+  if (process.env.BUILD_SCREENSHOTS)
+    await page.screenshot({
+      path: info.outputPath("archived-phone.png"),
+      animations: "disabled",
+    });
+  await shortcut.click();
+  await expect(page).toHaveURL(/work=work_landing.*view=workspace/);
+  expect(writes).toEqual([]);
+});
+
 test("threads and workspaces share search across pages and archive, respecting handoffs", async ({
   page,
 }) => {
@@ -240,21 +283,31 @@ test("an empty project offers a first build and no archive filter", async ({
   page,
 }) => {
   const { threads } = await openDirectory(page, []);
-  await expect(threads.getByRole("status")).toHaveText(
-    "No threads yet. Start a build to create one.",
-  );
+  await expect(threads.getByRole("status")).toHaveText("No threads yet.");
   await expect(threads.getByRole("button", { name: /Archived/ })).toHaveCount(
     0,
   );
   await expect(
-    page.getByRole("textbox", { name: "What do you want to build?" }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Create workspace", exact: true }),
+  ).toBeEnabled();
 });
 
 test("review opens on the diff with the ticket, feature and display options in drawers", async ({
   page,
 }) => {
   const { threads, writes } = await openDirectory(page, [landing]);
+  await page.route(
+    "**/ui-api/projects/shop/checkouts/work_landing/security",
+    (r) => {
+      expect(r.request().postDataJSON()).toEqual({
+        version: "a".repeat(64),
+        attempt: landing.latest_attempt_id,
+      });
+      return r.fulfill({
+        json: { version: "a".repeat(64), status: "unavailable" },
+      });
+    },
+  );
   await page.route(
     "**/ui-api/projects/shop/checkouts/work_landing/repository",
     (r) => {
@@ -421,6 +474,9 @@ async function reviewWithComments(page: Page, extraFiles = 0) {
     comment("three", "app.js", "Check the mute button."),
   ];
   const scope = "**/ui-api/projects/shop/checkouts/work_landing/";
+  await page.route(scope + "security", (r) =>
+    r.fulfill({ json: { version, status: "complete", verified: ["app.js"] } }),
+  );
   await page.route(scope + "discussion", (r) =>
     r.fulfill({ json: { items: notes } }),
   );
@@ -623,14 +679,14 @@ test("viewed progress follows the file view while Finish review covers every cha
   await expect(finish).toBeHidden();
   await expect(progress).toHaveAccessibleName("Suggested files viewed");
   await expect(progress).toHaveAttribute("value", "0");
-  await expect(progress).toHaveAttribute("max", "5");
+  await expect(progress).toHaveAttribute("max", "3");
   await desk
     .getByRole("region", { name: "Suggested files" })
     .getByRole("button", { name: /app\.js/ })
     .click();
   await desk.getByLabel("Viewed app.js").check();
   await expect(
-    desk.getByRole("heading", { name: "1 of 5 suggested files viewed" }),
+    desk.getByRole("heading", { name: "1 of 3 suggested files viewed" }),
   ).toBeVisible();
   await expect(progress).toHaveAttribute("value", "1");
   await capture("suggested-progress");
@@ -653,6 +709,95 @@ test("viewed progress follows the file view while Finish review covers every cha
   ).toBeVisible();
   await expect(progress).toHaveAttribute("value", "2");
   await expect(progress).toHaveAttribute("max", "7");
+  expect(writes).toEqual([]);
+});
+
+test("reviewers can hide priorities, follow a test and return to a changed revision", async ({
+  page,
+}) => {
+  const { desk, writes, scope, feature } = await reviewWithComments(page);
+  const files = [
+    {
+      path: "src/reserve.ts",
+      status: "M",
+      fingerprint: "1".repeat(64),
+      added: 130,
+      deleted: 4,
+    },
+    { path: "tests/reserve.test.ts", status: "A", fingerprint: "2".repeat(64) },
+    { path: "readme.md", status: "M", fingerprint: "3".repeat(64) },
+  ];
+  let version = "c".repeat(64);
+  feature.history.push({
+    action: "fail",
+    brief: feature.brief,
+    note: "Booking failed in `src/reserve.ts`.",
+    actor: "maya",
+    at: now,
+  });
+  await page.route(scope + "repository", (route) => {
+    const { path } = route.request().postDataJSON().review;
+    return route.fulfill({
+      json: {
+        review: {
+          version,
+          files,
+          uncommitted: true,
+          patch: path
+            ? "--- a/" +
+              path +
+              "\n+++ b/" +
+              path +
+              "\n@@ -1 +1 @@\n-before\n+after\n"
+            : undefined,
+        },
+      },
+    });
+  });
+  await page.route(scope + "security", (r) =>
+    r.fulfill({ json: { version, status: "complete" } }),
+  );
+  await page.reload();
+  const rail = desk.getByRole("complementary", { name: "Changed files" });
+  const suggested = rail.getByRole("button", {
+    name: "Suggested",
+    exact: true,
+  });
+  await suggested.click();
+  const row = rail.getByRole("button", { name: /src\/reserve\.ts/ });
+  await expect(row).toContainText("4/5");
+  await expect(row).toContainText("Named in the failed test");
+  await page.getByRole("button", { name: "Task settings" }).click();
+  await page.getByLabel("Show priority ratings").uncheck();
+  await page.keyboard.press("Escape");
+  await expect(row).not.toContainText("/5");
+  await expect(row).toContainText("Named in the failed test");
+  const source = desk.getByRole("article", { name: "src/reserve.ts" });
+  await source.getByText("Test feedback").click();
+  await expect(source).toContainText("Booking failed");
+  await source.getByText("Related changes (1)").click();
+  await source.getByRole("button", { name: "tests/reserve.test.ts" }).click();
+  const testFile = desk.getByRole("article", { name: "tests/reserve.test.ts" });
+  await expect(testFile).toBeInViewport();
+  await testFile
+    .getByRole("button", { name: "Back to src/reserve.ts" })
+    .click();
+  await expect(suggested).toHaveAttribute("aria-pressed", "true");
+  await expect(source).toBeInViewport();
+  await desk.getByLabel("Viewed src/reserve.ts").check();
+  await expect(row).toContainText("Named in the failed test");
+  files[1].fingerprint = "4".repeat(64);
+  version = "d".repeat(64);
+  await page.reload();
+  await expect(desk.getByLabel("Viewed src/reserve.ts")).toBeChecked();
+  await expect(rail).not.toContainText("/5");
+  await rail.getByLabel("Changed since your last review (1)").check();
+  await expect(source).toHaveCount(0);
+  await expect(testFile).toBeVisible();
+  await desk.getByLabel("Viewed tests/reserve.test.ts").check();
+  await expect(
+    rail.getByLabel("Changed since your last review (1)"),
+  ).toBeChecked();
   expect(writes).toEqual([]);
 });
 
@@ -820,7 +965,7 @@ test("suggested mode shows one file at a time and sends only selected excerpts t
   await suggested.click();
   await expect(changes.getByRole("article", { name: "app.js" })).toBeVisible();
   await expect(
-    desk.getByRole("heading", { name: "0 of 5 suggested files viewed" }),
+    desk.getByRole("heading", { name: "0 of 3 suggested files viewed" }),
   ).toBeVisible();
   await capture("focus");
   const count = desk.getByRole("button", { name: "Open 1 thread on app.js" });
@@ -830,7 +975,7 @@ test("suggested mode shows one file at a time and sends only selected excerpts t
   await desk.getByRole("button", { name: "Close discussion" }).click();
   await page.setViewportSize({ width: 360, height: 780 });
   await expect(
-    desk.getByRole("heading", { name: "0 of 5 viewed" }),
+    desk.getByRole("heading", { name: "0 of 3 viewed" }),
   ).toBeVisible();
   await capture("focus-phone");
   expect(
@@ -1263,4 +1408,147 @@ test("the ticket drawer shows the board description, linked CI and current targe
   await expect(trigger).toBeFocused();
   await expect(page).toHaveURL(/view=conversation/);
   expect(calls).toBe(2);
+});
+
+test("Trivy warnings stay advisory and selected findings produce editable revision-bound drafts", async ({
+  page,
+}) => {
+  const { desk, writes, scope, version, item, capture } =
+    await reviewWithComments(page);
+  const path = "app.js";
+  const files = [{ path, fingerprint: "a".repeat(64), status: "M" }];
+  const findings = [
+    {
+      repo: "",
+      id: "advisory",
+      name: "sample-router",
+      rule: "DEMO-123",
+      version: "1.2.3",
+      fix: "1.2.4",
+      type: "Dependency",
+      severity: "Critical",
+      change: "New",
+      path,
+    },
+    {
+      repo: "",
+      id: "secret",
+      name: "never-display-this-match",
+      rule: "example-secret",
+      fix: "never-display-this-match",
+      type: "Secret",
+      severity: "High",
+      change: "New",
+      line: 1,
+      path,
+    },
+    {
+      repo: "",
+      id: "prior",
+      name: "prior",
+      rule: "DEMO-111",
+      type: "Dependency",
+      severity: "Low",
+      change: "Existing",
+      path: "other.lock",
+    },
+  ];
+  await page.route(scope + "repository", (r) =>
+    r.fulfill({
+      json: {
+        review: {
+          version,
+          files,
+          uncommitted: true,
+          patch: r.request().postDataJSON().review.path
+            ? "--- a/app.js\n+++ b/app.js\n@@ -1 +1 @@\n-before\n+after\n"
+            : undefined,
+        },
+      },
+    }),
+  );
+  let scans = 0;
+  await page.route(scope + "security", (r) => {
+    const body = r.request().postDataJSON();
+    expect(body).toMatchObject({ version, attempt: item.latest_attempt_id });
+    if (body.refresh) scans++;
+    return r.fulfill({
+      json: { version, findings, status: "complete", scanner: "Trivy" },
+    });
+  });
+  await page.reload();
+  const warning = desk.getByRole("button", { name: /Trivy found/ });
+  await expect(warning).toContainText(
+    "1 new suspected secret and 1 new Critical finding",
+  );
+  await desk.getByRole("button", { name: "Finish review" }).click();
+  const finish = page.getByRole("dialog", { name: "Finish review" });
+  await expect(
+    finish.getByRole("button", { name: "Approve", exact: true }),
+  ).toBeEnabled();
+  await finish.getByRole("button", { name: /Trivy found/ }).click();
+  const security = desk.getByRole("region", { name: "Security", exact: true });
+  const table = security.getByRole("table", { name: "Security findings" });
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(desk).not.toContainText("never-display-this-match");
+  await capture("security-warning");
+  await table.getByLabel("Select page").check();
+  await security.getByRole("button", { name: "Request changes" }).click();
+  const change = page.getByRole("dialog", { name: "Request changes" });
+  const feedback = change.getByRole("textbox");
+  await expect(feedback).toHaveValue(/sample-router.*1\.2\.4.*DEMO-123/);
+  await expect(feedback).toHaveValue(/example-secret.*app.js/);
+  await expect(feedback).not.toHaveValue(/never-display/);
+  let submitted: unknown;
+  await page.route("**/ui-api/work-items/work_landing/review", (r) => {
+    submitted = r.request().postDataJSON();
+    return r.fulfill({
+      status: 409,
+      json: { code: "WORKTREE_REVIEW_CHANGED" },
+    });
+  });
+  await feedback.fill("Recheck the package version.");
+  await change.getByRole("button", { name: "Send change request" }).click();
+  await expect(change).toContainText("Refresh the review");
+  await expect(feedback).toHaveValue("Recheck the package version.");
+  expect(submitted).toMatchObject({
+    expected_version: version,
+    expected_attempt_id: item.latest_attempt_id,
+    accepted: false,
+    feedback: "Recheck the package version.",
+  });
+  await page.keyboard.press("Escape");
+  await security.getByRole("button", { name: "Create task" }).click();
+  const task = page.getByRole("dialog", { name: "Create task" });
+  await expect(task.getByLabel("Description")).toHaveValue(/DEMO-123/);
+  await expect(task.getByLabel("Description")).toHaveValue(/example-secret/);
+  await task.getByRole("button", { name: "Cancel" }).click();
+  await security.getByRole("button", { name: "Rescan" }).click();
+  await expect.poll(() => scans).toBe(1);
+  await table.getByRole("button", { name: /Open app.js.*DEMO-123/ }).click();
+  await expect(
+    desk.getByRole("table", { name: "Findings in this file" }),
+  ).toBeVisible();
+  await desk.getByRole("button", { name: "Back to Security" }).click();
+  await expect(table).toBeVisible();
+  await table
+    .getByRole("button", { name: "Details for sample-router" })
+    .click();
+  await table.getByRole("button", { name: "Discuss" }).click();
+  await page.getByRole("menuitem", { name: "Accepted risk" }).click();
+  const note = desk.getByLabel("Review comment", { exact: true });
+  await expect(note).toHaveValue(/Accepted risk/);
+  await expect(desk.getByLabel("Block integration")).not.toBeChecked();
+  await desk.getByRole("button", { name: "Close discussion" }).click();
+  await warning.click();
+  await table.getByLabel("Select page").check();
+  await security.getByRole("button", { name: "Draft instructions" }).click();
+  const draft = page.getByPlaceholder("Tell the agent what to do next…");
+  await expect(draft).toHaveValue(/DEMO-123/);
+  await expect(page.getByText(/supersedes this review/)).toHaveCount(0);
+  await expect(draft).not.toHaveValue(/never-display/);
+  await expect(
+    page.getByRole("button", { name: "Check findings" }),
+  ).toBeVisible();
+  expect(writes).toEqual([]);
 });

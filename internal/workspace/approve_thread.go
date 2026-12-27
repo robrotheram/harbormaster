@@ -66,6 +66,17 @@ func (p approvalRepository) reviewFiles(rel string) (string, []shared.WorktreeRe
 // If a later repository fails, a fresh preview skips commits already in Main.
 func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id string, req shared.WorktreeReviewRequest) {
 	var result shared.WorktreeReview
+	var scan securityReview
+	if req.Action == "security-scan" {
+		// Only the isolated project reader runs without network, grants or a
+		// worker home. Never fall back to running a scanner in a live task.
+		if !m.readOnlyProject {
+			shared.Error(w, 503, "WORKTREE_UNAVAILABLE")
+			return
+		}
+		scan = newSecurityReview(ctx, "/opt/review")
+		defer scan.close()
+	}
 	err := withProjectLock(ctx, m.project, func() error {
 		tmp, err := os.MkdirTemp(reviewTemp(ctx, m.project.Name()), ".review-")
 		if err != nil {
@@ -107,6 +118,16 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 			base, files, err := p.reviewFiles(rel)
 			if err != nil {
 				return err
+			}
+			for i := range files {
+				files[i].Repo = repo.Name
+			}
+			if req.Action == "approval-preview" && req.Path == "" {
+				p.reviewStats(base, rel, files)
+			}
+			if req.Action == "security-scan" {
+				scan.add(repo.Name, rel, p.task, base, p.tree, files)
+				continue
 			}
 			result.Files = append(result.Files, files...)
 			for _, file := range files {
@@ -169,6 +190,10 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 		if req.Version != "" && req.Version != result.Version || req.Path != "" && !foundPath {
 			return errReviewChanged
 		}
+		if req.Action == "security-scan" {
+			scan.capture()
+			return nil
+		}
 		if req.FileSide != "" {
 			// Read only after verifying the complete multi-repository revision.
 			size, err := fileGit.value("cat-file", "-s", fileObject)
@@ -215,6 +240,9 @@ func (m *Manager) approveThread(w http.ResponseWriter, ctx context.Context, id s
 	if err != nil {
 		writeReviewFailure(w, err)
 		return
+	}
+	if req.Action == "security-scan" {
+		result = shared.WorktreeReview{Version: result.Version, Security: scan.run(ctx)}
 	}
 	shared.JSON(w, 200, shared.RepositoryView{Review: &result})
 }

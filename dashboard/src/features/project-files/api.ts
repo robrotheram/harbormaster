@@ -19,7 +19,14 @@ export type RepositoryResult = {
 
 export type WorktreeReview = {
   version: string;
-  files?: { path: string; status: string; fingerprint?: string }[];
+  files?: {
+    path: string;
+    status: string;
+    fingerprint?: string;
+    added?: number;
+    deleted?: number;
+    repo?: string;
+  }[];
   repositories?: RepositoryResult[];
   conflicts?: string[];
   uncommitted?: boolean;

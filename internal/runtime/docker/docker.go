@@ -101,13 +101,14 @@ type ControllerConfig struct {
 	RequireVerified                                                                                                                    bool
 }
 type Controller struct {
-	policies      sync.Map
-	revoked       sync.Map
-	Docker        *Docker
-	cfg           ControllerConfig
-	operations    shared.WorkspaceLocks
-	providerLocks shared.WorkspaceLocks
-	agentHTTP     *http.Client
+	policies       sync.Map
+	revoked        sync.Map
+	Docker         *Docker
+	cfg            ControllerConfig
+	operations     shared.WorkspaceLocks
+	providerLocks  shared.WorkspaceLocks
+	reviewDBVolume string
+	agentHTTP      *http.Client
 }
 
 func NewController(d *Docker, c ControllerConfig) (*Controller, error) {
@@ -123,7 +124,7 @@ func NewController(d *Docker, c ControllerConfig) (*Controller, error) {
 	if c.MemoryLimit == 0 {
 		c.MemoryLimit = 512 << 20
 	}
-	return &Controller{Docker: d, cfg: c, agentHTTP: &http.Client{Timeout: 32 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Controller{Docker: d, cfg: c, reviewDBVolume: "harbormaster-trivy-db-v2", agentHTTP: &http.Client{Timeout: 32 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 // ManagementListenAddress selects the controller's address on its trusted

@@ -1,4 +1,7 @@
 import { Input } from "@/components/ui/input";
+import { NewIssue, type FindingTask } from "@/features/delivery/new-issue";
+import { findingDraft } from "./finding-draft";
+import type { Finding } from "./review-security.model";
 import { BuildProgress } from "@/features/build/build-progress";
 import type { BuildSpace } from "@/features/build/api";
 import { SpaceBar } from "@/features/build/space-navigation";
@@ -51,16 +54,23 @@ import {
 } from "./responsibility";
 import { usePersonalWork, useLayoutPreference } from "./personal-work";
 import { useAutomaticAgent } from "./project-agent";
-import { AgentSelection } from "./agent-selection";
+import {
+  AgentModelPicker,
+  defaultAgentModel,
+  useAgentModels,
+} from "./agent-selection";
+import { capabilityOptions } from "@/features/delivery/capabilities";
 import { Link, useSearch, useNavigate } from "@tanstack/react-router";
 import { useCompletedReports } from "./completed-report";
 import { replyOutputs } from "./reply-outputs";
 import { instructionOptions } from "./conversation-title";
 import { ThreadComposer } from "./thread-composer";
+import { agentMessagePlaceholder } from "./profiles";
 import { ThreadDetails } from "./thread-details";
 import { AgentUpdate } from "./review-brief";
 import { ThreadFeature } from "./thread-feature";
 import {
+  isEmptyThread,
   nextThreadWorker,
   outputsOnlyFor,
   threadContext,
@@ -210,6 +220,9 @@ export function WorkConversation({
   const revision = personal.editRevisions[id];
   const { focusComposer, drafts } = personal;
   const message = useSyncExternalStore(drafts.subscribe, () => drafts.get(id));
+  const draftSource = useSyncExternalStore(drafts.subscribe, () =>
+    drafts.source(id),
+  );
   const route = useSearch({ strict: false });
   type WorkspaceTool = Pick<typeof route, "view" | "artifact" | "dataset">;
   const lastWorkspaceTool = useRef<WorkspaceTool>(undefined);
@@ -276,7 +289,8 @@ export function WorkConversation({
     ? attempts.find((a) => a.id === route.attempt)
     : latest;
   const outputsOnly = outputsOnlyFor(item);
-  const inSpace = !!build && !outputsOnly && item?.kind === "software";
+  // Grouped desktop and data science threads keep their own workspace tools.
+  const softwareBuild = !!build && !outputsOnly && item?.kind === "software";
   const awaitingHandoff =
     !!accepted && item?.workspace_id !== accepted.attempt.workspace_id;
   // Wait for the selected run's access flag before opening a worker or
@@ -287,7 +301,7 @@ export function WorkConversation({
     (!fileAttempt || awaitingHandoff);
   const sharedRevision =
     outputsOnly || outputsOnlyFor(fileAttempt) || waitingForAccess;
-  const agentViews = inSpace && !sharedRevision;
+  const agentViews = softwareBuild && !sharedRevision;
   const phone = useMediaQuery("(width < 40rem)");
   const compact = !!mobileThreadSwitch || (!!build && phone);
   const [layout, setLayout] = useLayoutPreference<string>("output", "closed");
@@ -305,7 +319,7 @@ export function WorkConversation({
     !reviewOpen &&
     (outputsOnly ||
       (route.view !== "conversation" &&
-        ((!inSpace && layout !== "closed") || !!route.view)));
+        ((!softwareBuild && layout !== "closed") || !!route.view)));
   const filesOpen = sharedRevision
     ? workspaceOpen
     : route.view === "files" && route.work === id;
@@ -570,7 +584,7 @@ export function WorkConversation({
         ? datasetChoices[0]
         : undefined;
   const [subscriptionSettings, setSubscriptionSettings] = useState(false);
-  const [selection, setSelection] = useState<AgentModel>();
+  const [chosenModel, setSelection] = useState<AgentModel>();
   const [move, setMove] = useState<{ work: string; worker: string }>();
   const destination = !revision && move?.work === id ? move.worker : undefined;
   const alternateWorkers =
@@ -620,6 +634,28 @@ export function WorkConversation({
   const user = roster.data?.user_id;
   const controlsAgent =
     !outputsOnly && (local || (!!user && item?.controller_id === user));
+  const emptyThread = !!item && isEmptyThread(item);
+  // An empty workspace can be created before the worker has a model list.
+  const unconfiguredDraft = emptyThread && controlsAgent && !item.provider;
+  const capabilities = useQuery({
+    ...capabilityOptions(project.id),
+    enabled: unconfiguredDraft,
+  });
+  const requireModel =
+    unconfiguredDraft && !!capabilities.data?.requires_agent_selection;
+  const startForModels =
+    !destination &&
+    !executionWorker?.ready &&
+    (automatic || (requireModel && !!executionWorker));
+  const modelWorker =
+    !item || outputsOnly || startForModels
+      ? undefined
+      : executionWorker?.id ||
+        (destination || automatic ? undefined : item.workspace_id);
+  const models = useAgentModels(modelWorker);
+  const selection =
+    chosenModel ??
+    (requireModel && automatic ? defaultAgentModel(models.data) : undefined);
   const reviewingCheckout =
     item?.file_space === "worktree" &&
     (item.state === "awaiting_review" || item.state === "changes_requested");
@@ -744,10 +780,14 @@ export function WorkConversation({
       setReadingImage(false);
     }
   }
+  const [findingTask, setFindingTask] = useState<FindingTask>();
+  const [plannedFromReview, setPlannedFromReview] = useState<string>();
   const [changeRequest, setChangeRequest] = useState<{
+    version?: string;
     attempt: string;
     feedback: string;
     suggestions?: string[];
+    onSubmitted?: () => void;
   }>();
   const [actionSequence, setActionSequence] = useState(0);
   const mutation = useMutation({
@@ -760,6 +800,7 @@ export function WorkConversation({
         actionSequence,
         id,
         message,
+        draftSource,
         revision: revision?.artifact_id,
         reportPaths: revision?.report_paths,
         datasetContext,
@@ -781,6 +822,7 @@ export function WorkConversation({
           false,
           changeRequest?.attempt,
           changeRequest?.feedback.trim(),
+          changeRequest?.version,
         );
       if (action === "wake")
         return workspacesApi.start(item!.workspace_id, delivery);
@@ -805,11 +847,12 @@ export function WorkConversation({
         project.id,
         id,
         instructionText,
-        item!.latest_attempt_id ?? "",
+        draftSource?.attempt ?? item!.latest_attempt_id ?? "",
         delivery,
         selection,
         screenshots,
         destination,
+        draftSource?.version,
       );
       if (!attempt.id || attempt.work_item_id !== id || !attempt.workspace_id)
         throw new APIError("NOT_FOUND_OR_FORBIDDEN", 403);
@@ -839,7 +882,10 @@ export function WorkConversation({
           await navigateThread({ view: route.view }, true);
         }
       }
-      if (action === "request-changes") setChangeRequest(undefined);
+      if (action === "request-changes") {
+        changeRequest?.onSubmitted?.();
+        setChangeRequest(undefined);
+      }
       await Promise.all([
         client.invalidateQueries({ queryKey: workKeys.list(project.id) }),
         client.invalidateQueries({ queryKey: boardKey(project.id) }),
@@ -853,11 +899,6 @@ export function WorkConversation({
         await client.invalidateQueries({ queryKey: ["project", project.id] });
     },
   });
-  const emptyThread =
-    item?.state === "draft" &&
-    !item.latest_attempt_id &&
-    !item.specification_path &&
-    !!item.workspace_id;
   const fieldDisabled =
     (!emptyThread && !item?.latest_attempt_id) || mutation.isPending;
   const voice = useThreadVoice({
@@ -1018,6 +1059,8 @@ export function WorkConversation({
     controlsAgent &&
     !mutation.isPending &&
     canContinue &&
+    (!unconfiguredDraft || capabilities.isSuccess) &&
+    (!requireModel || !!selection?.model) &&
     revisionOnWorker &&
     (!revision || !!message.trim()) &&
     (!destination || !!executionWorker) &&
@@ -1177,7 +1220,7 @@ export function WorkConversation({
                 answer={agentReply}
               />
             )}
-            {inSpace && build?.space && (
+            {!outputsOnly && build?.space && (
               <SpaceBar item={item} title={title} space={build.space} />
             )}
           </ThreadDetails>
@@ -1290,6 +1333,39 @@ export function WorkConversation({
       },
     },
   };
+  function prepareFindingAction(
+    kind: "task" | "instructions",
+    rows: Finding[],
+    version: string,
+  ) {
+    if (
+      !latest ||
+      version !== reviewStatus.data?.version ||
+      reviewStatus.isError ||
+      !rows.length
+    )
+      return;
+    const fixes = findingDraft(rows);
+    if (kind === "instructions") {
+      if (!controlsAgent || !canContinue) return;
+      const existing = drafts.get(id);
+      drafts.set(
+        id,
+        existing.includes(fixes)
+          ? existing
+          : [existing, fixes].filter(Boolean).join("\n\n"),
+        { attempt: latest.id, version },
+      );
+      focusComposer.current = id;
+      showConversation();
+      return;
+    }
+    setFindingTask({
+      title: `Review ${rows.length} security finding${rows.length === 1 ? "" : "s"}`,
+      description: `Follow up on task \`${id}\` at review \`${version}\`.\n\n${fixes}`,
+      review: { work: id, attempt: latest.id, version },
+    });
+  }
   const changeDialog = changeRequest &&
     changeRequest.attempt === latest?.id && (
       <Modal
@@ -1324,6 +1400,11 @@ export function WorkConversation({
               disabled={mutation.isPending}
             />
           </label>
+          {changeRequest.version && (
+            <p className="text-xs text-muted-foreground">
+              {changeRequest.feedback.length} / 1,000 characters
+            </p>
+          )}
           {!!changeRequest.suggestions?.length && (
             <fieldset
               disabled={mutation.isPending}
@@ -1687,15 +1768,29 @@ export function WorkConversation({
                 settingsHost={reviewSettings}
                 onCloseDetails={() => setDetailsOpen(false)}
                 onFiles={() => void showWorkspace("files")}
-                agentReply={agentReply}
+                onFindingAction={
+                  latest && (local || user) && !running
+                    ? prepareFindingAction
+                    : undefined
+                }
+                canDraftInstructions={canContinue && controlsAgent}
                 onRequestChanges={
                   canReview && latest
-                    ? (suggestions) => {
+                    ? (suggestions, rows, version, onSubmitted) => {
+                        if (
+                          rows &&
+                          (!version ||
+                            version !== reviewStatus.data?.version ||
+                            reviewStatus.isError)
+                        )
+                          return;
                         mutation.reset();
                         setChangeRequest({
                           attempt: latest.id,
-                          feedback: "",
+                          version,
+                          feedback: rows ? findingDraft(rows) : "",
                           suggestions,
+                          onSubmitted,
                         });
                       }
                     : undefined
@@ -1709,6 +1804,29 @@ export function WorkConversation({
               />
             </Suspense>
             {changeDialog}
+            {findingTask && findingTask.review.work === id && (
+              <NewIssue
+                project={project.id}
+                initial={findingTask}
+                onClose={() => setFindingTask(undefined)}
+                onCreated={() => setPlannedFromReview(id)}
+              />
+            )}
+            {plannedFromReview === id && (
+              <div
+                className="flex items-center gap-2 p-2 text-sm"
+                role="status"
+              >
+                Follow-up saved to Planned.
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPlannedFromReview(undefined)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            )}
             {mutation.isError && mutation.variables === "accept" && (
               <ErrorNotice error={mutation.error} />
             )}
@@ -1955,7 +2073,7 @@ export function WorkConversation({
                 onSelection={selectElement}
                 output={!desktop && workspaceOpen ? workOutput : undefined}
                 progress={
-                  inSpace &&
+                  softwareBuild &&
                   workspaceOpen &&
                   latest &&
                   !route.attempt && (
@@ -2218,13 +2336,26 @@ export function WorkConversation({
                     ? "Draft your next instruction…"
                     : revision
                       ? "Describe what to change…"
-                      : dataScience
-                        ? "Ask a question about your data or describe a chart…"
-                        : "Tell the agent what to do next…",
+                      : agentMessagePlaceholder(item.kind),
                   disabled: fieldDisabled,
                 }}
                 beforeField={
                   <>
+                    {draftSource && (
+                      <div className="thread-handoff">
+                        <span>
+                          Security review · {draftSource.version.slice(0, 8)}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          type="button"
+                          onClick={() => void showWorkspace("review", true)}
+                        >
+                          Check findings
+                        </Button>
+                      </div>
+                    )}
                     {handoff && (
                       <div className="thread-handoff">
                         <Server size={14} aria-hidden />
@@ -2248,14 +2379,6 @@ export function WorkConversation({
                         )}
                       </div>
                     )}
-                    {controlsAgent &&
-                      item.file_space === "worktree" &&
-                      item.state === "awaiting_review" && (
-                        <p className="px-3 pt-2 text-xs text-muted-foreground">
-                          Sending starts a new run and supersedes this review.
-                          Ask the team in Review to keep this revision.
-                        </p>
-                      )}
                     {controlsAgent && shots.length > 0 && (
                       <ReviewScreenshots
                         shots={shots}
@@ -2354,15 +2477,12 @@ export function WorkConversation({
                   )
                 }
                 controls={
-                  automatic &&
-                  !destination &&
-                  !executionWorker?.ready &&
-                  workers.isSuccess ? (
+                  startForModels && workers.isSuccess ? (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => prepareAgent.mutate(personalAgent)}
+                      onClick={() => prepareAgent.mutate(executionWorker)}
                       disabled={
                         running || mutation.isPending || prepareAgent.isPending
                       }
@@ -2372,14 +2492,11 @@ export function WorkConversation({
                         : "Start agent to choose a model"}
                     </Button>
                   ) : (
-                    <AgentSelection
+                    <AgentModelPicker
                       compact
-                      workspace={
-                        executionWorker?.id ||
-                        (destination || automatic
-                          ? undefined
-                          : item.workspace_id)
-                      }
+                      query={models}
+                      workspace={modelWorker}
+                      requireModel={requireModel}
                       selection={selection ?? item}
                       onChange={setSelection}
                       disabled={running || mutation.isPending}
@@ -2388,6 +2505,7 @@ export function WorkConversation({
                 }
                 alternateAction={!voice.open && running ? stopTask : undefined}
               >
+                {unconfiguredDraft && <QueryErrorNotice query={capabilities} />}
                 {prepareAgent.isError && (
                   <ErrorNotice error={prepareAgent.error} />
                 )}

@@ -8,6 +8,12 @@ export const workProfiles = [
 
 export type WorkProfile = (typeof workProfiles)[number]["kind"];
 
+export function agentMessagePlaceholder(kind: WorkItem["kind"]) {
+  return kind === "data-science"
+    ? "Ask a question about your data or describe a chart…"
+    : "Tell the agent what to do next…";
+}
+
 export function startsInWorkspace(kind: WorkItem["kind"]) {
   return kind === "desktop" || kind === "data-science";
 }

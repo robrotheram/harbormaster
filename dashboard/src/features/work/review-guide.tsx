@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/shared/components";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { ReviewAgentCheck, useAgentReview } from "./review-agent-check";
-import { likelyBinary, type reviewFocus } from "./review-focus";
+import { PriorityRating, priorityDescription } from "./review-brief";
+import { likelyBinary, type FilePriority } from "./review-focus";
 
 export type ReviewPosition = {
   version: string;
@@ -15,36 +16,48 @@ export type ReviewPosition = {
   index: number;
 };
 type ReviewGuide = ReviewPosition & {
-  suggestions: ReturnType<typeof reviewFocus>;
+  suggestions: FilePriority[];
 };
 
 export function SuggestedFiles({
   guide,
   viewed,
+  showRatings,
   onPick,
 }: {
   guide: ReviewGuide;
   viewed: string[];
+  showRatings: boolean;
   onPick: (path: string) => void;
 }) {
   return (
     <section className="review-shortlist" aria-label="Suggested files">
-      {guide.suggestions.map(({ path, reason }, i) => {
+      {guide.suggestions.map((row, i) => {
+        const { path, reason } = row;
         const seen = viewed.includes(path);
         return (
           <Button
             key={path}
             variant="ghost"
             aria-pressed={i === guide.index}
+            aria-description={priorityDescription(row, showRatings)}
+            title={priorityDescription(row, showRatings)}
             aria-label={path + " — " + reason + (seen ? ", viewed" : "")}
             onClick={() => onPick(path)}
           >
             {seen ? <Check aria-hidden /> : <span aria-hidden>{i + 1}</span>}
-            <span className="min-w-0">
-              <span className="block truncate" title={path} dir="rtl">
-                <bdi>{path}</bdi>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1">
+                <span
+                  className="min-w-0 flex-1 truncate"
+                  title={path}
+                  dir="rtl"
+                >
+                  <bdi>{path}</bdi>
+                </span>
+                <PriorityRating priority={row} show={showRatings} />
               </span>
-              <span className="block text-xs font-normal text-muted-foreground">
+              <span className="block text-xs font-normal whitespace-normal wrap-anywhere text-muted-foreground">
                 {reason}
               </span>
             </span>

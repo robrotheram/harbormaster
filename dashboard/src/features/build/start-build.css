@@ -95,9 +95,11 @@
   min-width: 0;
   width: 100%;
 }
-.build-toolbar .conversation-model-picker {
-  max-width: 100%;
-  gap: 6px;
+.build-toolbar .thread-model-trigger {
+  max-width: min(15rem, 100%);
+}
+.build-toolbar > .build-profile {
+  width: auto;
 }
 .build-toolbar [data-slot="native-select-wrapper"] {
   max-width: 100%;
@@ -124,13 +126,19 @@
   .build-brief {
     font-size: 12px;
   }
-  .build-toolbar .conversation-model-picker {
+  .build-profile {
     flex-basis: 100%;
-  }
-  .build-toolbar .conversation-model-picker > div {
-    flex: 1 1 136px;
   }
   .build-send {
     padding-inline: 10px;
+  }
+}
+@container (width < 390px) {
+  .build-toolbar .thread-model-trigger {
+    width: 2.25rem;
+    padding: 0;
+  }
+  .build-toolbar .thread-model-trigger > :not(:first-child) {
+    display: none;
   }
 }

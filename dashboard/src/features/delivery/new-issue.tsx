@@ -11,25 +11,34 @@ import { workKeys } from "@/features/work/api";
 import { workProfiles, type WorkProfile } from "@/features/work/profiles";
 import { boardKey, type BoardCard } from "./board-api";
 
+export type FindingTask = {
+  title: string;
+  description: string;
+  review: { work: string; attempt: string; version: string };
+};
+
 export function NewIssue({
+  initial,
   project,
   onClose,
   onCreated,
 }: {
+  initial?: FindingTask;
   project: string;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
   const client = useQueryClient();
   const key = useRequestKey();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
   const [preview, setPreview] = useState(false);
   const [kind, setKind] = useState<WorkProfile>("software");
   const create = useMutation({
     mutationFn: () => {
       const payload = {
         project_id: project,
+        review: initial?.review,
         title: title.trim(),
         description,
         kind,

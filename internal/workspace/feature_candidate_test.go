@@ -91,6 +91,12 @@ func TestCombinedFeatureCandidate(t *testing.T) {
 			if !nested {
 				dir = ""
 			}
+			if file.Repo != dir {
+				t.Fatalf("wrong approval repository for %s: %q", file.Path, file.Repo)
+			}
+			// The candidate carries the repository on FeatureFile and
+			// omits optional approval-only change statistics.
+			file.Repo, file.Added, file.Deleted = "", nil, nil
 			if !slices.Contains(a.Evidence.Files, shared.FeatureFile{WorkID: id, Repository: dir, WorktreeReviewFile: file}) {
 				t.Fatalf("missing exact approval evidence for %s %v", id, file)
 			}

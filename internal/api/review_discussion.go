@@ -10,6 +10,7 @@ import (
 )
 
 type reviewCommentInput struct {
+	Finding  string            `json:"finding,omitempty"`
 	Action   string            `json:"action"`
 	Thread   string            `json:"thread,omitempty"`
 	Attempt  string            `json:"attempt,omitempty"`
@@ -36,7 +37,7 @@ func (s *Server) reviewDiscussion(w http.ResponseWriter, r *http.Request) error 
 		if len(in.Text) > 4000 || strings.ContainsRune(in.Text, 0) {
 			return invalidRequest
 		}
-		unlock := s.operations.Lock("work:" + work)
+		unlock := s.operations.Lock("work:"+work, "feature:"+project)
 		defer unlock()
 	}
 	item, err := s.workRepository().Work(ctx, project, work)
@@ -61,7 +62,7 @@ func (s *Server) reviewDiscussion(w http.ResponseWriter, r *http.Request) error 
 				shared.Error(w, 409, "WORK_STATE_CONFLICT")
 				return nil
 			}
-			if in.Blocking || in.Path != "" || in.Version != "" {
+			if in.Finding != "" || in.Blocking || in.Path != "" || in.Version != "" {
 				version, e := hex.DecodeString(in.Version)
 				if item.FileSpace != "worktree" || (in.Path != "" && !shared.ValidProjectFile(in.Path)) || e != nil || len(version) != 32 {
 					return invalidRequest
@@ -74,12 +75,29 @@ func (s *Server) reviewDiscussion(w http.ResponseWriter, r *http.Request) error 
 			if l := in.Line; l != nil && (l.Side != "before" && l.Side != "after" || l.Start < 1 || l.End < l.Start || l.End > 1000000000) {
 				return invalidRequest
 			}
+			var fingerprint string
+			if in.Finding != "" {
+				if !s.reviewScans.finding(item, in.Version, in.Finding, in.Path) {
+					return featureError("REVIEW_FINDING_CHANGED")
+				}
+				review, err := s.currentReview(ctx, item, in.Version)
+				if err != nil {
+					return err
+				}
+				for _, file := range review.Files {
+					if file.Path == in.Path {
+						fingerprint = file.Fingerprint
+						break
+					}
+				}
+			}
 			threads = append(threads, store.ReviewThread{
+				Finding: in.Finding, Fingerprint: fingerprint,
 				ID: shared.NewID("comment_"), Attempt: in.Attempt, Version: in.Version,
 				Path: in.Path, Line: in.Line, Blocking: in.Blocking, Messages: []store.ReviewMessage{msg},
 			})
 		} else {
-			if in.Path != "" || in.Attempt != "" || in.Line != nil || in.Version != "" || in.Thread == "" || in.Blocking {
+			if in.Finding != "" || in.Path != "" || in.Attempt != "" || in.Line != nil || in.Version != "" || in.Thread == "" || in.Blocking {
 				return invalidRequest
 			}
 			var target *store.ReviewThread

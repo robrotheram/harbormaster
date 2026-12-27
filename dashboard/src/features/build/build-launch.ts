@@ -1,5 +1,6 @@
 import { featureURL, type Feature } from "@/features/delivery/feature-api";
 import { workApi, type AgentModel } from "@/features/work/api";
+import type { WorkProfile } from "@/features/work/profiles";
 import { APIError, request } from "@/shared/http";
 import { attachWork } from "./api";
 
@@ -18,6 +19,7 @@ export type BuildReceipt = {
   createKey: string;
   spaceId: string;
   workspace: string;
+  kind: WorkProfile;
   selection?: AgentModel;
   work?: string;
   attached?: boolean;
@@ -34,7 +36,10 @@ export async function launchBuild(
   feature: Feature | undefined,
   save: (receipt: BuildReceipt) => void,
 ) {
-  if (feature && feature.project_id !== project)
+  if (
+    feature &&
+    (feature.project_id !== project || receipt.kind !== "software")
+  )
     throw new APIError("NOT_FOUND_OR_FORBIDDEN", 403);
   const retryLink = receipt.attached && !receipt.linkedRevision;
   let work = receipt.work;
@@ -43,7 +48,7 @@ export async function launchBuild(
       {
         project_id: project,
         workspace_id: receipt.workspace,
-        kind: "software",
+        kind: receipt.kind,
         empty_thread: true,
         ...receipt.selection,
       },
@@ -52,6 +57,7 @@ export async function launchBuild(
     if (
       !item.id ||
       item.project_id !== project ||
+      item.kind !== receipt.kind ||
       (item.chat_access && item.chat_access !== "owner") ||
       (receipt.workspace && receipt.workspace !== item.workspace_id)
     )
@@ -71,6 +77,8 @@ export async function launchBuild(
     receipt = { ...receipt, attached: true };
     save(receipt);
   }
+  if (!instruction.trim()) return work;
+
   // Resolve an uncertain response before attempting to link the same work again.
   if (feature && retryLink && !feature.work_ids.includes(work)) {
     const featureId = feature.id;

@@ -13,9 +13,13 @@ const project = {
   })),
 };
 const requestBox = (page: Page) =>
-  page.getByRole("textbox", { name: "What do you want to build?" });
+  page.getByRole("textbox", { name: "Message to your agent" });
+const profile = (page: Page) =>
+  page.getByRole("combobox", { name: "Work profile" });
 const addAgent = (page: Page) =>
   page.getByRole("button", { name: "Add agent", exact: true });
+const createWorkspace = (page: Page) =>
+  page.getByRole("button", { name: "Create workspace", exact: true });
 const build = (page: Page) =>
   page.getByRole("button", { name: "Build", exact: true });
 const bar = (page: Page) =>
@@ -143,6 +147,11 @@ async function factory(page: Page) {
       workers.push(worker);
       return reply(worker);
     }
+    if (path === "/workspaces/ws_one/start" && body) {
+      agent.ready = true;
+      agent.state = "RUNNING";
+      return reply(agent);
+    }
     if (path.endsWith("/models"))
       return reply({ workspace_id: path.split("/")[2], items: [] });
     if (path.endsWith("/build-spaces")) {
@@ -197,17 +206,21 @@ async function factory(page: Page) {
       const created = {
         id: "work_" + (work.length + 1),
         project_id: "A",
-        kind: "software",
+        kind: body.kind,
         file_space: "worktree",
         workspace_id: body.workspace_id || agent.id,
         chat_access: "owner",
         controller_id: "maya",
-        state: "in_progress",
+        automatic_worker: !body.workspace_id,
+        provider: body.provider,
+        model: body.model,
+        reasoning_effort: body.reasoning_effort,
+        state: "draft",
         latest_attempt_id: "",
         created_at: now,
         updated_at: now,
-        specification_path: "work-requests/demo.md",
-        specification_digest: "a".repeat(64),
+        specification_path: "",
+        specification_digest: "",
       };
       work.push(created);
       return reply(created);
@@ -229,7 +242,12 @@ async function factory(page: Page) {
           return reply({ code: "WORKER_UNAVAILABLE" }, 503);
         }
         instructions.set(item.id, body.instruction);
-        item.state = "running";
+        Object.assign(item, {
+          state: "running",
+          specification_path: "work-requests/demo.md",
+          specification_digest: "a".repeat(64),
+          ...body.selection,
+        });
         item.latest_attempt_id = "attempt_" + item.id;
         workers.find((w) => w.id === item.workspace_id)!.active_runs++;
         return reply(attempt());
@@ -250,17 +268,265 @@ async function factory(page: Page) {
   return { state, posts, spaces, work, workers, errors, instructions };
 }
 
+async function nameWorkspace(page: Page, name: string) {
+  await page.getByRole("button", { name: "Advanced options" }).click();
+  await page.getByLabel("Workspace name", { exact: true }).fill(name);
+}
+async function sendFirst(page: Page) {
+  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await requestBox(page).fill(prompt);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(requestBox(page)).toHaveValue("");
+}
+
+async function requireModels(
+  page: Page,
+  items: { provider: string; model: string }[],
+) {
+  await page.route("**/ui-api/**/capabilities*", (route) =>
+    route.fulfill({
+      json: { can_start: true, requires_agent_selection: true },
+    }),
+  );
+  await page.route("**/ui-api/workspaces/ws_one/models*", (route) =>
+    route.fulfill({ json: { workspace_id: "ws_one", items } }),
+  );
+}
+
+test("create a workspace before starting a worker and send the first message later", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  Object.assign(f.workers[0], { state: "STOPPED", ready: false });
+  const selected = { provider: "codex", model: "example-model" };
+  await requireModels(page, [selected]);
+  await page.goto("/app/projects/A/build");
+  await expect(createWorkspace(page)).toBeEnabled();
+  await capture(page, info, "create-blank");
+  await createWorkspace(page).click();
+  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await expect(requestBox(page)).toBeFocused();
+  await expect(requestBox(page)).toHaveValue("");
+  await expectWorkspaceContext(page);
+  await capture(page, info, "empty-chat");
+  await projectLink(page, "Workspaces").click();
+  await page
+    .getByRole("region", { name: "Threads", exact: true })
+    .getByRole("link", { name: /^Untitled conversation/ })
+    .click();
+  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await page.reload();
+  await expect(requestBox(page)).toBeEditable();
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeDisabled();
+  expect(f.posts.map((p) => p.path)).toEqual([
+    "/work-items",
+    "/projects/A/build-spaces",
+  ]);
+  expect(f.posts[0].body).toMatchObject({
+    empty_thread: true,
+    kind: "software",
+  });
+  expect(f.posts[0].body).not.toHaveProperty("instruction");
+  expect(f.posts[0].body).not.toHaveProperty("model");
+  expect(f.spaces).toMatchObject([
+    { name: "New workspace", work_ids: ["work_1"] },
+  ]);
+  await requestBox(page).fill(prompt);
+  await expect(send).toBeEnabled();
+  expect(f.instructions.size).toBe(0);
+  await send.click();
+  await expect.poll(() => f.instructions.get("work_1")).toBe(prompt);
+  expect(f.posts.slice(2).map((p) => p.path)).toEqual([
+    "/workspaces/ws_one/start",
+    "/work-items/work_1/continue",
+  ]);
+  expect(f.posts.at(-1)?.body).toMatchObject({
+    expected_attempt_id: "",
+    selection: selected,
+  });
+  expect(f.errors).toEqual([]);
+});
+
+test("choose a provider in an empty desktop workspace before the first send", async ({
+  page,
+}) => {
+  const f = await factory(page);
+  const selected = { provider: "claude", model: "chosen-model" };
+  await requireModels(page, [
+    { provider: "codex", model: "other-model" },
+    selected,
+  ]);
+  await page.goto("/app/projects/A/build");
+  await profile(page).selectOption("desktop");
+  await expect(
+    page.getByRole("button", { name: /^Choose model:/ }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("combobox", { name: "Model", exact: true }),
+  ).toHaveCount(0);
+  await createWorkspace(page).click();
+  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await requestBox(page).fill(prompt);
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeDisabled();
+  await page.getByRole("button", { name: /^Choose model:/ }).click();
+  await page
+    .getByRole("combobox", { name: "Model", exact: true })
+    .selectOption({ label: "chosen-model · Claude" });
+  await page.keyboard.press("Escape");
+  await send.click();
+  await expect.poll(() => f.instructions.get("work_1")).toBe(prompt);
+  expect(f.posts[0].body).toMatchObject({
+    empty_thread: true,
+    kind: "desktop",
+  });
+  expect(f.posts[0].body).not.toHaveProperty("model");
+  expect(f.posts.at(-1)?.body.selection).toMatchObject(selected);
+  expect(f.errors).toEqual([]);
+});
+
+test("keep the name and profile of an empty workspace while the agent is busy", async ({
+  page,
+}) => {
+  const f = await factory(page);
+  f.workers[0].active_runs = 1;
+  await page.goto("/app/projects/A/build");
+  await expect(requestBox(page)).toHaveCount(0);
+  await profile(page).selectOption("data-science");
+  await page.getByRole("button", { name: "Advanced options" }).click();
+  const name = page.getByRole("textbox", { name: "Workspace name" });
+  await expect(name).toHaveAttribute("placeholder", "New workspace");
+  await name.fill("Checkout trends");
+  await createWorkspace(page).press("Enter");
+  await expect(page).toHaveURL(/work=work_1.*view=conversation/);
+  await expect(requestBox(page)).toHaveValue("");
+  await expectWorkspaceContext(page);
+  expect(f.posts.map((p) => p.path)).toEqual([
+    "/work-items",
+    "/projects/A/build-spaces",
+  ]);
+  expect(f.posts[0].body).toMatchObject({
+    empty_thread: true,
+    kind: "data-science",
+  });
+  expect(f.spaces[0]).toMatchObject({
+    name: "Checkout trends",
+    work_ids: ["work_1"],
+  });
+  expect(f.errors).toEqual([]);
+});
+
+for (const kind of ["desktop", "data-science"] as const) {
+  test(`launch a ${kind} workspace with a model and keep the profile on retry`, async ({
+    page,
+  }, info) => {
+    const f = await factory(page);
+    await page.route("**/ui-api/projects/A/build-spaces", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await page.unroute("**/ui-api/projects/A/build-spaces");
+      await route.fulfill({
+        status: 503,
+        json: { code: "STORAGE_UNAVAILABLE" },
+      });
+    });
+    const selected = { provider: "codex", model: "example-model" };
+    await requireModels(page, [selected]);
+    await page.goto("/app/projects/A/build");
+    await expect(profile(page)).toHaveValue("software");
+    await expect(profile(page).locator("option")).toHaveText([
+      "Software",
+      "Desktop App Development",
+      "Research / Data Science",
+    ]);
+    await expect(requestBox(page)).toHaveCount(0);
+    await profile(page).selectOption(kind);
+    await expect(createWorkspace(page)).toBeEnabled();
+    const picker = page.getByRole("button", {
+      name: "Choose model: example-model",
+    });
+    await picker.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Model settings" });
+    await expect(dialog.locator("h3, p")).toHaveCount(0);
+    await dialog.getByLabel("Reasoning effort").selectOption("high");
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeFocused();
+    await profile(page).focus();
+    await capture(page, info, kind + "-launch");
+    await page.setViewportSize({ width: 320, height: 720 });
+    await expect(createWorkspace(page)).toBeInViewport();
+    await capture(page, info, kind + "-phone");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    await picker.click();
+    await expect(dialog.getByLabel("Reasoning effort")).toHaveValue("high");
+    await page.keyboard.press("Escape");
+    await nameWorkspace(page, prompt);
+    await createWorkspace(page).click();
+    const retry = page.getByRole("button", { name: "Retry creation" });
+    await expect(retry).toBeEnabled();
+    await expect(profile(page)).toBeDisabled();
+    await expect(profile(page)).toHaveValue(kind);
+    await retry.click();
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await sendFirst(page);
+    await page
+      .getByRole("group", { name: "Thread view" })
+      .getByRole("button", { name: "Workspace", exact: true })
+      .click();
+    expect(f.posts.filter((p) => p.path === "/work-items")).toHaveLength(1);
+    expect(f.posts[0].body).toMatchObject({
+      ...selected,
+      kind,
+      reasoning_effort: "high",
+    });
+    expect(f.spaces[0].work_ids).toEqual(["work_1"]);
+    expect(f.instructions.get("work_1")).toBe(prompt);
+    const tool =
+      kind === "desktop"
+        ? page.getByText("Workspace desktop", { exact: true })
+        : page
+            .getByRole("group", { name: "Workspace tools" })
+            .getByRole("button", { name: "Analysis", pressed: true });
+    await expect(tool).toBeVisible();
+    const views = page.getByRole("group", { name: "Thread view" });
+    await views
+      .getByRole("button", { name: "Conversation", exact: true })
+      .click();
+    await expect(page.getByLabel("Message to your agent")).toBeVisible();
+    await views.getByRole("button", { name: "Workspace", exact: true }).click();
+    await expect(tool).toBeVisible();
+    await openWorkspaceDetails(page);
+    await bar(page).getByRole("link", { name: prompt }).click();
+    await expect(profile(page)).toHaveValue("software");
+    await expect(
+      page.getByRole("region", { name: "Workspace agents" }),
+    ).toContainText(prompt);
+    await projectLink(page, "Workspaces").click();
+    await expect(
+      page.getByRole("region", { name: "Threads", exact: true }),
+    ).toContainText(prompt);
+    expect(f.errors).toEqual([]);
+  });
+}
+
 test("build from a conversation, add a parallel agent and switch checkouts", async ({
   page,
 }, info) => {
   const f = await factory(page);
   await page.goto("/app/projects/A/conversations");
   await page.getByRole("link", { name: "Start building" }).click();
-  await requestBox(page).fill(prompt);
-  await expect(build(page)).toBeEnabled();
+  await nameWorkspace(page, prompt);
+  await expect(createWorkspace(page)).toBeEnabled();
   expect(f.posts).toEqual([]);
   await capture(page, info, "start");
-  await build(page).click();
+  await createWorkspace(page).click();
+  await sendFirst(page);
+  await page
+    .getByRole("group", { name: "Agent view" })
+    .getByRole("button", { name: "Preview", exact: true })
+    .click();
   await openWorkspaceDetails(page);
   await expect(
     bar(page).getByRole("link", {
@@ -392,7 +658,7 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
   const workspaceShortcut = page.getByRole("button", {
     name: "Agents in Checkout",
   });
-  await expect(workspaceShortcut).toHaveCount(0);
+  await expect(workspaceShortcut).toBeVisible();
   const thread = page
     .getByRole("complementary", { name: "Threads" })
     .getByRole("button", { name: prompt });
@@ -420,9 +686,14 @@ test("retry dispatch in place and share only selected outputs before building fr
   const f = await factory(page);
   f.state.failSend = true;
   await page.goto("/app/projects/A/build");
+  await nameWorkspace(page, prompt);
+  await createWorkspace(page).click();
   await requestBox(page).fill(prompt);
-  await build(page).click();
-  await page.getByRole("button", { name: "Retry build" }).click();
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await send.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await send.click();
+  await expect(requestBox(page)).toHaveValue("");
   await expect(taskDetails(page)).toBeVisible();
   const sends = f.posts.filter((p) => p.path.endsWith("/continue"));
   expect(sends).toHaveLength(2);
@@ -485,6 +756,7 @@ test("retry dispatch in place and share only selected outputs before building fr
   await expect(
     page.getByRole("combobox", { name: "Workspace", exact: true }),
   ).toHaveValue(f.spaces[0].id);
+  await expect(profile(page)).toHaveCount(0);
   await requestBox(page).fill("Implement the check");
   await build(page).click();
   await expect(page).toHaveURL(/work=work_3/);
@@ -505,7 +777,7 @@ test("narrow workspaces retain the prompt and agent controls", async ({
   const f = await factory(page);
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/app/projects/A/build");
-  await requestBox(page).fill(prompt);
+  await expect(requestBox(page)).toHaveCount(0);
   const options = page.getByRole("button", { name: "Advanced options" });
   await options.focus();
   await expect(page.getByRole("tooltip")).toHaveText("Advanced options");
@@ -520,9 +792,8 @@ test("narrow workspaces retain the prompt and agent controls", async ({
   await fits();
   const audit = await new AxeBuilder({ page }).include(".build-page").analyze();
   expect(audit.violations).toEqual([]);
-  await build(page).click();
-  await page.getByRole("button", { name: "Agent view: Preview" }).click();
-  await page.getByRole("menuitemradio", { name: "Chat" }).click();
+  await createWorkspace(page).click();
+  await sendFirst(page);
   await expect(
     page.getByRole("button", { name: "Agent view: Chat" }),
   ).toBeVisible();
@@ -555,7 +826,8 @@ test("narrow workspaces retain the prompt and agent controls", async ({
     "aria-current",
     "page",
   );
-  await expect(shortcut).toHaveCount(0);
+  await expect(shortcut).toBeVisible();
+  await capture(page, info, "sidebar-phone");
   expect(f.errors).toEqual([]);
 });
 
@@ -703,13 +975,15 @@ test("use an idle worker with a required model while the Project Agent runs", as
     r.fulfill({ json: { workspace_id: "ws_spare", items: [selected] } }),
   );
   await page.goto("/app/projects/A/build");
-  await requestBox(page).fill(prompt);
-  await expect(build(page)).toBeDisabled();
+  await expect(createWorkspace(page)).toBeEnabled();
   await page.getByRole("button", { name: "Use Billing worker" }).click();
+  await page.getByRole("button", { name: /^Choose model:/ }).click();
   const model = page.getByRole("combobox", { name: "Model", exact: true });
   await expect(model).toBeEnabled();
   await model.selectOption({ index: 1 });
-  await build(page).click();
+  await page.keyboard.press("Escape");
+  await createWorkspace(page).click();
+  await sendFirst(page);
   await expect(taskDetails(page)).toBeVisible();
   expect(f.posts.map((p) => p.path)).toEqual([
     "/work-items",
@@ -720,7 +994,38 @@ test("use an idle worker with a required model while the Project Agent runs", as
     ...selected,
     workspace_id: "ws_spare",
   });
-  expect(f.posts[2].body.selection).toMatchObject(selected);
+  expect(f.posts[2].body.instruction).toBe(prompt);
+  expect(f.errors).toEqual([]);
+});
+
+test("a failed refresh preserves workspace shortcuts until access is denied", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const f = await factory(page);
+  f.spaces.push({ id: "space_checkout", name: "Checkout", work_ids: [] });
+  await page.goto("/app/projects/A/build");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  const navigation = page.getByRole("navigation", {
+    name: "Project navigation",
+  });
+  const link = navigation.getByRole("link", { name: "Checkout", exact: true });
+  await expect(link).toBeVisible();
+  let status = 503;
+  await page.route("**/ui-api/projects/A/build-spaces", (route) =>
+    route.fulfill({
+      status,
+      json: {
+        code: status === 503 ? "STORAGE_UNAVAILABLE" : "NOT_FOUND_OR_FORBIDDEN",
+      },
+    }),
+  );
+  await page.clock.fastForward(16000);
+  await expect(page.locator("main").getByRole("alert")).toBeVisible();
+  await expect(link).toBeVisible();
+  status = 403;
+  await page.clock.fastForward(16000);
+  await expect(link).toHaveCount(0);
   expect(f.errors).toEqual([]);
 });
 
@@ -767,26 +1072,39 @@ test("switch among workspaces without mixing unsent prompts", async ({
   await expect(list.getByRole("link").nth(1)).toContainText(
     "1 awaiting review",
   );
-  await expect(
-    page.getByRole("link", { name: "All workspaces (7)" }),
-  ).toBeVisible();
+  const navigation = page.getByRole("navigation", {
+    name: "Project navigation",
+  });
+  for (const name of names) {
+    await expect(
+      navigation.getByRole("button", { name: "Agents in " + name }),
+    ).toBeVisible();
+  }
   await capture(page, info, "overview");
-  await requestBox(page).fill("New project request");
+  await nameWorkspace(page, "New project request");
+  await profile(page).selectOption("data-science");
   await page.getByLabel("Find a workspace or thread").fill("delivery tracking");
   await expect(list.getByRole("link")).toHaveCount(1);
   await list.getByRole("link").click();
   await expect(requestBox(page)).toHaveValue("");
+  await expect(profile(page)).toHaveValue("software");
+  await profile(page).selectOption("desktop");
   await requestBox(page).fill("Resume delivery");
   const sidebar = page.getByRole("navigation", { name: "Project navigation" });
   await sidebar.getByRole("link", { name: /Guest checkout/ }).click();
   await expect(requestBox(page)).toHaveValue("");
   await page.goBack();
   await expect(requestBox(page)).toHaveValue("Resume delivery");
+  await expect(profile(page)).toHaveValue("desktop");
   await page
     .locator("main")
     .getByRole("link", { name: "All workspaces" })
     .click();
-  await expect(requestBox(page)).toHaveValue("New project request");
+  await page.getByRole("button", { name: "Advanced options" }).click();
+  await expect(page.getByLabel("Workspace name", { exact: true })).toHaveValue(
+    "New project request",
+  );
+  await expect(profile(page)).toHaveValue("data-science");
   expect(f.posts).toEqual([]);
   expect(f.errors).toEqual([]);
 });

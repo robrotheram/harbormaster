@@ -218,6 +218,9 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 		}
 	}
 	lockIDs := []string{"work:" + id, initial.WorkspaceID}
+	if in.ExpectedVersion != "" {
+		lockIDs = append(lockIDs, "feature:"+in.ProjectID)
+	}
 	if target != "" {
 		lockIDs = append(lockIDs, target)
 	}
@@ -270,6 +273,11 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 		shared.Error(w, 409, "WORK_STATE_CONFLICT")
 		return nil
 	}
+	if in.ExpectedVersion != "" {
+		if _, err := s.currentReview(ctx, item, in.ExpectedVersion); err != nil {
+			return err
+		}
+	}
 	in.WorkspaceID = target
 	item.AutomaticWorker = initial.AutomaticWorker
 	run := continuation{item: item, attempts: attempts, key: key, path: path}
@@ -281,6 +289,7 @@ type continueWorkInput struct {
 	Instruction       string             `json:"instruction"`
 	Presentation      string             `json:"presentation,omitempty"`
 	ExpectedAttemptID string             `json:"expected_attempt_id"`
+	ExpectedVersion   string             `json:"expected_version,omitempty"`
 	WorkspaceID       string             `json:"workspace_id,omitempty"`
 	Key               string             `json:"idempotency_key"`
 	Screenshots       []reviewScreenshot `json:"screenshots,omitempty"`

@@ -75,6 +75,17 @@ async function fixture(page: Page, stale = false) {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const reply = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/security")) {
+      expect(req.postDataJSON()).toEqual({
+        attempt: "attempt_1",
+        version: "v2",
+      });
+      return reply({
+        version: "v2",
+        status: "complete",
+        verified: files.map((file) => file.path),
+      });
+    }
     if (path.endsWith("/repository") && req.method() === "POST") {
       const { review } = req.postDataJSON();
       expect(review).toMatchObject({
@@ -270,4 +281,39 @@ test("phone users can inspect all paths and stale excerpts cannot start an agent
   expect(
     await focus.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThanOrEqual(1);
+});
+
+test("agent review withholds removed secrets and unverified files", async ({
+  page,
+}) => {
+  const { focus, button, writes } = await fixture(page);
+  await page.route(
+    "**/ui-api/projects/bike/checkouts/work_api/security",
+    (route) =>
+      route.fulfill({
+        json: {
+          version: "v2",
+          status: "complete",
+          verified: [files[3].path],
+          findings: [
+            {
+              id: "secret-1",
+              type: "Secret",
+              severity: "High",
+              change: "Fixed",
+              rule: "sample-rule",
+              repo: "API",
+              path: files[3].path,
+            },
+          ],
+        },
+      }),
+  );
+  await button("Ask an agent").click();
+  const alert = focus.getByRole("alert");
+  await expect(alert).toContainText("suspected secret");
+  await expect(alert).toContainText("could not check both sides");
+  await expect(focus.locator(".feature-focus-agent pre")).toHaveCount(0);
+  await expect(button("Start agent review")).toBeDisabled();
+  expect(writes).toEqual([]);
 });

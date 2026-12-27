@@ -30,6 +30,7 @@ function useDrafts<T>() {
 // Both read the same draft even when a send finishes after switching threads.
 function createDrafts() {
   const text = new Map<string, string>();
+  const sources = new Map<string, { attempt: string; version: string }>();
   let badges = new Set<string>();
   const listeners = new Set<() => void>();
   return {
@@ -39,7 +40,14 @@ function createDrafts() {
     },
     badges: () => badges,
     get: (id: string) => text.get(id) ?? "",
-    set(id: string, value: string) {
+    source: (id: string) => sources.get(id),
+    set(
+      id: string,
+      value: string,
+      source?: { attempt: string; version: string },
+    ) {
+      if (source) sources.set(id, source);
+      if (!value.trim()) sources.delete(id);
       if (value) text.set(id, value);
       else text.delete(id);
       const present = !!value.trim();

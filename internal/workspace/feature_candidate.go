@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -10,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"io"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -179,6 +177,24 @@ func (m *Manager) featureCandidate(w http.ResponseWriter, ctx context.Context, q
 // Batch the exact blobs to avoid attribute substitutions, links and tree
 // traversal during export. Do not include private worker or request paths.
 func writeFeatureTree(archive *zip.Writer, g reviewGit, tree, dir string, remaining *int64) error {
+	return visitReviewTree(g, tree, remaining, nil, func(name string, executable bool, data []byte) error {
+		hdr := &zip.FileHeader{Name: filepath.Join(dir, name), Method: zip.Deflate}
+		hdr.SetMode(0644)
+		if executable {
+			hdr.SetMode(0755)
+		}
+		dst, err := archive.CreateHeader(hdr)
+		if err != nil {
+			return err
+		}
+		_, err = dst.Write(data)
+		return err
+	})
+}
+
+// Feature exports reject links. An advisory scan may omit them, but must
+// report the incomplete input. Never export an unreviewable private path.
+func visitReviewTree(g reviewGit, tree string, remaining *int64, skip func(string), visit func(string, bool, []byte) error) error {
 	entries, err := g.paths("ls-tree", "-r", "-z", tree)
 	if err != nil {
 		return err
@@ -195,13 +211,20 @@ func writeFeatureTree(archive *zip.Writer, g reviewGit, tree, dir string, remain
 			return errReviewUnavailable
 		}
 		if !reviewableProjectPath(name) {
+			if skip != nil {
+				skip(name)
+			}
 			continue
 		}
 		f := strings.Fields(meta)
 		if len(f) != 3 || f[1] != "blob" || f[0] != "100644" && f[0] != "100755" {
+			if skip != nil {
+				skip(name)
+				continue
+			}
 			return errReviewUnavailable
 		}
-		files = append(files, file{filepath.Join(dir, name), f[2], f[0] == "100755"})
+		files = append(files, file{name, f[2], f[0] == "100755"})
 		batch.WriteString(f[2] + "\n")
 	}
 	if len(files) == 0 {
@@ -214,7 +237,7 @@ func writeFeatureTree(archive *zip.Writer, g reviewGit, tree, dir string, remain
 	if data.Overflow {
 		return errReviewFileTooLarge
 	}
-	r := bufio.NewReader(bytes.NewReader(data.Data))
+	r := bytes.NewBuffer(data.Data)
 	for _, f := range files {
 		line, err := r.ReadString('\n')
 		if err != nil {
@@ -228,16 +251,11 @@ func writeFeatureTree(archive *zip.Writer, g reviewGit, tree, dir string, remain
 		if *remaining < 0 {
 			return errReviewFileTooLarge
 		}
-		hdr := &zip.FileHeader{Name: f.name, Method: zip.Deflate}
-		hdr.SetMode(0644)
-		if f.executable {
-			hdr.SetMode(0755)
+		blob := r.Next(int(n))
+		if int64(len(blob)) != n {
+			return errReviewUnavailable
 		}
-		dst, err := archive.CreateHeader(hdr)
-		if err != nil {
-			return err
-		}
-		if _, err := io.CopyN(dst, r, n); err != nil {
+		if err := visit(f.name, f.executable, blob); err != nil {
 			return err
 		}
 		if b, err := r.ReadByte(); err != nil || b != '\n' {

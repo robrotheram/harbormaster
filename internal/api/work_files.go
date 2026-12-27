@@ -18,6 +18,8 @@ func (s *Server) registerWorkFiles(mux *shared.ManagementMux) {
 		routes.work.Register(mux, handleRequest(s.browseWorkFiles))
 		routes.project.Register(mux, s.browseProjectWorkFiles)
 	}
+	shared.PostReviewSecurity.Register(mux, handleRequest(s.reviewSecurity))
+	shared.PostReviewPriorities.Register(mux, handleRequest(s.setReviewPriorities))
 	shared.PostProjectCheckoutRepository.Register(mux, handleRequest(s.postProjectCheckoutRepository))
 }
 
@@ -413,7 +415,7 @@ func (s *Server) postProjectCheckoutRepository(w http.ResponseWriter, r *http.Re
 	if !decodeRouteBody(w, r, &query) {
 		return nil
 	}
-	if query.Candidate != nil || query.Review != nil && query.Review.Targets != nil || !query.Valid() {
+	if query.Candidate != nil || query.Review != nil && (query.Review.Targets != nil || query.Review.Action == "security-scan") || !query.Valid() {
 		return invalidRequest
 	}
 	if query.Remote != nil && !s.projectAdmin(w, r, r.PathValue("id")) {

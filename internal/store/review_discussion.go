@@ -28,14 +28,16 @@ type ReviewLine struct {
 	End   int    `json:"end"`
 }
 type ReviewThread struct {
-	ID         string          `json:"id"`
-	Attempt    string          `json:"attempt"`
-	Blocking   bool            `json:"blocking,omitempty"`
-	Version    string          `json:"version,omitempty"`
-	Path       string          `json:"path,omitempty"`
-	Line       *ReviewLine     `json:"line,omitempty"`
-	Messages   []ReviewMessage `json:"messages"`
-	ResolvedBy string          `json:"resolved_by,omitempty"`
+	Finding     string          `json:"finding,omitempty"`
+	Fingerprint string          `json:"fingerprint,omitempty"`
+	ID          string          `json:"id"`
+	Attempt     string          `json:"attempt"`
+	Blocking    bool            `json:"blocking,omitempty"`
+	Version     string          `json:"version,omitempty"`
+	Path        string          `json:"path,omitempty"`
+	Line        *ReviewLine     `json:"line,omitempty"`
+	Messages    []ReviewMessage `json:"messages"`
+	ResolvedBy  string          `json:"resolved_by,omitempty"`
 }
 
 func (s *Store) ReviewDiscussion(ctx context.Context, project, work string) ([]ReviewThread, int, error) {

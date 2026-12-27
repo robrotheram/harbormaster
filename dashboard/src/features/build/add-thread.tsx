@@ -11,7 +11,7 @@ import { outputsOnlyFor } from "@/features/work/thread-context";
 import { useThreadBoard, useThreadTitles } from "@/features/work/thread-titles";
 import { attachWork, buildSpacesKey, type BuildSpace } from "./api";
 import { workspaceName } from "./build-launch";
-import { isPersonalBuild } from "./use-build-spaces";
+import { canJoinBuildSpace } from "./use-build-spaces";
 
 type Props = {
   project: string;
@@ -25,7 +25,7 @@ export function AddThread(props: Props) {
   const grouped = new Set(props.spaces.flatMap((s) => s.work_ids));
   const items = props.items.filter(
     (t) =>
-      isPersonalBuild(t) &&
+      canJoinBuildSpace(t) &&
       !t.archived &&
       t.file_space !== "worker" &&
       !grouped.has(t.id),

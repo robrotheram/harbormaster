@@ -3,7 +3,12 @@ import type { Feature } from "@/features/delivery/feature-api";
 import { launchBuild, workspaceName, type BuildReceipt } from "./build-launch";
 
 afterEach(() => vi.unstubAllGlobals());
-const task = { id: "work_1", project_id: "shop", workspace_id: "worker" };
+const task = {
+  id: "work_1",
+  project_id: "shop",
+  workspace_id: "worker",
+  kind: "software",
+};
 const group = { id: "space", name: "Private name", work_ids: [task.id] };
 const attempt = { id: "run", work_item_id: task.id, workspace_id: "worker" };
 const selection = { provider: "codex", model: "example" };
@@ -46,6 +51,7 @@ function launch(...responses: unknown[]) {
     createKey: "create",
     spaceId: group.id,
     workspace: "worker",
+    kind: "software",
     selection,
   };
   const start = (feature?: Feature, instruction = "Private request") =>
@@ -58,6 +64,19 @@ function launch(...responses: unknown[]) {
 it("names a private workspace from one line, bounded by Unicode characters", () => {
   expect(workspaceName("  New\tcheckout\r\nMore context")).toBe("New checkout");
   expect(workspaceName("🛒".repeat(102))).toBe("🛒".repeat(100));
+  expect(workspaceName(" \n ")).toBe("New workspace");
+});
+
+it("retries attaching an empty workspace without dispatching a run", async () => {
+  const { calls, start } = launch(task, new Error(), group);
+  await expect(start(undefined, "")).rejects.toThrow();
+  await expect(start(undefined, "  \n")).resolves.toEqual(task.id);
+  expect(calls.map((call) => call.path)).toEqual([
+    "/ui-api/work-items",
+    "/ui-api/projects/shop/build-spaces",
+    "/ui-api/projects/shop/build-spaces",
+  ]);
+  expect(calls[1]).toEqual(calls[2]);
 });
 
 it("links only the work ID to the feature before sending the private instructions", async () => {
@@ -146,6 +165,7 @@ it("retries just the first message with its existing key until the prompt change
 it.each([
   { ...task, project_id: "foreign" },
   { ...task, workspace_id: "other" },
+  { ...task, kind: "desktop" },
   { ...task, chat_access: "outputs" },
 ])(
   "stops before naming or sending on an unexpected work item %j",

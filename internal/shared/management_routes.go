@@ -93,6 +93,8 @@ var (
 	PostProjectDesignRoomCreateTicket        = declareRoute("POST /v1/projects/{id}/design-room/create-ticket", 1024, 1024, sharedHumanTrimmedID)
 	PostProjectDesignRoomAsk                 = declareRoute("POST /v1/projects/{id}/design-room/ask", 16384, 16384, noSharedHuman)
 	PostProjectDesignRoomApprove             = declareRoute("POST /v1/projects/{id}/design-room/approve", 8192, 8192, noSharedHuman)
+	PostReviewSecurity                       = declareRoute("POST /v1/projects/{id}/checkouts/{checkout}/security", 2048, 2048, noSharedHuman)
+	PostReviewPriorities                     = declareRoute("POST /v1/projects/{id}/review-priorities", 64<<10, 64<<10, noSharedHuman)
 	PostProjectCheckoutRepository            = declareRoute("POST /v1/projects/{id}/checkouts/{checkout}/repository", RepositoryQueryWireLimit, RepositoryQueryWireLimit, noSharedHuman)
 	GetProjectCheckoutFiles                  = declareRoute("GET /v1/projects/{id}/checkouts/{checkout}/files", 1024, 0, noSharedHuman)
 	PostProjectCheckoutFiles                 = declareRoute("POST /v1/projects/{id}/checkouts/{checkout}/files", 2048, 2048, noSharedHuman)

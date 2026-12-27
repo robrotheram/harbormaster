@@ -34,11 +34,10 @@ export function Work({ project }: { project: Project }) {
   const { cards } = useThreadBoard(project.id);
   const spaces = useBuildSpaces(project.id);
   const shared = outputsOnlyFor(cards.get(selected)?.work);
-  const personalBuild = isPersonalBuild(current) && !shared;
-  const space =
-    personalBuild && spaces.isSuccess
-      ? spaceForWork(spaces.data, selected)
-      : undefined;
+  const space = spaces.isSuccess
+    ? spaceForWork(spaces.data, selected)
+    : undefined;
+  const personalBuild = isPersonalBuild(current, !!space) && !shared;
   const { titles } = useThreadTitles(
     project.id,
     current && !shared ? [current] : [],

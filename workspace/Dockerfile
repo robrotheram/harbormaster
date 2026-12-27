@@ -199,5 +199,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends iproute2 && rm 
 COPY --from=firecracker-init-build /out/awb-init /sbin/awb-init
 ENTRYPOINT ["/sbin/awb-init"]
 
+# Only the Docker review reader and its one-shot database updater use Trivy.
+FROM scratch AS trivy-download
+ADD --checksum=sha256:bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz /amd64.tar.gz
+ADD --checksum=sha256:ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3 https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-ARM64.tar.gz /arm64.tar.gz
+
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS trivy-build
+ARG TARGETARCH
+WORKDIR /opt/review
+COPY --from=trivy-download /${TARGETARCH}.tar.gz /tmp/trivy.tar.gz
+RUN --network=none tar xzf /tmp/trivy.tar.gz trivy LICENSE && ./trivy --version
+
 FROM workspace-base AS workspace
+COPY --from=trivy-build /opt/review /opt/review
+# Docker initializes a fresh named volume with this directory's ownership.
+# The updater alone mounts it for writing. The binary stays image-owned.
+RUN install -d -o 10001 -g 10001 -m 0700 /opt/review/cache
 USER 10001:10001

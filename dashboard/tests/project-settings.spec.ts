@@ -202,3 +202,49 @@ test("review policy requires explicit admin save and refreshes after a conflicti
   await expect(page.getByText(/Only project administrators/)).toBeVisible();
   await expect(section).toHaveCount(0);
 });
+
+test("review priorities keep the repository and directory boundary on save and removal", async ({
+  page,
+}) => {
+  const project = {
+    id: "project_one",
+    name: "City Bikes",
+    repositories: [{ name: "web" }, { name: "api" }],
+    review_priorities: [] as { repo: string; path: string; priority: number }[],
+  };
+  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await page.route("**/ui-api/**", (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === "/ui-api/projects")
+      return r.fulfill({ json: { items: [project] } });
+    if (path.endsWith("/members"))
+      return r.fulfill({
+        json: { can_manage: true, user_id: "sam", items: [] },
+      });
+    if (path.endsWith("/review-priorities")) {
+      const body = r.request().postDataJSON();
+      expect(body.previous).toEqual(project.review_priorities);
+      project.review_priorities = body.rules;
+      return r.fulfill({ json: project });
+    }
+    return r.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/app/projects/project_one/settings");
+  const priorities = page.getByRole("region", { name: "Review priorities" });
+  await priorities.getByLabel("Repository").selectOption("api");
+  await priorities.getByLabel("File or directory").fill("payments/");
+  await priorities.getByLabel("Minimum rating").selectOption("4");
+  await priorities.getByRole("button", { name: "Add priority" }).click();
+  const remove = priorities.getByRole("button", {
+    name: "Remove priority for api/payments/",
+  });
+  await expect(remove).toBeVisible();
+  expect(project.review_priorities).toEqual([
+    { repo: "api", path: "payments/", priority: 4 },
+  ]);
+  await page.reload();
+  await expect(priorities).toContainText("4/5");
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  expect(project.review_priorities).toEqual([]);
+});

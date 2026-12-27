@@ -404,7 +404,10 @@ export function ProjectThreadList({
       params: { projectId: project, section: "work" },
       search: {
         work: id,
-        view: isPersonalBuild(items.find((i) => i.id === id))
+        view: isPersonalBuild(
+          items.find((i) => i.id === id),
+          spaceByWork.has(id),
+        )
           ? "conversation"
           : undefined,
       },

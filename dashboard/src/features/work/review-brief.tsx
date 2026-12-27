@@ -12,6 +12,7 @@ import type { Attempt, WorkItem } from "./api";
 import { instructionOptions } from "./conversation-title";
 import { userMessage } from "./conversation-api";
 import { reviewMessageText } from "./review-image";
+import type { FilePriority } from "./review-focus";
 import { Button } from "@/components/ui/button";
 
 // Keep private chat out of the shared ticket description and provider checks.
@@ -137,13 +138,41 @@ export function AgentUpdate({
   );
 }
 
+export function PriorityRating({
+  priority,
+  show,
+}: {
+  priority: FilePriority;
+  show: boolean;
+}) {
+  if (!show) return null;
+  return (
+    <span
+      className="review-priority"
+      data-rating={priority.rating}
+      title={priorityDescription(priority, show)}
+    >
+      {priority.rating ? priority.rating + "/5" : "Unrated"}
+    </span>
+  );
+}
+
+export function priorityDescription(priority: FilePriority, show: boolean) {
+  const score = priority.rating
+    ? "Review priority " + priority.rating + " of 5"
+    : "Unrated";
+  return [...(show ? [score] : []), ...priority.reasons].join(" · ");
+}
+
 export function ReviewBrief({
   suggestions,
+  showRatings,
   viewed,
   onJump,
   onAsk,
 }: {
-  suggestions: { path: string; reason: string }[];
+  suggestions: FilePriority[];
+  showRatings: boolean;
   viewed: string[];
   onJump: (path: string) => void;
   onAsk?: (question: string) => void;
@@ -176,6 +205,7 @@ export function ReviewBrief({
           variant="ghost"
           className="ticket-next-file"
           aria-label={"Review " + next.path}
+          aria-description={priorityDescription(next, showRatings)}
           onClick={() => onJump(next.path)}
         >
           <FileCode2 aria-hidden />
@@ -187,6 +217,7 @@ export function ReviewBrief({
               {next.reason}
             </span>
           </span>
+          <PriorityRating priority={next} show={showRatings} />
           <ArrowRight aria-hidden />
         </Button>
       )}

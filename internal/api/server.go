@@ -51,6 +51,7 @@ type Config struct {
 	HealthEndpoints             map[string]string
 }
 type Server struct {
+	reviewScans     reviewScanCache
 	featureChecks   featureCheckCache
 	designEvents    designSubscribers
 	refreshCodex    func(context.Context, subscriptions.Credential, time.Time) (subscriptions.Credential, error)

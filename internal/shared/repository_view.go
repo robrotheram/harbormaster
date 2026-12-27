@@ -56,7 +56,7 @@ func (r WorktreeReviewRequest) FileMutation() bool {
 // ThreadMerge reviews or applies changes across the entire thread checkout.
 func (r WorktreeReviewRequest) ThreadMerge() bool {
 	switch r.Action {
-	case "approve", "integrate", "approval-preview", "complete-clean", "merge-all":
+	case "approve", "integrate", "approval-preview", "security-scan", "complete-clean", "merge-all":
 		return true
 	}
 	return false
@@ -104,6 +104,8 @@ func (r WorktreeReviewRequest) Valid() bool {
 	switch r.Action {
 	case "discard-preview":
 		return r.Message == "" && r.Path == "" && r.Version == ""
+	case "security-scan":
+		return r.Message == "" && r.Path == "" && r.Version != "" && r.Version == strings.ToLower(r.Version)
 	case "status", "approval-preview":
 		return r.Message == "" && (r.Path == "" && r.Version == "" || r.Version != "" && ValidProjectFile(r.Path))
 	case "commit", "merge-all":
@@ -115,6 +117,9 @@ func (r WorktreeReviewRequest) Valid() bool {
 }
 
 type WorktreeReviewFile struct {
+	Repo        string `json:"repo,omitempty"`
+	Added       *int   `json:"added,omitempty"`
+	Deleted     *int   `json:"deleted,omitempty"`
 	Path        string `json:"path"`
 	Status      string `json:"status"`
 	Fingerprint string `json:"fingerprint,omitempty"`
@@ -135,6 +140,7 @@ type WorktreeRepository struct {
 }
 
 type WorktreeReview struct {
+	Security     *ReviewSecurity      `json:"security,omitempty"`
 	Repositories []WorktreeRepository `json:"repositories,omitempty"`
 	File         *FileHandoff         `json:"file,omitempty"`
 	Conflicts    []string             `json:"conflicts,omitempty"`
@@ -232,7 +238,7 @@ func (b ProjectBrowseRequest) ReadOnly() bool {
 	if b.Query.Remote != nil {
 		return false
 	}
-	return b.Query.Review == nil || b.Query.Review.Action == "status" || b.Query.Review.Action == "approval-preview" || b.Query.Review.Action == "discard-preview"
+	return b.Query.Review == nil || b.Query.Review.Action == "status" || b.Query.Review.Action == "security-scan" || b.Query.Review.Action == "approval-preview" || b.Query.Review.Action == "discard-preview"
 }
 
 func (b ProjectBrowseRequest) Valid() bool {

@@ -1,3 +1,4 @@
+import { ReviewPriorities } from "./review-priorities";
 import { useUserSession } from "@/features/auth/session";
 import { memberOptions } from "@/features/work/responsibility";
 import { ProjectAudit } from "@/features/history/project-audit";
@@ -347,6 +348,7 @@ function GeneralSettings({ project }: { project: Project }) {
         )}
       </section>
       {canManage && <ReviewPolicySetting project={project} />}
+      {canManage && <ReviewPriorities key={project.id} project={project} />}
       {canManage && <WorkerLimitSetting project={project.id} />}
       <ProjectMembers project={project.id} />
       <section aria-labelledby="delete-project" className="settings-panel">

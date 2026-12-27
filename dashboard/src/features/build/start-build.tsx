@@ -12,7 +12,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { Bot, FolderGit2, Plus, SlidersHorizontal } from "lucide-react";
+import { Bot, FolderGit2, Plus, Settings } from "lucide-react";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,11 @@ import { featureKey, type Feature } from "@/features/delivery/feature-api";
 import { AgentModelPicker } from "@/features/work/agent-selection";
 import { workKeys } from "@/features/work/api";
 import { usePersonalWork } from "@/features/work/personal-work";
+import {
+  agentMessagePlaceholder,
+  workProfiles,
+} from "@/features/work/profiles";
+import { useMessagePlaceholder } from "@/features/work/thread-composer";
 import { useAgentTarget } from "@/features/work/project-agent";
 import { briefText } from "@/features/work/thread-feature";
 import {
@@ -64,13 +69,18 @@ function BuildForm({
   useEffect(() => {
     if (space && addingAgent) request.current?.focus();
   }, [space?.id, addingAgent]);
-  const { drafts, setThreadFilters } = usePersonalWork();
+  const { drafts, focusComposer, setThreadFilters } = usePersonalWork();
+  const createOnly = !space && !feature;
   const prompt = useSyncExternalStore(drafts.subscribe, () =>
-    drafts.get(scope),
+    createOnly ? "" : drafts.get(scope),
   );
   const nameKey = scope + ":name";
   const name = useSyncExternalStore(drafts.subscribe, () =>
     drafts.get(nameKey),
+  );
+  const profileKey = scope + ":profile";
+  const profile = useSyncExternalStore(drafts.subscribe, () =>
+    drafts.get(profileKey),
   );
   const [includeBrief, setIncludeBrief] = useState(true);
   const receiptKey = scope + ":receipt";
@@ -80,6 +90,12 @@ function BuildForm({
   const previous: BuildReceipt | undefined = saved
     ? JSON.parse(saved)
     : undefined;
+  const kind = feature
+    ? "software"
+    : previous?.work
+      ? previous.kind
+      : (workProfiles.find((p) => p.kind === profile)?.kind ?? "software");
+  const placeholder = useMessagePlaceholder(agentMessagePlaceholder(kind));
   const save = (receipt: BuildReceipt) =>
     drafts.set(receiptKey, JSON.stringify(receipt));
   // A visit to the workspace list must not wake the Project Agent.
@@ -147,13 +163,15 @@ function BuildForm({
       const receipt: BuildReceipt =
         previous &&
         (previous.work ||
-          (previous.workspace === target.workspace &&
+          (previous.kind === kind &&
+            previous.workspace === target.workspace &&
             JSON.stringify(previous.selection) === JSON.stringify(model)))
           ? previous
           : {
               createKey: crypto.randomUUID(),
               spaceId: space?.id ?? crypto.randomUUID(),
               workspace: target.workspace,
+              kind,
               selection: model,
             };
       save(receipt);
@@ -169,6 +187,7 @@ function BuildForm({
     onSuccess: (work) => {
       if (drafts.get(scope) === prompt) drafts.set(scope, "");
       drafts.set(nameKey, "");
+      drafts.set(profileKey, "");
       drafts.set(receiptKey, "");
       if (
         drafts.get(work) === instruction ||
@@ -217,25 +236,28 @@ function BuildForm({
   const denied = capabilities.data?.can_start === false;
   const replay = previous?.sendKey && previous.instruction === instruction;
   const canBuild =
-    !!prompt.trim() &&
     !locked &&
     !tooLong &&
     !full &&
     capabilities.isSuccess &&
     !denied &&
-    (!(busy && worker?.project_agent) || !!replay) &&
-    (!!previous?.work || target.canSubmit);
+    (createOnly
+      ? target.available
+      : !!prompt.trim() &&
+        (!(busy && worker?.project_agent) || !!replay) &&
+        (!!previous?.work || target.canSubmit));
   function submit() {
     if (!canBuild) return;
     const origin = location.href;
     launch.mutate(undefined, {
       onSuccess: (work) => {
         if (location.href !== origin) return;
+        if (createOnly) focusComposer.current = work;
         setThreadFilters({ term: "", stage: "all", workspace: "", limit: 20 });
         void navigate({
           to: "/projects/$projectId/$section",
           params: { projectId: project.id, section: "work" },
-          search: { work, view: "workspace" },
+          search: { work, view: createOnly ? "conversation" : "workspace" },
         });
       },
     });
@@ -257,6 +279,7 @@ function BuildForm({
     );
   const modelPicker = worker?.ready ? (
     <AgentModelPicker
+      compact
       key={worker.id}
       query={models}
       workspace={worker.id}
@@ -291,28 +314,30 @@ function BuildForm({
       }}
     >
       <div className="build-prompt">
-        <Textarea
-          ref={request}
-          id={space ? "add-agent" : undefined}
-          className="build-request"
-          aria-label="What do you want to build?"
-          aria-keyshortcuts="Control+Enter Meta+Enter"
-          placeholder="What do you want to build?"
-          value={prompt}
-          disabled={pending}
-          rows={2}
-          onChange={(event) => drafts.set(scope, event.target.value)}
-          onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              (event.metaKey || event.ctrlKey) &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-        />
+        {!createOnly && (
+          <Textarea
+            ref={request}
+            id={space ? "add-agent" : undefined}
+            className="build-request"
+            aria-label="Message to your agent"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            placeholder={placeholder}
+            value={prompt}
+            disabled={pending}
+            rows={2}
+            onChange={(event) => drafts.set(scope, event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                (event.metaKey || event.ctrlKey) &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+          />
+        )}
         {feature && (
           <label className="build-brief">
             <Checkbox
@@ -327,13 +352,29 @@ function BuildForm({
           <div className="build-target" title={workerName}>
             <Bot size={16} aria-hidden />
             <span>{workerName}</span>
-            {(!requireModel || previous?.work) && (
+            {previous?.work && (
               <span>
                 {model?.model || models.data?.default_model || "Default model"}
               </span>
             )}
           </div>
-          {requireModel && !previous?.work && modelPicker}
+          {!feature && (
+            <NativeSelect
+              aria-label="Work profile"
+              wrapperClassName="build-profile"
+              className="text-xs"
+              value={kind}
+              disabled={locked || !!previous?.work}
+              onChange={(event) => drafts.set(profileKey, event.target.value)}
+            >
+              {workProfiles.map(({ kind, label }) => (
+                <option key={kind} value={kind}>
+                  {label}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+          {!previous?.work && (worker?.ready || requireModel) && modelPicker}
           {(!previous?.work || (!space && !previous.attached)) && (
             <>
               <TooltipButton
@@ -344,7 +385,7 @@ function BuildForm({
                 variant="ghost"
                 onClick={() => setShowOptions(!showOptions)}
               >
-                <SlidersHorizontal aria-hidden />
+                <Settings aria-hidden />
               </TooltipButton>
               <div
                 id={settingsId}
@@ -362,11 +403,7 @@ function BuildForm({
                         // Finishing the optional name must not start a run.
                         if (event.key === "Enter") event.preventDefault();
                       }}
-                      placeholder={
-                        prompt.trim()
-                          ? workspaceName(prompt)
-                          : "Use the first line of your request"
-                      }
+                      placeholder={workspaceName(prompt)}
                       onChange={(e) =>
                         drafts.set(
                           nameKey,
@@ -398,19 +435,39 @@ function BuildForm({
                     </NativeSelect>
                   </label>
                 )}
-                {!requireModel && !previous?.work && modelPicker}
+                {!worker?.ready &&
+                  !requireModel &&
+                  !previous?.work &&
+                  modelPicker}
                 {!busy && createWorker}
+                {!!project.repositories?.length && !feature && (
+                  <div className="flex basis-full min-w-0 items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+                    <FolderGit2
+                      className="mt-0.5 size-3.5 shrink-0"
+                      aria-hidden
+                    />
+                    <span className="[overflow-wrap:anywhere]">
+                      {project.repositories.map((r) => r.name).join(" · ")}
+                    </span>
+                  </div>
+                )}
               </div>
             </>
           )}
           <Button className="build-send" type="submit" disabled={!canBuild}>
-            {pending
-              ? "Starting…"
-              : previous
-                ? "Retry build"
-                : space && !feature
-                  ? "Add agent"
-                  : "Build"}
+            {createOnly
+              ? pending
+                ? "Creating…"
+                : previous
+                  ? "Retry creation"
+                  : "Create workspace"
+              : pending
+                ? "Starting…"
+                : previous
+                  ? "Retry build"
+                  : space && !feature
+                    ? "Add agent"
+                    : "Build"}
           </Button>
         </div>
       </div>
@@ -421,14 +478,6 @@ function BuildForm({
         </p>
       )}
       {limitNotice}
-      {!!project.repositories?.length && !feature && (
-        <div className="flex min-w-0 items-start gap-1.5 text-xs leading-5 text-muted-foreground sm:justify-end">
-          <FolderGit2 className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="[overflow-wrap:anywhere]">
-            {project.repositories.map((r) => r.name).join(" · ")}
-          </span>
-        </div>
-      )}
       {busy && !previous?.work && (
         <div className="build-busy">
           <span>

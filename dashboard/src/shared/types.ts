@@ -1,6 +1,7 @@
 export type ProjectRepository = { name: string; remote?: string };
 export interface Project {
   repositories?: ProjectRepository[];
+  review_priorities?: { repo: string; path: string; priority: number }[];
   review_policy?: "" | "ci" | "provider";
   deployment_namespace?: string;
   namespace_ready?: boolean;

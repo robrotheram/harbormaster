@@ -14,18 +14,40 @@ CI status is informational. Failed, pending or missing checks leave local review
 
 In **Review**, the drawer suggests one file under **Review next** and explains why. Select it to jump to the diff. For your own run, **Agent reply** shows the agent’s final message. Expand **Your request** to compare it with your instructions. These messages stay private. Check the actual results in CI and Preview.
 
-For a large diff, select **Suggested** at the bottom of the file sidebar. On a phone, open **Files** first. Harbormaster suggests up to five files and gives a reason for each. Merge conflicts and open discussions come first. Other suggestions use file names, deletions, and references in the agent's reply.
+Select **Suggested** at the bottom of the file sidebar. On a phone, open **Files** first. The list suggests up to five files and gives a short reason for each. A higher rating means the file deserves earlier attention. For example, a new Critical finding raises a lockfile to 5/5. Merge conflicts and human blockers take precedence. Private instructions and agent replies never affect ratings.
+
+To hide the numbers, open **Task settings** and clear **Show priority ratings**. The reasons, order and warnings stay visible. **Related changes** links matching tests or files named together in a shared contract. A large edit with no matching test change may warrant another look. Existing tests may still cover that code.
+
+Project administrators can set a minimum of 3, 4 or 5 under **Project settings → Review priorities**. Choose a repository if prompted. Enter an exact file such as `src/auth.ts` or end a directory with a slash, as in `src/payments/`. A project priority affects suggestions only.
 
 Choose which files to inspect. **Viewed** is an optional bookmark for your own progress. In **Suggested**, the count covers only the suggested files. Select **All files** to see the full diff and your overall progress. You can finish a review even if you have marked no files **Viewed**.
 
 To test the app, open **Preview** and select **Web**. The controller can [mark up the running app](#send-visual-feedback). Select **Review** to return to the code.
+
+### Inspect security findings
+
+Open **Security** in a worktree review to see Trivy findings across the task, including unchanged files. The scan compares the proposed files with their merge base in each repository. Search for a package, rule or path, or filter by severity, type and change. **New**, **Existing** and **Unknown** count toward the total. Choose **Fixed** to see findings present only in the baseline.
+
+Select a changed path to open its diff. **Security findings** under the diff shows the current findings for that file. **Back to Security** returns to your filtered list.
+
+A new suspected secret or Critical finding appears above the diff and in **Finish review**. Select the warning to see the affected rows. You can still approve under the normal review rules. A reviewer can choose **Discuss** and **Block integration** to require a human resolution. Recording a possible false positive or accepted risk leaves the finding visible.
+
+Select current findings to prepare a single editable response.
+
+- **Request changes** fills in feedback for the reviewer. Check the draft before sending. The limit is 1,000 characters.
+- **Create task** opens a follow-up you can save to Planned without starting an agent.
+- **Draft instructions** appends the selected fixes to the controller’s private draft. Only sending starts another run.
+
+The vulnerability database updates automatically. If the first download is still running, the report can show secret and configuration findings while dependency checks are unavailable. Use **Rescan** after the update or **Retry scan** if the check was unavailable.
+
+An incomplete scan lists skipped checks or inputs. An empty result covers only the checks that ran. Review, approval and integration remain available while a scan runs or if it fails. GitHub and GitLab retain their own review policies.
 
 ### Ask an agent for a second opinion
 
 If you can start tasks, open **Suggested** and select **Ask an agent** in the review toolbar for ideas on what to test.
 
 1. Choose up to three files with text changes. Add an optional question, such as "What happens if a customer submits the form twice?"
-2. Expand **Preview what the agent will receive**. Check the selected excerpts for sensitive data or missing context.
+2. Expand **Preview what the agent will receive**. Harbormaster withholds diffs if the scan is incomplete, either side contains a suspected secret, or it cannot verify coverage. Remove flagged selections and check the remaining excerpts for sensitive data or missing context.
 3. Select **Start agent review**. A separate research task suggests lines to inspect and tests to try.
 4. Check the suggestions against the code and the running app. The agent's response does not approve or merge the changes.
 
@@ -53,7 +75,7 @@ Use **Finish review** to make a formal review decision. When requesting changes,
 
 In **Task settings**, choose **Unified** or **Split** for the diff. Select **Wrap lines** to read long lines without scrolling sideways. On a phone, switch between **Files**, **Diff**, and **Discussion**.
 
-Select **Viewed** as you finish each file. The file folds up and the progress bar updates. Select the path to read it again. Select **Unviewed files only** to narrow the file list. Your tab remembers viewed files across reloads when session storage is available. A file returns to the list when its path or diff changes. Older workers without file fingerprints reset progress on a refresh or revision change.
+Select **Viewed** as you finish each file. The file folds up and the progress bar updates. Select the path to read it again. Select **Unviewed files only** to narrow the file list. Signed-in reviewers can resume on this device. Local operators keep progress in the current tab. When the browser has a complete earlier comparison, **Changed since your last review** highlights files with a different path or diff. A change clears that file’s mark. Older workers without file fingerprints cannot restore marks across revisions.
 
 For keyboard selection, activate **Select lines**. Use the up and down arrows to move. Hold Shift to extend the range. Press Enter to comment or Esc to clear. In **Run files**, use the same controls to ask the agent to explain selected lines.
 

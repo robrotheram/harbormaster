@@ -74,8 +74,27 @@ func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) error {
 	if !shared.ValidWorkKind(in.Kind) || strings.ContainsRune(in.Description, 0) {
 		return invalidRequest
 	}
-	unlock := s.operations.Lock("board-create:" + in.ProjectID + ":" + in.IdempotencyKey)
+	locks := []string{"board-create:" + in.ProjectID + ":" + in.IdempotencyKey}
+	if source := in.Review; source != nil {
+		if !shared.ValidID(source.Work) || !shared.ValidID(source.Attempt) {
+			return invalidRequest
+		}
+		locks = append(locks, "work:"+source.Work, "feature:"+in.ProjectID)
+	}
+	unlock := s.operations.Lock(locks...)
 	defer unlock()
+	if source := in.Review; source != nil {
+		item, err := repo.Work(r.Context(), in.ProjectID, source.Work)
+		if err != nil {
+			return workFailure.wrap(err)
+		}
+		if item.LatestAttemptID != source.Attempt {
+			return featureError("WORK_STATE_CONFLICT")
+		}
+		if _, err := s.currentReview(r.Context(), item, source.Version); err != nil {
+			return err
+		}
+	}
 	fingerprint, _ := json.Marshal(in)
 	hash := sha256.Sum256(fingerprint)
 	if err := repo.ClaimWorkRequest(r.Context(), in.ProjectID, in.IdempotencyKey, hex.EncodeToString(hash[:])); err != nil {

@@ -3636,11 +3636,6 @@
   color: var(--popover-foreground);
   box-shadow: 0 10px 36px #0003;
 }
-.thread-model-popover h3 {
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 12px;
-}
 .thread-model-popover p {
   font-size: 12px;
   line-height: 1.6;

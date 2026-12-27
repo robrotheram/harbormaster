@@ -235,19 +235,21 @@ same-origin UI proxy permits only the exact POST update/delete routes.
 
 ## Personal workspaces
 
-`GET /v1/projects/{id}/build-spaces` returns the caller's groups of software threads in `items`. Each group contains `id`, `name`, and `work_ids`. The human identity or local operator and project determine the list. Project credentials have no access. A group ID is independent of the runtime worker's `workspace_id`.
+`GET /v1/projects/{id}/build-spaces` returns the caller's private groups of threads in `items`. A group can contain threads with `software`, `desktop` and `data-science` profiles. Each group contains `id`, `name`, and `work_ids`. The human identity or local operator and project determine the list. Project credentials have no access. A group ID is independent of the runtime worker's `workspace_id`.
 
 POST to the same path to update a group. The response contains the updated group.
 
 | Body | Effect |
 | --- | --- |
-| `{id, name, work}` | Create a group with a client-generated ID and attach the caller's software thread. Retrying preserves any later rename. |
+| `{id, name, work}` | Create a group with a client-generated ID and attach the caller's thread. Retrying preserves any later rename. |
 | `{id, work}` | Attach a thread to an existing group. Repeating the same attachment succeeds. A different group for that thread returns HTTP 409 with `BUILD_SPACE_CONFLICT`. |
 | `{id, name}` | Rename an existing group. The trimmed name must contain 1 to 100 Unicode characters and no control characters. |
 
 The server checks current thread ownership on reads and writes. After a handoff, the thread disappears from the former controller's list. The new controller does not inherit the group name.
 
-**Start building** creates an empty software thread, attaches it to the group, then sends the first request through `/continue`. When launched from a feature, the dashboard sends `action: "link"` with the task ID in `work` before dispatch. A failed attachment or link leaves the draft available for retry.
+**Start building** creates a thread with `empty_thread: true` and the selected profile, then attaches it to the group. For a standalone workspace, **Create workspace** defaults the name to **New workspace** and opens the empty chat. This step requires no model selection and creates no run. The first message goes to `/v1/work-items/{id}/continue` when the user sends it.
+
+**Add agent** and feature **Build** actions send the first request through `/continue` as part of the launch. When launched from a feature, the dashboard uses `software` and sends `action: "link"` with the task ID in `work` before dispatch. A failed attachment or link leaves the draft available for retry.
 
 ## Work conversations
 
@@ -342,13 +344,23 @@ In `provider` mode, the owner or administrator sends `action: "provider_integrat
 
 After local task integrations, the owner records `integrated`, `release` and `verify` separately. Each request includes a note. For a feature eligible for direct local review, `integrated` checks that every linked task is complete and has an integration receipt for its latest attempt. It saves those attempt IDs in `integrated_attempts` and keeps any earlier test snapshots in `previous` without recording a test result. Release and verification recheck those attempts. The `abandon` and `reopen` actions also retain the reason. These transitions do not publish a remote change.
 
+## Review priorities and Trivy scans
+
+Project administrators post `{previous, rules}` to `/v1/projects/{id}/review-priorities`. Both fields are arrays of `{repo, path, priority}`. Supply the stored `review_priorities` as `previous`, or an empty array if absent. A concurrent edit returns HTTP 409. Use a configured repository name or the empty string for a separate project root. A trailing slash selects a directory. Each of the 32 allowed paths sets a minimum priority from 3 to 5. An empty list removes the rules.
+
+Post `{attempt, version}` to `/v1/projects/{id}/checkouts/{work_id}/security` using the latest attempt and the full approval preview version. Poll the same request while `status` is `running`. Pass `refresh: true` once to request a fresh check. The control plane shares outstanding scans and caches sanitized results in memory for ten minutes. Restarting it can require a rescan. Only the isolated project reader can scan project files with Trivy. It runs offline and mounts the shared vulnerability database read-only. A fresh scan uses the current local database and never initiates a download. The public repository endpoint rejects the internal scan action.
+
+The response carries the requested `version`, a status of `complete`, `partial`, `unavailable` or `running`, and optional `scanner`, `skipped`, `verified` and `findings` fields. Each finding identifies a repository, rule, severity, type and change. When available, `path` matches the review file list. Secret evidence omits matched values. Only complete reports can identify files in `verified` for sharing diff excerpts. Exclude files affected by secrets on either side. No scan status changes approval or integration policy.
+
+To reference a finding, include its `finding` ID and revision in a new discussion comment. For a finding-based change request or private continuation, pass `expected_version` with `expected_attempt_id`. A planned follow-up on `/v1/board` accepts a `review` object containing `work`, `attempt` and `version`. A changed review returns HTTP 409.
+
 ## Worktree approval and integration
 
 Project members use `POST /v1/projects/{id}/checkouts/{work_id}/repository` with a `review` object. The work item must use project worktrees.
 
 | Action | Required fields | Result |
 | --- | --- | --- |
-| `approval-preview` | None for the full change list | Returns the candidate version, changed files, conflicts and repository heads. Include `version` and `path` to inspect one file. |
+| `approval-preview` | None for the full change list | Returns the candidate version, changed files, conflicts and repository heads. File entries can include a repository name and optional added and deleted line counts. Include `version` and `path` to inspect one file. |
 | `create` | `attempt`, `path`, `message` | Creates a text file at an unused path. Omit `version`. |
 | `edit` | `attempt`, `path`, `version`, `message` | Replaces an existing UTF-8 text file up to 1 MiB. Unchanged content returns HTTP 409. |
 | `delete` | `attempt`, `path`, `version` | Removes a regular file up to 16 MiB, including a binary file. Omit `message`. |

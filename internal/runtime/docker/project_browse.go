@@ -56,6 +56,11 @@ func (c *Controller) readProjectVolume(ctx context.Context, id string, in shared
 		return c.runProjectReader(ctx, id, vol, "project-browse", in)
 	}
 	status, data, err := c.runProjectReader(ctx, id, vol, "project-browse-read", in)
+	if in.Query.Review != nil && in.Query.Review.Action == "security-scan" {
+		// An advisory check may inspect an existing checkout only. Never
+		// retry it by mounting an uninitialized project for writing.
+		return status, data, err
+	}
 	var reason shared.APIError
 	if err != nil || status != 409 || json.Unmarshal(data, &reason) != nil || reason.Code != "PROJECT_REQUIRES_INITIALIZATION" {
 		return status, data, err
@@ -67,7 +72,27 @@ func (c *Controller) readProjectVolume(ctx context.Context, id string, in shared
 }
 
 func (c *Controller) runProjectReader(ctx context.Context, id, vol, mode string, in shared.ProjectBrowseRequest) (int, json.RawMessage, error) {
-	body := map[string]any{"Image": c.cfg.Image, "User": "10001:10001", "Entrypoint": []string{"/bin/sleep"}, "Cmd": []string{"45"}, "Healthcheck": map[string]any{"Test": []string{"NONE"}}, "Labels": map[string]string{"workbench.project": id, "workbench.deployment": c.cfg.Deployment, "workbench.purpose": "repository-reader"}, "HostConfig": map[string]any{"AutoRemove": true, "NetworkMode": "none", "ReadonlyRootfs": true, "Tmpfs": map[string]string{"/tmp": "rw,nosuid,nodev,noexec,size=96m,mode=1777"}, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": 256 << 20, "MemorySwap": 256 << 20, "NanoCpus": int64(1e9), "PidsLimit": 48, "LogConfig": map[string]any{"Type": "none"}, "Mounts": []any{map[string]any{"Type": "volume", "Source": vol, "Target": "/project", "ReadOnly": mode == "project-browse-read"}}}}
+	mounts := []any{map[string]any{
+		"Type": "volume", "Source": vol, "Target": "/project", "ReadOnly": mode == "project-browse-read",
+	}}
+	if mode == "project-browse-read" && in.Query.Review != nil && in.Query.Review.Action == "security-scan" {
+		// Missing or untrusted storage must still allow secret and configuration checks.
+		if db, err := c.reviewDBMount(ctx, true); err == nil {
+			mounts = append(mounts, db)
+		}
+	}
+	body := map[string]any{
+		"Image": c.cfg.Image, "User": "10001:10001", "Entrypoint": []string{"/bin/sleep"}, "Cmd": []string{"45"},
+		"Healthcheck": map[string]any{"Test": []string{"NONE"}},
+		"Labels":      map[string]string{"workbench.project": id, "workbench.deployment": c.cfg.Deployment, "workbench.purpose": "repository-reader"},
+		"HostConfig": map[string]any{
+			"AutoRemove": true, "NetworkMode": "none", "ReadonlyRootfs": true,
+			"Tmpfs":   map[string]string{"/tmp": "rw,nosuid,nodev,noexec,size=96m,mode=1777"},
+			"CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"},
+			"Memory": 256 << 20, "MemorySwap": 256 << 20, "NanoCpus": int64(1e9), "PidsLimit": 48,
+			"LogConfig": map[string]any{"Type": "none"}, "Mounts": mounts,
+		},
+	}
 	var container, exec struct{ ID string }
 	if err := c.Docker.call(ctx, "POST", "/containers/create", body, &container); err != nil {
 		return 0, nil, err

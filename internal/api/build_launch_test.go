@@ -11,11 +11,18 @@ import (
 	"agent-workbench/internal/store"
 )
 
-// Mirror launchBuild in the dashboard. A workspace can start from a prompt
-// alone, or join a feature before the first instruction reaches a worker.
+// Mirror the dashboard's draft setup and first message, whether sent
+// immediately, after a feature link, or later from an empty workspace.
 func TestBuildLaunch(t *testing.T) {
-	for _, mode := range []string{"standalone", "linked", "selected model"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct{ mode, kind string }{
+		{"standalone", "software"},
+		{"linked", "software"},
+		{"selected model", "software"},
+		{"model chosen on first send", "software"},
+		{"desktop", shared.WorkKindDesktop},
+		{"data science", shared.WorkKindDataScience},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
 			t.Parallel()
 			const alice, bob = "alice@example.com", "bob@example.com"
 			s, rt, project := capacityProject(t, alice, bob)
@@ -27,19 +34,21 @@ func TestBuildLaunch(t *testing.T) {
 				return w
 			}
 			var feature store.Feature
-			if mode == "linked" {
+			if tc.mode == "linked" {
 				create := `{"action":"create","idempotency_key":"checkout","brief":{"title":"Guest checkout","example":"Pay without signing in","risk":"local","services":[],"test_services":[],"contracts":[]}}`
 				decodeResponse(t, call("POST", root+"/features", create, 201), &feature)
 			}
 
 			var model, selection string
-			if mode == "selected model" {
+			if tc.mode == "selected model" || tc.mode == "model chosen on first send" {
 				useModelCatalog(rt.embeddedRuntime, false)
 				s.cfg.RequireAgentSelection = true
-				model = `,"provider":"codex","model":"first-model"`
+				if tc.mode == "selected model" {
+					model = `,"provider":"codex","model":"first-model"`
+				}
 				selection = `,"selection":{"provider":"codex","model":"first-model"}`
 			}
-			create := fmt.Sprintf(`{"project_id":%q,"workspace_id":"","kind":"software","empty_thread":true%s,"presentation":"interactive-v1","idempotency_key":"00000000-0000-4000-8000-000000000001"}`, project, model)
+			create := fmt.Sprintf(`{"project_id":%q,"workspace_id":"","kind":%q,"empty_thread":true%s,"presentation":"interactive-v1","idempotency_key":"00000000-0000-4000-8000-000000000001"}`, project, tc.kind, model)
 			var draft shared.WorkItem
 			decodeResponse(t, call("POST", "/v1/work-items", create, 201), &draft)
 			if draft.ID == "" || draft.ProjectID != project || draft.State != "draft" || draft.LatestAttemptID != "" || draft.WorkspaceID == "" || !draft.AutomaticWorker || draft.ChatAccess != "owner" || draft.ControllerID != "user_alice_example_com" {
@@ -55,7 +64,7 @@ func TestBuildLaunch(t *testing.T) {
 				}
 			}
 			instruction := "Implement the checkout button"
-			if mode == "linked" {
+			if tc.mode == "linked" {
 				link := fmt.Sprintf(`{"id":%q,"revision":%d,"action":"link","work":%q}`, feature.ID, feature.Revision, draft.ID)
 				var linked store.Feature
 				decodeResponse(t, call("POST", root+"/features", link, 200), &linked)
@@ -86,7 +95,7 @@ func TestBuildLaunch(t *testing.T) {
 			if retry.ID != attempt.ID {
 				t.Fatal("lost response caused a second launch")
 			}
-			if mode == "selected model" {
+			if selection != "" {
 				// The embedded model catalogue exercises selection up to dispatch.
 				// Executing that attempt requires a native agent in the worker image.
 				if attempt.Provider != "codex" || attempt.Model != "first-model" || !attempt.SelectionRecorded {
@@ -97,7 +106,7 @@ func TestBuildLaunch(t *testing.T) {
 			waitWorkReview(t, s, project, draft.ID)
 			var final shared.WorkItem
 			decodeResponse(t, call("POST", "/v1/work-items", create, 200), &final)
-			if final.ID != draft.ID || final.LatestAttemptID != attempt.ID || final.FileSpace != "worktree" || final.ControllerID != draft.ControllerID || final.ChatAccess != "owner" {
+			if final.ID != draft.ID || final.Kind != tc.kind || final.LatestAttemptID != attempt.ID || final.FileSpace != "worktree" || final.ControllerID != draft.ControllerID || final.ChatAccess != "owner" {
 				t.Fatalf("create retry lost the reviewable worktree or its owner: %+v", final)
 			}
 			path := work + "/instruction?project_id=" + project + "&revision=first"

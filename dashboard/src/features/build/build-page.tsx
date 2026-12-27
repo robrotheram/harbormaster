@@ -33,7 +33,11 @@ import { PromoteWorkspace } from "@/features/delivery/feature-detail";
 import { updatedAgo } from "@/features/delivery/feature-queue";
 import { workOptions, type WorkItem } from "@/features/work/api";
 import { memberOptions } from "@/features/work/responsibility";
-import { threadContext, outputsOnlyFor } from "@/features/work/thread-context";
+import {
+  isEmptyThread,
+  threadContext,
+  outputsOnlyFor,
+} from "@/features/work/thread-context";
 import { useThreadBoard, useThreadTitles } from "@/features/work/thread-titles";
 import { workStage } from "@/features/work/stages";
 import { workspaceOptions } from "@/features/workspaces/api";
@@ -229,14 +233,19 @@ function ThreadList({
   const [limit, setLimit] = useState(pageSize);
   const needle = term.trim().toLocaleLowerCase();
   const landing = spaces !== undefined;
+  const byTask = new Map(
+    spaces?.flatMap((s) => s.work_ids.map((id) => [id, s] as const)),
+  );
   // The work list and board may straddle a handoff. Check both before
   // looking up a private conversation title.
   const owned = board.isPending
     ? []
-    : tasks.filter((item) => !outputsOnlyFor(cards.get(item.id)?.work));
-  const byTask = new Map(
-    spaces?.flatMap((s) => s.work_ids.map((id) => [id, s] as const)),
-  );
+    : tasks.filter(
+        (item) =>
+          item.project_id === project &&
+          isPersonalBuild(item, !landing || byTask.has(item.id)) &&
+          !outputsOnlyFor(cards.get(item.id)?.work),
+      );
   const workspaceMatches = recentSpaces(
     spaces ?? [],
     new Map(owned.map((item) => [item.id, item])),
@@ -360,7 +369,7 @@ function ThreadList({
             {archivedCount
               ? "No active threads. Select Archived to see earlier work."
               : landing
-                ? "No threads yet. Start a build to create one."
+                ? "No threads yet."
                 : "No agents in this workspace. Add an agent to start."}
           </p>
         )
@@ -369,13 +378,18 @@ function ThreadList({
         .slice(0, limit)
         .map(({ item, title, context, feature, space }) => {
           const params = { projectId: project, section: "work" };
+          const editor =
+            item.file_space === "worktree" && item.kind !== "data-science";
           return (
             <div className="build-agent" key={item.id}>
               <Link
                 className="build-agent-title"
                 to="/projects/$projectId/$section"
                 params={params}
-                search={{ work: item.id, view: "workspace" }}
+                search={{
+                  work: item.id,
+                  view: isEmptyThread(item) ? "conversation" : "workspace",
+                }}
               >
                 <span className="build-space-title">{title}</span>
                 <span className="build-meta">
@@ -449,14 +463,14 @@ function ThreadList({
                     asChild
                     variant="ghost"
                     size="icon"
-                    aria-label={`${item.file_space === "worktree" ? "Editor" : "Files"} for ${title} · ${context.task}`}
+                    aria-label={`${editor ? "Editor" : "Files"} for ${title} · ${context.task}`}
                   >
                     <Link
                       to="/projects/$projectId/$section"
                       params={params}
                       search={{ work: item.id, view: "files" }}
                     >
-                      {item.file_space === "worktree" ? (
+                      {editor ? (
                         <FilePenLine aria-hidden />
                       ) : (
                         <Files aria-hidden />
@@ -690,11 +704,9 @@ export default function BuildPage({ project }: { project: Project }) {
               <ThreadList
                 key={id}
                 project={id}
-                tasks={work.data
-                  .filter(
-                    (item) => item.project_id === id && isPersonalBuild(item),
-                  )
-                  .sort((a, b) => b.updated_at.localeCompare(a.updated_at))}
+                tasks={work.data.toSorted((a, b) =>
+                  b.updated_at.localeCompare(a.updated_at),
+                )}
                 features={features.data?.items || []}
                 spaces={spaces.data}
               />

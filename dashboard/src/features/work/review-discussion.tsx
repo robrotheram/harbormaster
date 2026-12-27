@@ -27,6 +27,8 @@ import type { Roster } from "./responsibility";
 import type { Attempt, WorkItem } from "./api";
 
 export type Anchor = {
+  finding?: string;
+  draft?: string;
   path: string;
   version: string;
   line?: LineReference;
@@ -35,7 +37,7 @@ export type Anchor = {
 export type Target =
   | Anchor
   | { thread: string; author: string; resolve?: boolean }
-  | { question: string; version: string; attempt: string };
+  | { question: string; version: string; attempt: string; finding?: string };
 type Discussion = { items: Thread[] };
 
 async function loadDiscussion(
@@ -86,6 +88,7 @@ export function memberName(roster: Roster | undefined, id?: string) {
 
 export function ReviewDiscussion({
   discussion,
+  focusRequest,
   work,
   file,
   onShowAll,
@@ -103,6 +106,7 @@ export function ReviewDiscussion({
   canBlock,
   paths,
 }: {
+  focusRequest?: { id: string };
   discussion: ReturnType<typeof useDiscussion>;
   work: string;
   file?: Anchor;
@@ -141,6 +145,16 @@ export function ReviewDiscussion({
     setExpanded(undefined);
     if (list.current) list.current.scrollTop = 0;
   }, [scopeKey]);
+  useEffect(() => {
+    if (!focusRequest) return;
+    setExpanded(focusRequest.id);
+    const frame = requestAnimationFrame(() => {
+      list.current
+        ?.querySelector(`[data-thread="${CSS.escape(focusRequest.id)}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusRequest]);
   // Tab changes unmount the review. Keep unfinished notes in this project
   // session, separate from chat drafts and scoped to the exact target.
   const { reviewComments } = usePersonalWork();
@@ -156,7 +170,7 @@ export function ReviewDiscussion({
     scoped ?? (file && drafts[JSON.stringify(file)] ? file : undefined);
   const key = JSON.stringify(target ?? selectedFile ?? attempt);
   const question = target && "question" in target ? target : undefined;
-  const draft = drafts[key] ?? question?.question ?? "";
+
   const input = useRef<HTMLTextAreaElement>(null);
   const reply = target && "thread" in target ? target : undefined;
   const resolving = !!reply?.resolve;
@@ -168,10 +182,12 @@ export function ReviewDiscussion({
       ? target
       : undefined
     : selectedFile;
+  const draft = drafts[key] ?? question?.question ?? anchor?.draft ?? "";
   const basis = question ?? anchor;
   const stale =
     basis && (basis.version !== version || basis.attempt !== attempt);
-  const offerBlock = canBlock && version && !question && !reply && !stale;
+  const offerBlock =
+    canBlock && version && (!question || question.finding) && !reply && !stale;
   const revisionKey = JSON.stringify([key, version]);
   const blocking = !!offerBlock && blockingKey === revisionKey;
   useEffect(() => {
@@ -195,9 +211,11 @@ export function ReviewDiscussion({
       : {
           action: "comment",
           attempt,
-          version: blocking ? version : question?.version,
+          version: blocking ? version : basis?.version,
           blocking: blocking || undefined,
-          ...anchor,
+          path: anchor?.path,
+          line: anchor?.line,
+          finding: basis?.finding,
         };
     post.mutate(
       { ...body, text: draft.trim() },
@@ -422,17 +440,19 @@ export function ReviewDiscussion({
           <div className="review-row">
             <MessageSquare />
             <strong>
-              {anchor
-                ? scoped && !anchor.line
-                  ? "File comment"
-                  : reviewLocation(anchor.path, anchor.line)
-                : resolving
-                  ? "Resolve blocker"
-                  : reply
-                    ? "Reply to " + memberName(roster, reply.author)
-                    : question
-                      ? "Ask the team"
-                      : "General comment"}
+              {basis?.finding
+                ? "Finding discussion"
+                : anchor
+                  ? scoped && !anchor.line
+                    ? "File comment"
+                    : reviewLocation(anchor.path, anchor.line)
+                  : resolving
+                    ? "Resolve blocker"
+                    : reply
+                      ? "Reply to " + memberName(roster, reply.author)
+                      : question
+                        ? "Ask the team"
+                        : "General comment"}
             </strong>
             {(target || stale) && (
               <TooltipButton

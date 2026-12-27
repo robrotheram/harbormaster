@@ -7,6 +7,12 @@ import { useMediaQuery } from "@/shared/use-media-query";
 import type { ThreadVoice } from "../voice/thread-voice";
 import { composerKeyDown } from "./composer-keydown";
 
+export function useMessagePlaceholder(placeholder?: string, draft = false) {
+  const phone = useMediaQuery("(width < 40rem)");
+  if (phone) return draft ? "Draft…" : "Message…";
+  return placeholder;
+}
+
 export function ThreadComposer({
   voice,
   label,
@@ -34,8 +40,10 @@ export function ThreadComposer({
   alternateAction?: ReactNode;
   children?: ReactNode;
 }) {
-  const phone = useMediaQuery("(width < 40rem)");
-  const phonePlaceholder = alternateAction ? "Draft…" : "Message…";
+  const placeholder = useMessagePlaceholder(
+    field.placeholder,
+    !!alternateAction,
+  );
   const enabled = canSend && !voice.listening;
   return (
     <Form
@@ -79,9 +87,7 @@ export function ThreadComposer({
                 ? "Ask a question or give a direction…"
                 : voice.open
                   ? "Type your message…"
-                  : phone
-                    ? phonePlaceholder
-                    : field.placeholder
+                  : placeholder
             }
             rows={1}
             onKeyDown={(event) => composerKeyDown(event, enabled)}
