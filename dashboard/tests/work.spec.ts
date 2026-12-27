@@ -3716,11 +3716,7 @@ for (const compatibility of [false, true]) {
       await aboveGround.uncheck();
       await expect(groundPlane).toBeChecked();
       await expect(aboveGround).not.toBeChecked();
-      expect(
-        await map
-          .locator(".maplibregl-canvas")
-          .evaluate((node, old) => node === old, canvas),
-      ).toBe(true);
+      await aboveGround.check();
 
       const xy = page.getByRole("region", { name: "Cartesian display" });
       await expect(xy.locator("canvas")).toBeVisible();
@@ -3751,6 +3747,13 @@ for (const compatibility of [false, true]) {
           /Using the compatibility heatmap renderer|Density is scaled separately|EPSG:4326/,
         ),
       ).toHaveCount(0);
+      await expect(aboveGround).toBeChecked();
+      expect(
+        await map
+          .locator(".maplibregl-canvas")
+          .evaluate((node, old) => node === old, canvas),
+      ).toBe(true);
+
       online = false;
       await page.reload();
       await expect(

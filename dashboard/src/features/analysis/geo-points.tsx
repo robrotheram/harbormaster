@@ -278,8 +278,9 @@ export default function GeoPoints({
                 scatter(group.points, group.key, group.color),
               )
             : [scatter(points, "analysis-points")];
-    const visibleLayers = (hidden: Set<string>) =>
-      layers.filter((layer) => !hidden.has(layer.id));
+    // Removing a layer finalizes its GPU resources. Keep it mounted when hidden.
+    const layersWithVisibility = (hidden: Set<string>) =>
+      layers.map((layer) => layer.clone({ visible: !hidden.has(layer.id) }));
     const autoFit = !!onSnapshot || spec.view.auto_fit !== false;
     let captured = false;
     function capture(canvas: HTMLCanvasElement | null, attribution?: string) {
@@ -382,7 +383,7 @@ export default function GeoPoints({
             useNativeHeatmap();
           } else {
             overlay = new MapLibreOverlay({
-              layers: visibleLayers(visibility.current),
+              layers: layersWithVisibility(visibility.current),
               getTooltip: pointSpec && !aggregation ? title : undefined,
               onError:
                 aggregation === "heatmap"
@@ -393,7 +394,7 @@ export default function GeoPoints({
             try {
               geographic.addControl(overlay);
               applyVisibility.current = (hidden) =>
-                overlay?.setProps({ layers: visibleLayers(hidden) });
+                overlay?.setProps({ layers: layersWithVisibility(hidden) });
             } catch {
               if (aggregation === "heatmap") useNativeHeatmap();
               else setError(true);
@@ -443,7 +444,7 @@ export default function GeoPoints({
             minZoom: -64,
             maxZoom: 32,
           },
-          layers: visibleLayers(visibility.current),
+          layers: layersWithVisibility(visibility.current),
           getTooltip: title,
           onError: () => setError(true),
           ...(onSnapshot && {
@@ -454,7 +455,7 @@ export default function GeoPoints({
           }),
         });
         applyVisibility.current = (hidden) =>
-          deck?.setProps({ layers: visibleLayers(hidden) });
+          deck?.setProps({ layers: layersWithVisibility(hidden) });
       }
     } catch {
       setError(true);
