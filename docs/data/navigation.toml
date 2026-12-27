@@ -8,7 +8,7 @@ pages = [
   ['/docs/user-guide', 'Get started in the dashboard'],
   ['/docs/work-conversations', 'Run your first agent task'],
   ['/docs/issue-board', 'Plan and track work'],
-  ['/docs/reviews', 'Review a task in Workspace'],
+  ['/docs/reviews', 'Review a task'],
   ['/docs/application-previews', 'Preview an application'],
   ['/docs/data-science-workbench', 'Analyze data'],
   ['/docs/interactive-workspaces', 'Use interactive workers'],

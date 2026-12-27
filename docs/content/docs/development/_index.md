@@ -97,6 +97,7 @@ Run checks that exercise the changed behavior, then run `make check` from the re
 | Frontend unit tests | `npm --prefix dashboard test` |
 | TypeScript checks | `npm --prefix dashboard run typecheck` |
 | Kubernetes manifest and deployment contracts | `make kubernetes-check` |
+| Hugo documentation, navigation, and diagrams | `make docs-build` |
 | Compose configuration | `docker compose config --quiet` |
 | Go dependency review | `make go-vuln-check` |
 

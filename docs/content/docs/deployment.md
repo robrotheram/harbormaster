@@ -21,6 +21,8 @@ See [support status](operations/_index.md#support-status) for network policies a
    ```
 
    The command creates missing local credentials, builds platform and worker images, and waits for the services to start. Bootstrap preserves existing credentials and copies [.env.example](../../../.env.example) to `.env` when needed. If a port is already in use, change the corresponding port in `.env` before retrying.
+
+   If Node.js and npm are installed, `make up` also [checks for a Codex update](development/_index.md#build-a-workspace-image) and may change `workspace/package.json` and `workspace/package-lock.json`.
 3. Open [the dashboard](http://127.0.0.1:8080/app/). Sign in as `operator` using the password in `.local/secrets/dashboard_local_password`.
 4. With the default fixture configuration, run `make smoke`. The check submits a synthetic task, retries the submission, and reads the same result after a worker restart. It stops the smoke-test worker at the end of a successful run.
 
@@ -36,7 +38,7 @@ With project worktrees enabled, the Docker controller [refreshes the Trivy vulne
 
 ### Prepare a team pilot
 
-Use distinct [hosted sign-ins](authkit.md) for the team. A shared operator login cannot demonstrate that a second person tested a critical change. Give each service its own project repository, enable project worktrees and invite the eight developers. Test access using a regular member account, including opening a feature candidate without access to the author's worker.
+Give each team member a [hosted sign-in](authkit.md) so reviewers can verify who tested a critical change. Connect the project repositories, enable project worktrees, and invite the team. Use a regular member account to check that a reviewer can open a feature candidate without access to the author's worker.
 
 Size the worker pool for simultaneous runs. The Compose defaults reserve up to four CPUs and 4 GiB across workers. Four workers at one CPU and 1 GiB each use that entire allowance. Reading the board and planning a fifth feature do not need another worker. If a fifth worker must run at once, check host capacity, worker reservations, `CPU_QUOTA_MILLICORES`, `MEMORY_QUOTA_BYTES` and the per-project and per-user worker limits. Leave resources for builds, the control plane, repository readers and testing. Rehearse a conflicting edit and a failed retest before scaling up.
 
