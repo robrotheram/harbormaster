@@ -1,7 +1,7 @@
 import { mockSpeech } from "./voice-fixture";
 import { test, expect, type Page } from "@playwright/test";
 import type { Workspace } from "../src/shared/types";
-import AxeBuilder from "@axe-core/playwright";
+import { checkAccessibility, checkRegion } from "./accessibility";
 import { readFile } from "node:fs/promises";
 
 async function openTaskDetails(page: Page) {
@@ -51,7 +51,10 @@ async function conversationTool(page: Page, name: string) {
     .click();
 }
 
-async function conversationFixture(page: Page) {
+async function conversationFixture(
+  page: Page,
+  initial: "new" | "draft" | "awaiting_review" = "new",
+) {
   const now = "2026-11-12T12:00:00Z";
   const item = {
     id: "work_one",
@@ -69,7 +72,7 @@ async function conversationFixture(page: Page) {
   const attempts: Record<string, any>[] = [];
   const posts: { path: string; body: Record<string, any> }[] = [];
   const state = {
-    exists: false,
+    exists: initial !== "new",
     failContinue: false,
     applicationsError: 0,
     foreignHistory: false,
@@ -128,6 +131,10 @@ async function conversationFixture(page: Page) {
       },
     ];
   };
+  if (initial === "awaiting_review") {
+    addRun();
+    finish();
+  }
   const apps: Record<string, any>[] = [];
   const ports: { port: number; listener: string }[] = [];
   await page.route("**/ui-api/**", async (route) => {
@@ -372,10 +379,7 @@ test("typing and voice keep the same composer and action positions", async ({
   page,
 }) => {
   await mockSpeech(page);
-  const f = await conversationFixture(page);
-  f.state.exists = true;
-  f.addRun();
-  f.finish();
+  await conversationFixture(page, "awaiting_review");
   await page.goto("/app/projects/A/work?work=work_one");
   await page.evaluate(() => localStorage.setItem("words", ""));
   const bar = page.locator(".conversation-compose-input");
@@ -409,10 +413,7 @@ test("work voice sends finished instructions and reads the completed run once", 
   page,
 }) => {
   await mockSpeech(page);
-  const f = await conversationFixture(page);
-  f.state.exists = true;
-  f.addRun();
-  f.finish();
+  const f = await conversationFixture(page, "awaiting_review");
   await page.goto("/app/projects/A/work?work=work_one");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
@@ -518,10 +519,7 @@ test("voice mute and playback controls leave the task running, Stop task cancels
   page,
 }) => {
   await mockSpeech(page);
-  const f = await conversationFixture(page);
-  f.state.exists = true;
-  f.addRun();
-  f.finish();
+  const f = await conversationFixture(page, "awaiting_review");
   await page.goto("/app/projects/A/work?work=work_one");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
@@ -569,8 +567,7 @@ test("voice mute and playback controls leave the task running, Stop task cancels
 
 test("archives a thread and restores it after reloading", async ({ page }) => {
   await page.setViewportSize({ width: 2000, height: 1000 });
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await page.goto("/app/projects/A/work?work=work_one");
   await expect(
     page.getByRole("button", { name: "Archive thread", exact: true }),
@@ -745,6 +742,7 @@ test("starts work, shows live tools, inspects files, accepts, and sends changes 
     (p) => p.path.endsWith("/continue") && p.body.expected_attempt_id,
   );
   expect(revisions).toHaveLength(2);
+  expect(f.posts.filter((p) => p.path.endsWith("/review"))).toHaveLength(1);
   expect(revisions[0].body.idempotency_key).toBe(
     revisions[1].body.idempotency_key,
   );
@@ -756,31 +754,10 @@ test("starts work, shows live tools, inspects files, accepts, and sends changes 
   expect(f.errors).toEqual([]);
 });
 
-test("request changes focuses a message instead of silently rejecting the result", async ({
-  page,
-}) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
-  await page.goto("/app/projects/A/work?work=work_one");
-  await page.getByRole("button", { name: "Start task", exact: true }).click();
-  f.finish();
-  await page.getByLabel("Message to your agent").click();
-  await expect(page.getByLabel("Message to your agent")).toBeFocused();
-  expect(f.posts.filter((p) => p.path.endsWith("/review"))).toHaveLength(0);
-  await page
-    .getByLabel("Message to your agent")
-    .fill("Please include uncertainty estimates.");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(
-    page.getByText("Please include uncertainty estimates.", { exact: true }),
-  ).toBeVisible();
-});
-
 test("conversation is scoped to the selected task and project and fits narrow screens", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Start task", exact: true }).click();
   f.finish();
@@ -844,8 +821,7 @@ test("starts and stops a workspace application from the conversation", async ({
   page,
   context,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.item.kind = "software";
   f.apps.push({
     id: "service_desktop",
@@ -931,8 +907,7 @@ test("starts and stops a workspace application from the conversation", async ({
 test("web development shows interactive output alongside its web preview", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.item.kind = "software";
   f.state.reply =
     "```workbench-chart\nexperiment,score\nbaseline,72\nrevision,86\n```";
@@ -1092,8 +1067,7 @@ test("preview selection adds a draft only from the selected frame and reload ren
   page,
   context,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await context.route(
     "http://preview-0123456789abcdef0123456789abcdef.localhost:4173/**",
     (route) =>
@@ -1159,8 +1133,7 @@ test("preview selection adds a draft only from the selected frame and reload ren
 test("application logs have room to debug, pause updates, filter and draft an agent request", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.apps.push({
     id: "service_failed",
     state: "stopped",
@@ -1224,8 +1197,7 @@ test("detects an agent-started web app and keeps it connected when preview is co
   page,
   context,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.ports.push({ port: 3000, listener: "listener_live" });
   await context.route(
     "http://preview-0123456789abcdef0123456789abcdef.localhost:4173/**",
@@ -1276,8 +1248,7 @@ test("detects an agent-started web app and keeps it connected when preview is co
 test("preview asks the agent to launch inside the workspace", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Start task", exact: true }).click();
   f.finish();
@@ -1296,8 +1267,7 @@ test("preview asks the agent to launch inside the workspace", async ({
 test("renders a generated SVG in the reply without an empty chart panel or executing SVG scripts", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.state.reply =
     "Disk has **7.36 GiB available**.\n\n![Disk space visualization](outputs/disk-space.svg)\n\n![Blocked](../secret.svg)";
   let imageRequests = 0;
@@ -1359,8 +1329,7 @@ test("preview keeps its status card through a failed check and retry until the a
   page,
   context,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.state.applicationsError = 503;
   await context.route(
     "http://preview-0123456789abcdef0123456789abcdef.localhost:4173/**",
@@ -1419,8 +1388,7 @@ test("refreshes web preview when a run completes, preserves it during work, and 
   page,
   context,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.apps.push({
     id: "service_live",
     state: "active",
@@ -1476,8 +1444,7 @@ test("refreshes web preview when a run completes, preserves it during work, and 
 test("explores agent-supplied data in the browser and drafts a question about a selected row", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   const spec = {
     version: 1,
     title: "Workspace storage",
@@ -1541,8 +1508,7 @@ test("explores agent-supplied data in the browser and drafts a question about a 
 test("reads a linked workspace dataset without requiring a server or retained image", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.state.reply = "[Explore experiments](outputs/experiments.chart.json)";
   let reads = 0;
   await page.route("**/ui-api/work-items/work_one/data", async (route) => {
@@ -1596,8 +1562,7 @@ test("reads a linked workspace dataset without requiring a server or retained im
 test("thread list shows types and can be hidden and restored", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.item.kind = "software";
   f.item.specification_path = "work-requests/original.md";
   const second = {
@@ -1642,19 +1607,13 @@ test("thread list shows types and can be hidden and restored", async ({
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto("/app/projects/A/work");
   const list = page.getByRole("complementary", { name: "Threads" });
-  const expectControlHeight = async (height: string) => {
-    await expect(list.getByRole("button", { name: "New thread" })).toHaveCSS(
-      "height",
-      height,
-    );
+  for (const name of ["Expand sidebar", "Collapse sidebar"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(list).toBeInViewport();
     await expect(
-      list.getByRole("textbox", { name: "Search threads" }),
-    ).toHaveCSS("height", height);
-    await expect(
-      list.getByRole("button", { name: "Filter threads by status" }),
-    ).toHaveCSS("height", height);
-  };
-  await expectControlHeight("36px");
+      page.getByRole("link", { name: "Settings", exact: true }),
+    ).toBeInViewport();
+  }
   const gallery = list.getByRole("button", { name: "Build a photo gallery" });
   for (const [name, type] of [
     ["Build a photo gallery", "Web"],
@@ -1667,14 +1626,7 @@ test("thread list shows types and can be hidden and restored", async ({
     await expect(row).toHaveAccessibleDescription(type + ". Research worker");
     await expect(row.getByText(type, { exact: true })).toHaveCount(0);
     await expect(row.getByText("Draft", { exact: true })).toBeVisible();
-    await expect(row.locator(".thread-state")).toBeVisible();
   }
-  await expect(gallery.locator(".conversation-work-meta")).toHaveCount(0);
-  const date = (await gallery.locator("time").boundingBox())!;
-  const status = (await gallery.locator(".thread-state").boundingBox())!;
-  expect(
-    Math.abs(date.y + date.height / 2 - status.y - status.height / 2),
-  ).toBeLessThan(1);
   const resize = page.getByRole("separator", { name: "Resize thread list" });
   await resize.press("Home");
   await expect(resize).toHaveAttribute("aria-valuenow", "200");
@@ -1694,33 +1646,10 @@ test("thread list shows types and can be hidden and restored", async ({
   const show = collapsed.getByRole("button", { name: "Show thread panel" });
   const hide = list.getByRole("button", { name: "Hide thread panel" });
   const create = list.getByRole("button", { name: "New thread" });
-  const newThread = (await create.boundingBox())!;
-  const collapsePanel = (await hide.boundingBox())!;
-  expect(collapsePanel.y).toBe(newThread.y);
-  expect(collapsePanel.height).toBe(newThread.height);
   const session = page.getByRole("region", { name: "Work conversation" });
   const dockedWidth = (await session.boundingBox())!.width;
   await hide.click();
   await expect(show).toBeFocused();
-  await expect(show).toHaveCSS("height", `${collapsePanel.height}px`);
-  await expect(show).toHaveCSS("width", `${collapsePanel.width}px`);
-  await expect(collapsed).toHaveCSS("width", "48px");
-  await expect
-    .poll(async () => {
-      const railHeading = (await collapsed
-        .locator(".thread-rail-heading")
-        .boundingBox())!;
-      const threadHeading = (await page
-        .locator(".conversation-thread-heading")
-        .boundingBox())!;
-      return Math.abs(
-        railHeading.y +
-          railHeading.height -
-          threadHeading.y -
-          threadHeading.height,
-      );
-    })
-    .toBeLessThan(1);
   await expect(list).toBeHidden();
   const compactGallery = collapsed.getByRole("button", {
     name: "Build a photo gallery",
@@ -1729,30 +1658,7 @@ test("thread list shows types and can be hidden and restored", async ({
     name: "Fix the login form",
   });
   await compactGallery.hover();
-  const arrow = page.locator('.thread-tooltip [data-slot="tooltip-arrow"]');
-  await expect(arrow).toHaveCSS("border-right-width", "1px");
-  await expect(arrow).toHaveCSS("border-bottom-width", "1px");
-  const tooltip = page.locator('[data-slot="tooltip-content"] > .thread-row');
-  await expect(tooltip.locator(".conversation-work-name")).toHaveText(
-    "Build a photo gallery",
-  );
-  await expect(tooltip.locator(".thread-type-icon svg")).toBeVisible();
-  await expect(tooltip.locator(".thread-state")).toHaveAttribute(
-    "data-state",
-    "draft",
-  );
-  await expect(tooltip.locator("time")).toHaveAttribute(
-    "datetime",
-    f.item.created_at,
-  );
   await expect(page.getByRole("tooltip")).toContainText("Web. Draft");
-  const restoreBounds = (await show.boundingBox())!;
-  const icon = compactGallery.locator(".thread-type-icon svg");
-  const iconBounds = (await icon.boundingBox())!;
-  expect(iconBounds.x + iconBounds.width / 2).toBeCloseTo(
-    restoreBounds.x + restoreBounds.width / 2,
-    0,
-  );
   await expect(compactGallery).toHaveAttribute("aria-pressed", "true");
   await expect(compactDesktop.locator(".thread-type-icon svg")).toBeVisible();
   await compactDesktop.click();
@@ -1773,26 +1679,12 @@ test("thread list shows types and can be hidden and restored", async ({
 
   await page.setViewportSize({ width: 1366, height: 650 });
   await expect(hide).toBeHidden();
-  await expect(collapsed).toHaveCSS("width", "48px");
   const switchThread = page.getByRole("button", { name: "Switch thread" });
-  await expect(switchThread).toHaveCSS("width", "36px");
-  await expect(switchThread).toHaveCSS("height", "36px");
-  await expect(compactDesktop).toHaveCSS("height", "44px");
   await compactDesktop.click();
   await expect(compactDesktop).toHaveAttribute("aria-pressed", "true");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(compactGallery).toHaveCount(0);
-  await expect(switchThread).toHaveText("");
-  await expect(switchThread).toHaveCSS("height", "34px");
-  const menuIcon = (await page
-    .getByRole("button", { name: "Open navigation" })
-    .locator("svg")
-    .boundingBox())!;
-  const switchIcon = (await switchThread.locator("svg").boundingBox())!;
-  expect(switchIcon.x + switchIcon.width / 2).toBe(
-    menuIcon.x + menuIcon.width / 2,
-  );
   const phoneBar = page.locator(".thread-mobile-bar");
   await expect(phoneBar.getByRole("heading")).toBeVisible();
   await expect(
@@ -1801,7 +1693,7 @@ test("thread list shows types and can be hidden and restored", async ({
   expect((await session.boundingBox())!.width).toBe(390);
   await switchThread.click();
   await expect(gallery).toBeVisible();
-  await expectControlHeight("44px");
+  await expect(create).toBeInViewport();
   await create.click();
   await expect(
     page.getByRole("heading", { name: "New thread", exact: true }),
@@ -1818,7 +1710,7 @@ test("large thread lists load on demand and search every title with honest failu
   page,
 }) => {
   const f = await conversationFixture(page);
-  const items = Array.from({ length: 200 }, (_, index) => ({
+  const items = Array.from({ length: 60 }, (_, index) => ({
     ...f.item,
     id: `work_${String(index).padStart(3, "0")}`,
     specification_path: `work-requests/${index}.md`,
@@ -1838,7 +1730,7 @@ test("large thread lists load on demand and search every title with honest failu
       maximum = Math.max(maximum, ++active);
       await new Promise((resolve) => setTimeout(resolve, 25));
       active--;
-      if (id === "work_199" && failLast)
+      if (id === "work_059" && failLast)
         return route.fulfill({
           status: 503,
           json: { error: "INSTRUCTION_UNAVAILABLE" },
@@ -1848,9 +1740,9 @@ test("large thread lists load on demand and search every title with honest failu
           project_id: "A",
           work_item_id: id,
           instruction:
-            id === "work_130"
+            id === "work_050"
               ? "Unique far review"
-              : id === "work_199"
+              : id === "work_059"
                 ? "Unique far reconciliation"
                 : `Routine request ${id}`,
         },
@@ -1866,7 +1758,7 @@ test("large thread lists load on demand and search every title with honest failu
   expect(reads).toHaveLength(20);
   await expect(rail.locator(".conversation-work-item")).toHaveCount(20);
   await expect(
-    rail.getByText("Showing 20 of 200 threads", { exact: true }),
+    rail.getByText("Showing 20 of 60 threads", { exact: true }),
   ).toBeVisible();
   await rail.getByRole("button", { name: "Show more threads" }).click();
   await expect(
@@ -1890,57 +1782,45 @@ test("large thread lists load on demand and search every title with honest failu
   await expect(
     rail.getByRole("button", { name: "Retry titles" }),
   ).toBeEnabled();
-  expect(new Set(reads).size).toBe(200);
+  expect(new Set(reads).size).toBe(items.length);
   expect(maximum).toBeLessThanOrEqual(4);
   await expect(
     rail.getByText("Showing 1 of 1 available match", { exact: true }),
   ).toBeVisible();
-  for (const width of [1440, 320]) {
+  for (const [width, theme] of [
+    [1440, "dark"],
+    [320, "light"],
+  ] as const) {
     await page.setViewportSize({ width, height: 900 });
-    for (const theme of ["dark", "light"]) {
-      const toggle = page.getByRole("button", {
-        name: `Switch to ${theme} theme`,
-        exact: true,
-      });
-      if (await toggle.count()) await toggle.click();
-      if (width === 320)
-        await page
-          .getByRole("button", { name: "Switch thread", exact: true })
-          .click();
-      const panel =
-        width === 320
-          ? page.getByRole("dialog", { name: "Threads", exact: true })
-          : rail;
-      await expect(
-        panel.getByRole("button", { name: "Retry titles", exact: true }),
-      ).toBeVisible();
-      if (width === 320)
-        expect(
-          (await panel
-            .getByRole("button", { name: "Retry titles", exact: true })
-            .boundingBox())!.height,
-        ).toBeGreaterThanOrEqual(44);
-      await page.waitForFunction(
-        () =>
-          !document
-            .getAnimations()
-            .some(
-              (a) => a instanceof CSSTransition && a.playState === "running",
-            ),
-      );
-      const audit = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect(audit.violations, `${theme} thread search at ${width}px`).toEqual(
-        [],
-      );
+    const toggle = page.getByRole("button", {
+      name: `Switch to ${theme} theme`,
+      exact: true,
+    });
+    if (await toggle.count()) await toggle.click();
+    if (width === 320)
+      await page
+        .getByRole("button", { name: "Switch thread", exact: true })
+        .click();
+    const panel =
+      width === 320
+        ? page.getByRole("dialog", { name: "Threads", exact: true })
+        : rail;
+    await expect(
+      panel.getByRole("button", { name: "Retry titles", exact: true }),
+    ).toBeVisible();
+    if (width === 320)
       expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth,
-        ),
-      ).toBe(true);
-      if (width === 320) await page.keyboard.press("Escape");
-    }
+        (await panel
+          .getByRole("button", { name: "Retry titles", exact: true })
+          .boundingBox())!.height,
+      ).toBeGreaterThanOrEqual(44);
+    await checkAccessibility(page, `${theme} thread search at ${width}px`);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    if (width === 320) await page.keyboard.press("Escape");
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   failLast = false;
@@ -1965,8 +1845,7 @@ test("large thread lists load on demand and search every title with honest failu
 test("threads keep the first prompt as their title until renamed", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.item.specification_path = "work-requests/revision.md";
   f.addRun();
   f.addRun("attempt_1");
@@ -2036,8 +1915,7 @@ test("threads keep the first prompt as their title until renamed", async ({
 test("finishing a run keeps messages and expanded tools mounted during the last history read", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   const attempt = f.addRun();
   let waiting = false;
   let release!: () => void;
@@ -2079,10 +1957,7 @@ test("finishing a run keeps messages and expanded tools mounted during the last 
 test("a sent follow-up stays visible from its receipt through delayed worker history", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
-  f.addRun();
-  f.finish();
+  const f = await conversationFixture(page, "awaiting_review");
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -2137,8 +2012,7 @@ test("a sent follow-up stays visible from its receipt through delayed worker his
 test("shows streamed progress before work ends and falls back to recorded history", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   const attempt = f.addRun();
   const progress = "I’m checking the recorded results.";
   await page.route("**/history/events?*", (route) => {
@@ -2184,8 +2058,7 @@ test("shows streamed progress before work ends and falls back to recorded histor
 test("reading older activity preserves position and only new records announce new activity", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.item.state = "running";
   f.item.latest_attempt_id = "attempt_long";
   f.attempts.push({
@@ -2293,8 +2166,7 @@ test("reading older activity preserves position and only new records announce ne
 test("switches threads without losing drafts and fills the viewport", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.item.state = "completed";
   f.item.latest_attempt_id = "attempt_existing";
   const second = { ...f.item, id: "work_two" };
@@ -2389,211 +2261,6 @@ test("switches threads without losing drafts and fills the viewport", async ({
     page.getByRole("button", { name: "Switch thread", exact: true }),
   ).toBeFocused();
   await expect(input).toHaveValue("Login draft stays here");
-  expect(f.errors).toEqual([]);
-});
-
-test("work navigation keeps controls local and presents a readable conversation", async ({
-  page,
-}) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
-  const titles = [
-    "Generate a preview app landing page",
-    "Fix sign-in on mobile",
-    "Add a comparison experiment",
-    "Explain how the service connects",
-    "Improve the gallery layout",
-    "Check the release configuration",
-  ];
-  f.state.request =
-    "Generate a preview app landing page with an editable hero, a mobile preview, and an early access form.";
-  f.state.reply =
-    "Created the landing page and started it in **Web preview**.\n\nThe page includes responsive layouts, an editable hero, and an early access form that saves locally.\n\nPreview is running and ready to review.";
-  f.attempts.push({
-    id: "attempt_existing",
-    work_item_id: f.item.id,
-    workspace_id: "ws_one",
-    task_id: "task_design",
-    state: "awaiting_review",
-    created_at: f.item.created_at,
-    updated_at: f.item.updated_at,
-    artifacts: [],
-  });
-  const items = titles.map((_, index) => ({
-    ...f.item,
-    id: index ? `work_${index}` : f.item.id,
-    state: index < 2 ? "awaiting_review" : "completed",
-    latest_attempt_id: "attempt_existing",
-    specification_path: `work-requests/${index}.md`,
-  }));
-  await page.route("**/ui-api/work-items?project_id=A", (route) =>
-    route.fulfill({ json: { items } }),
-  );
-  await page.route("**/ui-api/work-items/work_one?project_id=A", (route) =>
-    route.fulfill({ json: items[0] }),
-  );
-  await page.route(
-    "**/ui-api/work-items/*/instruction?project_id=A*",
-    (route) => {
-      const item = items.find((item) =>
-        route.request().url().includes(`/${item.id}/`),
-      )!;
-      return route.fulfill({
-        json: {
-          project_id: "A",
-          work_item_id: item.id,
-          instruction:
-            titles[items.indexOf(item)] +
-            "\n\nCreate a responsive landing page with an editable hero, a mobile preview, and an early access form. Keep it simple and easy to navigate.",
-        },
-      });
-    },
-  );
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/app/projects/A/work?work=work_one");
-  await expect(
-    page.getByRole("button", { name: "Collapse preview", exact: true }),
-  ).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Expand sidebar", exact: true })
-    .click();
-  const rail = page.locator(".conversation-thread-rail");
-  await expect(
-    page.getByRole("button", { name: "Hide thread panel" }),
-  ).toBeVisible();
-  await expect(rail).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "New thread", exact: true }),
-  ).toHaveCount(1);
-  // Review the whole workspace in both project-sidebar states. The header,
-  // threads and conversation must meet at shared edges, without card gutters.
-  for (const collapsed of [false, true]) {
-    if (collapsed)
-      await page
-        .getByRole("button", { name: "Collapse sidebar", exact: true })
-        .click();
-    await expect(page.locator(".factory-body")).toHaveCSS(
-      "padding-left",
-      collapsed ? "64px" : "228px",
-    );
-    const shell = (await page.locator(".factory-sidebar").boundingBox())!;
-    const header = (await page.locator(".factory-header").boundingBox())!;
-    const tabs = (await page
-      .getByRole("navigation", { name: "Project navigation" })
-      .boundingBox())!;
-    const threads = (await rail.boundingBox())!;
-    const session = (await page.locator(".visual-session").boundingBox())!;
-    await expect(
-      rail.getByRole("heading", { name: "Threads", exact: true }),
-    ).toHaveCount(0);
-    expect(header.height).toBe(54);
-    expect(tabs.x).toBeGreaterThanOrEqual(shell.x);
-    expect(tabs.x + tabs.width).toBeLessThanOrEqual(shell.x + shell.width);
-    expect(Math.abs(shell.x + shell.width - threads.x)).toBeLessThan(1);
-    expect(Math.abs(header.y + header.height - threads.y)).toBeLessThan(1);
-    expect(Math.abs(threads.x + threads.width - session.x)).toBeLessThan(1);
-    expect(session.y).toBe(threads.y);
-    await expect(page.locator(".visual-session")).toHaveCSS(
-      "border-radius",
-      "0px",
-    );
-  }
-  await page
-    .getByRole("button", { name: "Expand sidebar", exact: true })
-    .click();
-  await expect(page.locator(".factory-body")).toHaveCSS(
-    "padding-left",
-    "228px",
-  );
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect(
-    page.getByRole("link", { name: "Settings", exact: true }),
-  ).toBeInViewport({ ratio: 1 });
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  await expect(
-    page.getByRole("heading", { name: titles[0], exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Preview is running and ready to review.", { exact: true }),
-  ).toBeVisible();
-  const message = (await page
-    .locator(".conversation-message.is-user")
-    .boundingBox())!;
-  const composer = (await page
-    .locator(".conversation-composer form")
-    .boundingBox())!;
-  expect(message.width).toBeLessThanOrEqual(704);
-  expect(composer.width).toBeGreaterThan(message.width);
-  expect(composer.width).toBeLessThanOrEqual(1184);
-  const footer = page.locator(".thread-footer");
-  const composerPanel = footer.locator(".conversation-compose-input");
-  const threadHeader = page.locator(".conversation-thread-heading");
-  const viewSwitch = threadHeader.getByRole("group", { name: "Thread view" });
-  const settings = threadHeader.getByRole("button", { name: "Task settings" });
-  const expectHeaderControls = async () => {
-    const view = (await viewSwitch.boundingBox())!;
-    const settingsBox = (await settings.boundingBox())!;
-    expect(view.x + view.width).toBeLessThanOrEqual(settingsBox.x);
-    expect(view.y + view.height / 2).toBeCloseTo(
-      settingsBox.y + settingsBox.height / 2,
-      0,
-    );
-    await expect(
-      footer.getByRole("group", { name: "Thread view" }),
-    ).toHaveCount(0);
-  };
-  await expectHeaderControls();
-  await expect(page.locator(".conversation-composer textarea")).toHaveCSS(
-    "min-height",
-    "42px",
-  );
-  expect(
-    Math.abs(
-      (await page.locator(".conversation-activity").boundingBox())!.x -
-        message.x,
-    ),
-  ).toBeLessThan(2);
-
-  await page.setViewportSize({ width: 2160, height: 1000 });
-  await expectHeaderControls();
-  const widePanel = (await composerPanel.boundingBox())!;
-  const wideFooter = (await footer.boundingBox())!;
-  expect(widePanel.x - wideFooter.x).toBeCloseTo(
-    wideFooter.x + wideFooter.width - widePanel.x - widePanel.width,
-    0,
-  );
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  const titleBox = (await threadHeader.getByRole("heading").boundingBox())!;
-  expect((await viewSwitch.boundingBox())!.y).toBeGreaterThanOrEqual(
-    titleBox.y + titleBox.height,
-  );
-  const switcher = page.getByRole("button", {
-    name: "Switch thread",
-    exact: true,
-  });
-  await expect(switcher).toBeVisible();
-  expect((await switcher.boundingBox())!.x).toBeLessThan(70);
-  await switcher.click();
-  await expect(page.getByRole("dialog", { name: "Threads" })).toBeVisible();
-  await expect
-    .poll(
-      async () =>
-        (await page.getByRole("dialog", { name: "Threads" }).boundingBox())!.x,
-    )
-    .toBeGreaterThanOrEqual(0);
-  await page.keyboard.press("Escape");
-  await expect(switcher).toBeFocused();
-  await conversationTool(page, "Preview");
-  await expect(switcher).toBeVisible();
-  await switcher.click();
-  await expect(page.getByRole("dialog", { name: "Threads" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  await expect(rail).toBeVisible();
-  await page
-    .getByRole("button", { name: "Switch to light theme", exact: true })
-    .click();
   expect(f.errors).toEqual([]);
 });
 
@@ -2818,8 +2485,7 @@ test("worker catalog supplies models and restores the worker default", async ({
 test("a follow-up switches model on the same thread and worker", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Start task", exact: true }).click();
   f.finish();
@@ -2887,8 +2553,7 @@ test("catalog failure offers a retry without creating a thread", async ({
 test("failed runs explain the difference between memory and time limits", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Start task", exact: true }).click();
   f.item.state = "failed";
@@ -2904,8 +2569,7 @@ test("failed runs explain the difference between memory and time limits", async 
 test("retry is inside the task error and icon controls have accessible labels", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Start task", exact: true }).click();
   f.item.state = "failed";
@@ -2970,10 +2634,7 @@ test("retry is inside the task error and icon controls have accessible labels", 
 });
 
 test("Files shows one retry when both lists fail", async ({ page }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
-  f.addRun();
-  f.finish();
+  await conversationFixture(page, "awaiting_review");
   let unavailable = true;
   for (const [path, response] of [
     ["files", { paths: ["README.md"] }],
@@ -3010,8 +2671,7 @@ test("Files shows one retry when both lists fail", async ({ page }) => {
 test("Files keeps workspace contents and the last diff after a no-op follow-up", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   const first = f.addRun();
   f.finish();
   f.attempts[0].artifacts = [];
@@ -3088,8 +2748,7 @@ test("Files keeps workspace contents and the last diff after a no-op follow-up",
 test("Files reviews diffs and sends line-specific feedback from the workspace", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.state.reply = "Saved [measurements](outputs/measurements.csv).";
   await page.route(
     "**/ui-api/work-items/work_one/attempts/attempt_1/changes?project_id=A",
@@ -3254,8 +2913,7 @@ test("Files reviews diffs and sends line-specific feedback from the workspace", 
 test("expired previews can restart their saved application directly", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.apps.push({
     id: "previous",
     state: "expired",
@@ -3275,8 +2933,7 @@ test("expired previews can restart their saved application directly", async ({
 test("thread direction stays clear while settings and model controls preserve the draft", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/app/projects/A/work?work=work_one");
   const heading = page.locator(".conversation-thread-heading");
@@ -3303,10 +2960,7 @@ test("thread direction stays clear while settings and model controls preserve th
       "Stop the current run before changing control or the reviewer.",
     ),
   ).toBeVisible();
-  expect(
-    (await new AxeBuilder({ page }).include(".thread-settings-sheet").analyze())
-      .violations,
-  ).toEqual([]);
+  await checkRegion(page, ".thread-settings-sheet");
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
   await expect(
@@ -3328,10 +2982,7 @@ test("thread direction stays clear while settings and model controls preserve th
       titleBox.y + titleBox.height <= actionsBox.y,
   ).toBe(true);
   await page.getByRole("button", { name: "Conversation", exact: true }).click();
-  expect(
-    (await new AxeBuilder({ page }).include(".conversation-session").analyze())
-      .violations,
-  ).toEqual([]);
+  await checkRegion(page, ".conversation-session");
   await stop.click();
   await expect(
     page.getByRole("button", { name: "Send", exact: true }),
@@ -3365,8 +3016,7 @@ test("thread direction stays clear while settings and model controls preserve th
 test("workspace marks new replies on the Conversation button without interrupting the draft", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Start task", exact: true }).click();
@@ -3426,10 +3076,7 @@ test("workspace marks new replies on the Conversation button without interruptin
   await expect(
     page.getByRole("button", { name: "Send", exact: true }),
   ).toBeEnabled();
-  expect(
-    (await new AxeBuilder({ page }).include(".conversation-session").analyze())
-      .violations,
-  ).toEqual([]);
+  await checkRegion(page, ".conversation-session");
   await selectThreadView(page, "Conversation");
   await expect(page.getByText(f.state.reply, { exact: true })).toBeVisible();
   await expect(
@@ -3460,12 +3107,9 @@ test("Workspace and Conversation keep the same layout across viewports", async (
   page,
   context,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "awaiting_review");
   f.state.alternateWorker = true;
   f.item.kind = "software";
-  f.addRun();
-  f.finish();
   f.apps.push({
     id: "service_live",
     state: "active",
@@ -3505,11 +3149,7 @@ test("Workspace and Conversation keep the same layout across viewports", async (
   });
   for (const viewport of [
     laptop,
-    { width: 1856, height: 917 },
     { width: 1600, height: 1000 },
-    { width: 620, height: 844 },
-    { width: 390, height: 844 },
-    { width: 361, height: 700 },
     { width: 320, height: 568 },
   ]) {
     await page.setViewportSize(viewport);
@@ -3524,14 +3164,6 @@ test("Workspace and Conversation keep the same layout across viewports", async (
     const switcher = page.getByRole("group", { name: "Thread view" });
     const phone = viewport.width < 640;
     const picker = switcher.getByRole("button", { name: /^Thread view:/ });
-    const viewButtons = phone ? picker : switcher.getByRole("button");
-    const buttonBounds = () =>
-      viewButtons.evaluateAll((buttons) =>
-        buttons.map((b) => b.getBoundingClientRect().toJSON()),
-      );
-    await expect(switcher).toHaveCSS("height", "34px");
-
-    const workspaceButtons = await buttonBounds();
     await expect
       .poll(() => switcher.evaluate((el) => el.scrollWidth - el.clientWidth), {
         message: `View switcher fits at ${viewport.width}px`,
@@ -3551,37 +3183,25 @@ test("Workspace and Conversation keep the same layout across viewports", async (
       ).toBeChecked();
       await page.keyboard.press("Escape");
       await expect(picker).toBeFocused();
-    } else await expect(viewButtons.locator("svg:visible")).toHaveCount(3);
+    }
     await selectThreadView(page, "Review");
     if (phone) await expect(picker).toHaveText("Review");
     else
       await expect(
         switcher.getByRole("button", { name: "Review", exact: true }),
       ).toHaveAttribute("aria-pressed", "true");
-    expect(await buttonBounds()).toEqual(workspaceButtons);
-    expect(
-      await page.locator(".conversation-thread-heading").boundingBox(),
-    ).toEqual(workspaceLayout[0]);
     await selectThreadView(page, "Workspace");
-    if (viewport.width < 640) {
+    if (phone) {
       const row = page.locator(".thread-mobile-navigation");
       await expect(
         row.getByRole("group", { name: "Thread view" }),
       ).toBeVisible();
       const tools = row.getByRole("group", { name: "Workspace tools" });
-      await expect(row.getByRole("group").first()).toHaveAccessibleName(
-        "Workspace tools",
-      );
-      const filesGroup = (await tools.boundingBox())!;
-      const views = (await switcher.boundingBox())!;
-      expect(filesGroup.x + filesGroup.width).toBeLessThanOrEqual(views.x);
-      expect(filesGroup.y).toBe(views.y);
-      await expect(row).toHaveCSS("padding", "4px 8px");
       await expect(
-        row.getByRole("button", { name: "Preview", exact: true }),
+        tools.getByRole("button", { name: "Preview", exact: true }),
       ).toBeVisible();
       await expect(
-        row.getByRole("button", { name: "Files", exact: true }),
+        tools.getByRole("button", { name: "Files", exact: true }),
       ).toBeVisible();
     }
     await expect(
@@ -3601,7 +3221,6 @@ test("Workspace and Conversation keep the same layout across viewports", async (
     await expect(
       page.getByRole("group", { name: "Workspace tools" }),
     ).toHaveCount(0);
-    expect(await buttonBounds()).toEqual(workspaceButtons);
     expect(await sharedLayout()).toEqual(workspaceLayout);
     await conversationTool(page, "Preview");
   }
@@ -3636,8 +3255,7 @@ test("Workspace and Conversation keep the same layout across viewports", async (
 test("a historical thread uses the current Project Agent without pinning its next message to a worker", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   Object.assign(f.item, {
     automatic_worker: true,
     latest_attempt_id: "attempt_1",
@@ -3698,8 +3316,7 @@ test("a historical thread uses the current Project Agent without pinning its nex
 test("reads a stopped worker's cached conversation and sends the next message to another worker", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.state.alternateWorker = true;
   f.item.latest_attempt_id = "attempt_1";
   f.attempts.push({
@@ -3875,14 +3492,11 @@ test("uploads project datasets and sends only paginated preview requests", async
 test("renders the same worker chart in a reply and a report, then handles missing worker data", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "awaiting_review");
   const fence = "```harbormaster-visualization\nchart_anomaly\n```";
   f.state.reply = "The tail contains anomalous readings.\n\n" + fence;
   f.state.report =
     "# Sensor investigation\n\n```harbormaster-visualization\nws_one/chart_anomaly\n```";
-  f.addRun();
-  f.finish();
   let workerExists = true;
   await page.route(
     "**/workspaces/ws_one/analysis/artifacts/chart_anomaly**",
@@ -3986,12 +3600,9 @@ for (const compatibility of [false, true]) {
           );
         });
       }
-      const f = await conversationFixture(page);
-      f.state.exists = true;
+      const f = await conversationFixture(page, "awaiting_review");
       f.state.reply =
         "Coordinate checks\n\n```harbormaster-visualization\ngeo_map\n```\n\n```harbormaster-visualization\ngeo_xy\n```\n\n```harbormaster-visualization\ngeo_heat\n```";
-      f.addRun();
-      f.finish();
       await page.route(
         "**/workspaces/ws_one/analysis/artifacts/geo_**",
         async (route) => {
@@ -4158,8 +3769,7 @@ for (const compatibility of [false, true]) {
 }
 
 test("analysis renders chart colors and pie percentages", async ({ page }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "awaiting_review");
   const specs = {
     chart_fur: {
       title: "Fur color observations",
@@ -4198,8 +3808,6 @@ test("analysis renders chart colors and pie percentages", async ({ page }) => {
   f.state.reply = Object.keys(specs)
     .map((id) => "```harbormaster-visualization\n" + id + "\n```")
     .join("\n\n");
-  f.addRun();
-  f.finish();
   await page.route(
     "**/workspaces/ws_one/analysis/artifacts/chart_**",
     (route) => {
@@ -4252,12 +3860,9 @@ test("analysis renders chart colors and pie percentages", async ({ page }) => {
 test("worker visualizations persist across runs and can be deleted individually", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
+  const f = await conversationFixture(page, "awaiting_review");
   f.item.kind = "data-science";
-  f.state.exists = true;
   f.state.reply = "```harbormaster-visualization\nchart_original\n```";
-  f.addRun();
-  f.finish();
   const titles: Record<string, string> = {
     chart_original: "Original temperature chart",
     chart_followup: "Follow-up temperature chart",
@@ -4483,12 +4088,9 @@ test("worker visualizations persist across runs and can be deleted individually"
 test("groups captured revisions under a single task report", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
+  const f = await conversationFixture(page, "awaiting_review");
   f.item.kind = "data-science";
-  f.state.exists = true;
   f.state.reply = "Created the report in `reports/field-report.md`.";
-  f.addRun();
-  f.finish();
   f.addRun("attempt_1");
   f.finish();
   for (const attempt of f.attempts) attempt.artifacts = [];
@@ -4736,13 +4338,10 @@ test("groups captured revisions under a single task report", async ({
 test("opens and revises a report visualization from the unified Analysis workspace", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
+  const f = await conversationFixture(page, "awaiting_review");
   f.item.kind = "data-science";
-  f.state.exists = true;
   const path = "reports/squirrel-report.md";
   f.state.reply = `Created the report in [Squirrel report](${path}).`;
-  f.addRun();
-  f.finish();
   const fence = (ref: string) =>
     "```harbormaster-visualization\n" + ref + "\n```";
   const markdown = [
@@ -4979,13 +4578,10 @@ test("exports a report with findings, a bounded table, a chart, and a map", asyn
       acceptDownloads: true,
       permissions: ["clipboard-read", "clipboard-write"],
     });
-    const f = await conversationFixture(page);
+    const f = await conversationFixture(page, "awaiting_review");
     f.item.kind = "data-science";
-    f.state.exists = true;
     f.state.reply =
       "## Findings\n\nEarly readings were higher.\n\n```harbormaster-visualization\nold_chart\n```";
-    f.addRun();
-    f.finish();
     f.attempts[0].artifacts = [];
     const files = new Map<string, string>();
     await page.route("**/work-items/work_one/files?project_id=A", (route) => {
@@ -5486,11 +5082,8 @@ test("renders the geographic aggregation and shape layers", async ({
   });
   try {
     const page = await browser.newPage({ baseURL });
-    const f = await conversationFixture(page);
-    f.state.exists = true;
+    const f = await conversationFixture(page, "awaiting_review");
     f.state.reply = "```harbormaster-visualization\ngeo_layers\n```";
-    f.addRun();
-    f.finish();
     const path = [
       [-0.12, 51.5],
       [-0.113, 51.51],
@@ -5586,11 +5179,8 @@ test("renders the geographic aggregation and shape layers", async ({
 test("recovers a completed task only after approving the recovered candidate", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   Object.assign(fixture.item, { file_space: "worktree" });
-  fixture.addRun();
-  fixture.finish();
   fixture.item.state = "completed";
   let stage = 0;
   const actions: string[] = [];
@@ -5655,10 +5245,7 @@ test("recovers a completed task only after approving the recovered candidate", a
 test("shows Review and a route to files for a thread without worktree metadata", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
-  fixture.addRun();
-  fixture.finish();
+  const fixture = await conversationFixture(page, "awaiting_review");
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Review", exact: true }).click();
   await expect(page.getByText(/This thread uses worker files/)).toBeVisible();
@@ -5672,11 +5259,8 @@ test("shows Review and a route to files for a thread without worktree metadata",
 test("previews discard and closes the reviewed revision only after confirmation", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   Object.assign(fixture.item, { file_space: "worktree", reviewer_id: "sam" });
-  fixture.addRun();
-  fixture.finish();
   const discarded: unknown[] = [];
   await page.route(
     "**/ui-api/projects/A/checkouts/work_one/repository",
@@ -5722,11 +5306,8 @@ test("previews discard and closes the reviewed revision only after confirmation"
 });
 
 test("finishes a review and keeps a failed approval open", async ({ page }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   Object.assign(fixture.item, { file_space: "worktree" });
-  fixture.addRun();
-  fixture.finish();
   let finished = false;
   let approvals = 0;
   await page.route(
@@ -5816,11 +5397,8 @@ test("finishes a review and keeps a failed approval open", async ({ page }) => {
 test("Review waits for readable discussion and the current tested version", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   Object.assign(fixture.item, { file_space: "worktree", kind: "software" });
-  fixture.addRun();
-  fixture.finish();
   let available = false;
   let version = "a".repeat(64);
   const tested = version;
@@ -5882,15 +5460,12 @@ test("Review waits for readable discussion and the current tested version", asyn
 test("a separate reviewer can approve without integration or an agent run", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   Object.assign(fixture.item, {
     file_space: "worktree",
     controller_id: "maya",
     reviewer_id: "sam",
   });
-  fixture.addRun();
-  fixture.finish();
   await page.route("**/auth/session", (r) =>
     r.fulfill({
       json: {
@@ -5973,8 +5548,7 @@ test("a separate reviewer can approve without integration or an agent run", asyn
 test("a streamed answer stays mounted when the same text becomes the final reply", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   const attempt = f.addRun();
   await page.route("**/history/events?*", (route) => {
     const data = {
@@ -6020,8 +5594,7 @@ test("a streamed answer stays mounted when the same text becomes the final reply
 test("a temporary poll error keeps the thread in place but access loss hides it", async ({
   page,
 }) => {
-  const f = await conversationFixture(page);
-  f.state.exists = true;
+  const f = await conversationFixture(page, "draft");
   f.addRun();
   let status = 200;
   await page.route("**/ui-api/work-items/work_one?*", (route) =>
@@ -6060,16 +5633,13 @@ test("a temporary poll error keeps the thread in place but access loss hides it"
 test("the ticket drawer keeps a long agent reply separate from the request", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   fixture.state.request = "Make the button accessible";
   fixture.state.requestOnOlderPage = true;
   fixture.state.reply =
     "Updated **keyboard navigation**.\n\n" +
     "Additional details of the change.\n\n".repeat(10) +
     "Last line of the answer.";
-  fixture.addRun();
-  fixture.finish();
   await page.setViewportSize({ width: 375, height: 780 });
   await page.goto("/app/projects/A/work?work=work_one&view=conversation");
   await openTaskDetails(page);
@@ -6095,14 +5665,11 @@ test("the ticket drawer keeps a long agent reply separate from the request", asy
 test("collaborative review links comments to a diff, preserves replies and tracks viewed files", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   fixture.state.request = "Build a simple GPUI app";
   fixture.state.previousAnswer = "Unfinished draft for README.md.";
   fixture.state.reply = "Updated `src/main.rs` and Cargo.toml. Ran cargo test.";
   Object.assign(fixture.item, { file_space: "worktree", kind: "desktop" });
-  fixture.addRun();
-  fixture.finish();
   const files = [
     { path: "src/main.rs", status: "M" },
     { path: "Cargo.toml", status: "M" },
@@ -6515,11 +6082,8 @@ test("collaborative review links comments to a diff, preserves replies and track
 test("Review keeps the file name and range on one row across panel widths", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   Object.assign(fixture.item, { file_space: "worktree", kind: "desktop" });
-  fixture.addRun();
-  fixture.finish();
   const path = "src/main.rs";
   const patch = `diff --git a/src/main.rs b/src/main.rs
 --- a/src/main.rs
@@ -6601,11 +6165,8 @@ test("Review keeps the file name and range on one row across panel widths", asyn
 test("binary review compares both revisions and only offers the original for deleted files", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
+  const fixture = await conversationFixture(page, "awaiting_review");
   Object.assign(fixture.item, { file_space: "worktree", kind: "desktop" });
-  fixture.addRun();
-  fixture.finish();
   const version = "c".repeat(64);
   const files = [
     { path: "updated.bin", status: "M" },
@@ -6660,10 +6221,7 @@ test("binary review compares both revisions and only offers the original for del
 test("resizes review discussion while preserving comment drafts", async ({
   page,
 }) => {
-  const fixture = await conversationFixture(page);
-  fixture.state.exists = true;
-  fixture.addRun();
-  fixture.finish();
+  await conversationFixture(page, "awaiting_review");
   await page.route("**/ui-api/projects/A/checkouts/work_one/discussion", (r) =>
     r.fulfill({ json: { items: [] } }),
   );

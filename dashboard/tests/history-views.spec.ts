@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { checkAccessibility } from "./accessibility";
 
 async function fixture(page: Page) {
   const workers = ["Support worker", "Operations worker"].map((name, i) => ({
@@ -335,31 +335,7 @@ test("history and activity remain accessible at phone widths", async ({
             .boundingBox())!.width,
         ).toBeGreaterThanOrEqual(200);
       }
-      await page.waitForFunction(
-        () =>
-          !document
-            .getAnimations()
-            .some(
-              (a) => a instanceof CSSTransition && a.playState === "running",
-            ),
-        undefined,
-        { timeout: 5000 },
-      );
-      const result = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect
-        .soft(
-          result.violations.map((v) => ({
-            id: v.id,
-            nodes: v.nodes.map((n) => ({
-              target: n.target,
-              summary: n.failureSummary,
-            })),
-          })),
-          `${item} ${theme}`,
-        )
-        .toEqual([]);
+      await checkAccessibility(page, `${item} ${theme}`);
       expect(
         await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);

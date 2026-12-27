@@ -1,4 +1,5 @@
 import { request, requireProject, APIError } from "@/shared/http";
+import { workStage } from "./stages";
 
 export type Artifact = {
   id?: string;
@@ -319,12 +320,7 @@ export function workActions(state: string) {
       "rejected",
     ].includes(s),
     cancel: ["queued", "running", "blocked", "pending"].includes(s),
-    review: [
-      "awaiting_review",
-      "review",
-      "review_required",
-      "pending_review",
-    ].includes(s),
+    review: workStage(s) === "review",
   };
 }
 

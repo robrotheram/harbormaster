@@ -152,11 +152,7 @@ func TestProjectFilesRequireCurrentHumanMembership(t *testing.T) {
 	project := domainProject(t, s, "private-files")
 	foreign := domainProject(t, s, "other-files")
 	root := "/v1/projects/" + project.ID
-	invite := request(t, s, "POST", root+"/members", `{"email":"reader@example.com","role":"member","revision":0,"action":"invite"}`)
-	checkStatus(t, invite, 200)
-	if w := humanRequest(t, s, "reader@example.com", "POST", root+"/accept-invitation", `{"revision":1}`); w.Code != 200 {
-		t.Fatal(w.Code, w.Body)
-	}
+	addProjectMembers(t, s, project.ID, "reader@example.com")
 	w := humanRequest(t, s, "reader@example.com", "POST", root+"/files", `{"path":"secret.txt","content":"aGVsbG8=","idempotency_key":"save-as-member"}`)
 	var saved store.ProjectFile
 	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &saved) != nil {

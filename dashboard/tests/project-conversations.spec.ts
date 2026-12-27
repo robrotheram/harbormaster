@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -131,15 +132,11 @@ async function project(page: Page, admin = false, hub = false) {
     { id: "design_1", title: "Order retries" },
     { id: "design_archived", title: "Older idea", archived: true },
   ];
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "maya", email: "maya@example.org", name: "Maya" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, {
+    id: "maya",
+    email: "maya@example.org",
+    name: "Maya",
+  });
   await page.route("**/ui-api/**", (r) => {
     const req = r.request(),
       url = new URL(req.url()),

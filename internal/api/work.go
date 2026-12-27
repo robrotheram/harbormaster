@@ -49,7 +49,7 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 	}
 	repo := s.workRepository()
 	if !shared.ValidWorkSelection(input.Provider, input.Model) || !shared.ValidReasoningEffort(input.Provider, input.ReasoningEffort) || !shared.ValidKey(input.Key) || !shared.ValidID(input.ProjectID) || (input.Presentation != "" && input.Presentation != "interactive-v1") {
-		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+		return shared.WorkItem{}, false, invalidRequest
 	}
 	unlock := s.operations.Lock("work-create:" + input.ProjectID + ":" + input.Key)
 	defer unlock()
@@ -57,23 +57,23 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 		return shared.WorkItem{}, false, orchestration.ErrInvalidWork
 	}
 	if input.Instruction != nil && (len(*input.Instruction) == 0 || len(*input.Instruction) > 65536 || input.Path != "" || input.Digest != "") {
-		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+		return shared.WorkItem{}, false, invalidRequest
 	}
 	// Validate operational references before allocating any private resources.
-	if !input.EmptyThread && input.Instruction == nil && (!transferableFile(input.Path) || len(input.Digest) != 64 || input.Digest != strings.ToLower(input.Digest)) {
-		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
-	}
 	if !input.EmptyThread && input.Instruction == nil {
+		if !transferableFile(input.Path) || len(input.Digest) != 64 || input.Digest != strings.ToLower(input.Digest) {
+			return shared.WorkItem{}, false, invalidRequest
+		}
 		if _, err := hex.DecodeString(input.Digest); err != nil {
-			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+			return shared.WorkItem{}, false, invalidRequest
 		}
 	}
 	if !shared.ValidWorkKind(input.Kind) || len(input.ArtifactPaths) > 32 {
-		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+		return shared.WorkItem{}, false, invalidRequest
 	}
 	for _, p := range input.ArtifactPaths {
 		if !transferableFile(p) {
-			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+			return shared.WorkItem{}, false, invalidRequest
 		}
 	}
 	if input.WorkspaceID == "" && s.cfg.SharedWorkspaceID != "" {
@@ -82,7 +82,7 @@ func (s *Server) createWorkItem(ctx context.Context, actor principal, input work
 	if input.WorkspaceID != "" {
 		ws, err := s.Store.Workspace(ctx, input.WorkspaceID)
 		if err != nil || !s.workspaceInProject(ws, input.ProjectID) || !privateChatTarget(actor, ws) {
-			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
+			return shared.WorkItem{}, false, notFound
 		}
 		if err := checkTaskTemplate(ws, input.Provider); err != nil {
 			return shared.WorkItem{}, false, err
@@ -98,28 +98,30 @@ type workWorkspaceCreateError struct{ error }
 
 func (e workWorkspaceCreateError) Unwrap() error { return e.error }
 
-func workCursor(r *http.Request) (string, bool) {
+func (s *Server) workListParams(w http.ResponseWriter, r *http.Request) (project, after string, ok bool) {
 	query := r.URL.Query()
-	after := query.Get("after")
-	return after, !query.Has("after") || (len(query["after"]) == 1 && shared.ValidID(after) && strings.HasPrefix(after, "work_"))
-}
-
-func (s *Server) getWorkItems(w http.ResponseWriter, r *http.Request) error {
-	repo := s.workRepository()
-
-	project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
+	project, ok = s.ProjectForRequest(w, r, query.Get("project_id"))
 	if !ok {
-		return nil
+		return "", "", false
 	}
 	if project == "" {
 		shared.Error(w, 400, "PROJECT_REQUIRED")
+		return "", "", false
+	}
+	after = query.Get("after")
+	if query.Has("after") && (len(query["after"]) != 1 || !shared.ValidID(after) || !strings.HasPrefix(after, "work_")) {
+		requestFailure.write(w, invalidRequest)
+		return "", "", false
+	}
+	return project, after, true
+}
+
+func (s *Server) getWorkItems(w http.ResponseWriter, r *http.Request) error {
+	project, after, ok := s.workListParams(w, r)
+	if !ok {
 		return nil
 	}
-	after, ok := workCursor(r)
-	if !ok {
-		return invalidRequest
-	}
-	items, next, err := s.workItemsForViewer(r, repo, project, after)
+	items, next, err := s.workItemsForViewer(r, project, after)
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
@@ -252,7 +254,7 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 		if errors.Is(err, orchestration.ErrConflict) {
 			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}
 		}
-		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
+		return shared.WorkItem{}, false, storageUnavailable
 	}
 
 	if input.EmptyThread || actor.subscriptionOwner() != "" {
@@ -282,7 +284,7 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 	}
 	ws, err := s.Store.Workspace(ctx, input.WorkspaceID)
 	if err != nil || !s.workspaceInProject(ws, input.ProjectID) || !privateChatTarget(actor, ws) {
-		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusNotFound, Code: "NOT_FOUND_OR_FORBIDDEN"}
+		return shared.WorkItem{}, false, notFound
 	}
 	if input.Instruction != nil {
 		hash := sha256.Sum256([]byte(input.ProjectID + "\x00" + input.Key))
@@ -292,7 +294,7 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 			instruction = "Workbench presentation: interactive-v1.\n" + visualizationGuidance + "\n\nCurrent request:\n" + instruction
 		}
 		if len(instruction) > 65536 {
-			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+			return shared.WorkItem{}, false, invalidRequest
 		}
 		digest := sha256.Sum256([]byte(instruction))
 		input.Digest = hex.EncodeToString(digest[:])
@@ -317,16 +319,17 @@ func (s *Server) persistWorkRequest(input workItemCreate, repo orchestration.Rep
 	}
 	if err != nil {
 		if errors.Is(err, orchestration.ErrInvalidWork) {
-			return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
+			return shared.WorkItem{}, false, invalidRequest
 		}
-		return shared.WorkItem{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
+		return shared.WorkItem{}, false, storageUnavailable
 	}
 	return item, created, nil
 }
 
 // Work and board lists show the same next target as the thread detail.
 // Many legacy threads can share one physical worker.
-func (s *Server) workItemsForViewer(r *http.Request, repo orchestration.Repository, project, after string) ([]shared.WorkItem, string, error) {
+func (s *Server) workItemsForViewer(r *http.Request, project, after string) ([]shared.WorkItem, string, error) {
+	repo := s.workRepository()
 	var items []shared.WorkItem
 	var next string
 	for {

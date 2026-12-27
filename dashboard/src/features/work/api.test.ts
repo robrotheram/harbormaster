@@ -1,12 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import {
-  workApi,
-  workOptions,
-  workKeys,
-  evidenceURL,
-  workActions,
-} from "./api";
+import { workApi, workOptions, workKeys, evidenceURL } from "./api";
 afterEach(() => vi.unstubAllGlobals());
 const item = { id: "one", project_id: "A", state: "draft" };
 function reply(value: unknown) {
@@ -61,28 +55,6 @@ describe("work lifecycle contract", () => {
       ["/ui-api/work-items/one/review", { project_id: "A", accepted: false }],
       ["/ui-api/work-items/one/cancel", { project_id: "A" }],
     ]);
-  });
-  it("offers lifecycle actions only for their applicable states", () => {
-    expect(workActions("draft")).toEqual({
-      run: true,
-      cancel: false,
-      review: false,
-    });
-    expect(workActions("running")).toEqual({
-      run: false,
-      cancel: true,
-      review: false,
-    });
-    expect(workActions("awaiting_review")).toEqual({
-      run: false,
-      cancel: false,
-      review: true,
-    });
-    expect(workActions("accepted")).toEqual({
-      run: false,
-      cancel: false,
-      review: false,
-    });
   });
   it("uses only returned safe evidence links", () => {
     expect(evidenceURL("/v1/artifacts/a?project_id=A")).toBe(

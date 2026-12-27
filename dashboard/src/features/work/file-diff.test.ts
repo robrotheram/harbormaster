@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffLines, filePatches, wholeFileFromPatch } from "./file-diff";
+import { filePatches, wholeFileFromPatch } from "./file-diff";
 
 describe("recorded Git diffs", () => {
   it("indexes spaces, quoted UTF-8 paths and two blocks for one type change", () => {
@@ -27,36 +27,6 @@ describe("recorded Git diffs", () => {
     expect(files.get('src/é".ts')).toContain("-target");
     expect(files.get('src/é".ts')).toContain("+text");
     expect(files.has("unavailable")).toBe(false);
-  });
-
-  it("distinguishes patch metadata from real changes and tracks both sides", () => {
-    expect(
-      diffLines(
-        [
-          "--- a/source",
-          "+++ b/source",
-          "@@ -5,3 +7,3 @@",
-          " stay",
-          "-old",
-          "+new",
-          " same",
-          "@@ -20 +21,0 @@",
-          "---this is a removed line",
-          "\\ No newline at end of file",
-        ].join("\n"),
-      ),
-    ).toEqual([
-      { kind: "meta", text: "--- a/source" },
-      { kind: "meta", text: "+++ b/source" },
-      { kind: "hunk", text: "@@ -5,3 +7,3 @@" },
-      { kind: "context", text: " stay", before: 5, after: 7 },
-      { kind: "removed", text: "-old", before: 6 },
-      { kind: "added", text: "+new", after: 8 },
-      { kind: "context", text: " same", before: 7, after: 9 },
-      { kind: "hunk", text: "@@ -20 +21,0 @@" },
-      { kind: "removed", text: "---this is a removed line", before: 20 },
-      { kind: "meta", text: "\\ No newline at end of file" },
-    ]);
   });
 });
 

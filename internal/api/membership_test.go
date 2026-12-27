@@ -19,6 +19,17 @@ func humanRequest(t *testing.T, s *Server, email, method, path, body string) *ht
 	}
 	return domainRequest(t, s, token, method, path, body)
 }
+
+func addProjectMembers(t *testing.T, s *Server, project string, emails ...string) {
+	t.Helper()
+	root := "/v1/projects/" + project
+	for _, email := range emails {
+		invite := fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)
+		checkStatus(t, request(t, s, "POST", root+"/members", invite), 200)
+		checkStatus(t, humanRequest(t, s, email, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
+	}
+}
+
 func TestExplicitMembershipInvitationAcceptanceAndRevocation(t *testing.T) {
 	t.Parallel()
 	s, _ := setup(t)

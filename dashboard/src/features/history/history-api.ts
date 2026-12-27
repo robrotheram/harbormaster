@@ -59,15 +59,6 @@ export function checkedHistory(
     throw new APIError("NOT_FOUND_OR_FORBIDDEN", 404);
   return value;
 }
-export function conversationMessages(records: HistoryRecord[]) {
-  return records
-    .filter(
-      (r) =>
-        (r.kind === "user.message" || r.kind === "assistant.message") &&
-        r.content?.trim(),
-    )
-    .sort((a, b) => a.seq - b.seq);
-}
 // Read across raw event pages so tools and delivery receipts do not crowd out
 // the conversation. Bound each request to keep long tool-only runs responsive.
 export async function loadConversationPage(
@@ -81,24 +72,23 @@ export async function loadConversationPage(
   let cursor = before;
   for (let page = 0; page < 10; page++) {
     snapshot = checkedHistory(await read(cursor), project, workspace);
-    records.push(...snapshot.page.records);
+    for (const record of snapshot.page.records) {
+      if (
+        (record.kind === "user.message" ||
+          record.kind === "assistant.message") &&
+        record.content?.trim()
+      )
+        records.push(record);
+    }
     const next = snapshot.page.next_before;
-    if (
-      !next ||
-      records.filter(
-        (r) =>
-          (r.kind === "user.message" || r.kind === "assistant.message") &&
-          r.content?.trim(),
-      ).length >= 20
-    )
-      break;
+    if (!next || records.length >= 20) break;
     if (next === cursor || (cursor > 0 && next >= cursor))
       throw new APIError("HISTORY_UNAVAILABLE", 503);
     cursor = next;
   }
   return {
     ...snapshot!,
-    page: { ...snapshot!.page, records: conversationMessages(records) },
+    page: { ...snapshot!.page, records: records.sort((a, b) => a.seq - b.seq) },
   };
 }
 

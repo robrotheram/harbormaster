@@ -42,10 +42,7 @@ func editableWorktree(t *testing.T, s *Server, projectID string) (shared.WorkIte
 	t.Helper()
 	path := "/v1/projects/" + projectID
 	const owner, reviewer = "maya@example.com", "sam@example.com"
-	for _, email := range []string{owner, reviewer} {
-		checkStatus(t, request(t, s, "POST", path+"/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)), 200)
-		checkStatus(t, humanRequest(t, s, email, "POST", path+"/accept-invitation", `{"revision":1}`), 200)
-	}
+	addProjectMembers(t, s, projectID, owner, reviewer)
 	repo := s.workRepository()
 	item, _, err := repo.CreateWork(t.Context(), shared.WorkItem{
 		ProjectID: projectID, WorkspaceID: "ws_edit", ControllerID: "user_maya_example_com",

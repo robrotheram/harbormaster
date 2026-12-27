@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { test, expect } from "@playwright/test";
 
 test("renames a project and preserves a failed draft", async ({ page }) => {
@@ -114,15 +115,7 @@ test("review policy requires explicit admin save and refreshes after a conflicti
     name: "City Bikes",
     review_policy: policy || undefined,
   });
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "sam", name: "Sam", email: "sam@example.org" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, { id: "sam", name: "Sam", email: "sam@example.org" });
   await page.route("**/ui-api/**", (r) => {
     const path = new URL(r.request().url()).pathname;
     if (path === "/ui-api/projects") {

@@ -83,7 +83,6 @@ export function useThreadVoice({
   getReply,
   maxBytes,
   maxLength,
-  outputOnly = false,
 }: {
   active: boolean;
   scope: string;
@@ -95,7 +94,6 @@ export function useThreadVoice({
   getReply: (id: string) => string | undefined;
   maxBytes: number;
   maxLength?: number;
-  outputOnly?: boolean;
 }) {
   const portal = useFullscreenPortal();
   const Recognition = recognitionClass();
@@ -228,7 +226,7 @@ export function useThreadVoice({
   }
 
   function listen() {
-    if (listening || busy || thinking || outputOnly) return;
+    if (listening || busy || thinking) return;
     setOpen(true);
     setError("");
     if (!canListen) return;
@@ -362,7 +360,6 @@ export function useThreadVoice({
     if (listening) return "Listening…";
     if (reading) return playing ? "Speaking" : "Preparing audio…";
     if (thinking) return "Thinking…";
-    if (outputOnly) return "Task finished";
     if (reviewing) return "Review your message";
     if (!canListen) return "Voice controls";
     return "Ready to talk";
@@ -395,7 +392,7 @@ export function useThreadVoice({
           aria-label="Voice settings"
         >
           <strong>Voice settings</strong>
-          {canListen && !outputOnly && (
+          {canListen && (
             <label>
               <Checkbox
                 checked={autoSend}
@@ -406,9 +403,7 @@ export function useThreadVoice({
               Send after speaking
             </label>
           )}
-          {localInput && !outputOnly && (
-            <p>English dictation runs on this device.</p>
-          )}
+          {localInput && <p>English dictation runs on this device.</p>}
           {canSpeak && (
             <>
               <label>
@@ -497,9 +492,7 @@ export function useThreadVoice({
       tooltip={
         thinking
           ? "Exit voice mode and keep the task running"
-          : outputOnly
-            ? "Close voice controls"
-            : "Back to typing"
+          : "Back to typing"
       }
       onClick={close}
     >
@@ -550,7 +543,7 @@ export function useThreadVoice({
         variant="outline"
         className="thread-voice-toggle"
         aria-label={talkLabel}
-        disabled={busy || thinking || outputOnly}
+        disabled={busy || thinking}
         onClick={listen}
       >
         <Mic />
@@ -568,7 +561,7 @@ export function useThreadVoice({
             <div>{settings}</div>
           </div>
           {error && <p role="alert">{error}</p>}
-          {!outputOnly && !canListen && (
+          {!canListen && (
             <p>
               Voice input needs a supported browser on HTTPS or localhost. You
               can still type.
@@ -631,7 +624,7 @@ export function useThreadVoice({
             {muteReply ? <VolumeX /> : <Volume2 />}
           </TooltipButton>
         )}
-        {canListen && !outputOnly && !thinking && (
+        {canListen && !thinking && (
           <TooltipButton
             aria-label={talkLabel}
             tooltip={

@@ -20,8 +20,7 @@ func TestFeatureConversationPrivacy(t *testing.T) {
 	const root = "/v1/projects/default"
 	const room = root + "/design-room"
 	const member = "alice@example.com"
-	checkStatus(t, request(t, s, "POST", root+"/members", `{"email":"alice@example.com","role":"member","revision":0,"action":"invite"}`), 200)
-	checkStatus(t, humanRequest(t, s, member, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
+	addProjectMembers(t, s, "default", member)
 	f := doJSON[store.Feature](t, s, "POST", root+"/features", `{"action":"create","idempotency_key":"guest","brief":{"title":"Guest checkout","risk":"local","example":"Order without an account","services":[],"test_services":[],"contracts":[]}}`, 201)
 	open := fmt.Sprintf(`{"id":"personal","feature_id":%q}`, f.ID)
 	checkStatus(t, humanRequest(t, s, "outside@example.com", "POST", room+"/threads", open), 404)

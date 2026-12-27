@@ -18,8 +18,7 @@ func TestReviewDiscussion(t *testing.T) {
 	p := domainProject(t, s, "review-notes")
 	member := "reviewer@example.com"
 	path := "/v1/projects/" + p.ID
-	checkStatus(t, request(t, s, "POST", path+"/members", `{"email":"reviewer@example.com","role":"member","revision":0,"action":"invite"}`), 200)
-	checkStatus(t, humanRequest(t, s, member, "POST", path+"/accept-invitation", `{"revision":1}`), 200)
+	addProjectMembers(t, s, p.ID, member)
 	repo := orchestration.Repository{DB: s.Store.DB}
 	item, _, err := repo.CreateWork(t.Context(), shared.WorkItem{ProjectID: p.ID, WorkspaceID: "ws_review", Kind: "software", FileSpace: "worktree", LatestAttemptID: "attempt_first"}, "file-notes")
 	if err != nil {

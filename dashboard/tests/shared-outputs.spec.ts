@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { expect, test, type Page } from "@playwright/test";
 
 const now = "2026-12-07T12:00:00Z";
@@ -45,15 +46,11 @@ async function sharedTask(
   };
   const privateRequests: string[] = [];
   const runs: unknown[] = [];
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "maya", name: "Maya", email: "maya@example.org" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, {
+    id: "maya",
+    name: "Maya",
+    email: "maya@example.org",
+  });
   await page.route("**/ui-api/**", (r) => {
     const path = new URL(r.request().url()).pathname;
     const reply = (json: unknown) => r.fulfill({ json });

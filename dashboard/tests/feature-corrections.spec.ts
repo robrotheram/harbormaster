@@ -1,17 +1,14 @@
+import { mockSession } from "./session";
 import { expect, test } from "@playwright/test";
 import type { Feature } from "../src/features/delivery/feature-api";
 
 const now = "2026-12-07T12:00:00Z";
 test.beforeEach(async ({ page }) => {
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "maya", name: "Maya", email: "maya@example.org" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, {
+    id: "maya",
+    name: "Maya",
+    email: "maya@example.org",
+  });
   await page.route("**/ui-api/**", async (r) => {
     const path = new URL(r.request().url()).pathname;
     if (path === "/ui-api/projects")

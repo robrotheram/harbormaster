@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { expect, test } from "@playwright/test";
 import type { Feature } from "../src/features/delivery/feature-api";
 
@@ -95,15 +96,7 @@ test("a tester compares linked requests, checks the tested commit and refreshes 
     },
   };
   let calls = 0;
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "sam", name: "Sam", email: "sam@example.org" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, { id: "sam", name: "Sam", email: "sam@example.org" });
   await page.route("**/ui-api/**", async (r) => {
     const path = new URL(r.request().url()).pathname;
     const reply = (json: unknown) => r.fulfill({ json });

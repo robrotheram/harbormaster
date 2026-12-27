@@ -45,8 +45,7 @@ func TestFeatureBuildRegistrationAndLaunch(t *testing.T) {
 	var project shared.Project
 	decodeResponse(t, w, &project)
 	root := "/v1/projects/" + project.ID
-	checkStatus(t, request(t, s, "POST", root+"/members", `{"email":"jo@example.com","role":"member","revision":0,"action":"invite"}`), 200)
-	checkStatus(t, humanRequest(t, s, member, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
+	addProjectMembers(t, s, project.ID, member)
 
 	f := store.Feature{ID: "feature_reserve", ProjectID: project.ID, Brief: 1, Stage: "building", FeatureBrief: store.FeatureBrief{Risk: "local", Owner: "user_sam_example_com"}}
 	task := shared.BoardCreate{Kind: "software", ProjectID: project.ID, Title: "Reserve bike", IdempotencyKey: "reserve"}

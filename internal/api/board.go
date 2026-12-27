@@ -119,31 +119,25 @@ func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) error {
-	repo := s.workRepository()
-
-	project, ok := s.ProjectForRequest(w, r, r.URL.Query().Get("project_id"))
+	project, after, ok := s.workListParams(w, r)
 	if !ok {
 		return nil
 	}
-	if project == "" {
-		shared.Error(w, 400, "PROJECT_REQUIRED")
-		return nil
-	}
-	after, ok := workCursor(r)
-	if !ok {
-		return invalidRequest
-	}
-	work, next, err := s.workItemsForViewer(r, repo, project, after)
+	work, next, err := s.workItemsForViewer(r, project, after)
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	cards := []boardCard{}
-	for _, item := range work {
-		b, err := s.Store.BoardItem(r.Context(), project, item.ID)
-		if err != nil {
-			return workFailure.wrap(err)
-		}
-		cards = append(cards, newBoardCard(b, item))
+	ids := make([]string, len(work))
+	for i := range work {
+		ids[i] = work[i].ID
+	}
+	board, err := s.Store.BoardItems(r.Context(), project, ids...)
+	if err != nil {
+		return workFailure.wrap(err)
+	}
+	cards := make([]boardCard, len(work))
+	for i, item := range work {
+		cards[i] = newBoardCard(board[i], item)
 	}
 	shared.JSON(w, 200, struct {
 		Items []boardCard `json:"items"`

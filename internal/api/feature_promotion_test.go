@@ -19,10 +19,7 @@ func TestPromoteWorkspaceToFeature(t *testing.T) {
 	root := "/v1/projects/" + project.ID
 	path := root + "/features"
 	const owner, other = "maya@example.com", "sam@example.com"
-	for _, email := range []string{owner, other} {
-		checkStatus(t, request(t, s, "POST", root+"/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)), 200)
-		checkStatus(t, humanRequest(t, s, email, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
-	}
+	addProjectMembers(t, s, project.ID, owner, other)
 	task := func(user, key string) shared.WorkItem {
 		t.Helper()
 		create := fmt.Sprintf(`{"project_id":%q,"title":"Shared change","kind":"software","idempotency_key":%q}`, project.ID, key)

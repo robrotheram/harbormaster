@@ -60,10 +60,7 @@ func TestProjectRepositoryBrowserAuthorization(t *testing.T) {
 	foreign := domainProject(t, s, "elsewhere")
 	checkStatus(t, request(t, s, "GET", "/v1/projects/"+foreign.ID+"/repositories/"+id+"/tree", ""), 404)
 	member := "browser@example.com"
-	checkStatus(t, request(t, s, "POST", "/v1/projects/default/members", `{"email":"browser@example.com","role":"member","revision":0,"action":"invite"}`), 200)
-	if got := humanRequest(t, s, member, "POST", "/v1/projects/default/accept-invitation", `{"revision":1}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
+	addProjectMembers(t, s, "default", member)
 	if got := humanRequest(t, s, member, "GET", root, ""); got.Code != 200 || !strings.Contains(got.Body.String(), "team/repo") || strings.Contains(got.Body.String(), "forge-private-token") {
 		t.Fatal(got.Code, got.Body)
 	}

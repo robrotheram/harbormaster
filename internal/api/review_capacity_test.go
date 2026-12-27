@@ -43,11 +43,7 @@ func capacityProject(t *testing.T, users ...string) (*Server, *reviewCapacityRun
 	s.Runtime = rt
 	s.cfg.ProjectFiles = testProjectBlobs{}
 	project := domainProject(t, s, "review-capacity")
-	for _, email := range users {
-		root := "/v1/projects/" + project.ID
-		checkStatus(t, request(t, s, "POST", root+"/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)), 200)
-		checkStatus(t, humanRequest(t, s, email, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
-	}
+	addProjectMembers(t, s, project.ID, users...)
 	return s, rt, project.ID
 }
 

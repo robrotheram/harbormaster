@@ -1,5 +1,6 @@
+import { mockSession } from "./session";
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { checkRegion } from "./accessibility";
 function overviewCards() {
   return [
     {
@@ -57,15 +58,11 @@ async function overview(
   const edits: Record<string, unknown>[] = [];
   let failEdit = true;
   let starts = 0;
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: userId, email: `${userId}@example.com`, name: userId },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, {
+    id: userId,
+    email: `${userId}@example.com`,
+    name: userId,
+  });
   await page.route("**/ui-api/**", (r) => {
     const path = new URL(r.request().url()).pathname;
     requests.push(path);
@@ -288,10 +285,7 @@ test("Overview edits, assigns, links dependencies and launches the same task", a
       exact: true,
     }),
   ).toHaveCount(0);
-  const issues = await new AxeBuilder({ page })
-    .include('[role="dialog"]')
-    .analyze();
-  expect(issues.violations).toEqual([]);
+  await checkRegion(page, '[role="dialog"]');
   await dialog.getByRole("button", { name: "Start work", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Start work" })
@@ -352,17 +346,11 @@ test("Overview and task details remain readable in light mode", async ({
     .getByRole("button", { name: "Switch to light theme", exact: true })
     .click();
   await expect(page.locator(".team-table tbody tr")).toHaveCount(3);
-  const overviewAudit = await new AxeBuilder({ page })
-    .include(".overview-page")
-    .analyze();
-  expect(overviewAudit.violations).toEqual([]);
+  await checkRegion(page, ".overview-page");
   await page
     .getByRole("button", { name: "Build a welcome page", exact: true })
     .click();
-  const paneAudit = await new AxeBuilder({ page })
-    .include('[role="dialog"]')
-    .analyze();
-  expect(paneAudit.violations).toEqual([]);
+  await checkRegion(page, '[role="dialog"]');
 });
 
 test("all open tasks stay discoverable and actions fit at desktop and phone sizes", async ({
@@ -433,10 +421,7 @@ test("all open tasks stay discoverable and actions fit at desktop and phone size
         .evaluate((e) => e.scrollWidth <= e.clientWidth),
     ).toBe(true);
   }
-  const audit = await new AxeBuilder({ page })
-    .include(".overview-page")
-    .analyze();
-  expect(audit.violations).toEqual([]);
+  await checkRegion(page, ".overview-page");
   const filters = page.getByRole("button", { name: "Filters", exact: true });
   await expect(filters).toHaveAttribute("aria-expanded", "false");
   await filters.click();
@@ -578,10 +563,7 @@ test("activity pills distinguish execution states in both themes", async ({
   );
   await expect(page.locator(".activity-active")).toHaveText("Running");
   for (let i = 0; i < 2; i++) {
-    const audit = await new AxeBuilder({ page })
-      .include(".overview-page")
-      .analyze();
-    expect(audit.violations).toEqual([]);
+    await checkRegion(page, ".overview-page");
     if (i === 0) {
       await page
         .getByRole("button", { name: "Switch to light theme", exact: true })
@@ -813,10 +795,7 @@ test("Activity presents prerequisites and owners without expanding the overview 
   expect(await activity.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
     true,
   );
-  const graphAudit = await new AxeBuilder({ page })
-    .include(".activity-map")
-    .analyze();
-  expect(graphAudit.violations).toEqual([]);
+  await checkRegion(page, ".activity-map");
   await expect(graph.locator(".activity-map-node")).toHaveCount(3);
   await expect(
     graph.getByRole("button", {
@@ -1020,10 +999,7 @@ test("eight members can see four service scopes, overlapping contracts, decision
     );
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  const audit = await new AxeBuilder({ page })
-    .include(".feature-board")
-    .analyze();
-  expect(audit.violations).toEqual([]);
+  await checkRegion(page, ".feature-board");
   await page.getByRole("button", { name: /^Needs me/ }).click();
   await expect(rows).toHaveCount(1);
   await expect(cancel).toBeVisible();

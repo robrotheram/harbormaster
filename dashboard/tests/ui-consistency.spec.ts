@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { checkAccessibility } from "./accessibility";
 
 const workerName = "Development agent " + "x".repeat(80);
 async function fixture(page: Page) {
@@ -172,35 +172,10 @@ for (const [key, path, title] of pages) {
           exact: true,
         });
         if (await toggle.count()) await toggle.click();
-        // Measure the settled palette, not interpolated colors during a theme transition.
-        await page.waitForFunction(
-          () =>
-            !document
-              .getAnimations()
-              .some(
-                (animation) =>
-                  animation instanceof CSSTransition &&
-                  animation.playState === "running",
-              ),
-          undefined,
-          { timeout: 5000 },
+        await checkAccessibility(
+          page,
+          `${title} at ${width}px in ${theme} theme`,
         );
-        const accessibility = await new AxeBuilder({ page })
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-          .analyze();
-        expect
-          .soft(
-            accessibility.violations.map((violation) => ({
-              rule: violation.id,
-              help: violation.help,
-              elements: violation.nodes.map((node) => ({
-                target: node.target,
-                summary: node.failureSummary,
-              })),
-            })),
-            `${title} accessibility at ${width}px in ${theme} theme`,
-          )
-          .toEqual([]);
       }
       // The thread list suite checks its toolbar controls together.
       const searches = page.locator(

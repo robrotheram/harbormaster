@@ -20,11 +20,7 @@ func TestConversationPreferences(t *testing.T) {
 	path := root + "/conversation-preferences"
 	otherPath := "/v1/projects/" + other.ID + "/conversation-preferences"
 	const alice, bob = "alice@example.com", "bob@example.com"
-	for _, email := range []string{alice, bob} {
-		invite := fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)
-		checkStatus(t, request(t, s, "POST", root+"/members", invite), 200)
-		checkStatus(t, humanRequest(t, s, email, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
-	}
+	addProjectMembers(t, s, project.ID, alice, bob)
 	pins := func(w *httptest.ResponseRecorder, want ...string) {
 		t.Helper()
 		checkStatus(t, w, 200)

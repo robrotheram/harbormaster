@@ -18,28 +18,19 @@ type ProjectMember struct {
 var ErrMembershipConflict = errors.New("membership changed or last admin")
 
 func (s *Store) ProjectMembers(ctx context.Context, project string) ([]ProjectMember, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT project_id,email,user_id,role,status,revision FROM project_members WHERE project_id=$1 ORDER BY email`, project)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ProjectMember{}
-	for rows.Next() {
-		var m ProjectMember
-		if err = rows.Scan(&m.ProjectID, &m.Email, &m.UserID, &m.Role, &m.Status, &m.Revision); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return scanMembers(s.DB.QueryContext(ctx, `SELECT project_id,email,user_id,role,status,revision FROM project_members WHERE project_id=$1 ORDER BY email`, project))
 }
+
 func (s *Store) MemberRole(ctx context.Context, project, user string) (string, error) {
 	var role string
 	err := s.DB.QueryRowContext(ctx, `SELECT role FROM project_members WHERE project_id=$1 AND user_id=$2 AND status='active'`, project, user).Scan(&role)
 	return role, err
 }
 func (s *Store) Invitations(ctx context.Context, email string) ([]ProjectMember, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT project_id,email,user_id,role,status,revision FROM project_members WHERE email=$1 AND status='invited' AND project_id NOT IN (SELECT id FROM deleted_resources WHERE kind='project')`, email)
+	return scanMembers(s.DB.QueryContext(ctx, `SELECT project_id,email,user_id,role,status,revision FROM project_members WHERE email=$1 AND status='invited' AND project_id NOT IN (SELECT id FROM deleted_resources WHERE kind='project')`, email))
+}
+
+func scanMembers(rows *sql.Rows, err error) ([]ProjectMember, error) {
 	if err != nil {
 		return nil, err
 	}

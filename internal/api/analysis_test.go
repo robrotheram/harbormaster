@@ -246,8 +246,7 @@ func TestProjectDatasetGateway(t *testing.T) {
 	if rt.starts != 1 {
 		t.Fatal("agent was not reused", rt.starts)
 	}
-	checkStatus(t, request(t, s, "POST", "/v1/projects/default/members", `{"email":"alice@example.com","role":"member","revision":0,"action":"invite"}`), 200)
-	checkStatus(t, humanRequest(t, s, "alice@example.com", "POST", "/v1/projects/default/accept-invitation", `{"revision":1}`), 200)
+	addProjectMembers(t, s, "default", "alice@example.com")
 	list := humanRequest(t, s, "alice@example.com", "GET", root, "")
 	checkStatus(t, list, 200)
 	if !strings.Contains(list.Body.String(), saved.ID) || rt.starts != 2 {

@@ -7,12 +7,8 @@ import (
 )
 
 // References are permanent within a project and never derived from list order.
-func (s *Store) workReference(ctx context.Context, project, id string) (int, error) {
+func (s *Store) allocateWorkReference(ctx context.Context, project, id string) (int, error) {
 	var number int
-	err := s.DB.QueryRowContext(ctx, `SELECT number FROM work_references WHERE project_id=$1 AND work_id=$2`, project, id).Scan(&number)
-	if !errors.Is(err, sql.ErrNoRows) {
-		return number, err
-	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err

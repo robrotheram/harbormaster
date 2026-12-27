@@ -17,10 +17,7 @@ func TestWorktreeReviewWriteAuthorization(t *testing.T) {
 	project := domainProject(t, s, "worktree-review")
 	path := "/v1/projects/" + project.ID
 	const member = "reader@example.com"
-	checkStatus(t, request(t, s, "POST", path+"/members", `{"email":"reader@example.com","role":"member","revision":0,"action":"invite"}`), 200)
-	if got := humanRequest(t, s, member, "POST", path+"/accept-invitation", `{"revision":1}`); got.Code != 200 {
-		t.Fatal(got.Code, got.Body)
-	}
+	addProjectMembers(t, s, project.ID, member)
 	repo := orchestration.Repository{DB: s.Store.DB}
 	item, _, err := repo.CreateWork(t.Context(), shared.WorkItem{ProjectID: project.ID, WorkspaceID: "ws_review", ControllerID: "user_owner", Kind: "research", FileSpace: "worktree"}, "review")
 	if err != nil {
@@ -167,10 +164,7 @@ func TestIndependentWorktreeApprovalGatesIntegration(t *testing.T) {
 	path := "/v1/projects/" + project.ID
 	const owner, reviewer = "maya@example.com", "sam@example.com"
 	const ownerID, reviewerID = "user_maya_example_com", "user_sam_example_com"
-	for _, email := range []string{owner, reviewer} {
-		checkStatus(t, request(t, s, "POST", path+"/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)), 200)
-		checkStatus(t, humanRequest(t, s, email, "POST", path+"/accept-invitation", `{"revision":1}`), 200)
-	}
+	addProjectMembers(t, s, project.ID, owner, reviewer)
 	repo := s.workRepository()
 	item, _, err := repo.CreateWork(t.Context(), shared.WorkItem{ProjectID: project.ID, WorkspaceID: "ws_review", ControllerID: ownerID, ReviewerID: reviewerID, Kind: "software", FileSpace: "worktree"}, "two-members")
 	if err != nil {

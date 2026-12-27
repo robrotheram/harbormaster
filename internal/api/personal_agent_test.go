@@ -49,8 +49,7 @@ func TestPersonalAgentIsolation(t *testing.T) {
 	for _, user := range []string{"alice", "bob"} {
 		email := user + "@example.com"
 		owner := "user_" + user + "_example_com"
-		checkStatus(t, request(t, s, "POST", "/v1/projects/default/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)), 200)
-		checkStatus(t, humanRequest(t, s, email, "POST", "/v1/projects/default/accept-invitation", `{"revision":1}`), 200)
+		addProjectMembers(t, s, "default", email)
 		saved := store.AgentSubscription{ID: "sub_" + user, Provider: "codex", Name: "Personal"}
 		sealed, err := s.sealSubscription(owner, saved.ID, subscriptions.Credential{AccessToken: "test-" + user, ExpiresAt: time.Now().Add(time.Hour).Unix()})
 		if err != nil {

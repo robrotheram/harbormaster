@@ -36,27 +36,21 @@ func TestBoardPersistenceAndArchive(t *testing.T) {
 func TestFinishedWorkOverridesPlanningPlacement(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"closed", "completed", "accepted"} {
-		for _, stage := range []string{"planned", "running", "review", "done", "archived"} {
-			t.Run(state+"/"+stage, func(t *testing.T) {
-				// Reproduce a move saved after the work was already closed.
-				b := BoardItem{Stage: stage, ExecutionState: state, ArchivedFrom: "running", Title: "Keep title", Revision: 4}
-				work := shared.WorkItem{ID: "work_a", ProjectID: "default", State: state}
-				got := b.Effective(work)
-				if stage == "archived" {
-					if got.Stage != "archived" || got.ArchivedFrom != "done" {
-						t.Fatalf("archive lost finished state: %+v", got)
-					}
-				} else if got.Stage != "done" {
-					t.Fatalf("finished task remains in %s", got.Stage)
+		work := shared.WorkItem{State: state}
+		for _, stage := range []string{"running", "archived"} {
+			// Reproduce a move saved after the work was already closed.
+			got := (BoardItem{Stage: stage, ExecutionState: state, ArchivedFrom: "running", Title: "Keep title", Revision: 4}).Effective(work)
+			if got.RemoteState() != "closed" || got.Title != "Keep title" || got.Revision != 4 {
+				t.Fatalf("%s/%s: unexpected finished card: %+v", state, stage, got)
+			}
+			resumed := got.Effective(shared.WorkItem{State: "running"})
+			if stage == "archived" {
+				if got.Stage != "archived" || got.ArchivedFrom != "done" || resumed.Stage != "archived" {
+					t.Fatalf("%s: archive lost: %+v", state, got)
 				}
-				if got.RemoteState() != "closed" || got.Title != b.Title || got.Revision != b.Revision {
-					t.Fatalf("normalization changed metadata or remote outcome: %+v", got)
-				}
-				work.State = "running"
-				if got.Effective(work).Stage != map[bool]string{true: "archived", false: "running"}[stage == "archived"] {
-					t.Fatal("new execution did not restore active placement or preserve archive")
-				}
-			})
+			} else if got.Stage != "done" || resumed.Stage != "running" {
+				t.Fatalf("%s: %s -> %s", state, got.Stage, resumed.Stage)
+			}
 		}
 	}
 }

@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { expect, test, type Page } from "@playwright/test";
 import type { Feature } from "../src/features/delivery/feature-api";
 
@@ -62,15 +63,7 @@ const feature: Feature = {
 async function fixture(page: Page, stale = false) {
   const patchReads: string[] = [];
   const writes: { path: string; body: Record<string, string> }[] = [];
-  await page.route("**/auth/session", (route) =>
-    route.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "sam", name: "Sam", email: "sam@example.org" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, { id: "sam", name: "Sam", email: "sam@example.org" });
   await page.route("**/ui-api/**", (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;

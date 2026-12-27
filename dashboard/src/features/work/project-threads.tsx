@@ -226,18 +226,27 @@ export function ProjectThreadList({
     for (const item of added) order.set(item.id, order.size);
     return mine.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   }, [query.data, order, cards]);
-  const workspaceNames = new Map<string, string>();
-  const inventory = new Map((workers.data || []).map((w) => [w.id, w]));
-  for (const item of items) {
-    workspaceNames.set(
-      item.workspace_id,
-      threadContext(item, inventory.get(item.workspace_id)).workspace,
-    );
-  }
-  const names = [...workspaceNames.values()];
-  for (const [id, name] of workspaceNames)
-    if (names.indexOf(name) !== names.lastIndexOf(name))
-      workspaceNames.set(id, name + " #" + id.slice(-7));
+  const { contexts, workspaceNames } = useMemo(() => {
+    const inventory = new Map((workers.data ?? []).map((w) => [w.id, w]));
+    const workspaceNames = new Map<string, string>();
+    const contexts = items.map((item) => {
+      const id = item.workspace_id;
+      const context = threadContext(
+        item,
+        inventory.get(id),
+        cards.get(item.id)?.number,
+      );
+      workspaceNames.set(id, context.workspace);
+      return context;
+    });
+    const counts = new Map<string, number>();
+    for (const name of workspaceNames.values())
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    for (const [id, name] of workspaceNames)
+      if (counts.get(name)! > 1)
+        workspaceNames.set(id, name + " #" + id.slice(-7));
+    return { contexts, workspaceNames };
+  }, [items, workers.data, cards]);
 
   const needle = term.trim().toLocaleLowerCase();
   const stagesMatch = (row: Row, stage: string) =>
@@ -249,7 +258,9 @@ export function ProjectThreadList({
           (stage === "attention" && !!row.action) ||
           (stage === "drafts" && row.draft) ||
           (stage === "pinned" && pins.keys.has(row.key)));
-  const privateRows: Row[] = items.map((item) => ({
+  const privateRows: Row[] = items.map((item, i) => ({
+    ...contexts[i],
+    owner: cards.get(item.id)?.owner,
     key: "work:" + item.id,
     workspaceId: item.workspace_id,
     workspace: workspaceNames.get(item.workspace_id)!,
@@ -305,18 +316,7 @@ export function ProjectThreadList({
   );
   const matches = eligible.filter((row) => {
     const item = row.item;
-    if (item) {
-      const card = cards.get(item.id);
-      const context = threadContext(
-        item,
-        inventory.get(item.workspace_id),
-        card?.number,
-      );
-      row.task = context.task;
-      row.agent = context.agent;
-      row.owner = card?.owner;
-      row.title = titles.titles.get(item.id) || conversationTitle(item);
-    }
+    if (item) row.title = titles.titles.get(item.id) || conversationTitle(item);
     return (
       !needle ||
       [
@@ -347,9 +347,7 @@ export function ProjectThreadList({
     : candidates;
   const groups = groupRows(matches, shown, pins.keys, byFeature);
   const options = [
-    ...stages.map((s) =>
-      s.id === "blocked" ? { ...s, label: "Stopped or blocked" } : s,
-    ),
+    ...stages,
     { id: "attention", label: "Needs attention" },
     { id: "design", label: "Design" },
     { id: "drafts", label: "Unsent drafts" },

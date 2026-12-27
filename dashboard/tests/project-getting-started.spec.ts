@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { test, expect } from "@playwright/test";
 
 test("empty projects expose only Projects navigation and retry sample creation safely", async ({
@@ -120,15 +121,11 @@ test("a project administrator deletes and returns to clean getting started navig
 }) => {
   let deleted = false;
   const afterDeletion: string[] = [];
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "alice", email: "alice@example.com", name: "Alice" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, {
+    id: "alice",
+    email: "alice@example.com",
+    name: "Alice",
+  });
   await page.route("**/ui-api/**", (r) => {
     const path = new URL(r.request().url()).pathname;
     if (deleted && path.startsWith("/ui-api/projects/A/"))

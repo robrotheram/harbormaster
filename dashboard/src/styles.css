@@ -260,15 +260,6 @@
   .identifier {
     @apply break-all font-mono text-[11px] text-muted-foreground;
   }
-  .explanation {
-    @apply my-6 space-y-3 rounded-xl border bg-background p-6;
-  }
-  .explanation h2 {
-    @apply pt-2 text-base font-semibold;
-  }
-  .explanation p {
-    @apply max-w-prose text-sm leading-7 text-muted-foreground;
-  }
   .workspace-inventory [data-slot="table-head"] {
     @apply h-9 text-xs text-muted-foreground;
   }
@@ -292,12 +283,6 @@
   }
   .detail p {
     @apply leading-6 text-muted-foreground;
-  }
-  .task-status {
-    @apply flex flex-wrap items-center gap-3 text-xs;
-  }
-  .task-result {
-    @apply max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-4 font-mono text-xs leading-6;
   }
   .standalone {
     @apply dashboard-panel mx-auto mt-12 w-[calc(100%-32px)] max-w-lg space-y-5 p-6 sm:mt-24 sm:p-8;
@@ -557,9 +542,6 @@
   }
   .work-empty p {
     @apply max-w-[340px] text-xs leading-5 text-muted-foreground;
-  }
-  .factory-action-link {
-    @apply inline-flex items-center justify-center gap-2 border bg-background px-3 py-2 text-xs hover:bg-muted;
   }
   .section-heading {
     @apply flex flex-wrap items-center justify-between gap-3;
@@ -2118,29 +2100,8 @@
   font-size: 13px;
   line-height: 1.35;
 }
-.conversation-work-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--muted-foreground);
-}
-.thread-list-trailing {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-  font-size: 10px;
-  color: var(--muted-foreground);
-}
 .conversation-worklist .conversation-work-items {
   container-type: inline-size;
-}
-@container (width < 205px) {
-  .thread-list-trailing time {
-    @apply sr-only;
-  }
 }
 .conversation-heading-title {
   display: flex;

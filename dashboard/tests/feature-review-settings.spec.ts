@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { expect, test } from "@playwright/test";
 import type { Feature } from "../src/features/delivery/feature-api";
 
@@ -46,15 +47,7 @@ test("show advisory CI locally, then configure a provider review and record the 
   await context.route("https://build.example/**", (r) =>
     r.fulfill({ body: "Test deployment" }),
   );
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "sam", name: "Sam", email: "sam@example.org" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, { id: "sam", name: "Sam", email: "sam@example.org" });
   await page.route("**/ui-api/**", async (r) => {
     const req = r.request();
     const { pathname: path, search } = new URL(req.url());

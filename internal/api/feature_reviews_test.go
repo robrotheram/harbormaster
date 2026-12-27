@@ -99,8 +99,7 @@ func exerciseLinkedReview(t *testing.T, mode string) {
 	if err := s.Store.SaveForge(ctx, store.ForgeConnection{ID: connection, Host: "office", Repository: "team/reserve"}); err != nil {
 		t.Fatal(err)
 	}
-	checkStatus(t, request(t, s, "POST", root+"/members", `{"email":"maya@example.com","role":"member","revision":0,"action":"invite"}`), 200)
-	checkStatus(t, humanRequest(t, s, owner, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
+	addProjectMembers(t, s, project, owner)
 	f := store.Feature{ID: "feature_test", ProjectID: project, Brief: 1, Stage: "building", FeatureBrief: store.FeatureBrief{Risk: "local", Owner: "user_maya_example_com"}}
 	task := shared.BoardCreate{Kind: "software", ProjectID: project, Title: "Reserve bike", IdempotencyKey: "test"}
 	if err := s.Store.SaveFeature(ctx, &f, &task, f.Owner); err != nil {

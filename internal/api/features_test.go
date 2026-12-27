@@ -53,10 +53,7 @@ func TestFeatureReviewThroughRelease(t *testing.T) {
 	root := "/v1/projects/" + project.ID
 	const owner = "maya@example.com"
 	const reviewer = "sam@example.com"
-	for _, name := range []string{owner, reviewer, "jo@example.com"} {
-		checkStatus(t, request(t, s, "POST", root+"/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, name)), 200)
-		checkStatus(t, humanRequest(t, s, name, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
-	}
+	addProjectMembers(t, s, project.ID, owner, reviewer, "jo@example.com")
 	path := root + "/features"
 	checkStatus(t, humanRequest(t, s, "other@example.com", "GET", path, ""), 404)
 	create := `{"action":"create","idempotency_key":"cancel","brief":{"title":"Cancel once","risk":"critical","example":"Refund once","reviewer":"user_sam_example_com","services":[],"test_services":[],"contracts":["Orders.v1"]}}`
@@ -212,10 +209,7 @@ func TestEightMembersPlanFourFeaturesInParallel(t *testing.T) {
 	decodeResponse(t, w, &project)
 	root := "/v1/projects/" + project.ID
 	emails := []string{"maya@example.com", "jo@example.com", "ali@example.com", "eva@example.com", "sam@example.com", "lena@example.com", "priya@example.com", "noah@example.com"}
-	for _, email := range emails {
-		checkStatus(t, request(t, s, "POST", root+"/members", fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)), 200)
-		checkStatus(t, humanRequest(t, s, email, "POST", root+"/accept-invitation", `{"revision":1}`), 200)
-	}
+	addProjectMembers(t, s, project.ID, emails...)
 	path := root + "/features"
 	s.cfg.ProjectTokens = map[string]string{"shop-project-credential": project.ID}
 	checkStatus(t, domainRequest(t, s, "shop-project-credential", "GET", path, ""), 404)

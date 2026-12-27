@@ -1,4 +1,4 @@
-export type DataRow = Record<string, string | number>;
+type DataRow = Record<string, string | number>;
 
 // A bounded CSV reader handles quoted commas, escaped quotes, and multiline cells.
 export function parseVisualData(source: string): DataRow[] {
@@ -58,14 +58,4 @@ export function parseVisualData(source: string): DataRow[] {
   return rows
     .filter((r) => r.some(Boolean))
     .map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i] || ""])));
-}
-
-export function numericColumns(rows: DataRow[]): string[] {
-  return Object.keys(rows[0] || {}).filter((key) =>
-    rows.every(
-      (row) =>
-        String(row[key] ?? "").trim() !== "" &&
-        Number.isFinite(Number(row[key])),
-    ),
-  );
 }

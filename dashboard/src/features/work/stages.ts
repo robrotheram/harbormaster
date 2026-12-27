@@ -4,9 +4,9 @@ export const stages = [
   { id: "running", label: "In progress" },
   { id: "review", label: "Needs review" },
   { id: "done", label: "Done" },
-  { id: "blocked", label: "Needs attention" },
+  { id: "blocked", label: "Stopped or blocked" },
 ] as const;
-export type WorkStage = (typeof stages)[number]["id"];
+type WorkStage = (typeof stages)[number]["id"];
 export function workStage(state: string): WorkStage {
   const s = state.toLowerCase();
   if (["draft", "planned", "queued", "pending"].includes(s)) return "queued";

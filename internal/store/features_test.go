@@ -92,6 +92,10 @@ func testProviderCompletion(t *testing.T, s *Store, f Feature) {
 	f.Snapshot.Landed = map[string]string{"api": strings.Repeat("a", 40)}
 	originalRevision := f.Revision
 	first, second := f.WorkIDs[0], f.WorkIDs[1]
+	cards, err := s.BoardItems(ctx, f.ProjectID, second, first)
+	if err != nil || cards[0].Title != "Update API" || cards[1].Title != "Write test" || cards[0].Number == cards[1].Number {
+		t.Fatal("linked tasks out of order or missing references", cards, err)
+	}
 	checkRollback := func() {
 		t.Helper()
 		if err := s.SaveProviderIntegration(ctx, &f, "sam"); !errors.Is(err, ErrFeatureConflict) {

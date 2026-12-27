@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { Feature } from "../src/features/delivery/feature-api";
@@ -107,15 +108,11 @@ async function factory(page: Page) {
   const state: { failSend: boolean; feature?: Feature } = { failSend: false };
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "maya", name: "Maya", email: "maya@example.com" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, {
+    id: "maya",
+    name: "Maya",
+    email: "maya@example.com",
+  });
   await page.route("**/ui-api/**", async (r) => {
     const req = r.request(),
       path = new URL(req.url()).pathname.replace("/ui-api", "");

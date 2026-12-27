@@ -1,3 +1,4 @@
+import { mockSession } from "./session";
 import { test, expect, type Page } from "@playwright/test";
 import type { BoardCard } from "../src/features/delivery/board-api";
 import type { Feature } from "../src/features/delivery/feature-api";
@@ -77,15 +78,11 @@ async function openDirectory(
     history: [],
     ...ticket?.feature,
   };
-  await page.route("**/auth/session", (r) =>
-    r.fulfill({
-      json: {
-        status: "authenticated",
-        user: { id: "maya", name: "Maya", email: "maya@example.com" },
-      },
-    }),
-  );
-  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await mockSession(page, {
+    id: "maya",
+    name: "Maya",
+    email: "maya@example.com",
+  });
   await page.route("**/ui-api/**", (r) => {
     const path = new URL(r.request().url()).pathname.replace("/ui-api", "");
     if (r.request().method() !== "GET") writes.push(path);

@@ -34,14 +34,7 @@ func TestSavedVisualizationsArePersonalAndWorkerScoped(t *testing.T) {
 		body, _ := json.Marshal(store.VisualizationDetails{WorkerID: ws.ID, ArtifactID: "heatmap", Description: &description})
 		return string(body)
 	}
-	for _, name := range []string{"alice", "bob"} {
-		email := name + "@example.com"
-		invite := fmt.Sprintf(`{"email":%q,"role":"member","revision":0,"action":"invite"}`, email)
-		checkStatus(t, request(t, s, "POST", path+"/members", invite), 200)
-		if got := humanRequest(t, s, email, "POST", path+"/accept-invitation", `{"revision":1}`); got.Code != 200 {
-			t.Fatal(got.Code, got.Body)
-		}
-	}
+	addProjectMembers(t, s, project.ID, "alice@example.com", "bob@example.com")
 
 	var reads atomic.Int32
 	controller := httptest.NewServer(protocol.NewControllerHandler(protocol.Backend{

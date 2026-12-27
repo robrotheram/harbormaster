@@ -202,36 +202,3 @@
     display: block;
   }
 }
-
-.design-thread-row {
-  position: relative;
-  display: grid;
-}
-.design-thread-row .thread-row {
-  padding-inline-end: 2.5rem;
-}
-.design-thread-archive {
-  position: absolute;
-  inset-inline-end: 0.375rem;
-  top: calc(50% - 1.5px);
-  transform: translateY(-50%);
-  color: var(--muted-foreground);
-}
-.design-thread-row:is(:hover, :focus-within)
-  .conversation-work-item:not(.is-selected) {
-  background: var(--muted);
-}
-.conversation-thread-drawer .design-thread-row .thread-row {
-  padding-inline-end: 3rem;
-}
-.conversation-thread-drawer .design-thread-archive {
-  width: 44px;
-  inset-inline-end: 0;
-}
-@media (hover: hover) and (pointer: fine) {
-  .design-thread-row:not(:hover, :focus-within):not(:has([aria-current="page"]))
-    .design-thread-archive {
-    opacity: 0;
-    pointer-events: none;
-  }
-}

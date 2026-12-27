@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	"agent-workbench/internal/shared"
 )
@@ -76,29 +78,20 @@ func ValidBoardStage(stage string) bool {
 func (b BoardItem) Effective(work shared.WorkItem) BoardItem {
 	b.ID = work.ID
 	b.ProjectID = work.ProjectID
-	if b.Stage == "" || (b.Stage != "archived" && b.ExecutionState != work.State) {
-		b.Stage = BoardStage(work.State)
-	}
-	// A review outcome is authoritative. Planning metadata cannot reopen
-	// accepted or closed work, including metadata saved before this rule.
-	if BoardStage(work.State) == "done" {
-		if b.Stage == "archived" {
+	stage := BoardStage(work.State)
+	// A finished review overrides manual placement but preserves the archive.
+	if b.Stage == "archived" {
+		if stage == "done" {
 			b.ArchivedFrom = "done"
-		} else {
-			b.Stage = "done"
 		}
+	} else if stage == "done" || b.Stage == "" || b.ExecutionState != work.State {
+		b.Stage = stage
 	}
 	b.ExecutionState = work.State
 	return b
 }
 func (b BoardItem) RemoteState() string {
-	if b.Stage == "archived" {
-		if b.ArchivedFrom == "done" {
-			return "closed"
-		}
-		return "open"
-	}
-	if b.Stage == "done" {
+	if b.Stage == "done" || (b.Stage == "archived" && b.ArchivedFrom == "done") {
 		return "closed"
 	}
 	return "open"
@@ -113,39 +106,79 @@ func (s *Store) HasBoardItem(ctx context.Context, project, id string) (bool, err
 }
 
 func (s *Store) BoardItem(ctx context.Context, project, id string) (BoardItem, error) {
-	var item BoardItem
-	var metadata []byte
-	var ticketID, thread, owner string
-	var deleted bool
-	err := s.DB.QueryRowContext(ctx, `SELECT b.metadata,COALESCE(t.id,''),COALESCE(t.thread_id,''),COALESCE(d.state='deleted',false),COALESCE(d.owner_id,'operator') FROM board_items b
+	items, err := s.BoardItems(ctx, project, id)
+	if err != nil {
+		return BoardItem{}, err
+	}
+	return items[0], nil
+}
+
+// BoardItems reads one page in the caller's order, including work that has
+// no planning metadata. Only the author can see a private design source.
+func (s *Store) BoardItems(ctx context.Context, project string, ids ...string) ([]BoardItem, error) {
+	items := make([]BoardItem, len(ids))
+	if len(ids) == 0 {
+		return items, nil
+	}
+	values := make([]string, len(ids))
+	args := make([]any, len(ids)+1)
+	args[0] = project
+	for i, id := range ids {
+		values[i] = fmt.Sprintf("(%d,$%d)", i, i+2)
+		args[i+1] = id
+	}
+	rows, err := s.DB.QueryContext(ctx, `WITH requested(pos,id) AS (VALUES `+strings.Join(values, ",")+`)
+		SELECT w.pos, b.metadata, COALESCE(r.number,0), COALESCE(t.id,''), COALESCE(t.thread_id,''),
+		       COALESCE(d.state='deleted',false), COALESCE(d.owner_id,'operator')
+		FROM requested w
+		LEFT JOIN board_items b ON b.project_id=$1 AND b.id=w.id
+		LEFT JOIN work_references r ON r.project_id=$1 AND r.work_id=w.id
 		LEFT JOIN design_tickets t ON t.project_id=b.project_id AND t.work_id=b.id AND t.work_id<>''
-		LEFT JOIN design_threads d ON d.project_id=t.project_id AND d.id=t.thread_id
-		WHERE b.project_id=$1 AND b.id=$2`, project, id).Scan(&metadata, &ticketID, &thread, &deleted, &owner)
-	if err == nil {
-		err = json.Unmarshal(metadata, &item)
-		// The task is a shared output. Its source link can identify a private
-		// conversation and belongs only on the author's board.
-		viewer, scoped := ctx.Value(workspaceViewerKey{}).(string)
-		if !scoped || viewer == shared.SubscriptionIdentity("local", "operator") {
-			viewer = "operator"
+		LEFT JOIN design_threads d ON d.project_id=t.project_id AND d.id=t.thread_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	viewer, scoped := ctx.Value(workspaceViewerKey{}).(string)
+	if !scoped || viewer == shared.SubscriptionIdentity("local", "operator") {
+		viewer = "operator"
+	}
+	for rows.Next() {
+		var i, number int
+		var metadata []byte
+		var ticketID, thread, owner string
+		var deleted bool
+		if err := rows.Scan(&i, &metadata, &number, &ticketID, &thread, &deleted, &owner); err != nil {
+			return nil, err
+		}
+		item := BoardItem{ID: ids[i], ProjectID: project}
+		if metadata != nil {
+			if err := json.Unmarshal(metadata, &item); err != nil {
+				return nil, err
+			}
 		}
 		if owner == "" || owner != viewer {
 			ticketID, thread, deleted = "", "", false
 		} else if personalMain(thread) {
 			thread = ""
 		}
-		item.DesignTicketID = ticketID
-		item.DesignThreadID = thread
-		item.DesignThreadDeleted = deleted
+		item.DesignTicketID, item.DesignThreadID, item.DesignThreadDeleted = ticketID, thread, deleted
+		item.Number = number
+		items[i] = item
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		number, e := s.workReference(ctx, project, id)
-		return BoardItem{ID: id, ProjectID: project, Number: number}, e
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
-	if err == nil {
-		item.Number, err = s.workReference(ctx, project, id)
+	// Finish reading before taking the project lock on SQLite's single connection.
+	for i := range items {
+		if items[i].Number == 0 {
+			items[i].Number, err = s.allocateWorkReference(ctx, project, ids[i])
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
-	return item, err
+	return items, nil
 }
 
 type boardWriter interface {

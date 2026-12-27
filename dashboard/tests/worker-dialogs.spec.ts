@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { checkAccessibility } from "./accessibility";
 
 async function fixture(page: Page) {
   const workers = ["Stopped worker", "Source worker", "Destination worker"].map(
@@ -329,31 +329,7 @@ test("worker dialogs remain accessible on narrow screens in both themes", async 
           ? page.getByRole("region", { name: "Worker settings" })
           : page.getByRole("dialog");
       await expect(dialog).toBeVisible();
-      await page.waitForFunction(
-        () =>
-          !document
-            .getAnimations()
-            .some(
-              (a) => a instanceof CSSTransition && a.playState === "running",
-            ),
-        undefined,
-        { timeout: 5000 },
-      );
-      const result = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect
-        .soft(
-          result.violations.map((v) => ({
-            id: v.id,
-            nodes: v.nodes.map((n) => ({
-              target: n.target,
-              summary: n.failureSummary,
-            })),
-          })),
-          `${name} ${theme}`,
-        )
-        .toEqual([]);
+      await checkAccessibility(page, `${name} ${theme}`);
       expect(
         await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
