@@ -127,7 +127,7 @@ RUN --network=none strip -o /usr/local/bin/mise /tmp/mise && chmod 755 /usr/loca
 # T3's standalone executable needs glibc, libatomic and its adjacent assets.
 FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS workspace-tools
 ARG TARGETARCH
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep libatomic1 libc-bin libc6 libzstd1 && \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep libatomic1 libc-bin libc6 libzstd1 login.defs passwd && \
     rm -rf /var/lib/apt/lists/*
 COPY workspace/package.json workspace/package-lock.json /opt/workspace-tools/
 # Use the patched archive library for both skills and npm's bundled tar reader.
@@ -202,19 +202,15 @@ COPY --from=firecracker-init-build /out/awb-init /sbin/awb-init
 ENTRYPOINT ["/sbin/awb-init"]
 
 # Only the Docker review reader and its one-shot database updater use Trivy.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS trivy-base
-WORKDIR /opt/review
-
-FROM trivy-base AS trivy-amd64
-ADD --checksum=sha256:bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz /tmp/trivy.tar.gz
-
-FROM trivy-base AS trivy-arm64
-ADD --checksum=sha256:ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3 https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-ARM64.tar.gz /tmp/trivy.tar.gz
-
-# TARGETARCH selects one of the two checksum-pinned stages above.
-# hadolint ignore=DL3006
-FROM trivy-${TARGETARCH} AS trivy-build
-RUN --network=none tar xzf /tmp/trivy.tar.gz trivy LICENSE && ./trivy --version
+# The upstream 0.76.2 binaries predate fixes in Go, x/net and compress.
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS trivy-build
+ADD --checksum=sha256:ea2670e94696508b12687e1f8ac35a6fe529893e351b7e38362c4a385ff2db9a https://codeload.github.com/aquasecurity/trivy/tar.gz/refs/tags/v0.76.2 /tmp/trivy.tar.gz
+WORKDIR /src
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    tar xzf /tmp/trivy.tar.gz --strip-components=1 && \
+    go mod edit -require=github.com/klauspost/compress@v1.20.2 -require=golang.org/x/net@v0.64.0 && \
+    CGO_ENABLED=0 go build -mod=mod -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.76.2" -o /opt/review/trivy ./cmd/trivy && \
+    cp LICENSE NOTICE /opt/review/ && /opt/review/trivy --version
 
 FROM workspace-base AS workspace
 COPY --from=trivy-build /opt/review /opt/review

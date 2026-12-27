@@ -69,7 +69,7 @@ The [worker Dockerfile](../../../../workspace/Dockerfile) uses the repository ro
 
 ### Refresh the Trivy database
 
-The full `workspace` image includes a checksum-verified Trivy binary and its embedded checks. The Docker runtime controller keeps the vulnerability database in `harbormaster-trivy-db-v2`, a local volume shared across projects and deployments on the same Docker daemon. Allow about 2 GB for the database and space for a second copy and temporary downloads during updates.
+The full `workspace` image builds Trivy from a checksum-verified source archive with pinned security updates and embedded checks. The Docker runtime controller keeps the vulnerability database in `harbormaster-trivy-db-v2`, a local volume shared across projects and deployments on the same Docker daemon. Allow about 2 GB for the database and space for a second copy and temporary downloads during updates.
 
 With the isolated project reader enabled, the controller starts a short-lived updater at startup and at midnight UTC. The updater can reach the Trivy registry and write to the volume. It receives no project files, worker credentials or Docker socket. A successful download covers the rest of the UTC day, including controller restarts. The updater validates a staged copy before replacing the active database. Each review uses the same database for both sides of the comparison.
 
