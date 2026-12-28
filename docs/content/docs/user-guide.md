@@ -34,6 +34,31 @@ Everything you do with an agent belongs to a project. The project name in the si
 
 The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
 
+## Organise your actions
+
+If your installation has **Today** enabled, select it above **Projects**. It lists your actions across projects, including assigned reviews, failed runs you control and features waiting for your decision. Select a row to open its source link.
+
+Drag the handle to reorder an action, select the handle to reveal move buttons, or focus it and press the up or down arrow key. Only your list changes. New actions appear at the end. Resolved actions disappear on refresh.
+
+### Ask about work in Matrix
+
+Platform operators can configure a shared bot under **Connections → Matrix**. Enter the public HTTPS homeserver URL and the bot’s full Matrix ID. If the homeserver supports single sign-on, select **Sign in with Matrix** and sign in as the bot. This creates a dedicated Harbormaster device. Wait for **Encrypted sync connected**.
+
+For manual setup, enter an access token for a fresh device and select **Connect bot**. A device already used by a chat app may have encryption keys that Harbormaster cannot access. If that happens, select **Sign in with Matrix** or supply a fresh device token under **Edit bot**. Changing the bot ID or homeserver disconnects everyone.
+
+In an encrypted, invite-only chat with just the bot, ask **What tasks do we need to do?** The first time, open the private link in its reply. Check that the Matrix ID is yours and select **Connect this chat**. The bot answers your original question in Matrix. The link expires after ten minutes. Ask again if it expires.
+
+- **What’s on the board?** lists open tasks across projects you can access.
+- **Show tasks in Book Nook** narrows the list to one project.
+- **What’s blocked?** or **What’s ready for review in Book Nook?** filters by work status. You can also ask about running, planned, failed or completed tasks.
+- **Tell me about #3** shows the ticket description and work status when available.
+- **Is it actually running?** checks the latest work record after a single result. The bot remembers the ticket for ten minutes. If several tasks match, include the number and project.
+- **What needs my attention?** reads your Today actions in the order you set.
+
+To plan work, ask **Create a ticket for a data science report on a squirrel dataset**. If you have several projects, name the project in the request, for example **Create a ticket in Demo: Analyse squirrel sightings**. Review the project, title, type and description. Use Matrix’s **Reply** on the draft and send **yes** to create the planned task or **no** to discard it. Only the latest draft is valid for ten minutes. Creating a ticket does not start a worker.
+
+For a new invitation or a phone that cannot reach your dashboard, open **Connections → Matrix → Start a new chat or use a code** on a computer that can reach it. Enter your full Matrix ID, select **Get link code**, invite the bot and send the displayed command in the encrypted chat. To revoke access, select **Disconnect Matrix**. Earlier messages remain in Matrix. The bot ignores group chats.
+
 ## Dashboard terms
 
 | Term | Meaning |

@@ -13,6 +13,7 @@ FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d78
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+COPY assistant/protocol/ ./assistant/protocol/
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY workspace/manifest.go workspace/package.json ./workspace/

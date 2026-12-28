@@ -4,7 +4,7 @@ HUGO ?= $(or $(wildcard .local/tools/hugo),hugo)
 bootstrap:
 	go run ./cmd/workbench bootstrap
 build:
-	go build ./cmd/...
+	go build ./cmd/... ./assistant/cmd/...
 test:
 	GORACE="$(GORACE) atexit_sleep_ms=0" go test -race ./...
 # CI and make check run deployment tests separately with pinned Kustomize.
@@ -14,7 +14,7 @@ source-test:
 test-timings:
 	bash -o pipefail -c 'go test -race -count=1 -json ./... | python3 .github/scripts/test-timings.py'
 fmt-check:
-	@test -z "$$(gofmt -l cmd internal workspace/manifest.go deploy/kubernetes)" || (gofmt -l cmd internal workspace/manifest.go deploy/kubernetes; exit 1)
+	@test -z "$$(gofmt -l assistant cmd internal workspace/manifest.go deploy/kubernetes)" || (gofmt -l assistant cmd internal workspace/manifest.go deploy/kubernetes; exit 1)
 frontend-check:
 	cd dashboard && npm ci && npm run format:check && npm test && npm run build
 browser-check:
@@ -28,6 +28,7 @@ go-vuln-check:
 postgres-check:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'Set TEST_DATABASE_URL to a test PostgreSQL URL'; exit 1)
 	go test -race -tags integration ./internal/store -run TestPostgresMetadataContract -count=1
+	go test -race -tags integration ./assistant/internal/store -count=1
 check: fmt-check build source-test frontend-check kubernetes-check
 	go vet ./...
 docs-build:

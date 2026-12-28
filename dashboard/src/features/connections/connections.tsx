@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Tabs } from "radix-ui";
-import { Bot, FolderGit2 } from "lucide-react";
+import { Bot, FolderGit2, MessageSquare } from "lucide-react";
+import { MatrixConnection } from "./matrix";
 import { AgentSubscriptions } from "./subscriptions";
 import { RepositoryConnections } from "@/features/delivery/connections";
 import type { Project } from "@/shared/types";
@@ -8,14 +9,20 @@ import type { Project } from "@/shared/types";
 export function Connections({
   projects,
   repositories = false,
+  matrix,
 }: {
   projects: Project[];
   repositories?: boolean;
+  matrix?: boolean;
 }) {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { tab?: string };
   const selected =
-    repositories || search.tab === "repositories" ? "repositories" : "agents";
+    repositories || search.tab === "repositories"
+      ? "repositories"
+      : search.tab === "matrix" && matrix !== false
+        ? "matrix"
+        : "agents";
   return (
     <div className="min-w-0">
       <div className="page-title">
@@ -26,7 +33,9 @@ export function Connections({
         onValueChange={(tab) =>
           void navigate({
             to: "/connections",
-            search: { tab: tab === "repositories" ? "repositories" : "agents" },
+            search: {
+              tab: tab === "repositories" || tab === "matrix" ? tab : "agents",
+            },
           })
         }
       >
@@ -39,7 +48,21 @@ export function Connections({
             <FolderGit2 aria-hidden="true" className="size-4 shrink-0" />
             Repositories
           </Tabs.Trigger>
+          {matrix && (
+            <Tabs.Trigger value="matrix">
+              <MessageSquare aria-hidden="true" className="size-4 shrink-0" />
+              Matrix
+            </Tabs.Trigger>
+          )}
         </Tabs.List>
+        {matrix && (
+          <Tabs.Content
+            value="matrix"
+            className="pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MatrixConnection />
+          </Tabs.Content>
+        )}
         <Tabs.Content
           value="agents"
           className="pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

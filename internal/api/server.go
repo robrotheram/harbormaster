@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	assistant "agent-workbench/assistant/protocol"
 	"agent-workbench/internal/coordination"
 	"agent-workbench/internal/mcpauth"
 	"agent-workbench/internal/orchestration"
@@ -25,6 +26,8 @@ import (
 )
 
 type Config struct {
+	Assistant   *assistant.Client
+	MatrixToken string
 	workspacesvc.Config
 	ForgeConfigPath             string
 	ForgeHTTP                   *http.Client
@@ -51,6 +54,7 @@ type Config struct {
 	HealthEndpoints             map[string]string
 }
 type Server struct {
+	matrixState     matrixState
 	reviewScans     reviewScanCache
 	featureChecks   featureCheckCache
 	designEvents    designSubscribers
@@ -204,6 +208,14 @@ func (s *Server) Handler() http.Handler {
 	s.registerForges(secured)
 	s.registerSubscriptions(secured)
 	s.registerBoard(secured)
+	if s.matrixEnabled() {
+		mux.Handle("POST "+assistant.MatrixConfigPath, shared.RequireToken(s.cfg.MatrixToken, handleRequest(s.matrixPoll)))
+		mux.Handle("POST "+assistant.MatrixPath, shared.RequireToken(s.cfg.MatrixToken, handleRequest(s.matrixCommand)))
+	}
+	shared.PostMatrixSettings.Register(secured, handleRequest(s.matrixSettings))
+	shared.PostTodayMatrix.Register(secured, handleRequest(s.matrixAccount))
+	shared.GetToday.Register(secured, handleRequest(s.today))
+	shared.PostTodayOrder.Register(secured, handleRequest(s.today))
 	s.registerFeatures(secured)
 	s.registerCoordinationRuntime(secured)
 	s.registerAnalysis(secured)

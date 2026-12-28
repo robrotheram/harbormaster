@@ -223,7 +223,14 @@ func (s *Server) getProjects(w http.ResponseWriter, r *http.Request) error {
 		}
 		items = filtered
 	}
-	shared.JSON(w, 200, map[string]any{"items": items})
+	response := map[string]any{"items": items}
+	if s.cfg.Assistant != nil && p.subscriptionOwner() != "" {
+		response["today_enabled"] = true
+		if s.matrixEnabled() {
+			response["matrix_enabled"] = true
+		}
+	}
+	shared.JSON(w, 200, response)
 	return nil
 }
 

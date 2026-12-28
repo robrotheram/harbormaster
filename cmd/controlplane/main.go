@@ -1,6 +1,7 @@
 package main
 
 import (
+	assistant "agent-workbench/assistant/protocol"
 	"agent-workbench/internal/api"
 	"agent-workbench/internal/gateway"
 	"agent-workbench/internal/projectfiles"
@@ -182,7 +183,7 @@ func main() {
 		creators[strings.ToLower(strings.TrimSpace(email))] = true
 	}
 	keys := map[string]string{}
-	for _, name := range []string{"DASHBOARD_READ_TOKEN", "DASHBOARD_HUMAN_SIGNING_KEY", "PROJECT_SIGNING_KEY", "MCP_TOKEN", "MCP_EXCHANGE_TOKEN", "DASHBOARD_LOCAL_OPERATOR_TOKEN"} {
+	for _, name := range []string{"DASHBOARD_READ_TOKEN", "DASHBOARD_HUMAN_SIGNING_KEY", "PROJECT_SIGNING_KEY", "MCP_TOKEN", "MCP_EXCHANGE_TOKEN", "DASHBOARD_LOCAL_OPERATOR_TOKEN", "ASSISTANT_TOKEN", "MATRIX_CONTROL_TOKEN"} {
 		value, err := shared.Secret(name)
 		if err != nil || (value != "" && (len(value) < 32 || used[value] || strings.ContainsAny(value, " \r\n\t"))) {
 			slog.Error("invalid scoped credential configuration", "name", name)
@@ -228,7 +229,16 @@ func main() {
 		},
 		SharedWorkspaceID: os.Getenv("SHARED_WORKSPACE_ID"),
 	}
-	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{Config: workspaceConfig, MCPExchangeToken: keys["MCP_EXCHANGE_TOKEN"], MCPToken: keys["MCP_TOKEN"], ForgeConfigPath: os.Getenv("WORKBENCH_FORGE_CONFIG"), ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], PlatformAdminEmails: shared.PlatformAdminEmails(), ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
+	today, err := assistant.NewClient(os.Getenv("ASSISTANT_URL"), keys["ASSISTANT_TOKEN"])
+	if err != nil {
+		slog.Error("invalid assistant configuration")
+		os.Exit(1)
+	}
+	if keys["MATRIX_CONTROL_TOKEN"] != "" && today == nil {
+		slog.Error("Matrix requires the assistant service")
+		os.Exit(1)
+	}
+	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{MatrixToken: keys["MATRIX_CONTROL_TOKEN"], Assistant: today, Config: workspaceConfig, MCPExchangeToken: keys["MCP_EXCHANGE_TOKEN"], MCPToken: keys["MCP_TOKEN"], ForgeConfigPath: os.Getenv("WORKBENCH_FORGE_CONFIG"), ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], PlatformAdminEmails: shared.PlatformAdminEmails(), ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
 	if os.Getenv("SHARED_WORKSPACE_ID") != "" {
 		if _, err := server.EnsureSharedWorkspace(ctx); err != nil {
 			slog.Error("shared workspace provisioning failed")

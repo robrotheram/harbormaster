@@ -13,6 +13,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type LucideIcon,
   BotMessageSquare,
+  ListTodo,
   Plus,
   Server,
   Cable,
@@ -98,6 +99,7 @@ const Workspaces = lazy(() =>
     default: m.Workspaces,
   })),
 );
+const Today = lazy(() => import("@/features/today/today"));
 const PlatformPage = lazy(() =>
   import("@/features/platform/platform-page").then((m) => ({
     default: m.PlatformPage,
@@ -152,11 +154,24 @@ export function ProjectShell({
   workerPanel?: "environment" | "settings" | "activity";
   platformTab?: PlatformTab;
   section?: string;
-  globalPage?: "platform" | "help" | "repositories" | "connections";
+  globalPage?: "today" | "platform" | "help" | "repositories" | "connections";
 }) {
+  const today = globalPage === "today";
+  const { data: features } = useQuery<{ today: boolean; matrix: boolean }>({
+    queryKey: ["dashboard-features"],
+    enabled: false,
+  });
   const projects = useQuery({
     queryKey: keys.projects,
-    queryFn: ({ signal }) => projectsApi.list(signal),
+    queryFn: async ({ signal, client }) => {
+      const index = await projectsApi.list(signal);
+      if (!signal.aborted)
+        client.setQueryData(["dashboard-features"], {
+          today: index.today_enabled === true,
+          matrix: index.matrix_enabled === true,
+        });
+      return index.items;
+    },
     staleTime: 15000,
   });
   const navigate = useNavigate();
@@ -246,19 +261,21 @@ export function ProjectShell({
               ? "team"
               : section),
   );
-  const heading = platform
-    ? "Platform"
-    : repositories
-      ? "Connections"
-      : help
-        ? "Docs"
-        : !projectID
-          ? "Projects"
-          : project?.name || "Project";
+  const heading = today
+    ? "Today"
+    : platform
+      ? "Platform"
+      : repositories
+        ? "Connections"
+        : help
+          ? "Docs"
+          : !projectID
+            ? "Projects"
+            : project?.name || "Project";
   const inProject = !isGlobal && !!project;
   const projectsBlocked =
     projects.isError && (!projects.data || (!isGlobal && !project));
-  const independentPage = platform || help || repositories;
+  const independentPage = today || platform || help || repositories;
   const [lastProjectID, setLastProjectID] = useState(() => {
     try {
       return localStorage.getItem("workbench.last-project") || "";
@@ -285,7 +302,7 @@ export function ProjectShell({
     { label, icon: Icon }: { label: string; icon: LucideIcon },
     active: boolean,
     route:
-      | { to: "/" | "/connections" | "/platform" }
+      | { to: "/" | "/today" | "/connections" | "/platform" }
       | {
           to: "/projects/$projectId/$section";
           params: { projectId: string; section: Section };
@@ -320,6 +337,8 @@ export function ProjectShell({
       aria-label="Harbormaster navigation"
       className="shrink-0 px-2.5 pt-3 space-y-1"
     >
+      {features?.today &&
+        navLink({ label: "Today", icon: ListTodo }, today, { to: "/today" })}
       {navLink(
         { label: "Projects", icon: FolderGit2 },
         !projectID && !globalPage,
@@ -575,7 +594,9 @@ export function ProjectShell({
                   retrying={projects.isFetching}
                 />
               )}
-              {platform ? (
+              {today ? (
+                <Today />
+              ) : platform ? (
                 isAdmin ? (
                   <PlatformPage
                     tab={platformTab}
@@ -600,6 +621,7 @@ export function ProjectShell({
                 <GettingStarted />
               ) : repositories ? (
                 <Connections
+                  matrix={features?.matrix}
                   projects={projects.data || []}
                   repositories={
                     globalPage === "repositories" || section === "repositories"

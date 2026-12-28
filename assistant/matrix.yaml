@@ -1,0 +1,39 @@
+# Apply after assistant/compose.yaml. Only the Matrix process needs outbound access.
+services:
+  controlplane:
+    environment:
+      MATRIX_CONTROL_TOKEN_FILE: /run/secrets/matrix_control_token
+    secrets: [matrix_control_token]
+    networks: [matrix-control]
+
+  matrix:
+    build:
+      context: .
+      dockerfile: assistant/Dockerfile
+      args: {SERVICE: matrix}
+    restart: unless-stopped
+    healthcheck: {disable: true}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 128
+    environment:
+      MATRIX_PICKLE_KEY_FILE: /run/secrets/matrix_pickle_key
+      MATRIX_DASHBOARD_URL: ${DASHBOARD_PUBLIC_ORIGIN:-http://127.0.0.1:${DASHBOARD_PORT:-8080}}
+      MATRIX_CONTROL_URL: http://controlplane:8080
+      MATRIX_CONTROL_TOKEN_FILE: /run/secrets/matrix_control_token
+      ASSISTANT_DATABASE_URL_FILE: /run/secrets/assistant_database_url
+    secrets: [matrix_control_token, matrix_pickle_key, assistant_database_url, assistant_ca]
+    networks: [matrix-control, assistant-storage, matrix-outbound]
+    depends_on:
+      controlplane: {condition: service_healthy}
+      assistant: {condition: service_healthy}
+
+networks:
+  matrix-control: {internal: true}
+  matrix-outbound: {}
+
+secrets:
+  matrix_control_token: {file: ./.local/secrets/matrix_control_token}
+  matrix_pickle_key: {file: ./.local/secrets/matrix_pickle_key}

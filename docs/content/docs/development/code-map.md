@@ -8,6 +8,7 @@ Use this map to find the package that owns a change. See the [component views](.
 
 | Package | Responsibility |
 | --- | --- |
+| `assistant/` | Optional Today order service, encrypted Matrix bot and their PostgreSQL storage. Both services use `assistant/protocol` for control plane calls. |
 | `internal/api` | HTTP decoding, project authorization, and application operation composition |
 | `internal/designroom` | Diagram formats, view selection, and Mermaid validation |
 | `internal/dashboard` | Browser sign-in, explicit ingress routes, worker attachment, and frontend assets |

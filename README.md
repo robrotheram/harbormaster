@@ -31,6 +31,7 @@ Keep Compose on loopback for local development. The Kubernetes reference deploym
 
 - [Published documentation](https://robrotheram.github.io/harbormaster/) includes the [dashboard guide](docs/content/docs/user-guide.md) and a [step-by-step CLI walkthrough](docs/content/docs/getting-started.md).
 - [Architecture](docs/content/docs/architecture/_index.md) covers system context, service boundaries, and deployment choices.
+- [Assistant service](assistant/README.md) explains how to enable the personal Today list and the optional [encrypted Matrix bot](assistant/README.md#enable-the-matrix-bot).
 - [Contributing](CONTRIBUTING.md) covers setup, code ownership, and checks. Coding agents can start with [AGENTS.md](AGENTS.md).
 - [Deployment](docs/content/docs/deployment.md) covers local and Kubernetes installation.
 

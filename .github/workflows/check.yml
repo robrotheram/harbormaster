@@ -133,7 +133,11 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Validate development deployment
-        run: DOCKER_SOCKET_GID="$(stat -c %g /var/run/docker.sock)" docker compose config --quiet
+        run: |
+          export DOCKER_SOCKET_GID="$(stat -c %g /var/run/docker.sock)"
+          docker compose config --quiet
+          docker compose -f compose.yaml -f assistant/compose.yaml config --quiet
+          docker compose -f compose.yaml -f assistant/compose.yaml -f assistant/matrix.yaml config --quiet
       - name: Install Kustomize and test Kubernetes manifests
         run: make kubernetes-check
       - name: Install pinned linters
@@ -143,7 +147,7 @@ jobs:
           .local/tools/golangci-lint run --config .github/golangci.yml --timeout 5m
           # actionlint 1.7.12 predates GitHub's concurrency queue option.
           .local/tools/actionlint -ignore 'unexpected key "queue" for "concurrency" section'
-          .local/tools/hadolint --ignore DL3008 --ignore DL3018 Dockerfile workspace/Dockerfile
+          .local/tools/hadolint --ignore DL3008 --ignore DL3018 Dockerfile workspace/Dockerfile assistant/Dockerfile
           bash .github/scripts/check-manifests.sh
 
 

@@ -19,7 +19,7 @@ changed() {
 }
 
 common=(Makefile .github/workflows/ .github/scripts/)
-changed images .dockerignore Dockerfile go.mod go.sum cmd/ internal/ workspace/ dashboard/ .github/workflows/check.yml .github/scripts/ ':(exclude,glob)**/*.md'
-changed go "${common[@]}" go.mod go.sum cmd/ internal/ deploy/ workspace/ dashboard/public/
+changed images assistant/protocol/ .dockerignore Dockerfile go.mod go.sum cmd/ internal/ workspace/ dashboard/ .github/workflows/check.yml .github/scripts/ ':(exclude,glob)**/*.md'
+changed go "${common[@]}" assistant/ go.mod go.sum cmd/ internal/ deploy/ workspace/ dashboard/public/
 changed dashboard "${common[@]}" dashboard/ internal/dashboard/
 changed deploy "${common[@]}" deploy/ compose.yaml compose.override.yaml Dockerfile workspace/Dockerfile

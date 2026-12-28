@@ -189,3 +189,26 @@ func (s *Server) featureViews(ctx context.Context, items []store.Feature) []feat
 	wg.Wait()
 	return views
 }
+
+// todayStatus uses the recorded test candidate plus any recent inspection.
+// Project review still rechecks the live tree before an approval or merge.
+func (c *featureCheckCache) todayStatus(f store.Feature, tasks []boardCard) candidateStatus {
+	if f.Stage != "testing" && f.Stage != "accepted" {
+		return candidateStatus{}
+	}
+	if f.Snapshot == nil || f.Snapshot.Brief != f.Brief {
+		return candidateStatus{Freshness: "stale"}
+	}
+	for _, t := range tasks {
+		if f.Snapshot.Attempts[t.ID] != t.Work.LatestAttemptID || t.Work.State != "awaiting_review" && !f.TaskIntegrated(t.Work) {
+			return candidateStatus{Freshness: "stale"}
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry := c.checks[featureCheckKey{f.ProjectID, f.ID, f.Revision}]
+	if entry != nil && time.Now().Before(entry.expires) {
+		return entry.status
+	}
+	return candidateStatus{}
+}

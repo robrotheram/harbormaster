@@ -17,6 +17,7 @@ import (
 func TestModuleDependencies(t *testing.T) {
 	root := filepath.Join("..", "..", "internal")
 	rules := map[string][]string{
+		"../assistant":             {"agent-workbench/internal"},
 		"designroom":               {"net/http", "database/sql", "agent-workbench/internal/api", "agent-workbench/internal/runtime", "agent-workbench/internal/workspace"},
 		"api":                      {"database/sql"},
 		"lifecycle":                {"net/http", "database/sql", "os/exec", "agent-workbench/internal/api", "agent-workbench/internal/store", "agent-workbench/internal/runtime", "agent-workbench/internal/workspace"},
@@ -51,7 +52,7 @@ func TestModuleDependencies(t *testing.T) {
 						return err
 					}
 					// Protocol is the provider-neutral wire vocabulary, not a provider.
-					if name == "agent-workbench/internal/runtime/protocol" {
+					if module != "../assistant" && name == "agent-workbench/internal/runtime/protocol" {
 						continue
 					}
 					if module == "workspace/nativeagent" && name == "agent-workbench/internal/workspace/toolconfig" {

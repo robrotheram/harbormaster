@@ -37,6 +37,10 @@ func serveFrontend(w http.ResponseWriter, r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, "/app/") {
 		return false
 	}
+	// Keep the single-use Matrix login callback out of asset referrers.
+	if r.URL.Path == "/app/connections" && r.URL.Query().Has("loginToken") {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+	}
 	frames := "http://*.localhost:*"
 	if origin, ok := r.Context().Value(authenticatedOriginKey{}).(string); ok && strings.HasPrefix(origin, "https://") {
 		frames = "https://*." + strings.TrimPrefix(origin, "https://")

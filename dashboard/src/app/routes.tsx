@@ -206,6 +206,11 @@ const workerRoute = createRoute({
     );
   },
 });
+const todayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/today",
+  component: () => <ProjectShell globalPage="today" />,
+});
 const platformRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/platform",
@@ -238,8 +243,11 @@ const managementRoute = createRoute({
   path: "/connections",
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tab?: "agents" | "repositories" } => ({
-    tab: search.tab === "repositories" ? "repositories" : "agents",
+  ): { tab?: "agents" | "repositories" | "matrix" } => ({
+    tab:
+      search.tab === "repositories" || search.tab === "matrix"
+        ? search.tab
+        : "agents",
   }),
   component: () => <ProjectShell globalPage="connections" />,
 });
@@ -281,6 +289,7 @@ const helpRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
+    todayRoute,
     platformRoute,
     projectRoute,
     workerRoute,

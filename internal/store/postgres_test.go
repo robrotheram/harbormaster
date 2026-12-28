@@ -71,6 +71,39 @@ func TestPostgresMetadataContract(t *testing.T) {
 	if err := s.DB.QueryRowContext(ctx, `SELECT count(*), max(version) FROM schema_migrations`).Scan(&count, &version); err != nil || count != len(s.migrationSteps()) || version != count {
 		t.Fatal("PostgreSQL migration count and version", count, version, err)
 	}
+	t.Run("Matrix links", func(t *testing.T) {
+		link := MatrixLink{Owner: "owner", Human: "alice", Bot: "@bot:test", Sender: "@alice:test", Binding: "binding"}
+		if ok, err := s.StartMatrixLink(ctx, link, "code", 100); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if ok, err := s.ConfirmMatrixLink(ctx, link.Bot, link.Sender, "!room:test", "code", 90); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if ok, err := s.StartMatrixLink(ctx, link, "other", 100); err != nil || ok {
+			t.Fatal(ok, err)
+		}
+		if err := s.CancelMatrixLink(ctx, link.Owner, link.Bot); err != nil {
+			t.Fatal(err)
+		}
+		if actor, err := s.MatrixActor(ctx, link.Bot, link.Sender, "!room:test"); err != nil || actor.Owner != link.Owner {
+			t.Fatal(actor, err)
+		}
+		if err := s.UnlinkMatrix(ctx, link.Owner, link.Bot, link.Binding); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.SaveMatrixSettings(ctx, MatrixConfig{}, MatrixConfig{Bot: link.Bot}); err != nil || !ok {
+			t.Fatal("configure Matrix", err)
+		}
+		if ok, err := s.ApproveMatrixChat(ctx, link, "!room:test", 1); err != nil || !ok {
+			t.Fatal("approve chat", err)
+		}
+		if ok, err := s.ApproveMatrixChat(ctx, link, "!other:test", 1); err != nil || ok {
+			t.Fatal("replaced active chat", err)
+		}
+		if ok, err := s.SaveMatrixSettings(ctx, MatrixConfig{Revision: 1, Bot: link.Bot}, MatrixConfig{}); err != nil || !ok {
+			t.Fatal("clear Matrix", err)
+		}
+	})
 	t.Run("feature links", func(t *testing.T) { testFeatureStore(t, s) })
 	t.Run("build spaces", func(t *testing.T) { testBuildSpaces(t, s) })
 	t.Run("workspace admission", func(t *testing.T) { testWorkspaceAdmission(t, s, u.String()) })

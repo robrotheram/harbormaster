@@ -1,0 +1,62 @@
+# Optional overlay. Keep both assistant networks private and independent of workers.
+services:
+  controlplane:
+    environment:
+      ASSISTANT_URL: http://assistant:8080
+      ASSISTANT_TOKEN_FILE: /run/secrets/assistant_token
+    secrets: [assistant_token]
+    networks: [assistant-api]
+
+  assistant:
+    build: {context: ., dockerfile: assistant/Dockerfile}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 128
+    environment:
+      ASSISTANT_TOKEN_FILE: /run/secrets/assistant_token
+      ASSISTANT_DATABASE_URL_FILE: /run/secrets/assistant_database_url
+    secrets: [assistant_token, assistant_database_url, assistant_ca]
+    networks: [assistant-api, assistant-storage]
+    depends_on:
+      assistant-db: {condition: service_healthy}
+
+  assistant-db:
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: assistant
+      POSTGRES_USER: assistant
+      POSTGRES_PASSWORD_FILE: /run/secrets/assistant_password
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        install -m 0600 -o postgres -g postgres /run/secrets/assistant_tls /run/postgresql/server.pem
+        exec docker-entrypoint.sh postgres -c hba_file=/etc/harbormaster/pg_hba.conf -c ssl=on -c ssl_cert_file=/run/postgresql/server.pem -c ssl_key_file=/run/postgresql/server.pem
+    networks: [assistant-storage]
+    secrets: [assistant_password, assistant_tls]
+    volumes:
+      - assistant-data:/var/lib/postgresql
+      - ./deploy/config/postgres-hba.conf:/etc/harbormaster/pg_hba.conf:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U assistant -d assistant"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+networks:
+  assistant-api: {internal: true}
+  assistant-storage: {internal: true}
+
+volumes:
+  assistant-data: {}
+
+secrets:
+  assistant_token: {file: ./.local/secrets/assistant_token}
+  assistant_password: {file: ./.local/secrets/assistant_password}
+  assistant_tls: {file: ./.local/secrets/assistant_tls}
+  assistant_ca: {file: ./.local/secrets/assistant_ca}
+  assistant_database_url: {file: ./.local/secrets/assistant_database_url}

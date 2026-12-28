@@ -45,7 +45,7 @@ func Bootstrap(root string, out io.Writer) error {
 			return err
 		}
 	}
-	for _, name := range []string{"control_token", "controller_token", "gateway_service_token", "subscription_gateway_token", "grant_secret", "mcp_token", "mcp_exchange_token", "postgres_password", "rustfs_access_key", "rustfs_secret_key", "dashboard_local_password", "dashboard_local_operator_token", "dashboard_read_token", "credential_encryption_key", "project_signing_key"} {
+	for _, name := range []string{"control_token", "controller_token", "gateway_service_token", "subscription_gateway_token", "grant_secret", "mcp_token", "mcp_exchange_token", "postgres_password", "assistant_password", "assistant_token", "matrix_control_token", "matrix_pickle_key", "rustfs_access_key", "rustfs_secret_key", "dashboard_local_password", "dashboard_local_operator_token", "dashboard_read_token", "credential_encryption_key", "project_signing_key"} {
 		value := make([]byte, 32)
 		if _, err := rand.Read(value); err != nil {
 			return err
@@ -94,6 +94,18 @@ func Bootstrap(root string, out io.Writer) error {
 		if err = os.Rename(temp.Name(), dsnPath); err != nil {
 			return err
 		}
+	}
+	assistantPassword, err := os.ReadFile(filepath.Join(secrets, "assistant_password"))
+	if err != nil {
+		return err
+	}
+	if err = bootstrapServiceTLS(secrets, "assistant-db", "assistant_tls", "assistant_ca"); err != nil {
+		return err
+	}
+	assistantDB := url.URL{Scheme: "postgres", User: url.UserPassword("assistant", strings.TrimSpace(string(assistantPassword))), Host: "assistant-db:5432", Path: "/assistant"}
+	assistantDB.RawQuery = url.Values{"sslmode": {"verify-full"}, "sslrootcert": {"/run/secrets/assistant_ca"}}.Encode()
+	if err = createOnce(filepath.Join(secrets, "assistant_database_url"), []byte(assistantDB.String()), 0644); err != nil {
+		return err
 	}
 	if err = bootstrapServiceTLS(secrets, "controlplane", "subscription_resolver_tls", "subscription_resolver_ca"); err != nil {
 		return err

@@ -60,24 +60,34 @@ func (s *Server) registerBoard(mux *shared.ManagementMux) {
 }
 
 func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) error {
-	repo := s.workRepository()
-
 	var in shared.BoardCreate
 	if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
 		return nil
 	}
+	card, created, err := s.createBoardCard(r, in)
+	if err != nil {
+		return err
+	}
+	shared.JSON(w, createStatus(created), card)
+	return nil
+}
+
+// Both the dashboard and confirmed Matrix drafts use the same validation,
+// idempotency claim and planned-task transaction after project authorization.
+func (s *Server) createBoardCard(r *http.Request, in shared.BoardCreate) (boardCard, bool, error) {
+	repo := s.workRepository()
 	in.Title = strings.TrimSpace(in.Title)
 	if !shared.ValidID(in.ProjectID) || !shared.ValidKey(in.IdempotencyKey) || in.Title == "" || len(in.Title) > 256 || strings.ContainsAny(in.Title, "\r\n\x00") || !utf8.ValidString(in.Title+in.Description) || len(in.Description) > 60000 {
-		return invalidRequest
+		return boardCard{}, false, invalidRequest
 	}
 
 	if !shared.ValidWorkKind(in.Kind) || strings.ContainsRune(in.Description, 0) {
-		return invalidRequest
+		return boardCard{}, false, invalidRequest
 	}
 	locks := []string{"board-create:" + in.ProjectID + ":" + in.IdempotencyKey}
 	if source := in.Review; source != nil {
 		if !shared.ValidID(source.Work) || !shared.ValidID(source.Attempt) {
-			return invalidRequest
+			return boardCard{}, false, invalidRequest
 		}
 		locks = append(locks, "work:"+source.Work, "feature:"+in.ProjectID)
 	}
@@ -86,36 +96,33 @@ func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) error {
 	if source := in.Review; source != nil {
 		item, err := repo.Work(r.Context(), in.ProjectID, source.Work)
 		if err != nil {
-			return workFailure.wrap(err)
+			return boardCard{}, false, workFailure.wrap(err)
 		}
 		if item.LatestAttemptID != source.Attempt {
-			return featureError("WORK_STATE_CONFLICT")
+			return boardCard{}, false, featureError("WORK_STATE_CONFLICT")
 		}
 		if _, err := s.currentReview(r.Context(), item, source.Version); err != nil {
-			return err
+			return boardCard{}, false, err
 		}
 	}
 	fingerprint, _ := json.Marshal(in)
 	hash := sha256.Sum256(fingerprint)
 	if err := repo.ClaimWorkRequest(r.Context(), in.ProjectID, in.IdempotencyKey, hex.EncodeToString(hash[:])); err != nil {
 		if errors.Is(err, orchestration.ErrConflict) {
-			shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
-		} else {
-			workFailure.write(w, err)
+			return boardCard{}, false, featureError("IDEMPOTENCY_CONFLICT")
 		}
-		return nil
+		return boardCard{}, false, workFailure.wrap(err)
 	}
 	p := principalFrom(r)
 	work, created, err := s.Store.CreatePlannedTask(r.Context(), in, p.human.ID, nil, s.now())
 	if err != nil {
-		return workFailure.wrap(err)
+		return boardCard{}, false, workFailure.wrap(err)
 	}
 	b, err := s.Store.BoardItem(r.Context(), in.ProjectID, work.ID)
 	if err != nil {
-		return workFailure.wrap(err)
+		return boardCard{}, false, workFailure.wrap(err)
 	}
-	shared.JSON(w, createStatus(created), newBoardCard(b, workForReader(principalFrom(r), work)))
-	return nil
+	return newBoardCard(b, workForReader(principalFrom(r), work)), created, nil
 }
 
 func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) error {
