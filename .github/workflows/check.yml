@@ -134,7 +134,8 @@ jobs:
           go-version-file: go.mod
       - name: Validate development deployment
         run: |
-          export DOCKER_SOCKET_GID="$(stat -c %g /var/run/docker.sock)"
+          DOCKER_SOCKET_GID="$(stat -c %g /var/run/docker.sock)"
+          export DOCKER_SOCKET_GID
           docker compose config --quiet
           docker compose -f compose.yaml -f assistant/compose.yaml config --quiet
           docker compose -f compose.yaml -f assistant/compose.yaml -f assistant/matrix.yaml config --quiet
