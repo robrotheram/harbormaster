@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { APIError } from "@/shared/http";
 import { sessionIdentity, useUserSession } from "@/features/auth/session";
 import { todayApi, type Action } from "./api";
@@ -67,6 +68,39 @@ function ActionDetails({ item }: { item: Action }) {
   );
 }
 
+type Drag = { id: string; to: number; offset: number; height: number };
+
+// Measure once before any transforms. Each neighboring row shifts when the
+// leading edge of the dragged ticket crosses its midpoint.
+function measureDrag(list: HTMLOListElement, index: number, y: number) {
+  const rows = Array.from(list.children) as HTMLElement[];
+  const row = rows[index];
+  const height = row.offsetHeight;
+  const top = row.offsetTop;
+  const thresholds = rows
+    .filter((other) => other !== row)
+    .map(
+      (other) =>
+        other.offsetTop +
+        other.offsetHeight / 2 -
+        (other.offsetTop > top ? height : 0),
+    );
+  return {
+    height,
+    top,
+    thresholds,
+    max: list.clientHeight - height,
+    grab: y - list.getBoundingClientRect().top - top,
+  };
+}
+
+function rowOffset(drag: Drag, from: number, index: number) {
+  if (index === from) return drag.offset;
+  if (index > from && index <= drag.to) return -drag.height;
+  if (index < from && index >= drag.to) return drag.height;
+  return 0;
+}
+
 export default function Today() {
   const client = useQueryClient();
   const key = ["today", sessionIdentity(useUserSession())] as const;
@@ -74,8 +108,8 @@ export default function Today() {
   const list = useRef<HTMLOListElement>(null);
   const [announcement, announce] = useState("");
   const [expanded, expand] = useState<string>();
-  const [drag, setDrag] = useState<{ id: string; to: number }>();
-  const start = useRef<number | null>(null);
+  const [drag, setDrag] = useState<Drag>();
+  const start = useRef<ReturnType<typeof measureDrag> | null>(null);
   const moved = useRef(false);
   const save = useMutation({
     gcTime: 0,
@@ -109,7 +143,17 @@ export default function Today() {
     enabled: !save.isPending && !drag,
     refetchInterval: 60000,
   });
-  const items = query.data?.items ?? [];
+  // Keep the dropped order visible until the server confirms or rejects it.
+  const items = [...(query.data?.items ?? [])];
+  if (save.isPending) {
+    const { id, before } = save.variables;
+    const from = items.findIndex((item) => item.id === id);
+    if (from >= 0) {
+      const [item] = items.splice(from, 1);
+      const to = items.findIndex((other) => other.id === before);
+      items.splice(to < 0 ? items.length : to, 0, item);
+    }
+  }
   const fromIndex = drag ? items.findIndex((x) => x.id === drag.id) : -1;
   function move(from: number, to: number) {
     if (
@@ -127,7 +171,7 @@ export default function Today() {
     });
   }
   return (
-    <section className="max-w-3xl">
+    <section className="min-w-0 w-full">
       <div className="page-title border-b pb-3 mb-0">
         <div>
           <h1>Today</h1>
@@ -185,7 +229,7 @@ export default function Today() {
           aria-label="My actions"
           ref={list}
           aria-busy={save.isPending}
-          className={drag ? "select-none" : ""}
+          className={drag ? "relative select-none" : "relative"}
         >
           {items.map((item, i) => {
             const open = expanded === item.id;
@@ -193,18 +237,22 @@ export default function Today() {
               item.project +
               " " +
               (item.number ? "#" + item.number : item.title || item.action);
-            const target = drag?.to === i && fromIndex !== i;
+            const lifted = drag?.id === item.id;
             return (
               <li
                 key={item.id}
-                className="flex items-start justify-between gap-1 border-b py-3.5 sm:gap-3"
+                className={cn(
+                  "flex items-start justify-between gap-1 border-b py-3.5 sm:gap-3",
+                  lifted &&
+                    "relative z-10 bg-card shadow-md ring-1 ring-primary/50",
+                  drag &&
+                    !lifted &&
+                    "motion-safe:transition-transform motion-safe:duration-150",
+                )}
                 style={
-                  target
+                  drag
                     ? {
-                        boxShadow:
-                          fromIndex > i
-                            ? "inset 0 2px var(--primary)"
-                            : "inset 0 -2px var(--primary)",
+                        transform: `translateY(${rowOffset(drag, fromIndex, i)}px)`,
                       }
                     : undefined
                 }
@@ -261,7 +309,11 @@ export default function Today() {
                       onPointerDown={(e) => {
                         if (!e.isPrimary || e.button !== 0) return;
                         e.currentTarget.setPointerCapture(e.pointerId);
-                        start.current = e.clientY;
+                        start.current = measureDrag(
+                          list.current!,
+                          i,
+                          e.clientY,
+                        );
                         moved.current = false;
                       }}
                       onPointerMove={(e) => {
@@ -270,20 +322,24 @@ export default function Today() {
                           !e.currentTarget.hasPointerCapture(e.pointerId)
                         )
                           return;
-                        if (
-                          !moved.current &&
-                          Math.abs(e.clientY - start.current) < 4
-                        )
-                          return;
+                        const { grab, max, height, top, thresholds } =
+                          start.current;
+                        const y =
+                          e.clientY -
+                          list.current!.getBoundingClientRect().top -
+                          grab;
+                        if (!moved.current && Math.abs(y - top) < 4) return;
                         moved.current = true;
-                        const rows = Array.from(list.current!.children);
-                        const to = rows.filter((row, j) => {
-                          const rect = row.getBoundingClientRect();
-                          return (
-                            j !== i && e.clientY > rect.top + rect.height / 2
-                          );
-                        }).length;
-                        setDrag({ id: item.id, to });
+                        const position = Math.max(0, Math.min(max, y));
+                        const to = thresholds.filter(
+                          (mid) => position > mid,
+                        ).length;
+                        setDrag({
+                          id: item.id,
+                          to,
+                          height,
+                          offset: position - top,
+                        });
                       }}
                       onPointerUp={() => {
                         if (drag?.id === item.id) move(i, drag.to);

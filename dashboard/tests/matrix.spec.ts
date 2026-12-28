@@ -129,6 +129,9 @@ for (const width of [360, 1280]) {
     await panel.getByLabel("Bot Matrix ID").fill(bot);
     const token = panel.getByLabel("Device access token");
     await expect(token).toHaveAttribute("type", "password");
+    expect((await token.boundingBox())!.width).toBeGreaterThan(
+      (await panel.boundingBox())!.width - 5,
+    );
     await token.fill("example-device");
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true,

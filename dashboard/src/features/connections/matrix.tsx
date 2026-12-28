@@ -23,7 +23,7 @@ export function MatrixConnection() {
   const admin = usePlatformAdmin();
   const [claim, setClaim] = useState(matrixClaim);
   return (
-    <section className="max-w-lg min-w-0 space-y-4 text-sm wrap-anywhere">
+    <section className="w-full min-w-0 space-y-4 text-sm wrap-anywhere">
       {claim ? (
         <ConfirmChat
           key={owner}
@@ -405,30 +405,33 @@ function Setup({ owner }: { owner: string }) {
               Connect a shared bot for private questions about tasks and Today.
             </p>
           )}
-          <label className="grid min-w-0 gap-1.5 font-medium">
-            Homeserver URL
-            <Input
-              name="homeserver"
-              type="url"
-              autoComplete="off"
-              placeholder="https://matrix.example.org"
-              defaultValue={config.homeserver}
-              maxLength={2048}
-              required
-            />
-          </label>
-          <label className="grid min-w-0 gap-1.5 font-medium">
-            Bot Matrix ID
-            <Input
-              name="bot"
-              autoComplete="off"
-              placeholder="@harbormaster:example.org"
-              defaultValue={config.bot}
-              maxLength={255}
-              required
-            />
-          </label>
+          <div className="grid min-w-0 gap-4 md:grid-cols-2">
+            <label className="grid min-w-0 gap-1.5 font-medium">
+              Homeserver URL
+              <Input
+                name="homeserver"
+                type="url"
+                autoComplete="off"
+                placeholder="https://matrix.example.org"
+                defaultValue={config.homeserver}
+                maxLength={2048}
+                required
+              />
+            </label>
+            <label className="grid min-w-0 gap-1.5 font-medium">
+              Bot Matrix ID
+              <Input
+                name="bot"
+                autoComplete="off"
+                placeholder="@harbormaster:example.org"
+                defaultValue={config.bot}
+                maxLength={255}
+                required
+              />
+            </label>
+          </div>
           <Button
+            className="sm:justify-self-end"
             type="button"
             disabled={busy}
             onClick={(event) => {

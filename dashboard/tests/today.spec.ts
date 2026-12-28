@@ -147,3 +147,69 @@ test.describe("phone", () => {
     ).toBeLessThanOrEqual(360);
   });
 });
+
+test("dragging previews the order before release and Escape restores it", async ({
+  page,
+}) => {
+  await setup(page);
+  let writes = 0;
+  page.on("request", (req) => {
+    if (req.url().endsWith("/today/order")) writes++;
+  });
+  await page.goto("/app/today");
+  const list = page.getByRole("list", { name: "My actions" });
+  const rows = list.getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  const first = (await rows.first().boundingBox())!;
+  const second = (await rows.nth(1).boundingBox())!;
+  const grip = page.getByRole("button", {
+    name: "Reorder Shop Guest checkout",
+  });
+  const box = (await grip.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  expect(first.width).toBeGreaterThan(768);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 15);
+  await expect
+    .poll(async () => (await rows.first().boundingBox())!.y)
+    .toBeCloseTo(first.y + 15, 0);
+  await page.mouse.move(x, y + second.height, { steps: 5 });
+  await expect
+    .poll(async () => (await rows.nth(1).boundingBox())!.y)
+    .toBeCloseTo(first.y, 0);
+  expect(writes).toBe(0);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await rows.first().boundingBox())!.y)
+    .toBeCloseTo(first.y, 0);
+  await expect(rows.first()).toContainText("Guest checkout");
+  expect(writes).toBe(0);
+});
+
+test("the dropped order stays visible while saving", async ({ page }) => {
+  await setup(page);
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route("**/ui-api/today/order", async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await page.goto("/app/today");
+  const list = page.getByRole("list", { name: "My actions" });
+  const first = list.getByRole("listitem").first();
+  const handle = page.getByRole("button", { name: "Reorder Research #7" });
+  await handle.dragTo(first, { targetPosition: { x: 30, y: 8 } });
+  try {
+    await expect(list).toHaveAttribute("aria-busy", "true");
+    await expect(first).toContainText("Research #7");
+  } finally {
+    finish();
+  }
+  await expect(list).toHaveAttribute("aria-busy", "false");
+  await expect(first).toContainText("Research #7");
+});
