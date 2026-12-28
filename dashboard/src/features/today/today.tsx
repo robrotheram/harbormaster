@@ -244,7 +244,7 @@ export default function Today() {
                 className={cn(
                   "flex items-start justify-between gap-1 border-b py-3.5 sm:gap-3",
                   lifted &&
-                    "relative z-10 bg-card shadow-md ring-1 ring-primary/50",
+                    "relative z-10 -mx-2 bg-card px-2 shadow-md ring-1 ring-primary/50 sm:-mx-3 sm:px-3",
                   drag &&
                     !lifted &&
                     "motion-safe:transition-transform motion-safe:duration-150",

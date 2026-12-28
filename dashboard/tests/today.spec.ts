@@ -148,46 +148,55 @@ test.describe("phone", () => {
   });
 });
 
-test("dragging previews the order before release and Escape restores it", async ({
-  page,
-}) => {
-  await setup(page);
-  let writes = 0;
-  page.on("request", (req) => {
-    if (req.url().endsWith("/today/order")) writes++;
+for (const width of [360, 1280]) {
+  test(`dragging previews the order and Escape restores it at ${width}px`, async ({
+    page,
+  }) => {
+    await setup(page);
+    await page.setViewportSize({ width, height: 740 });
+    let writes = 0;
+    page.on("request", (req) => {
+      if (req.url().endsWith("/today/order")) writes++;
+    });
+    await page.goto("/app/today");
+    const list = page.getByRole("list", { name: "My actions" });
+    const rows = list.getByRole("listitem");
+    await expect(rows).toHaveCount(3);
+    const first = (await rows.first().boundingBox())!;
+    const second = (await rows.nth(1).boundingBox())!;
+    const grip = page.getByRole("button", {
+      name: "Reorder Shop Guest checkout",
+    });
+    const box = (await grip.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    if (width === 1280) expect(first.width).toBeGreaterThan(768);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 15);
+    await expect
+      .poll(async () => (await rows.first().boundingBox())!.y)
+      .toBeCloseTo(first.y + 15, 0);
+    const lifted = (await rows.first().boundingBox())!;
+    expect(lifted.x).toBeLessThan(first.x);
+    expect(lifted.x).toBeGreaterThanOrEqual(0);
+    expect(lifted.x + lifted.width).toBeLessThanOrEqual(width);
+    expect(lifted.height).toBe(first.height);
+    expect((await grip.boundingBox())!.x).toBe(box.x);
+    await page.mouse.move(x, y + second.height, { steps: 5 });
+    await expect
+      .poll(async () => (await rows.nth(1).boundingBox())!.y)
+      .toBeCloseTo(first.y, 0);
+    expect(writes).toBe(0);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await rows.first().boundingBox())!.y)
+      .toBeCloseTo(first.y, 0);
+    await expect(rows.first()).toContainText("Guest checkout");
+    expect(writes).toBe(0);
   });
-  await page.goto("/app/today");
-  const list = page.getByRole("list", { name: "My actions" });
-  const rows = list.getByRole("listitem");
-  await expect(rows).toHaveCount(3);
-  const first = (await rows.first().boundingBox())!;
-  const second = (await rows.nth(1).boundingBox())!;
-  const grip = page.getByRole("button", {
-    name: "Reorder Shop Guest checkout",
-  });
-  const box = (await grip.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  expect(first.width).toBeGreaterThan(768);
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x, y + 15);
-  await expect
-    .poll(async () => (await rows.first().boundingBox())!.y)
-    .toBeCloseTo(first.y + 15, 0);
-  await page.mouse.move(x, y + second.height, { steps: 5 });
-  await expect
-    .poll(async () => (await rows.nth(1).boundingBox())!.y)
-    .toBeCloseTo(first.y, 0);
-  expect(writes).toBe(0);
-  await page.keyboard.press("Escape");
-  await page.mouse.up();
-  await expect
-    .poll(async () => (await rows.first().boundingBox())!.y)
-    .toBeCloseTo(first.y, 0);
-  await expect(rows.first()).toContainText("Guest checkout");
-  expect(writes).toBe(0);
-});
+}
 
 test("the dropped order stays visible while saving", async ({ page }) => {
   await setup(page);
