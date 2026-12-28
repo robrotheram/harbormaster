@@ -230,7 +230,7 @@ jobs:
         run: |
           jq -e '
             . as $jobs |
-            if .["release-source"].result == "success" and .["release-source"].outputs["run-id"] != "" then
+            if .["release-source"].result == "success" and (.["release-source"].outputs["run-id"] // "") != "" then
               del(.["release-source"]) | all(.[]; .result == "skipped")
             else
               .inputs.outputs as $paths |
