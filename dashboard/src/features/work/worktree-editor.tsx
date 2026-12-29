@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -54,6 +54,7 @@ type Props = {
   canWrite: boolean;
   running: boolean;
   onHistory: () => void;
+  onEditing: (editing: boolean) => void;
 };
 
 function NewFile({
@@ -141,6 +142,7 @@ export default function WorktreeEditor({
   canWrite,
   running,
   onHistory,
+  onEditing,
 }: Props) {
   const client = useQueryClient();
   const [selected, setSelected] = useState("");
@@ -203,6 +205,10 @@ export default function WorktreeEditor({
     withResolver: true,
   });
   const dirty = !!draft;
+  useEffect(() => {
+    onEditing(dirty || busy);
+    return () => onEditing(false);
+  }, [busy, dirty, onEditing]);
   const leave = useCallback(
     (action: () => void) => {
       if (busy) return;

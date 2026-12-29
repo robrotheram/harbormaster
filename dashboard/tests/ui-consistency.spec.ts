@@ -89,7 +89,8 @@ async function fixture(page: Page) {
 }
 
 const pages = [
-  ["projects", "/app/", "Projects"],
+  ["today", "/app/", "Today"],
+  ["projects", "/app/projects", "Projects"],
   ["infrastructure", "/app/platform", "Platform"],
   ["services", "/app/platform?tab=services", "Platform"],
   ["network-profiles", "/app/platform?tab=network-profiles", "Platform"],
@@ -251,7 +252,7 @@ test("keyboard navigation moves to new content and skip links focus main", async
   await fixture(page);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/app/");
+    await page.goto("/app/projects");
     await expect(
       page.getByRole("heading", { name: "Projects", exact: true }),
     ).toBeVisible();

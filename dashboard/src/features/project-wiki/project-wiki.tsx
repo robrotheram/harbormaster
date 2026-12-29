@@ -6,7 +6,8 @@ import { QueryErrorNotice } from "@/shared/components";
 import { projectFileTreeOptions } from "@/features/project-files/api";
 import { WikiPage } from "./wiki-page";
 import { reportTitle } from "@/features/analysis/report-model";
-import { parentFolder, planPath, wikiTree } from "./wiki-tree";
+import { useDocumentDiagrams } from "@/features/design-room/document-diagrams";
+import { diagramPath, parentFolder, planPath, wikiTree } from "./wiki-tree";
 import "./wiki.css";
 
 export type WikiNavigation = {
@@ -20,12 +21,16 @@ export default function ProjectWiki({
   project,
   visible,
   page,
+  diagram,
+  board,
   report,
   children,
 }: {
   project: string;
   visible: boolean;
   page?: string;
+  diagram?: string;
+  board: ReactNode;
   report?: string;
   children: (navigation: WikiNavigation) => ReactNode;
 }) {
@@ -40,6 +45,7 @@ export default function ProjectWiki({
     refetchInterval: 15000,
   });
   const state = useWikiLayout(project, files.data, visible);
+  const { pages: diagrams } = useDocumentDiagrams();
   const tree = useMemo(
     () =>
       wikiTree(
@@ -47,8 +53,9 @@ export default function ProjectWiki({
         "",
         state.layout,
         reportTitle(report ?? "") || "Design plan",
+        diagrams,
       ),
-    [files.data, state.layout, report],
+    [files.data, state.layout, report, diagrams],
   );
   const { pages } = tree;
   const entry = pages.find((f) => f.path === page);
@@ -80,8 +87,13 @@ export default function ProjectWiki({
           ref={nav}
           project={project}
           page={page}
+          diagram={diagram}
           visible={visible}
-          folder={folder}
+          folder={
+            diagram
+              ? (tree.locations.get(diagramPath(diagram)) ?? "docs")
+              : folder
+          }
           tree={tree}
           layoutState={state}
           fileError={files.isError}
@@ -91,7 +103,8 @@ export default function ProjectWiki({
             <p role="status">Loading pages…</p>
           )}
         </WikiNavigator>
-        <div className="wiki-reader design-report-pane">
+        {board}
+        <div hidden={!!diagram} className="wiki-reader design-report-pane">
           {(opened || visible) && children(navigation)}
           {page &&
             (creating || openEntry ? (

@@ -4,21 +4,24 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorNotice, Modal } from "@/shared/components";
 import { APIError } from "@/shared/http";
+import type { DesignView } from "./room-sync";
 import { diagramImage } from "./diagram-render";
 
 const starter = "flowchart LR\n  A[Start] --> B[Review]\n  B --> C[Done]";
 
-export function CreateDocumentDiagram({
-  create,
+export function DiagramEditor({
+  view,
+  changed,
   close,
-  insert,
+  save,
 }: {
-  create: (title: string, source: string) => Promise<string>;
+  view?: DesignView;
+  changed?: boolean;
   close: () => void;
-  insert: (id: string) => void;
+  save: (title: string, source: string) => Promise<void>;
 }) {
-  const [name, setName] = useState("");
-  const [source, setSource] = useState(starter);
+  const [name, setName] = useState(view?.title ?? "");
+  const [source, setSource] = useState(view?.source ?? starter);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const title = name.trim();
@@ -34,13 +37,14 @@ export function CreateDocumentDiagram({
       return { message: "Check the Mermaid syntax to see a preview." };
     }
   }, [source]);
-  const valid = !!title && !tooLong && !!preview.src;
-  async function save() {
+  const valid =
+    !!title && !tooLong && !!preview.src && !changed && source !== view?.source;
+  async function publish() {
     if (!valid || busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      insert(await create(title, source));
+      await save(title, source);
     } catch (cause) {
       setError(cause);
       setBusy(false);
@@ -49,11 +53,11 @@ export function CreateDocumentDiagram({
   return (
     <Modal
       wide
-      title="Create diagram"
+      title={view ? "Edit diagram" : "Create diagram"}
       onClose={close}
       closeDisabled={busy}
       onCloseAutoFocus={(event) => {
-        if (busy) event.preventDefault();
+        if (busy && !view) event.preventDefault();
       }}
     >
       <form
@@ -61,24 +65,29 @@ export function CreateDocumentDiagram({
         onSubmit={(event) => {
           event.preventDefault();
           event.stopPropagation();
-          void save();
+          void publish();
         }}
       >
-        <label className="grid gap-2 font-medium">
-          Diagram name
-          <Input
-            autoFocus
-            placeholder="e.g. Review process"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            disabled={busy}
-          />
-        </label>
+        {view ? (
+          <p className="font-medium break-words">{view.title}</p>
+        ) : (
+          <label className="grid gap-2 font-medium">
+            Diagram name
+            <Input
+              autoFocus
+              placeholder="e.g. Review process"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+        )}
         {tooLong && <p role="alert">Shorten the name to 160 bytes.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid min-w-0 gap-2 font-medium">
             Mermaid source
             <Textarea
+              autoFocus={!!view}
               className="h-52 field-sizing-fixed resize-none font-mono font-normal"
               spellCheck={false}
               value={source}
@@ -102,15 +111,22 @@ export function CreateDocumentDiagram({
           </div>
         </div>
         <p className="text-muted-foreground">
-          This adds the diagram to the shared whiteboard and inserts it into
-          your draft.
+          {view
+            ? "Publishing updates this design in every document that uses it."
+            : "This creates a shared diagram page and inserts it into your draft."}
         </p>
-        {!!error && (
+        {changed && (
+          <p role="alert">
+            This diagram changed while you were editing. Copy your changes and
+            reopen the latest version.
+          </p>
+        )}
+        {!!error && !changed && (
           <ErrorNotice
             error={error}
             message={
               error instanceof APIError && error.status === 409
-                ? "The whiteboard changed. Review your diagram and try again."
+                ? "The project changed. Review your diagram and try again."
                 : undefined
             }
           />
@@ -120,7 +136,13 @@ export function CreateDocumentDiagram({
             Cancel
           </Button>
           <Button disabled={busy || !valid}>
-            {busy ? "Creating…" : "Create and insert"}
+            {view
+              ? busy
+                ? "Publishing…"
+                : "Publish diagram"
+              : busy
+                ? "Creating…"
+                : "Create and insert"}
           </Button>
         </div>
       </form>

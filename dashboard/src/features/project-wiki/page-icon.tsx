@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Popover } from "radix-ui";
-import { FileText, SmilePlus, X } from "lucide-react";
+import { FileText, SmilePlus, Workflow, X } from "lucide-react";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,7 +45,15 @@ const choices = [
   ["🦄", "Unicorn"],
 ];
 
-export function PageIcon({ icon }: { icon?: string }) {
+export function PageIcon({
+  icon,
+  diagram,
+}: {
+  icon?: string;
+  diagram?: string;
+}) {
+  if (diagram)
+    return <Workflow className="size-4 shrink-0" aria-hidden="true" />;
   return icon ? (
     <span aria-hidden="true" className="wiki-emoji">
       {icon}

@@ -3,6 +3,21 @@ const messages: Record<string, string> = {
     "You already have a project. Refresh Projects to see it.",
   INVALID_PROJECT_PLAN:
     "Check the project file version, task fields and dependencies.",
+  INVALID_DATA_CONNECTION:
+    "Check the connection details. Use a public HTTPS endpoint or a PostgreSQL URL with a username, password and database.",
+  INVALID_DATA_TARGET:
+    "Use a SELECT or WITH query, a valid index and fields, or a CSV or Parquet object key.",
+  CONNECTION_SECRET_UNAVAILABLE:
+    "Could not access the encrypted connection. Contact your administrator.",
+  DATA_SOURCE_LIMIT:
+    "The snapshot exceeds 10,000 rows or 16 MiB. Ask the operator to narrow the query.",
+  DATA_SOURCE_EMPTY:
+    "The source returned no data. Check the file or query and try again.",
+  DATA_SOURCE_BUSY: "Other imports are running. Try again shortly.",
+  DATA_SOURCE_NOT_FOUND:
+    "This source is no longer available. Refresh Datasets.",
+  DATA_SOURCE_UNAVAILABLE:
+    "Could not read the source. Check the connection, read permissions and import settings.",
   BUILD_SPACE_CONFLICT:
     "This thread already belongs to a workspace. Refresh Workspaces to find it.",
   PRIVATE_INSTRUCTIONS_REQUIRED:
@@ -146,6 +161,7 @@ const messages: Record<string, string> = {
     "Open Dependencies in Overview to check which decision or local integration is still required.",
   REVIEW_FEEDBACK_REQUIRED:
     "Describe what needs to change before sending this review.",
+  WORK_PROFILE_BUSY: "Wait for the agent to finish before switching profiles.",
   WORK_STATE_CONFLICT:
     "This work changed since you opened it. Reopen the conversation or review to inspect the latest result before trying again.",
   WORKSPACE_UNAVAILABLE:

@@ -68,9 +68,23 @@ type WorkItem struct {
 	SpecificationPath   string               `json:"specification_path"`
 	SpecificationDigest string               `json:"specification_digest"`
 	Kind                string               `json:"kind"`
+	Profile             string               `json:"workspace_profile,omitempty"`
 	State               string               `json:"state"`
 	CreatedAt           time.Time            `json:"created_at"`
 	UpdatedAt           time.Time            `json:"updated_at"`
+}
+
+// WorkspaceProfile controls workspace tools and future dispatches. Kind remains
+// the original task type for feature membership and create retries.
+func (item WorkItem) WorkspaceProfile() string {
+	if item.Profile != "" {
+		return item.Profile
+	}
+	return item.Kind
+}
+
+func ValidWorkspaceProfile(kind string) bool {
+	return kind == "software" || kind == WorkKindDesktop || kind == WorkKindDataScience
 }
 
 // WorkAttempt stores execution and review metadata; artifact bytes remain in the workspace.

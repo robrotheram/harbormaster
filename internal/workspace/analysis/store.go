@@ -75,6 +75,7 @@ func (s *Store) Register(register func(string, http.HandlerFunc)) {
 	})
 	register("GET /v1/analysis/datasets/{dataset}/schema", s.schema)
 	register("POST /v1/analysis/datasets/{dataset}/preview", s.previewDataset)
+	register("POST /v1/analysis/datasets/{dataset}/delete", s.deleteDataset)
 	register("GET /v1/analysis/artifacts/{artifact}", s.getArtifact)
 	register("GET /v1/analysis/artifacts", s.listArtifacts)
 	register("POST /v1/analysis/artifacts/{artifact}/data", s.artifactData)
@@ -441,4 +442,40 @@ func (s *Store) query(w http.ResponseWriter, r *http.Request, root *os.Root, fil
 		return true
 	}
 	return false
+}
+
+func (s *Store) deleteDataset(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("dataset")
+	if s.datasetDir == "" {
+		shared.Error(w, 409, "PROJECT_DATASETS_UNAVAILABLE")
+		return
+	}
+	root, err := s.openSource("dataset")
+	if err != nil {
+		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+		return
+	}
+	defer root.Close()
+	lock, err := root.Open(".")
+	if err != nil {
+		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+		return
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		shared.Error(w, 429, "ANALYSIS_UPLOAD_BUSY")
+		return
+	}
+	if _, err = readDataset(root, id, "dataset"); err != nil {
+		shared.Error(w, 404, "ANALYSIS_DATA_UNAVAILABLE")
+		return
+	}
+	// Hide the entire snapshot atomically. Upload cleanup reclaims interrupted deletions.
+	tmp := shared.NewID(".upload_delete_")
+	if err = root.Rename(id, tmp); err != nil {
+		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+		return
+	}
+	_ = root.RemoveAll(tmp)
+	shared.JSON(w, 200, map[string]bool{"deleted": true})
 }

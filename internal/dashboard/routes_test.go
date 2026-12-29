@@ -17,6 +17,10 @@ func TestUIRouteBoundary(t *testing.T) {
 		allowed      bool
 	}{
 		{"GET", "/projects/project_one/capabilities", true},
+		{"POST", "/projects/project_one/analysis/s3-read", true},
+		{"GET", "/projects/project_one/analysis/s3-read", false},
+		{"POST", "/work-items/work_one/profile", true},
+		{"GET", "/work-items/work_one/profile", false},
 		{"GET", "/projects/project_one/files", true},
 		{"GET", "/projects/project_one/repositories", true},
 		{"POST", "/projects/project_one/repositories", true},
@@ -172,6 +176,7 @@ func TestScopedQueries(t *testing.T) {
 		{"task templates", "GET", "/workspaces", "project_id=default&templates=1", []string{"/workspaces?templates=2", "/workspaces?templates=1&templates=1", "/workspaces/ws_one?templates=1"}},
 		{"forge pagination", "GET", "/forge-connections/forge_one/issues", "project_id=default&page=2", []string{"/workspaces?project_id=default&page=2", "/forge-connections/forge_one/issues?page=1&page=2"}},
 		{"board presence", "GET", "/projects/default/design-room/live", "presence=1", []string{"/projects/default/design-room?presence=1", "/projects/default/design-room/live?presence=1&presence=2"}},
+		{"S3 connection edit", "GET", "/projects/default/analysis/sources", "edit=conn_weather", []string{"/projects/default/analysis/sources?edit=a&edit=b", "/projects/default/analysis/sources?edit=", "/projects/default/analysis/datasets?edit=conn_weather"}},
 		{"test build", "GET", "/projects/default/features/feature_one/build", "candidate=12", []string{
 			"/projects/default/features/feature_one/build?candidate=0",
 			"/projects/default/features/feature_one/build?candidate=abc",

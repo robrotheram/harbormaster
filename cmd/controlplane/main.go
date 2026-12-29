@@ -3,6 +3,7 @@ package main
 import (
 	assistant "agent-workbench/assistant/protocol"
 	"agent-workbench/internal/api"
+	"agent-workbench/internal/datasources"
 	"agent-workbench/internal/gateway"
 	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/runtime/controllerclient"
@@ -238,7 +239,12 @@ func main() {
 		slog.Error("Matrix requires the assistant service")
 		os.Exit(1)
 	}
-	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{MatrixToken: keys["MATRIX_CONTROL_TOKEN"], Assistant: today, Config: workspaceConfig, MCPExchangeToken: keys["MCP_EXCHANGE_TOKEN"], MCPToken: keys["MCP_TOKEN"], ForgeConfigPath: os.Getenv("WORKBENCH_FORGE_CONFIG"), ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], PlatformAdminEmails: shared.PlatformAdminEmails(), ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
+	sources, err := datasources.Load(os.Getenv("PROJECT_DATA_SOURCES_FILE"))
+	if err != nil {
+		slog.Error("invalid project data sources file")
+		os.Exit(1)
+	}
+	server := api.New(db, controllerclient.NewClient(controller, runtimeToken), api.Config{DataSources: sources, MatrixToken: keys["MATRIX_CONTROL_TOKEN"], Assistant: today, Config: workspaceConfig, MCPExchangeToken: keys["MCP_EXCHANGE_TOKEN"], MCPToken: keys["MCP_TOKEN"], ForgeConfigPath: os.Getenv("WORKBENCH_FORGE_CONFIG"), ProjectFiles: files, Version: os.Getenv("HARBORMASTER_VERSION"), DashboardReadToken: keys["DASHBOARD_READ_TOKEN"], DashboardLocalOperatorToken: keys["DASHBOARD_LOCAL_OPERATOR_TOKEN"], HumanSigningKey: keys["DASHBOARD_HUMAN_SIGNING_KEY"], ProjectSigningKey: keys["PROJECT_SIGNING_KEY"], PlatformAdminEmails: shared.PlatformAdminEmails(), ProjectCreatorEmails: creators, MaxProjectsPerUser: int(shared.IntEnv("MAX_PROJECTS_PER_USER", 5)), CredentialKeys: credentialKeys, RequireScopedCredentials: true, SubscriptionGatewayToken: subscriptionToken, RequireAgentSelection: subscriptionOnly, DefaultWorkProvider: os.Getenv("WORKSPACE_AGENT"), VerifySubscriptionGrant: verifySubscriptionGrant, ProvisionProjectNamespaces: shared.Env("PROVISION_PROJECT_NAMESPACES", "false") == "true", WorkspaceMemory: shared.IntEnv("WORKSPACE_MEMORY_BYTES", 1<<30), Token: token, ProjectTokens: projectTokens, HealthEndpoints: map[string]string{"Runtime controller": shared.Env("CONTROLLER_URL", "http://runtime-controller:8080") + "/healthz", "Inference gateway": "http://inference-gateway:8080/healthz", "Credential broker": "http://credential-broker:8080/healthz", "GitHub egress gateway": "http://egress-gateway:8080/healthz", "MCP": "http://mcp:8080/healthz"}})
 	if os.Getenv("SHARED_WORKSPACE_ID") != "" {
 		if _, err := server.EnsureSharedWorkspace(ctx); err != nil {
 			slog.Error("shared workspace provisioning failed")

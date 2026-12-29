@@ -5,8 +5,10 @@
 The [assistant service](README.md) receives ordering requests from the control
 plane. The dashboard uses its existing authenticated ingress. Human sessions
 and the local operator can use Today. Project tokens and automation credentials
-cannot. The projects response includes `today_enabled: true` when configured
-for the caller. Today responses use `Cache-Control: no-store`.
+cannot. The projects response includes `today_enabled: true` when the action
+list is configured for the caller. The dashboard reads personal work separately
+from `GET /ui-api/today/work`, which works without the assistant. Today
+responses use `Cache-Control: no-store`.
 
 | Browser request | Control plane request | Result |
 | --- | --- | --- |
@@ -35,13 +37,14 @@ sessions stay out of the assistant database.
    the move and increment the revision whenever the order changes.
 4. The control plane verifies that the returned IDs are a permutation of
    the authorised list before returning project details. If the assistant
-   is unavailable, Today returns `503`. Other project routes remain available.
+   is unavailable, the action list returns `503`. The dashboard still shows
+   personal work and workspaces.
 
 ## Configuration
 
 Set `ASSISTANT_URL` on the control plane to a private HTTP or HTTPS origin
 without a path. Both services need the same distinct `ASSISTANT_TOKEN` of at
-least 32 characters. Omit both settings on the control plane to disable Today.
+least 32 characters. Omit both settings to disable the action list.
 The assistant requires `ASSISTANT_DATABASE_URL` for its own PostgreSQL database.
 The token and database URL each support a `_FILE` suffix. The binary listens
 on `127.0.0.1:8080` by default. The [Compose overlay](compose.yaml) uses

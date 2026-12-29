@@ -77,6 +77,17 @@ func testBuildSpaces(t *testing.T, s *Store) {
 	if err != nil || len(spaces) != 2 || len(spaces[0].WorkIDs) != 8 || len(spaces[1].WorkIDs) != 1 {
 		t.Fatal("lost work or left an empty space", spaces, err)
 	}
+	rows, err := s.DashboardWork(ctx, actor, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range space.WorkIDs {
+		if !slices.ContainsFunc(rows, func(row TodayWork) bool {
+			return row.Work.ID == id && row.SpaceID == space.ID && row.SpaceName == space.Name
+		}) {
+			t.Fatalf("missing workspace for %s on Today", id)
+		}
+	}
 	if err := s.DeleteStopped(ctx, nil, project); err != nil {
 		t.Fatal(err)
 	}

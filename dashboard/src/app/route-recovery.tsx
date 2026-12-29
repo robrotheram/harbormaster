@@ -38,7 +38,7 @@ export function RouteRecovery({ missing = false }: { missing?: boolean }) {
           <Button onClick={() => window.location.reload()}>Reload page</Button>
         )}
         <Button asChild variant={missing ? "default" : "outline"}>
-          <a href="/app/">Open Projects</a>
+          <a href="/app/projects">Open Projects</a>
         </Button>
       </div>
       {!missing && (

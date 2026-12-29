@@ -1,9 +1,18 @@
-import { AlertTriangle, ArrowRight } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  LocateFixed,
+} from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Responsibility } from "@/features/work/responsibility";
 import { activeAttempt } from "@/features/work/conversation-api";
 import { Button } from "@/components/ui/button";
+import { FullscreenButton } from "@/components/ui/fullscreen-button";
+import { useFullscreenElement } from "@/shared/fullscreen";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { ErrorNotice } from "@/shared/components";
 import { APIError } from "@/shared/http";
 import { workApi, workKeys } from "@/features/work/api";
@@ -16,147 +25,12 @@ import {
   pendingDependencies,
   teamActivity,
 } from "./team-state";
-
-const laneWidth = 258;
-const nodeWidth = 214;
-const nodeHeight = 104;
-const rowHeight = 126;
-const margin = 20;
-
-function layout(cards: ReadonlyMap<string, BoardCard>, focus?: string) {
-  const included = new Set<string>();
-  const pending = focus
-    ? [
-        focus,
-        ...[...cards.values()]
-          .filter((card) => card.dependencies?.includes(focus))
-          .map((card) => card.id),
-      ]
-    : [...cards.values()]
-        .filter((card) => card.stage !== "archived")
-        .map((card) => card.id);
-  while (pending.length) {
-    const id = pending.pop()!;
-    if (included.has(id)) continue;
-    included.add(id);
-    pending.push(...(cards.get(id)?.dependencies || []));
-  }
-  const edges = [...included].flatMap((to) =>
-    (cards.get(to)?.dependencies || []).map((from) => ({ from, to })),
-  );
-  const children = new Map<string, string[]>();
-  const incoming = new Map([...included].map((id) => [id, 0]));
-  for (const { from, to } of edges) {
-    const list = children.get(from) || [];
-    list.push(to);
-    children.set(from, list);
-    incoming.set(to, incoming.get(to)! + 1);
-  }
-  const lanes = new Map<string, number>();
-  const queue = [...included].filter((id) => !incoming.get(id));
-  for (let index = 0; index < queue.length; index++) {
-    const id = queue[index];
-    const lane = lanes.get(id) || 0;
-    lanes.set(id, lane);
-    for (const child of children.get(id) || []) {
-      lanes.set(child, Math.max(lanes.get(child) || 0, lane + 1));
-      const remaining = incoming.get(child)! - 1;
-      incoming.set(child, remaining);
-      if (remaining === 0) queue.push(child);
-    }
-  }
-  const unresolved = [...included].filter((id) => incoming.get(id));
-  let lastLane = 0;
-  for (const id of queue) lastLane = Math.max(lastLane, lanes.get(id)!);
-  for (const id of unresolved) lanes.set(id, queue.length ? lastLane + 1 : 0);
-  const rows = new Map<number, number>();
-  const nodes = [...included]
-    .sort((a, b) => (cards.get(a)?.number || 0) - (cards.get(b)?.number || 0))
-    .map((id) => {
-      const lane = lanes.get(id) || 0;
-      const row = rows.get(lane) || 0;
-      rows.set(lane, row + 1);
-      return {
-        id,
-        lane,
-        x: margin + lane * laneWidth,
-        y: margin + row * rowHeight,
-      };
-    });
-  const rowCount = Math.max(1, ...rows.values());
-  return {
-    nodes: nodes.map(({ lane, ...node }) => ({
-      ...node,
-      y: node.y + ((rowCount - rows.get(lane)!) * rowHeight) / 2,
-    })),
-    edges,
-    unresolved,
-    width: Math.max(1, rows.size) * laneWidth + margin,
-    height: rowCount * rowHeight + margin,
-  };
-}
-
-function Connections({
-  graph,
-  selected,
-}: {
-  graph: ReturnType<typeof layout>;
-  selected?: string;
-}) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const element = canvas.current;
-    const ctx = element?.getContext("2d");
-    if (!element || !ctx) return;
-    const ratio = Math.min(
-      window.devicePixelRatio || 1,
-      2,
-      8192 / Math.max(graph.width, graph.height),
-    );
-    element.width = Math.ceil(graph.width * ratio);
-    element.height = Math.ceil(graph.height * ratio);
-    ctx.scale(ratio, ratio);
-    const palette = getComputedStyle(element);
-    const positions = new Map(graph.nodes.map((node) => [node.id, node]));
-    for (const edge of graph.edges) {
-      const from = positions.get(edge.from);
-      const to = positions.get(edge.to);
-      if (!from || !to) continue;
-      const highlighted = selected === edge.from || selected === edge.to;
-      ctx.strokeStyle = palette
-        .getPropertyValue(
-          highlighted ? "--task-graph-accent" : "--muted-foreground",
-        )
-        .trim();
-      ctx.fillStyle = ctx.strokeStyle;
-      ctx.globalAlpha = highlighted ? 0.9 : 0.48;
-      ctx.lineWidth = highlighted ? 2 : 1.4;
-      const sameLane = from.x === to.x;
-      const startX = from.x + nodeWidth;
-      const endX = sameLane ? to.x + nodeWidth : to.x;
-      const startY = from.y + nodeHeight / 2;
-      const endY = to.y + nodeHeight / 2;
-      const bend = sameLane ? startX + 28 : startX + (endX - startX) / 2;
-      ctx.beginPath();
-      ctx.moveTo(startX, startY);
-      ctx.bezierCurveTo(bend, startY, bend, endY, endX, endY);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(endX, endY);
-      ctx.lineTo(endX + (sameLane ? 7 : -7), endY - 4);
-      ctx.lineTo(endX + (sameLane ? 7 : -7), endY + 4);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }, [graph, selected]);
-  return (
-    <canvas
-      aria-hidden="true"
-      ref={canvas}
-      style={{ width: graph.width, height: graph.height }}
-    />
-  );
-}
+import {
+  dependencyLayout,
+  laneWidth,
+  nodeHeight,
+  nodeWidth,
+} from "./dependency-layout";
 
 function status(card: BoardCard) {
   if (card.stage === "archived") return "Archived";
@@ -242,10 +116,59 @@ export function DependencyGraph({
     [cards],
   );
   const graph = useMemo(
-    () => layout(index, showProject ? undefined : initialTask),
+    () => dependencyLayout(index, initialTask, showProject),
     [index, initialTask, showProject],
   );
-  const activeId = selected || graph.nodes[0]?.id;
+  const selectedNode =
+    graph.nodes.find((node) => node.id === selected) ??
+    graph.nodes.find((node) => node.id === initialTask);
+  const activeId = selectedNode?.id;
+  const pane = useRef<HTMLDivElement>(null);
+  const fullscreen = useFullscreenElement();
+  const viewport = useRef<HTMLDivElement>(null);
+  const [scroll, setScroll] = useState({
+    left: false,
+    right: false,
+    vertical: false,
+  });
+  const horizontal = scroll.left || scroll.right;
+  const overflow = horizontal || scroll.vertical;
+  const x = selectedNode?.x ?? 0;
+  const y = selectedNode?.y ?? 0;
+  function updateScroll(el: HTMLElement) {
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    const vertical = el.scrollHeight > el.clientHeight;
+    setScroll((old) =>
+      old.left === left && old.right === right && old.vertical === vertical
+        ? old
+        : { left, right, vertical },
+    );
+  }
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const center = () => {
+      el.scrollLeft = x + (nodeWidth - el.clientWidth) / 2;
+      el.scrollTop = y + (nodeHeight - el.clientHeight) / 2;
+      updateScroll(el);
+    };
+    center();
+    const observer = new ResizeObserver(center);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [x, y, graph.width, graph.height, showProject]);
+  const locate = () => {
+    const node = graph.nodes.find((node) => node.id === initialTask);
+    if (!node) return;
+    setSelected(initialTask);
+    const el = viewport.current;
+    if (el)
+      el.scrollTo(
+        node.x + (nodeWidth - el.clientWidth) / 2,
+        node.y + (nodeHeight - el.clientHeight) / 2,
+      );
+  };
   const active = activeId ? index.get(activeId) : undefined;
   const pending = new Set(active ? pendingDependencies(active, index) : []);
   const dependents = cards.filter(
@@ -283,7 +206,7 @@ export function DependencyGraph({
     </ul>
   );
   return (
-    <div className="task-activity">
+    <div ref={pane} className="task-activity" data-fullscreen-pane>
       <section className="activity-map" aria-label="Dependency graph">
         <header>
           <div
@@ -297,10 +220,13 @@ export function DependencyGraph({
               aria-pressed={!showProject}
               onClick={() => {
                 setShowProject(false);
-                setSelected(initialTask);
+                locate();
               }}
             >
-              Task dependencies
+              <span className="graph-scope-wide">Task dependencies</span>
+              <span className="graph-scope-narrow" aria-hidden>
+                Task
+              </span>
             </Button>
             <Button
               size="sm"
@@ -308,16 +234,57 @@ export function DependencyGraph({
               aria-pressed={showProject}
               onClick={() => setShowProject(true)}
             >
-              Entire project
+              <span className="graph-scope-wide">Entire project</span>
+              <span className="graph-scope-narrow" aria-hidden>
+                Project
+              </span>
             </Button>
           </div>
-          <small>
-            Prerequisite <ArrowRight size={12} /> dependent task
-          </small>
+          {(overflow || (fullscreen && fullscreen === pane.current)) && (
+            <div className="flex items-center gap-0.5">
+              {horizontal && (
+                <TooltipButton
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Scroll graph left"
+                  disabled={!scroll.left}
+                  onClick={() => viewport.current?.scrollBy(-laneWidth, 0)}
+                >
+                  <ChevronLeft aria-hidden />
+                </TooltipButton>
+              )}
+              {(overflow || activeId !== initialTask) && (
+                <TooltipButton
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Center current task"
+                  onClick={locate}
+                >
+                  <LocateFixed aria-hidden />
+                </TooltipButton>
+              )}
+              {horizontal && (
+                <TooltipButton
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Scroll graph right"
+                  disabled={!scroll.right}
+                  onClick={() => viewport.current?.scrollBy(laneWidth, 0)}
+                >
+                  <ChevronRight aria-hidden />
+                </TooltipButton>
+              )}
+              <FullscreenButton target={pane} />
+            </div>
+          )}
         </header>
         {graph.nodes.length ? (
           <div
             className="activity-map-scroll"
+            ref={viewport}
+            onScroll={(event) => updateScroll(event.currentTarget)}
+            role="group"
+            aria-description="Arrows point from prerequisites to dependent tasks."
             tabIndex={0}
             aria-label="Scrollable dependency graph"
           >
@@ -325,7 +292,21 @@ export function DependencyGraph({
               className="activity-map-surface"
               style={{ width: graph.width, height: graph.height }}
             >
-              <Connections graph={graph} selected={activeId} />
+              <svg aria-hidden="true" width={graph.width} height={graph.height}>
+                {graph.connections.map(({ from, to, path, arrow }) => (
+                  <g
+                    key={JSON.stringify([from, to])}
+                    className={
+                      activeId === from || activeId === to
+                        ? "is-active"
+                        : undefined
+                    }
+                  >
+                    <path d={path} fill="none" stroke="currentColor" />
+                    <path d={arrow} fill="currentColor" />
+                  </g>
+                ))}
+              </svg>
               {graph.nodes.map(({ id, x, y }) => {
                 const card = index.get(id);
                 const blocked =
@@ -350,26 +331,22 @@ export function DependencyGraph({
                         {card ? taskReference(card) : "Missing prerequisite"}
                       </span>
                       {card && (
-                        <span
-                          className={`task-pill activity-${activityTone(card)}`}
-                        >
-                          <i />
+                        <span className={`activity-${activityTone(card)}`}>
                           {status(card)}
                         </span>
                       )}
-                    </span>
-                    <strong title={card?.title}>
-                      {card?.title || "Unavailable task"}
-                    </strong>
-                    <small>
-                      <span>{card?.owner || "Unassigned"}</span>
                       {blocked && (
                         <AlertTriangle
                           size={13}
                           aria-label="Dependency warning"
                         />
                       )}
-                    </small>
+                    </span>
+                    <strong title={card?.title}>
+                      {card?.title ||
+                        (card ? "Untitled task" : "Unavailable task")}
+                    </strong>
+                    {card?.owner && <small>{card.owner}</small>}
                   </Button>
                 );
               })}
@@ -392,8 +369,13 @@ export function DependencyGraph({
         >
           <header>
             <div>
-              <span className="task-reference">{taskReference(active)}</span>
-              <h4>{active.title || "Untitled task"}</h4>
+              <h4>
+                <span className="task-reference">{taskReference(active)}</span>{" "}
+                {active.title || "Untitled task"}
+              </h4>
+              <div className="activity-inspector-meta">
+                {status(active)} · {active.owner || "Unassigned"}
+              </div>
             </div>
             <Button
               variant="outline"
@@ -403,34 +385,30 @@ export function DependencyGraph({
               Open task <ArrowRight size={14} />
             </Button>
           </header>
-          <div className="activity-inspector-meta">
-            <span className={`task-pill activity-${activityTone(active)}`}>
-              <i />
-              {status(active)}
-            </span>
-            <span>Assignee: {active.owner || "Unassigned"}</span>
-          </div>
-          <TaskRunDetails card={active} memberLabel={memberLabel} />
-          {pending.size > 0 && (
-            <p className="activity-map-warning">
-              <AlertTriangle size={15} />
-              {blocksStart(active, index)
-                ? "A required decision is pending. Check dependencies before starting work."
-                : "Some dependencies are unfinished or unavailable."}
-            </p>
-          )}
-          {!!active.dependencies?.length && (
-            <>
-              <h5>Depends on</h5>
-              {related(active.dependencies)}
-            </>
-          )}
-          {dependents.length > 0 && (
-            <>
-              <h5>Needed by</h5>
-              {related(dependents.map((card) => card.id))}
-            </>
-          )}
+          <details>
+            <summary>Execution and dependencies</summary>
+            <TaskRunDetails card={active} memberLabel={memberLabel} />
+            {pending.size > 0 && (
+              <p className="activity-map-warning">
+                <AlertTriangle size={15} />
+                {blocksStart(active, index)
+                  ? "A required decision is pending. Check dependencies before starting work."
+                  : "Some dependencies are unfinished or unavailable."}
+              </p>
+            )}
+            {!!active.dependencies?.length && (
+              <>
+                <h5>Depends on</h5>
+                {related(active.dependencies)}
+              </>
+            )}
+            {dependents.length > 0 && (
+              <>
+                <h5>Needed by</h5>
+                {related(dependents.map((card) => card.id))}
+              </>
+            )}
+          </details>
         </section>
       ) : (
         activeId &&

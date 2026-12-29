@@ -1,14 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type BrowserContext } from "@playwright/test";
-import { changeRoomView } from "./design-room-view";
+import { checkAccessibility } from "./accessibility";
+import { openDiagram, backToDocument, newWikiItem } from "./design-room-view";
 
 const root = "/app/projects/project_one/documentation";
-async function setupWiki(context: BrowserContext) {
+async function setupWiki(
+  context: BrowserContext,
+  initialReport = "# System architecture",
+) {
   const entries = new Map<string, { version: string; body: string }>();
   const contents = new Map<string, string | Buffer>();
   let boardRevision = 1;
   const diagrams: { id: string; title: string; source: string }[] = [];
-  let report = "# System architecture",
+  let report = initialReport,
     revision = 1;
   function publish(path: string, body: string) {
     const version = "pf_" + (contents.size + 1);
@@ -40,8 +44,17 @@ async function setupWiki(context: BrowserContext) {
     if (path.endsWith("/design-room") && route.request().method() === "POST") {
       const data = route.request().postDataJSON();
       expect(data.revision).toBe(boardRevision);
+      if (data.diagram_id) {
+        const item = diagrams.find((item) => item.id === data.diagram_id)!;
+        item.source = data.source;
+        return route.fulfill({ json: { revision: ++boardRevision } });
+      }
       const id = "diagram_" + (diagrams.length + 1);
-      diagrams.push({ id, title: data.new_diagram_title, source: data.source });
+      diagrams.push({
+        id,
+        title: data.new_diagram_title,
+        source: data.source ?? "",
+      });
       return route.fulfill({
         json: { diagram_id: id, revision: ++boardRevision },
       });
@@ -111,16 +124,15 @@ test("teammates publish, link, find and revise project documentation", async ({
   await expect(
     page
       .getByRole("navigation", { name: "Project navigation" })
-      .getByRole("list", { name: "Design room views" })
       .getByRole("link", { name: "Documentation", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   const index = page.getByRole("navigation", { name: "Documentation pages" });
   await expect(
     page.getByRole("heading", { name: "System architecture" }),
   ).toBeVisible();
-  await expect(page.getByRole("img", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Overview" })).toHaveCount(0);
   await expect(index.getByText("private")).toHaveCount(0);
-  await page.getByRole("link", { name: "New page" }).click();
+  await newWikiItem(page, "New page");
   await page.getByLabel("Page title").fill("On call");
   const reader = page.locator(".wiki-reader");
   await expect(reader.getByRole("combobox", { name: "Folder" })).toHaveCount(0);
@@ -135,13 +147,12 @@ test("teammates publish, link, find and revise project documentation", async ({
   await page
     .getByRole("button", { name: "Insert Overview", exact: true })
     .click();
-  await changeRoomView(page, "Whiteboard");
+  await openDiagram(page, "Overview");
   await expect(
     page.getByRole("navigation", { name: "Documentation pages" }),
-  ).toBeHidden();
+  ).toBeVisible();
   await expect(editor).toBeHidden();
-  await changeRoomView(page, "Conversation");
-  await changeRoomView(page, "Documentation");
+  await page.goBack();
   await expect(editor).toHaveValue(/Recovery/);
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.getByRole("heading", { name: "On call" })).toBeVisible();
@@ -222,7 +233,7 @@ test("preview and write share one position beside the page title", async ({
 }) => {
   await setupWiki(context);
   await page.goto(root);
-  await page.getByRole("link", { name: "New page" }).click();
+  await newWikiItem(page, "New page");
   const title = page.getByLabel("Page title");
   await title.fill("Launch checklist and release notes for all teams");
   await page.getByLabel("Page Markdown").fill("Ready to publish");
@@ -298,8 +309,8 @@ test("organize pages in subfolders and link across branches", async ({
   await page.getByLabel("Search documentation").fill("recover");
   await page.getByRole("button", { name: "ops/Recovery" }).click();
   await expect(editor).toHaveValue("See [Recovery](../../../ops/Recovery.md)");
-  await changeRoomView(page, "Whiteboard");
-  await changeRoomView(page, "Documentation");
+  await openDiagram(page, "Overview");
+  await page.goBack();
   await expect(title).toHaveValue("First response");
   await save.click();
   const target = "docs/Teams/Support/Incidents/First response.md";
@@ -358,12 +369,10 @@ test("create empty folders and share page order without changing file paths", as
     "System architecture",
     "Decisions",
     "Introduction",
+    "Overview",
     "Working agreements",
   ]);
-  await page
-    .locator(".wiki-heading")
-    .getByRole("button", { name: "New folder" })
-    .click();
+  await newWikiItem(page, "New folder");
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Folder name").fill("Engineering/Runbooks");
   await dialog.getByRole("button", { name: "Create folder" }).click();
@@ -385,6 +394,7 @@ test("create empty folders and share page order without changing file paths", as
     "System architecture",
     "Introduction",
     "Decisions",
+    "Overview",
     "Working agreements",
   ]);
   await nav.getByRole("button", { name: "Actions for Decisions" }).click();
@@ -393,21 +403,23 @@ test("create empty folders and share page order without changing file paths", as
     "Releases",
     "System architecture",
     "Introduction",
-    "Working agreements",
+    "Overview",
     "Decisions",
+    "Working agreements",
   ]);
   await first.dragTo(folder);
   await expect(pages).toHaveText([
     "Introduction",
     "Releases",
     "System architecture",
-    "Working agreements",
+    "Overview",
     "Decisions",
+    "Working agreements",
   ]);
   await expect(
     page.getByRole("button", { name: "Runbooks", exact: true }),
   ).toHaveCount(2);
-  await page.getByRole("link", { name: "New page", exact: true }).click();
+  await newWikiItem(page, "New page");
   await page.getByRole("button", { name: "Link page" }).click();
   await dialog.getByLabel("Search documentation").fill("Runbooks");
   await dialog
@@ -426,8 +438,9 @@ test("create empty folders and share page order without changing file paths", as
     "Introduction",
     "Releases",
     "System architecture",
-    "Working agreements",
+    "Overview",
     "Decisions",
+    "Working agreements",
   ]);
   await other.setViewportSize({ width: 390, height: 844 });
   await other.getByRole("button", { name: "Pages", exact: true }).click();
@@ -439,9 +452,10 @@ test("create empty folders and share page order without changing file paths", as
   await expect(tree.locator(".wiki-leaf a")).toHaveText([
     "Releases",
     "System architecture",
-    "Working agreements",
+    "Overview",
     "Introduction",
     "Decisions",
+    "Working agreements",
   ]);
   expect(entries.has("docs/Introduction.md")).toBe(true);
   expect(entries.has("docs/Engineering/Runbooks/Introduction.md")).toBe(false);
@@ -469,10 +483,7 @@ test("folder changes protect newer layouts and allow removing an empty subfolder
   const path = "docs/.harbormaster-wiki.json";
   await page.goto(root);
   const nav = page.getByRole("navigation", { name: "Documentation pages" });
-  await page
-    .locator(".wiki-heading")
-    .getByRole("button", { name: "New folder" })
-    .click();
+  await newWikiItem(page, "New folder");
   const dialog = page.getByRole("dialog");
   const name = dialog.getByLabel("Folder name");
   const create = dialog.getByRole("button", { name: "Create folder" });
@@ -520,7 +531,7 @@ test("create folders in place from the tree without leaving a page draft", async
   const { entries } = await setupWiki(context);
   await page.goto(root);
   const nav = page.getByRole("navigation", { name: "Documentation pages" });
-  await page.getByRole("link", { name: "New page" }).click();
+  await newWikiItem(page, "New page");
   await page.getByLabel("Page title").fill("Draft");
   await page.getByLabel("Page Markdown").fill("Keep this draft.");
   const ops = nav.getByRole("button", { name: "ops", exact: true });
@@ -576,21 +587,18 @@ test("create folders in place from the tree without leaving a page draft", async
   await expect(page.getByLabel("Page Markdown")).toHaveValue(
     "Keep this draft.",
   );
-  await page
-    .locator(".wiki-heading")
-    .getByRole("button", { name: "New folder" })
-    .click();
+  await newWikiItem(page, "New folder");
   const dialog = page.getByRole("dialog", { name: "New folder" });
   await expect(dialog.getByLabel("Folder name")).toBeFocused();
   await dialog.getByLabel("Folder name").press("Escape");
   await expect(dialog).toBeHidden();
-  await page
-    .locator(".wiki-heading")
-    .getByRole("button", { name: "New folder" })
-    .click();
+  await newWikiItem(page, "New folder");
   await dialog.getByLabel("Parent folder").selectOption("docs/Handbook");
   await dialog.getByLabel("Folder name").fill("Principles");
   await dialog.getByLabel("Folder name").press("Enter");
+  await expect(page.locator('[data-slot="dropdown-menu-content"]')).toHaveCount(
+    0,
+  );
   await expect(
     nav.getByRole("button", { name: "Principles", exact: true }),
   ).toBeFocused();
@@ -649,7 +657,7 @@ test("optional icons follow a page without modifying its Markdown or URL", async
   const link = nav.getByRole("link", { name: "Launch checklist", exact: true });
   const change = page.getByRole("button", { name: "Change page icon" });
   const picker = page.getByRole("dialog", { name: "Page icon" });
-  await page.getByRole("link", { name: "New page", exact: true }).click();
+  await newWikiItem(page, "New page");
   await page.getByLabel("Page title").fill("Launch checklist");
   await page.getByRole("button", { name: "Add page icon" }).click();
   await picker.getByRole("button", { name: "Rocket" }).click();
@@ -764,7 +772,7 @@ test("the shared report and project files use one full-size editor and keep thei
   await page.getByRole("button", { name: "Search pages" }).click();
   await nav.getByRole("searchbox").fill("restore");
   await expect(nav.getByRole("link", { name: "Restore [v2]" })).toBeVisible();
-  await page.getByRole("link", { name: "New page", exact: true }).click();
+  await newWikiItem(page, "New page");
   await checkEditor("Page Markdown");
   await page.setViewportSize({ width: 390, height: 844 });
   await checkEditor("Page Markdown");
@@ -911,7 +919,7 @@ test("create a whiteboard diagram at the cursor without losing the draft", async
 }) => {
   await setupWiki(context);
   await page.goto(root);
-  await page.getByRole("link", { name: "New page" }).click();
+  await newWikiItem(page, "New page");
   await page.getByLabel("Page title").fill("Review");
   const editor = page.getByLabel("Page Markdown");
   await editor.fill("BeforeAfter");
@@ -943,7 +951,30 @@ test("create a whiteboard diagram at the cursor without losing the draft", async
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await expect(page.getByRole("img", { name: "Review process" })).toBeVisible();
+  const figure = page.getByRole("img", { name: "Review process" });
+  await expect(figure).toBeVisible();
+  const initial = await figure.getAttribute("src");
+  const edit = page.getByRole("button", {
+    name: "Edit diagram Review process",
+  });
+  await edit.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Edit diagram" });
+  await expect(dialog.getByLabel("Mermaid source")).toHaveValue(/Approve/);
+  await dialog
+    .getByLabel("Mermaid source")
+    .fill("flowchart LR\n A[Open] --> B[Review] --> C[Release]");
+  await dialog.getByRole("button", { name: "Publish diagram" }).click();
+  await expect(figure).not.toHaveAttribute("src", initial!);
+  await page
+    .getByRole("link", { name: "Open diagram page Review process" })
+    .click();
+  await expect(page).toHaveURL(/diagram=diagram_1/);
+  await expect(page.locator("svg.pele-flowchart")).toContainText("Release");
+  await backToDocument(page);
+  await page.getByRole("button", { name: "Write", exact: true }).click();
+  await expect(editor).toHaveValue(
+    /Before[\s\S]+project_one\/diagram_1[\s\S]+After/,
+  );
 });
 
 test("insert a table and project images, publish, reuse and export them", async ({
@@ -952,7 +983,7 @@ test("insert a table and project images, publish, reuse and export them", async 
 }) => {
   const { entries } = await setupWiki(context);
   await page.goto(root);
-  await page.getByRole("link", { name: "New page" }).click();
+  await newWikiItem(page, "New page");
   await page.getByLabel("Page title").fill("Guide");
   const editor = page.getByLabel("Page Markdown");
   await editor.fill("![External](https://example.com/blocked.png)");
@@ -1042,4 +1073,183 @@ test("insert a table and project images, publish, reuse and export them", async 
         ),
     )
     .toBe(1);
+});
+
+test("only a document opens the same diagram with a return link", async ({
+  context,
+  page,
+}) => {
+  const embed = "\n\n```harbormaster-diagram\nproject_one/overview\n```";
+  const { publish } = await setupWiki(context, "# System architecture" + embed);
+  publish("docs/Guide.md", "# Guide" + embed);
+  const back = page.getByRole("link", { name: "Back to document" });
+  const openEmbed = page.getByRole("link", {
+    name: "Open diagram page Overview",
+  });
+  for (const url of [root, root + "?page=docs%2FGuide.md"]) {
+    await page.goto(url);
+    await openEmbed.click();
+    await expect(back).toBeVisible();
+    await openDiagram(page, "Overview");
+    await page.reload();
+    await expect(
+      page.getByRole("region", { name: "Shared whiteboard" }),
+    ).toBeVisible();
+    await expect(back).toHaveCount(0);
+    await page.goBack();
+    await backToDocument(page);
+    await expect(openEmbed).toBeVisible();
+    await openDiagram(page, "Overview");
+    await page.goBack();
+    await expect(openEmbed).toBeVisible();
+  }
+});
+
+test("documentation and diagram pages are searchable and usable on a phone and desktop", async ({
+  context,
+  page,
+}) => {
+  await setupWiki(context);
+  await page.routeWebSocket("**/design-room/live*", (socket) =>
+    socket.send(JSON.stringify({ connections: 1 })),
+  );
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/app/projects/project_one/design");
+    await expect(
+      page.getByRole("heading", { name: "Documentation", level: 1 }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("article", { name: "Report content" }),
+    ).toContainText("System architecture");
+    await checkAccessibility(page, "Documentation at " + width);
+    await page.getByRole("button", { name: "Search pages" }).click();
+    await page.getByLabel("Find pages").fill("overv");
+    const pages = page.getByRole("navigation", { name: "Documentation pages" });
+    await expect(pages.getByRole("link")).toHaveCount(1);
+    const design = pages.getByRole("link", { name: "Overview", exact: true });
+    await design.press("Enter");
+    await expect(page).toHaveURL(/design\?diagram=overview$/);
+    await expect(
+      page.getByRole("button", { name: "Edit source" }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await checkAccessibility(page, "Diagram at " + width);
+    await page.reload();
+    await expect(
+      page.getByRole("region", { name: "Shared whiteboard" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Back to document" }),
+    ).toHaveCount(0);
+  }
+});
+
+test("a teammate can follow a shared diagram link without its private thread", async ({
+  context,
+  page,
+}) => {
+  await setupWiki(context);
+  await page.route("**/design-room?thread=private*", (route) =>
+    route.fulfill({ status: 404, json: { code: "DESIGN_THREAD_NOT_FOUND" } }),
+  );
+  await page.goto(
+    "/app/projects/project_one/design?thread=private&diagram=overview&page=docs%2Fops%2FRecovery.md",
+  );
+  await expect(
+    page.getByRole("region", { name: "Shared whiteboard" }),
+  ).toBeVisible();
+  await expect(page).not.toHaveURL(/thread=/);
+  await backToDocument(page);
+  await expect(page.getByRole("article")).toContainText(
+    "Restore the checkpoint.",
+  );
+  await page.goto("/app/projects/project_one/design?diagram=missing");
+  await expect(
+    page.getByRole("heading", { name: "Diagram unavailable" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit source" })).toHaveCount(
+    0,
+  );
+});
+
+test("documents and diagrams share one tree, including folder creation, keyboard order and moves", async ({
+  context,
+  page,
+}) => {
+  const { entries, publish } = await setupWiki(context);
+  publish("docs/Notes.md", "# Notes");
+  await page.goto(root);
+  const pages = page.getByRole("navigation", { name: "Documentation pages" });
+  await expect(pages.getByRole("heading", { name: "Designs" })).toHaveCount(0);
+  const rows = pages.locator(".wiki-leaf a");
+  await expect(rows).toHaveText(["System architecture", "Notes", "Overview"]);
+  const ops = pages.getByRole("button", { name: "ops", exact: true });
+  await ops.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "New diagram" }).click();
+  await page.getByLabel("Diagram name").fill("Request flow");
+  await page.getByRole("button", { name: "Create diagram" }).click();
+  const flow = pages.getByRole("link", { name: "Request flow" });
+  await expect(flow).toHaveAttribute("aria-current", "page");
+  await expect(ops).toHaveAttribute("aria-expanded", "true");
+  const group = pages.locator('ul[data-parent="docs/ops"]');
+  await expect(group.locator(".wiki-leaf a")).toHaveText([
+    "Recovery",
+    "Request flow",
+  ]);
+  await page.reload();
+  await expect(flow).toBeVisible();
+  await group.getByRole("link", { name: "Recovery" }).press("ArrowDown");
+  await expect(flow).toBeFocused();
+  await pages.getByRole("button", { name: "Actions for Request flow" }).click();
+  await page.getByRole("menuitem", { name: "Move up" }).click();
+  await expect(group.locator(".wiki-leaf a")).toHaveText([
+    "Request flow",
+    "Recovery",
+  ]);
+  await page.getByRole("button", { name: "Search pages" }).click();
+  await page.getByLabel("Find pages").fill("ops/request");
+  await expect(rows).toHaveText(["Request flow"]);
+  await page.getByLabel("Find pages").press("Escape");
+  await flow.dragTo(pages.getByRole("link", { name: "Notes" }), {
+    targetPosition: { x: 25, y: 2 },
+  });
+  await expect(rows).toHaveText([
+    "Recovery",
+    "System architecture",
+    "Request flow",
+    "Notes",
+    "Overview",
+  ]);
+  await expect(flow).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveURL(/diagram=diagram_1/);
+  expect([...entries.keys()].filter((key) => key.includes("diagram"))).toEqual(
+    [],
+  );
+  await page.reload();
+  await expect(rows).toHaveText([
+    "System architecture",
+    "Request flow",
+    "Notes",
+    "Overview",
+  ]);
+  await newWikiItem(page, "New page");
+  await page.getByRole("button", { name: "Link page" }).click();
+  await page.getByRole("button", { name: "Request flow", exact: true }).click();
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(
+    "[Request flow](?diagram=diagram_1)",
+  );
+  await page.getByLabel("Page title").fill("Request guide");
+  await page.getByRole("button", { name: "Publish page" }).click();
+  await page
+    .getByRole("article")
+    .getByRole("link", { name: "Request flow" })
+    .click();
+  await expect(flow).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Back to document" }).click();
+  await expect(
+    pages.getByRole("link", { name: "Request guide" }),
+  ).toHaveAttribute("aria-current", "page");
 });

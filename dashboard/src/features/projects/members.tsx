@@ -281,7 +281,7 @@ export function ProjectInvitations({
     },
   });
   if (session.status !== "authenticated") return children ?? null;
-  const visible = invitations.data?.items.filter(
+  const visible = invitations.data?.items?.filter(
     (m) => !project || m.project_id === project,
   );
   if (project && invitations.isPending)

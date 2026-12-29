@@ -58,7 +58,7 @@ test("empty projects expose only Projects navigation and retry sample creation s
       return r.fulfill({ json: { items: cards.map((c) => c.work) } });
     return r.fulfill({ json: { items: [] } });
   });
-  await page.goto("/app/");
+  await page.goto("/app/projects");
   const sidebar = page.locator("#factory-sidebar");
   await expect(
     page.getByRole("heading", { name: "Getting started" }),
@@ -191,6 +191,76 @@ test("a project administrator deletes and returns to clean getting started navig
   ).toBeNull();
 });
 
+test("London Weather opens the shared dataset list directly at desktop and phone widths", async ({
+  page,
+}) => {
+  const file = {
+    dataset_id: "dataset_noaa",
+    name: "observations.csv",
+    format: "csv",
+    size_bytes: 32768,
+  };
+  const project = {
+    id: "weather",
+    name: "London Weather",
+  };
+  const analysis: string[] = [];
+  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await page.route("**/ui-api/**", (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path.includes("/analysis/")) analysis.push(path);
+    const items =
+      path === "/ui-api/projects"
+        ? [project]
+        : path.endsWith("/analysis/datasets")
+          ? [file]
+          : [];
+    return r.fulfill({ json: { items } });
+  });
+  for (const width of [1360, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    await page.goto("/app/projects/weather/datasets");
+    const list = page.getByRole("list", { name: "Shared datasets" });
+    await expect(
+      list.getByRole("button", { name: /^observations.csv/ }),
+    ).toBeVisible();
+    const header = page
+      .getByRole("region", { name: "Project datasets" })
+      .locator("header");
+    await expect(
+      header.getByRole("searchbox", { name: "Search datasets" }),
+    ).toBeVisible();
+    await expect(page.getByText(/^\d+ shared datasets?$/)).toHaveCount(0);
+    const centers = await header
+      .locator("h1, input, button")
+      .evaluateAll((controls) =>
+        controls.map((control) => {
+          const { y, height } = control.getBoundingClientRect();
+          return y + height / 2;
+        }),
+      );
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2);
+    await expect(
+      page.getByText(/Weather studio|All datasets|Rust starter/),
+    ).toHaveCount(0);
+    await expect(page.locator("[data-analysis-plot], canvas")).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "Data sources" }),
+    ).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.getByRole("button", { name: "Add data" }).press("Enter");
+    await page.getByRole("button", { name: "Back to datasets" }).press("Enter");
+    await expect(list).toBeVisible();
+  }
+  expect(
+    analysis.filter(
+      (path) => !path.endsWith("/datasets") && !path.endsWith("/sources"),
+    ),
+  ).toEqual([]);
+});
+
 test("export from project settings and review the import in New project", async ({
   page,
 }) => {
@@ -245,7 +315,7 @@ test("export from project settings and review the import in New project", async 
     }
     return r.fulfill({ json: { items: [] } });
   });
-  await page.goto("/app/");
+  await page.goto("/app/projects");
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),
   ).toBeVisible();
@@ -283,7 +353,7 @@ test("export from project settings and review the import in New project", async 
     ],
   });
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.goto("/app/");
+  await page.goto("/app/projects");
   await page.getByRole("button", { name: "New project" }).press("Enter");
   const dialog = page.getByRole("dialog", { name: "Create project" });
   const blank = dialog.getByRole("tab", { name: "Blank project" });
@@ -347,7 +417,7 @@ test("a stale empty list refreshes if another tab already created a project", as
         : [];
     return r.fulfill({ json: { items } });
   });
-  await page.goto("/app/");
+  await page.goto("/app/projects");
   const sample = page.getByRole("button", { name: "Add sample project" });
   await sample.click();
   await expect(

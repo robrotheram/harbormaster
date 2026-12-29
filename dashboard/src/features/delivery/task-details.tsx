@@ -40,7 +40,44 @@ export type TaskChange = {
   dependencies?: string[];
   dependency_modes?: BoardCard["dependency_modes"];
 };
-export type TaskEntry = "details" | "activity" | "graph" | "project";
+export type TaskEntry = "details" | "activity" | "project";
+
+export function TaskIdentity({ card }: { card: BoardCard }) {
+  const [copyStatus, setCopyStatus] = useState("");
+  return (
+    <div className="task-detail-top">
+      <div className="task-reference-group">
+        <span className="task-reference">{taskReference(card)}</span>
+        <TooltipButton
+          variant="ghost"
+          size="icon-sm"
+          className="task-copy-link"
+          aria-label="Copy task link"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(window.location.href);
+              setCopyStatus("Link copied");
+            } catch {
+              setCopyStatus(
+                "Copy the address from your browser to share this task.",
+              );
+            }
+          }}
+        >
+          <Copy aria-hidden />
+        </TooltipButton>
+        <span role="status" className="task-field-hint">
+          {copyStatus}
+        </span>
+      </div>
+      <span
+        className={`task-pill activity-${card.stage === "archived" ? "planned" : activityTone(card)}`}
+      >
+        {card.stage === "archived" ? "Archived" : teamActivity(card)}
+      </span>
+    </div>
+  );
+}
 
 export function TaskDetails({
   card,
@@ -77,7 +114,6 @@ export function TaskDetails({
     });
     return () => cancelAnimationFrame(frame);
   }, [entry]);
-  const [copyStatus, setCopyStatus] = useState("");
   const roster = useQuery(memberOptions(card.project_id));
   const members = roster.data?.items.filter((m) => m.status === "active") || [];
   const me = members.find((m) => m.user_id === roster.data?.user_id);
@@ -127,37 +163,6 @@ export function TaskDetails({
   return (
     <div className="task-detail-content">
       <div className="task-masthead">
-        <div className="task-detail-top">
-          <div className="task-reference-group">
-            <span className="task-reference">{taskReference(card)}</span>
-            <TooltipButton
-              variant="ghost"
-              size="icon-sm"
-              className="task-copy-link"
-              aria-label="Copy task link"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(window.location.href);
-                  setCopyStatus("Link copied");
-                } catch {
-                  setCopyStatus(
-                    "Copy the address from your browser to share this task.",
-                  );
-                }
-              }}
-            >
-              <Copy aria-hidden />
-            </TooltipButton>
-            <span role="status" className="task-field-hint">
-              {copyStatus}
-            </span>
-          </div>
-          <span
-            className={`task-pill activity-${card.stage === "archived" ? "planned" : activityTone(card)}`}
-          >
-            {card.stage === "archived" ? "Archived" : teamActivity(card)}
-          </span>
-        </div>
         <div className="task-title-row">
           <h2 className="task-detail-title" ref={titleHeading} tabIndex={-1}>
             {card.title || "Untitled task"}
@@ -418,17 +423,6 @@ export function TaskDetails({
             />
             {roster.isError && <ErrorNotice error={roster.error} />}
           </section>
-          {card.work.kind === "software" &&
-          card.work.file_space !== "worker" &&
-          !["closed", "completed"].includes(card.work.state) ? (
-            <LinkFeature
-              projectId={card.project_id}
-              workId={card.id}
-              controller={card.work.controller_id}
-            />
-          ) : (
-            <FeatureReview projectId={card.project_id} workId={card.id} />
-          )}
           <section>
             <h3>Priority</h3>
             <NativeSelect
@@ -471,6 +465,17 @@ export function TaskDetails({
               </p>
             )}
           </section>
+          {card.work.kind === "software" &&
+          card.work.file_space !== "worker" &&
+          !["closed", "completed"].includes(card.work.state) ? (
+            <LinkFeature
+              projectId={card.project_id}
+              workId={card.id}
+              controller={card.work.controller_id}
+            />
+          ) : (
+            <FeatureReview projectId={card.project_id} workId={card.id} />
+          )}
           {card.design_ticket_id && (
             <section>
               <h3>Design source</h3>
@@ -486,7 +491,10 @@ export function TaskDetails({
                 <Link
                   className="task-inline-action"
                   to="/projects/$projectId/$section"
-                  params={{ projectId: card.project_id, section: "design" }}
+                  params={{
+                    projectId: card.project_id,
+                    section: "conversations",
+                  }}
                   search={{
                     view: "conversation",
                     proposal: card.design_ticket_id,

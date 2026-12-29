@@ -97,11 +97,20 @@ func testPrivateDesignMain(t *testing.T, s *Store) {
 	if _, err := s.CreateOwnedDesignThread(ctx, project, "bob", fork); !errors.Is(err, ErrNotFound) {
 		t.Fatal("cross-owner fork retry", err)
 	}
+	if err := s.SetConversationPin(ctx, project, "alice", "design", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if threads, err := s.DashboardDesignThreads(ctx, "alice", true); err != nil || len(threads) != 2 || threads[0].ID != fork.ID || threads[1].ID != "" || !threads[1].Pinned {
+		t.Fatal(threads, err)
+	}
 	if err := s.ChangeOwnedDesignThreadState(ctx, project, "alice", "", "archived", 2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CreateOwnedDesignThread(ctx, project, "alice", fork); err != nil {
 		t.Fatal("fork retry after resetting main", err)
+	}
+	if threads, err := s.DashboardDesignThreads(ctx, "alice", true); err != nil || len(threads) != 1 || threads[0].ID != fork.ID {
+		t.Fatal(threads, err)
 	}
 	if _, err := s.SaveDesignViewTurn(ctx, project, 2, "alice", "late", shared.DesignReply{Brief: "obsolete"}, false, "", nil, alice); !errors.Is(err, ErrNotFound) {
 		t.Fatal("stale inference saved after main reset", err)

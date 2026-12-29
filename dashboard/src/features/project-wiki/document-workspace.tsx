@@ -21,7 +21,16 @@ import { PageIconPicker } from "./page-icon";
 import type { WikiNavigation } from "./project-wiki";
 import { planPath, parentFolder } from "./wiki-tree";
 
-function wikiLink(href: string, path: string) {
+function wikiLink(href: string, path: string, creating = false) {
+  // Keep the return destination local to the reader, out of the saved Markdown.
+  if (/^\?diagram=[^&#]+$/.test(href))
+    return (
+      href +
+      "&from=document" +
+      (!creating && path !== planPath
+        ? "&page=" + encodeURIComponent(path)
+        : "")
+    );
   if (!href || /^(?:[a-z][a-z\d+.-]*:|[/?#])/i.test(href)) return href;
   try {
     const url = new URL(
@@ -246,7 +255,7 @@ export function DocumentWorkspace({
                 size="sm"
                 className="wiki-rename h-auto shrink whitespace-normal"
                 type="button"
-                aria-label="Rename page"
+                aria-label={`Rename page ${displayTitle}`}
                 title="Rename page"
                 onClick={() => {
                   edit();
@@ -311,7 +320,7 @@ export function DocumentWorkspace({
               />
             ) : !draft && empty ? (
               <>
-                {renderToolbar()}
+                {!plan && renderToolbar()}
                 {empty}
               </>
             ) : (
@@ -326,9 +335,8 @@ export function DocumentWorkspace({
                   parts: visuals,
                 }}
                 preparing={preparing}
-                appendRemaining={plan}
                 renderToolbar={renderToolbar}
-                resolveLink={(href) => wikiLink(href, path)}
+                resolveLink={(href) => wikiLink(href, path, creating)}
               />
             )}
           </section>

@@ -125,3 +125,49 @@ func TestArchiveThread(t *testing.T) {
 		}
 	}
 }
+
+func TestChangeWorkspaceProfile(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	a, b := domainProject(t, s, "profile-a"), domainProject(t, s, "profile-b")
+	s.cfg.ProjectTokens = map[string]string{"a": a.ID, "b": b.ID}
+	ws := domainWorkspace(t, s, "a", a.ID, "workspace")
+	response := domainRequest(t, s, "a", "POST", "/v1/work-items", `{"project_id":"`+a.ID+`","workspace_id":"`+ws.ID+`","empty_thread":true,"kind":"software","idempotency_key":"thread"}`)
+	var item shared.WorkItem
+	if response.Code != 201 || json.Unmarshal(response.Body.Bytes(), &item) != nil {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	path := "/v1/work-items/" + item.ID + "/profile"
+	change := func(token, project, from, to, attempt string, want int) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"project_id": project, "expected_profile": from, "profile": to, "expected_attempt_id": attempt})
+		got := domainRequest(t, s, token, "POST", path, string(body))
+		checkStatus(t, got, want)
+		if want != 200 {
+			return
+		}
+		saved, err := s.workRepository().Work(t.Context(), a.ID, item.ID)
+		if err != nil || saved.WorkspaceProfile() != to || saved.Kind != "software" || saved.WorkspaceID != ws.ID || saved.LatestAttemptID != "" || saved.State != "draft" || (to == saved.Kind && saved.Profile != "") {
+			t.Fatalf("unexpected task after switching: %+v %v", saved, err)
+		}
+	}
+	change("b", b.ID, "software", "desktop", "", 404)
+	change("a", a.ID, "software", "digest", "", 400)
+	change("a", a.ID, "software", "desktop", "older", 409)
+	change("a", a.ID, "software", "data-science", "", 200)
+	change("a", a.ID, "software", "data-science", "", 200)
+	change("a", a.ID, "software", "desktop", "", 409)
+	change("a", a.ID, "data-science", "desktop", "", 200)
+	change("a", a.ID, "desktop", "software", "", 200)
+	repo := s.workRepository()
+	stored, err := repo.Work(t.Context(), a.ID, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := stored
+	active.State = "running"
+	if err := repo.ReplaceWork(t.Context(), stored, active); err != nil {
+		t.Fatal(err)
+	}
+	change("a", a.ID, "software", "desktop", "", 409)
+}

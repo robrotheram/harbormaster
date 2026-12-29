@@ -23,7 +23,7 @@ func TestStartupMigrationsAreVersionedAndRepeatable(t *testing.T) {
 		if count != len(s.migrationSteps()) || version != count {
 			t.Fatalf("migration versions: count %d, latest %d", count, version)
 		}
-		for _, table := range []string{"saved_visualizations", "visualization_titles", "history_cache", "history_cache_state", "project_members", "agent_subscriptions", "worker_agent_subscriptions", "work_review_history", "forge_accounts", "work_items", "work_attempts", "schedules", "orchestration_runs", "workspaces"} {
+		for _, table := range []string{"dataset_connections", "data_connections", "saved_visualizations", "visualization_titles", "history_cache", "history_cache_state", "project_members", "agent_subscriptions", "worker_agent_subscriptions", "work_review_history", "forge_accounts", "work_items", "work_attempts", "schedules", "orchestration_runs", "workspaces"} {
 			if _, err = s.DB.Exec(`SELECT 1 FROM ` + table + ` LIMIT 1`); err != nil {
 				t.Fatalf("schema unavailable before requests: %s: %v", table, err)
 			}

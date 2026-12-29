@@ -70,7 +70,12 @@ import {
   assigneeKey,
 } from "./team-state";
 import { WorkTitle, taskReference, PriorityPill } from "./task-controls";
-import { TaskDetails, type TaskChange, type TaskEntry } from "./task-details";
+import {
+  TaskDetails,
+  TaskIdentity,
+  type TaskChange,
+  type TaskEntry,
+} from "./task-details";
 import { NewIssue } from "./new-issue";
 import { IssueImport } from "./issue-import";
 
@@ -788,7 +793,8 @@ function Board({ project }: { project: Project }) {
           }}
         >
           <SheetHeader>
-            <SheetTitle>Task details</SheetTitle>
+            <SheetTitle className="sr-only">Task details</SheetTitle>
+            {current && <TaskIdentity key={current.id} card={current} />}
             <SheetDescription className="sr-only">
               Description, responsibility, and dependencies.
             </SheetDescription>
@@ -823,7 +829,7 @@ function Board({ project }: { project: Project }) {
               startReason={startReason(current)}
               entry={taskEntry}
               onOpenTask={(id, projectScope) =>
-                select(id, projectScope ? "project" : "graph")
+                select(id, projectScope ? "project" : "activity")
               }
               onStart={() => startWork(current)}
               onSave={(edit) => change.mutateAsync({ card: current, edit })}

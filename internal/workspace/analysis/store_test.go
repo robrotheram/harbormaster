@@ -155,3 +155,29 @@ func TestConcurrentProjectUploadsKeepStagingPrivate(t *testing.T) {
 		t.Fatal("abandoned upload", err)
 	}
 }
+
+func TestDeleteSharedDataset(t *testing.T) {
+	s := NewWithProject(t.TempDir(), t.TempDir(), "test-token", "")
+	mux := http.NewServeMux()
+	s.Register(func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, handler) })
+	root, err := s.openSource("dataset")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, id := range []string{"dataset_keep", "dataset_remove", "result_private"} {
+		if err := root.Mkdir(id, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := root.WriteFile(id+"/metadata.json", []byte(`{"dataset_id":"`+id+`","format":"csv"}`), 0400); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call(t, mux, "POST", "/datasets/result_private/delete", strings.NewReader("{}"), 404)
+	call(t, mux, "POST", "/datasets/dataset_remove/delete", strings.NewReader("{}"), 200)
+	call(t, mux, "GET", "/datasets/dataset_remove/schema", nil, 404)
+	call(t, mux, "GET", "/datasets/dataset_keep/schema", nil, 200)
+	if _, err := root.Stat("result_private"); err != nil {
+		t.Fatal(err)
+	}
+}

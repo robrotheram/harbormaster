@@ -41,6 +41,7 @@ export type WorkItem = Partial<AgentModel> & {
   automatic_worker?: boolean;
   file_space?: "worker" | "worktree";
   archived?: boolean;
+  workspace_profile?: "software" | "desktop" | "data-science";
   controller_id?: string;
   reviewer_id?: string;
   control_history?: { from: string; to: string; actor: string; at: string }[];
@@ -266,6 +267,16 @@ export const workApi = {
       project_id: project,
       idempotency_key,
       selection,
+    }),
+  setProfile: (
+    item: WorkItem,
+    profile: NonNullable<WorkItem["workspace_profile"]>,
+  ) =>
+    request<WorkItem>(path(item.id) + "/profile", {
+      project_id: item.project_id,
+      profile,
+      expected_profile: item.workspace_profile ?? item.kind,
+      expected_attempt_id: item.latest_attempt_id ?? "",
     }),
   setArchived: (project: string, id: string, archived: boolean) =>
     request<WorkItem>(path(id) + "/archive", { project_id: project, archived }),

@@ -122,6 +122,8 @@ Use EPSG:4326 and map view for these layers. Aggregation layers accept numeric l
 | `contour` | Draw lines at summed weights from `thresholds`, which defaults to `[1, 5, 10]`. `cell_size_m` defaults to 250 metres. Use a coarser grid for large geographic extents. |
 | `screen_grid` | Sum weights in cells measured in screen pixels. `cell_size_px` defaults to 32 pixels. Bins change with the view. |
 
+On interactive `grid` and `hexagon` maps, select **3D columns** to tilt the map. Column height and color use the same sum of weights. Heights scale with the cell size and the range of sums in the layer. Hover over a cell to read its sum. Report snapshots stay flat.
+
 For shape layers, set `geometry` to `path`, `polygon`, or `geojson` and set `encoding.shape` to a JSON text column. Each row must contain one shape.
 
 - A path is an array of at least two longitude and latitude pairs.
@@ -139,3 +141,90 @@ After the worker is deleted, retrieve committed reports, specs, and processing c
 ## Analysis API
 
 See the [analysis API](../architecture/analysis-api.md) for routes, request fields, and query limits.
+
+## Configure project data sources
+
+Users can [add their own connections](../data-science-workbench.md#add-a-private-connection) without a configuration file or restart. The control plane stores encrypted settings in the metadata database using the credential keyring. Keep the previous key available until users replace their credentials. The project, user, connection ID and service are bound to each encrypted record. Deleting a project removes its connection records.
+
+User connections use the public destination policy on every network dial. Private network addresses, HTTP endpoints, redirects and PostgreSQL file parameters are blocked. PostgreSQL accepts URLs with no options or `sslmode=require` or `sslmode=verify-full`, and enforces full TLS verification in all cases. Use read-only roles and restrict access at each service.
+
+### Optional shared sources
+
+To provision fixed, shared sources, the control plane reads a JSON array from `PROJECT_DATA_SOURCES_FILE` at startup. Leave it unset to use personal connections alone. Mount the file as a read-only secret on the control plane alone. Keep it outside the checkout. Restart the control plane after changing the file or rotating credentials.
+
+Each entry grants everyone in one project access to one object or the results of a fixed query. Use the project's ID and a unique source ID within that project. The source ID becomes the filename with the dataset extension. Use letters, digits, underscores and hyphens, starting with a letter or digit. The dashboard displays the name and service type.
+
+```json
+[
+  {
+    "project": "default",
+    "id": "daily_sales",
+    "name": "Daily sales",
+    "kind": "postgresql",
+    "url": "postgresql://reader:REPLACE_ME@db.example.org/analytics?sslmode=verify-full",
+    "sql": "SELECT day, revenue FROM reporting.daily_sales ORDER BY day DESC LIMIT 365"
+  },
+  {
+    "project": "default",
+    "id": "recent_errors",
+    "name": "Errors in the last hour",
+    "kind": "elasticsearch",
+    "url": "https://search.example.org:9200",
+    "api_key": "REPLACE_WITH_ENCODED_KEY",
+    "index": "app-errors",
+    "fields": ["@timestamp", "service", "message"],
+    "query": {"range": {"@timestamp": {"gte": "now-1h"}}}
+  },
+  {
+    "project": "default",
+    "id": "orders",
+    "name": "Orders archive",
+    "kind": "s3",
+    "region": "eu-west-2",
+    "bucket": "example-analytics",
+    "key": "exports/orders.parquet",
+    "access_key": "REPLACE_WITH_ACCESS_KEY_ID",
+    "secret_key": "REPLACE_WITH_SECRET_ACCESS_KEY"
+  },
+  {
+    "project": "default",
+    "id": "monthly_sales",
+    "name": "Monthly sales",
+    "kind": "snowflake",
+    "url": "https://org-account.snowflakecomputing.com",
+    "token": "REPLACE_WITH_PROGRAMMATIC_ACCESS_TOKEN",
+    "warehouse": "REPORTING_WH",
+    "database": "ANALYTICS",
+    "schema": "PUBLIC",
+    "role": "REPORT_READER",
+    "sql": "SELECT month, revenue FROM monthly_sales ORDER BY month DESC LIMIT 24"
+  }
+]
+```
+
+Include only the entries you need. Omitting Snowflake requires no Snowflake credentials, driver or account.
+
+For Docker Compose, save the following as a separate override file and include it with your usual Compose files. Replace the host path with the path to your secret.
+
+```yaml
+services:
+  controlplane:
+    environment:
+      PROJECT_DATA_SOURCES_FILE: /run/secrets/project_sources
+    secrets:
+      - project_sources
+secrets:
+  project_sources:
+    file: /absolute/path/to/sources.json
+```
+
+Allow the control plane to reach each endpoint and trust its TLS certificate. Worker network profiles do not govern these requests. Use dedicated read-only credentials and expose only data suitable for all project members. Remove the entry before reusing a project ID.
+
+- PostgreSQL runs the SQL in a read-only transaction. Use a role restricted to the required views and give each result column a distinct name.
+- Elasticsearch uses HTTPS and an encoded API key with read access to one index. Choose top-level source fields in CSV order. Objects and arrays become JSON text. Omit `query` to match all documents. The connector rejects partial searches and checks the exact hit count.
+- S3 streams one CSV or Parquet object up to 1 GiB within the 10-minute upload timeout. For public objects, set `"anonymous": true` and omit all credential fields. For authenticated access, grant only `s3:GetObject` for the configured key. Include `session_token` for temporary credentials. For AWS, omit `url`. For a compatible service such as MinIO or RustFS, add `"url": "https://objects.example.org"` and `"path_style": true`. Use `"allow_http": true` only for local HTTP testing. The endpoint must return the object length.
+- Snowflake sends one fixed SQL statement to the account URL using a [bearer token](https://docs.snowflake.com/en/developer-guide/sql-api/authenticating). Specify a warehouse. Database, schema and role are optional. Restrict the token to a read-only role with access to the required views. Each import executes the statement and can consume warehouse credits. Harbormaster checks [result partitions](https://docs.snowflake.com/en/developer-guide/sql-api/handling-responses) before saving the CSV.
+- The control plane allows two concurrent imports. PostgreSQL, Elasticsearch and Snowflake reads time out after 30 seconds. Query results may contain up to 10,000 rows and 256 columns. The CSV and the combined JSON responses each have a 16 MiB limit.
+- DuckDB infers column types from CSV. Nulls, missing fields and empty strings can become indistinguishable. Check the preview for identifiers with leading zeros or values requiring exact precision.
+
+To verify the configuration, open **Datasets** in the assigned project, select the service under **Add data**, choose the source by name and select **Import snapshot**. Compare the preview with the source query. A successful import stores the dataset on the project dataset volume. The browser and worker receive no connection credentials.

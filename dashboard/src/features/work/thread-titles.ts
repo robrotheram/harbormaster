@@ -32,8 +32,43 @@ export function useThreadTitles(
       !!item.specification_path &&
       !cards.get(item.id)?.title,
   );
+  const result = useFirstMessageTitles(
+    missing.map((item) => ({
+      project,
+      id: item.id,
+      path: item.specification_path,
+      version: item.latest_attempt_id ? "first" : item.specification_digest,
+    })),
+  );
+  const titles = new Map<string, string>();
+  for (const item of items) {
+    const title = cards.get(item.id)?.title || result.get(project, item.id);
+    if (title) titles.set(item.id, title);
+  }
+  useEffect(() => {
+    for (const [id, title] of titles) cache.current.set(id, title);
+  }, [titles, cache]);
+  return {
+    ...result,
+    titles: new Map(
+      items.map((item) => [
+        item.id,
+        titles.get(item.id) ??
+          (item.chat_access && item.chat_access !== "owner"
+            ? "Task outputs"
+            : (cache.current.get(item.id) ?? conversationTitle(item))),
+      ]),
+    ),
+  };
+}
+
+// Only request titles for authorized threads in the current view. A single
+// queue bounds reads across projects as well as within each project.
+export function useFirstMessageTitles(
+  missing: { project: string; id: string; version: string; path?: string }[],
+) {
   const scope = JSON.stringify(
-    missing.map((item) => [item.id, item.specification_digest]),
+    missing.map((item) => [item.project, item.id, item.version]),
   );
   const [batch, setBatch] = useState({ scope, count: batchSize });
   const count = batch.scope === scope ? batch.count : batchSize;
@@ -43,13 +78,13 @@ export function useThreadTitles(
       retry: false,
       queryKey: [
         "project",
-        project,
+        item.project,
         "thread-title",
         item.id,
-        item.latest_attempt_id ? "first" : item.specification_digest,
+        item.version,
       ],
       queryFn: ({ signal }) =>
-        workApi.instruction(project, item.id, signal, "first"),
+        workApi.instruction(item.project, item.id, signal, "first"),
       staleTime: "static" as const,
       retryOnMount: false,
     })),
@@ -73,25 +108,15 @@ export function useThreadTitles(
   const failed = queries.filter((query) => query.isError);
   const titles = new Map<string, string>();
   queries.forEach(({ data }, i) => {
-    if (data) titles.set(missing[i].id, conversationTitle(missing[i], data));
+    if (!data) return;
+    const { project, id, path } = missing[i];
+    titles.set(
+      project + "/" + id,
+      conversationTitle({ id, specification_path: path ?? "" }, data),
+    );
   });
-  for (const item of items) {
-    const title = cards.get(item.id)?.title;
-    if (title) titles.set(item.id, title);
-  }
-  useEffect(() => {
-    for (const [id, title] of titles) cache.current.set(id, title);
-  }, [titles, cache]);
   return {
-    titles: new Map(
-      items.map((item) => [
-        item.id,
-        titles.get(item.id) ??
-          (item.chat_access && item.chat_access !== "owner"
-            ? "Task outputs"
-            : (cache.current.get(item.id) ?? conversationTitle(item))),
-      ]),
-    ),
+    get: (project: string, id: string) => titles.get(project + "/" + id),
     pending: missing.length - queries.length + waiting,
     failed: failed.length,
     retrying,

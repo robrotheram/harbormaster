@@ -20,7 +20,7 @@ const diagrams = new Map([
   ["room/detail", detail],
 ]);
 
-test("report figures keep their positions and named diagrams are drawn once in the appendix", () => {
+test("reports export only embedded diagrams in the order they appear", () => {
   const snippet = diagramSnippet("room/detail");
   const markup = [
     snippet,
@@ -28,15 +28,12 @@ test("report figures keep their positions and named diagrams are drawn once in t
     snippet,
     "````md\n" + diagramSnippet("room/overview") + "\n````",
   ].join("\n\n");
-  const { remaining, download } = diagramReport(markup, diagrams, true);
-  expect(remaining).toEqual([overview]);
+  const download = diagramReport(markup, diagrams);
   expect(download.split(detail.source)).toHaveLength(3);
   expect(download.indexOf(detail.source)).toBeLessThan(
     download.indexOf("Between"),
   );
-  expect(download.indexOf(overview.source)).toBeGreaterThan(
-    download.indexOf("## Architecture diagrams"),
-  );
+  expect(download).not.toContain(overview.source);
   expect(download).toContain(diagramSnippet("room/overview"));
 });
 
@@ -46,8 +43,7 @@ test("wiki pages export referenced drawings only and handle a missing or foreign
     diagramSnippet("elsewhere/overview").replaceAll("\n", "\n> ") +
     "\n\n" +
     diagramSnippet("room/detail");
-  const { remaining, download } = diagramReport(markup, diagrams, false);
-  expect(remaining).toEqual([]);
+  const download = diagramReport(markup, diagrams);
   expect(download).toContain("> " + missingDiagram);
   expect(download).toContain(detail.source);
   expect(download).not.toContain(overview.source);

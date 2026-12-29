@@ -10,6 +10,8 @@ import (
 
 var proxyTransport = &http.Transport{Proxy: nil, ResponseHeaderTimeout: 30 * time.Second, IdleConnTimeout: 30 * time.Second}
 
+var importProxyTransport = &http.Transport{Proxy: nil, ResponseHeaderTimeout: AnalysisUploadTimeout, IdleConnTimeout: 30 * time.Second}
+
 var designProxyTransport = &http.Transport{Proxy: nil, ResponseHeaderTimeout: DesignAnswerTimeout + 8*time.Second, IdleConnTimeout: 30 * time.Second}
 
 // Set by the loopback desktop ingress from native client Authorization only.
@@ -37,6 +39,9 @@ func proxyAuthorization(w http.ResponseWriter, r *http.Request, origin, path, au
 		return
 	}
 	transport := proxyTransport
+	if r.Method == http.MethodPost && strings.HasPrefix(path, "/v1/projects/") && strings.HasSuffix(path, "/analysis/import") {
+		transport = importProxyTransport
+	}
 	if r.Method == http.MethodPost && strings.HasPrefix(path, "/v1/projects/") && (strings.HasSuffix(path, "/design-room/ask") || strings.HasSuffix(path, "/design-room/draft-document")) {
 		transport = designProxyTransport
 	}

@@ -2,6 +2,19 @@ import { request, uploadFile } from "@/shared/http";
 
 export type Column = { name: string; type: string };
 export type Cell = string | number | boolean | null;
+export type S3Settings = {
+  bucket: string;
+  region: string;
+  url: string;
+  anonymous: boolean;
+  path_style: boolean;
+};
+export type DataSource = {
+  id: string;
+  name: string;
+  personal?: boolean;
+  kind: "postgresql" | "elasticsearch" | "s3" | "snowflake";
+};
 export type Dataset = {
   dataset_id: string;
   name: string;
@@ -152,6 +165,35 @@ export function datasetAPI(project: string) {
   return {
     list: (signal?: AbortSignal) =>
       request<{ items: Dataset[] }>(path("/datasets"), undefined, signal),
+    deleteDataset: (id: string) =>
+      request<{ deleted: boolean }>(
+        path(`/datasets/${encodeURIComponent(id)}/delete`),
+        {},
+      ),
+    sources: (signal?: AbortSignal) =>
+      request<{ items: DataSource[]; links?: Record<string, string> }>(
+        path("/sources"),
+        undefined,
+        signal,
+      ),
+    s3Settings: (id: string, signal?: AbortSignal) =>
+      request<S3Settings>(
+        path("/sources") + "&edit=" + encodeURIComponent(id),
+        undefined,
+        signal,
+      ),
+    saveSource: (input: {
+      id?: string;
+      name: string;
+      kind: DataSource["kind"];
+      connection: Record<string, unknown>;
+      keep_credentials?: boolean;
+    }) => request<DataSource>(path("/sources"), input),
+    deleteSource: (id: string) =>
+      request<{ deleted: boolean }>(path("/sources/delete"), { id }),
+    s3ReadURL: "/ui-api" + path("/s3-read"),
+    importSource: (source: string, signal: AbortSignal, target?: unknown) =>
+      request<Dataset>(path("/import"), { source, target }, signal, 600_000),
     upload: (file: File, signal: AbortSignal) =>
       uploadFile<Dataset>(path("/datasets/upload", file.name), file, signal),
     schema: (id: string, signal?: AbortSignal) =>

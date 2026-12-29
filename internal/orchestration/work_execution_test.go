@@ -20,6 +20,7 @@ func (workLifecycle) Refresh(context.Context, *shared.Workspace) error { return 
 func (workLifecycle) Start(context.Context, *shared.Workspace) error   { return nil }
 
 type checkoutTargetAgent struct {
+	Profile string            `json:"work_kind"`
 	WorkID  string            `json:"work_item_id"`
 	Targets map[string]string `json:"checkout_targets"`
 }
@@ -40,7 +41,7 @@ func TestWorkDispatchUsesAttemptCheckoutTargets(t *testing.T) {
 	ctx := t.Context()
 	repo := newRepo(t, filepath.Join(t.TempDir(), "work.db"))
 	item, _, err := repo.CreateWork(ctx, shared.WorkItem{
-		ProjectID: "project_a", WorkspaceID: "ws_a", Kind: "software", CreatedAt: time.Now(),
+		ProjectID: "project_a", WorkspaceID: "ws_a", Kind: "software", Profile: shared.WorkKindDataScience, CreatedAt: time.Now(),
 		SpecificationPath: "work.md", SpecificationDigest: strings.Repeat("a", 64),
 	}, "create")
 	if err != nil {
@@ -69,7 +70,7 @@ func TestWorkDispatchUsesAttemptCheckoutTargets(t *testing.T) {
 		Workspaces: &recoveringWorkspaces{workspace: shared.Workspace{ID: item.WorkspaceID, ProjectID: item.ProjectID, ProjectWorktrees: true}},
 		Lifecycle:  workLifecycle{}, Agent: agent, Now: time.Now, Lock: func(...string) func() { return func() {} },
 	}
-	if err := repo.TickWork(ctx, &scheduler); err != nil || agent.WorkID != item.ID || !maps.Equal(agent.Targets, want) {
+	if err := repo.TickWork(ctx, &scheduler); err != nil || agent.WorkID != item.ID || agent.Profile != shared.WorkKindDataScience || !maps.Equal(agent.Targets, want) {
 		t.Fatal("dispatch changed checkout targets", agent, err)
 	}
 }

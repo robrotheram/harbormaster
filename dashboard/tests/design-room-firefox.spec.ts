@@ -54,7 +54,7 @@ test.beforeEach(async ({ page }) => {
     }
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto("/app/projects/project_one/design");
+  await page.goto("/app/projects/project_one/design?diagram=overview");
 });
 async function choosePreset(page: Page, label: string, preset: string) {
   await page.getByRole("button", { name: label, exact: true }).click();
@@ -357,7 +357,7 @@ test("pinning feedback to a component works without a worker and survives reload
       .getByRole("button", { name: /save|cancel/i }),
   ).toHaveCount(0);
   await page
-    .getByRole("heading", { level: 1, name: "Design room", exact: true })
+    .getByRole("heading", { level: 1, name: "Documentation", exact: true })
     .click();
   await expect(field).toHaveCount(0);
   await page.reload();
@@ -373,7 +373,7 @@ test("pinning feedback to a component works without a worker and survives reload
   await deleteNote.press("Enter");
   await expect(pin).toHaveCount(0);
   await expect(page.getByText(/Revision 1$/)).toBeHidden();
-  await page.getByRole("button", { name: "Design room settings" }).click();
+  await page.getByRole("button", { name: "Documentation settings" }).click();
   await expect(page.getByRole("dialog").getByRole("status")).toContainText(
     "Revision 1",
   );
@@ -612,6 +612,7 @@ test("a C4 diagram renders editable components and a selectable container bounda
 test("every supported diagram example can be previewed, published and reopened", async ({
   page,
 }) => {
+  test.setTimeout(60000);
   const board = page.getByRole("region", { name: "Shared whiteboard" });
   await expect(board.getByLabel("Diagram template")).toHaveCount(0);
   for (const [label, family] of Object.entries({

@@ -1,6 +1,12 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ContextMenu } from "radix-ui";
-import { FilePlus, FolderInput, FolderPlus, Trash2 } from "lucide-react";
+import {
+  FilePlus,
+  FolderInput,
+  FolderPlus,
+  Trash2,
+  Workflow,
+} from "lucide-react";
 import { useFullscreenPortal } from "@/shared/fullscreen";
 import type { Dialog } from "./organize-dialog";
 import type { wikiTree } from "./wiki-tree";
@@ -84,6 +90,7 @@ export function TreeMenu({
   disabled,
   newFolder,
   newPage,
+  newDiagram,
   open,
 }: {
   children: ReactNode;
@@ -91,6 +98,7 @@ export function TreeMenu({
   disabled: boolean;
   newFolder: (parent: string) => void;
   newPage: (parent: string) => void;
+  newDiagram?: (parent: string) => void;
   open: (dialog: Dialog) => void;
 }) {
   const portal = useFullscreenPortal();
@@ -157,6 +165,13 @@ export function TreeMenu({
           <ContextMenu.Item onSelect={select(() => newPage(target.parent))}>
             <FilePlus />
             New page
+          </ContextMenu.Item>
+          <ContextMenu.Item
+            disabled={!newDiagram}
+            onSelect={select(() => newDiagram?.(target.parent))}
+          >
+            <Workflow />
+            New diagram
           </ContextMenu.Item>
           {(target.page || canRemove) && <ContextMenu.Separator />}
           {target.page && (

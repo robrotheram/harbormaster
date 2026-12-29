@@ -186,6 +186,7 @@ export default function GeoPoints({
   onSnapshot?: (figure: ReportFigure | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const [show3D, setShow3D] = useState(false);
   const [tilesUnavailable, setTilesUnavailable] = useState(false);
   const [picked, setPicked] = useState<Point | null>(null);
   const [error, setError] = useState(false);
@@ -225,6 +226,11 @@ export default function GeoPoints({
     pointSpec?.layer && pointSpec.layer !== "points"
       ? pointSpec.layer
       : undefined;
+  const canTilt =
+    !onSnapshot &&
+    isMap &&
+    (aggregation === "hexagon" || aggregation === "grid");
+  const tilted = canTilt && show3D;
   const hasGeometry = Boolean(shapes ? shapes.vertices.length : points.length);
   const contourLimit = Boolean(
     hasGeometry && pointSpec && contourTooFine(pointSpec, bounds),
@@ -240,6 +246,12 @@ export default function GeoPoints({
       .filter((value) => value !== null);
     const min = Math.min(...numeric);
     const max = Math.max(...numeric);
+    const binTitle = (info: PickingInfo<{ colorValue: number }>) =>
+      info.object
+        ? {
+            text: `${pointSpec?.encoding.weight ?? "Observations"} ${info.object.colorValue}`,
+          }
+        : null;
     const title = (info: PickingInfo<Point>) =>
       pointSpec && info.object
         ? {
@@ -272,7 +284,7 @@ export default function GeoPoints({
             ? groups.map((group) =>
                 aggregateLayer(pointSpec, group.points, group),
               )
-            : [aggregateLayer(pointSpec, points)]
+            : [aggregateLayer(pointSpec, points, undefined, tilted)]
           : groups.length
             ? groups.map((group) =>
                 scatter(group.points, group.key, group.color),
@@ -384,7 +396,12 @@ export default function GeoPoints({
           } else {
             overlay = new MapLibreOverlay({
               layers: layersWithVisibility(visibility.current),
-              getTooltip: pointSpec && !aggregation ? title : undefined,
+              getTooltip:
+                aggregation === "hexagon" || aggregation === "grid"
+                  ? binTitle
+                  : pointSpec && !aggregation
+                    ? title
+                    : undefined,
               onError:
                 aggregation === "heatmap"
                   ? useNativeHeatmap
@@ -406,8 +423,9 @@ export default function GeoPoints({
                 [bounds.left, bounds.bottom],
                 [bounds.right, bounds.top],
               ],
-              { padding: 30, maxZoom: 15, duration: 0 },
+              { padding: tilted ? 54 : 30, maxZoom: 15, duration: 0 },
             );
+          if (tilted) geographic.jumpTo({ pitch: 52, bearing: -14 });
           if (onSnapshot) {
             geographic.on("idle", () => {
               if (usingNativeHeatmap && !nativeHeatmapInstalled) return;
@@ -473,6 +491,7 @@ export default function GeoPoints({
     isMap,
     pointSpec,
     aggregation,
+    tilted,
     spec,
     shapes,
     bounds,
@@ -530,6 +549,15 @@ export default function GeoPoints({
       className="space-y-2 text-sm"
       data-analysis-plot-group={onSnapshot ? undefined : true}
     >
+      {canTilt && (
+        <label className="flex w-fit items-center gap-2">
+          <Checkbox
+            checked={show3D}
+            onCheckedChange={(v) => setShow3D(v === true)}
+          />
+          3D columns
+        </label>
+      )}
       {isMap && tilesUnavailable && (
         <p role="status">
           Detailed tiles are unavailable. Showing the offline map.

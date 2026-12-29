@@ -233,6 +233,10 @@ async function factory(page: Page) {
         created_at: now,
         started_at: now,
       });
+      if (path.endsWith("/profile")) {
+        Object.assign(item, { workspace_profile: body.profile });
+        return reply(item);
+      }
       if (path.endsWith("/continue")) {
         if (state.failSend) {
           state.failSend = false;
@@ -890,8 +894,8 @@ test("group a previous software chat without starting a run or offering a teamma
   expect(f.spaces[0].work_ids).toEqual(["work_1"]);
   await projectLink(page, "Workspaces").click();
   await expect(
-    page.getByRole("region", { name: "Your workspaces" }),
-  ).toContainText("Returns");
+    recent.getByRole("link", { name: "Returns", exact: true }),
+  ).toHaveCount(1);
   await expect(recent).toContainText("Returns");
   await projectLink(page, "Conversations").click();
   await page
@@ -1064,11 +1068,16 @@ test("switch among workspaces without mixing unsent prompts", async ({
   await page.setViewportSize({ width: 1360, height: 962 });
   await page.goto("/app/projects/A/build");
   await page.getByRole("button", { name: "Expand sidebar" }).click();
-  const list = page.getByRole("region", { name: "Your workspaces" });
-  await expect(list.getByRole("link")).toHaveCount(7);
-  await expect(list.getByRole("link").nth(1)).toContainText(
-    "1 awaiting review",
+  const directory = page.getByRole("region", { name: "Threads", exact: true });
+  const list = directory.locator(".build-space-link");
+  await expect(list).toHaveCount(7);
+  await expect(directory.locator(".build-agent")).toHaveCount(7);
+  await expect(directory.locator(".build-space-group").nth(1)).toContainText(
+    "Awaiting review",
   );
+  await expect(
+    page.getByRole("region", { name: "Your workspaces" }),
+  ).toHaveCount(0);
   const navigation = page.getByRole("navigation", {
     name: "Project navigation",
   });
@@ -1078,11 +1087,18 @@ test("switch among workspaces without mixing unsent prompts", async ({
     ).toBeVisible();
   }
   await capture(page, info, "overview");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(list.first()).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(390);
+  await capture(page, info, "overview-mobile");
+  await page.setViewportSize({ width: 1360, height: 962 });
   await nameWorkspace(page, "New project request");
   await profile(page).selectOption("data-science");
   await page.getByLabel("Find a workspace or thread").fill("delivery tracking");
-  await expect(list.getByRole("link")).toHaveCount(1);
-  await list.getByRole("link").click();
+  await expect(list).toHaveCount(1);
+  await list.click();
   await expect(requestBox(page)).toHaveValue("");
   await expect(profile(page)).toHaveValue("software");
   await profile(page).selectOption("desktop");
@@ -1175,5 +1191,60 @@ test("the agent picker stays within a four-service workspace and drops the previ
   await openWorkspaceDetails(page);
   await expect(bar(page)).toContainText(space.name);
   expect(f.posts).toEqual([]);
+  expect(f.errors).toEqual([]);
+});
+
+test("switches the workspace profile in Task settings and preserves the thread", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  await page.goto("/app/projects/A/build");
+  await createWorkspace(page).click();
+  await requestBox(page).fill("Check the retry first");
+  const settings = page.getByRole("button", {
+    name: "Task settings",
+    exact: true,
+  });
+  await settings.press("Enter");
+  const choice = page.getByLabel("Workspace profile", { exact: true });
+  await expect(choice).toHaveValue("software");
+  await choice.selectOption("data-science");
+  await expect(choice).toHaveValue("data-science");
+  await capture(page, info, "profile");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(choice).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(360);
+  await capture(page, info, "profile-mobile");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Analysis", exact: true }),
+  ).toBeVisible();
+  await settings.click();
+  await choice.selectOption("desktop");
+  await expect(choice).toHaveValue("desktop");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Preview", exact: true }).first(),
+  ).toBeVisible();
+  await settings.click();
+  await choice.selectOption("software");
+  await expect(choice).toHaveValue("software");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(requestBox(page)).toHaveValue("Check the retry first");
+  expect(f.work).toHaveLength(1);
+  expect(
+    f.posts
+      .filter((p) => p.path.endsWith("/profile"))
+      .map((p) => p.body.expected_profile),
+  ).toEqual(["software", "data-science", "desktop"]);
+  expect(f.posts.some((p) => p.path.endsWith("/continue"))).toBe(false);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(requestBox(page)).toHaveValue("");
+  await settings.click();
+  await expect(choice).toBeDisabled();
   expect(f.errors).toEqual([]);
 });

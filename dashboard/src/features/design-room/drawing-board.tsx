@@ -195,8 +195,8 @@ export function DrawingBoard({
         </div>
       ) : emptyRoom ? (
         <div className="board-start">
-          <h2>No diagrams yet</h2>
-          <p>Describe your design in chat to create a diagram.</p>
+          <h2>Diagram unavailable</h2>
+          <p>Choose another diagram from the documentation index.</p>
         </div>
       ) : (
         <BoardAnnotations
@@ -233,7 +233,7 @@ export function DrawingBoard({
               <p>
                 {draft
                   ? "Add Mermaid source to preview the diagram."
-                  : "Describe your design in chat or edit the source."}
+                  : "Use Edit source to write Mermaid or Edit with AI to describe the diagram."}
               </p>
             </div>
           )}

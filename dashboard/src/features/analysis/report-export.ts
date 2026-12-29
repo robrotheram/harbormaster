@@ -1,5 +1,11 @@
 import styles from "./report-document.css?raw";
 
+export function reportSnapshot(article: HTMLElement) {
+  const copy = article.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll("[data-report-control]").forEach((el) => el.remove());
+  return copy;
+}
+
 export function reportHTML(title: string, article: HTMLElement) {
   const safeTitle = title
     .replaceAll("&", "&amp;")
@@ -14,7 +20,7 @@ export function reportHTML(title: string, article: HTMLElement) {
 <title>${safeTitle}</title>
 <style>body{margin:0;background:#fff}${styles}</style>
 </head>
-<body>${article.outerHTML}</body>
+<body>${reportSnapshot(article).outerHTML}</body>
 </html>
 `;
 }

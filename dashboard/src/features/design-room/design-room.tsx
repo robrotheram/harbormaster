@@ -6,7 +6,7 @@ import {
   designDraftKey,
 } from "@/features/work/project-threads";
 import { usePersonalWork } from "@/features/work/personal-work";
-import { DiagramSwitcher } from "./diagram-switcher";
+import { DiagramPageHeader, standaloneDiagram } from "./diagram-page";
 import { DrawingBoard } from "./drawing-board";
 import { useThreadVoice } from "../voice/thread-voice";
 import { Discussion } from "./discussion";
@@ -33,19 +33,19 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import {
   Link,
+  Navigate,
   useBlocker,
   useSearch,
   useNavigate,
 } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { TooltipButton } from "@/shared/tooltip-button";
-import { Settings2, SlidersHorizontal } from "lucide-react";
+import { Settings2, SlidersHorizontal, Sparkles } from "lucide-react";
 import {
   ThreadPanelLayout,
   alignThreadRail,
 } from "@/features/work/thread-panel";
 import { ThreadComposer } from "@/features/work/thread-composer";
-import { DesignRoomLinks, type DesignSidebarHost } from "./sidebar";
 import {
   ErrorNotice,
   QueryErrorNotice,
@@ -74,29 +74,49 @@ import {
 type DesignRoomProps = {
   project: string;
   theme: "light" | "dark";
-  sidebar: DesignSidebarHost;
 };
 
 export default function DesignRoom(props: DesignRoomProps) {
   const { project } = props;
-  const { thread = "", view, page, proposal } = useSearch({ strict: false });
+  const {
+    thread = "",
+    view,
+    page,
+    diagram,
+    from,
+    proposal,
+  } = useSearch({ strict: false });
   const { drafts } = usePersonalWork();
   const focusNewThread = useRef("");
   const { query, connections, presence } = useSharedRoom(project, thread);
-  if (thread && query.error instanceof APIError && query.error.status === 404)
+  if (thread && query.error instanceof APIError && query.error.status === 404) {
+    // A shared page can be opened from someone else's private design thread.
+    if (
+      view !== "conversation" &&
+      query.error.code === "DESIGN_THREAD_NOT_FOUND"
+    )
+      return (
+        <Navigate
+          replace
+          to="/projects/$projectId/$section"
+          params={{ projectId: project, section: "design" }}
+          search={{ page, diagram, from }}
+        />
+      );
     return (
       <section className="space-y-2 p-4">
         <p role="status">This conversation thread is unavailable.</p>
         <Link
           className="underline"
           to="/projects/$projectId/$section"
-          params={{ projectId: project, section: "design" }}
+          params={{ projectId: project, section: "conversations" }}
           search={{ view: "conversation" }}
         >
           Open main conversation
         </Link>
       </section>
     );
+  }
   if (
     query.isError &&
     (!query.data ||
@@ -104,7 +124,14 @@ export default function DesignRoom(props: DesignRoomProps) {
         [401, 403, 404].includes(query.error.status)))
   )
     return <QueryErrorNotice query={query} />;
-  if (!query.data) return <p role="status">Opening design room…</p>;
+  if (!query.data)
+    return (
+      <p role="status">
+        {view === "conversation"
+          ? "Opening conversation…"
+          : "Opening documentation…"}
+      </p>
+    );
   return (
     <RoomLayout
       {...props}
@@ -112,7 +139,10 @@ export default function DesignRoom(props: DesignRoomProps) {
       activeThread={
         query.data.threads?.find((item) => item.id === thread) ?? mainThread
       }
-      view={view === "conversation" || view === "report" ? view : "board"}
+      view={
+        view === "conversation" ? "conversation" : diagram ? "board" : "report"
+      }
+      diagramPage={diagram}
       page={page}
       proposal={proposal}
       focusNewThread={focusNewThread}
@@ -133,6 +163,7 @@ type EditorProps = DesignRoomProps & {
   activeThread: DesignThread;
   view: "conversation" | "report" | "board";
   page?: string;
+  diagramPage?: string;
   proposal?: string;
   drafts: ReturnType<typeof usePersonalWork>["drafts"];
   focusNewThread: React.RefObject<string>;
@@ -148,10 +179,7 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
     thread,
     activeThread,
     view,
-    page,
-    proposal,
     room,
-    sidebar,
     refresh,
     drafts,
     focusNewThread,
@@ -181,22 +209,8 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
       );
   }, [archived, loading, view]);
   const navigate = useNavigate();
-  const params = { projectId: project, section: "design" };
+  const params = { projectId: project, section: "conversations" };
   const conversationOpen = view === "conversation";
-  const latestReply = room.turns?.at(-1)?.revision ?? 0;
-  const [readReply, setReadReply] = useState(latestReply);
-  const unread = !conversationOpen && latestReply > readReply;
-  const wasInConversation = useRef(conversationOpen);
-  useEffect(() => {
-    if (conversationOpen) {
-      if (!wasInConversation.current && latestReply > readReply && !proposal)
-        document
-          .getElementById("design-discussion")
-          ?.focus({ preventScroll: true });
-      setReadReply(latestReply);
-    }
-    wasInConversation.current = conversationOpen;
-  }, [conversationOpen, latestReply, readReply, proposal]);
   function selectThread(id: string, ignoreBlocker = false) {
     return navigate({
       to: "/projects/$projectId/$section",
@@ -313,17 +327,6 @@ function RoomLayout(props: EditorProps & { loading: boolean }) {
   );
   return (
     <div className="work-page design-room" data-view={view}>
-      <DesignRoomLinks
-        host={sidebar}
-        project={project}
-        current={view}
-        thread={thread || undefined}
-        page={page}
-        unread={unread}
-      />
-      <span className="sr-only" role="status">
-        {unread ? "New conversation message" : ""}
-      </span>
       <ThreadPanelLayout
         hasConversation
         active={conversationOpen}
@@ -388,6 +391,7 @@ function Editor({
   activeThread,
   view,
   page,
+  diagramPage,
   proposal,
   focusNewThread,
   drafts,
@@ -436,6 +440,9 @@ function Editor({
   const params = { projectId: project, section: "design" };
   const conversationOpen = view === "conversation";
   const reportOpen = view === "report";
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const canAssist = !conversationOpen && !(reportOpen && !!page);
+  const showComposer = conversationOpen || (canAssist && assistantOpen);
   const reply = conversationOpen ? replyDraft : null;
   const composerText = reply?.text ?? (reportOpen ? documentRequest : question);
   const replyTooLong =
@@ -444,7 +451,7 @@ function Editor({
   const waitingForTurn = receipt > room.revision;
   const turnPending = pending === "ask" || waitingForTurn;
   const voice = useThreadVoice({
-    active: !reply && !(reportOpen && !!page),
+    active: !reply && showComposer,
     scope: JSON.stringify([project, thread, view, room.main_generation]),
     fieldId: "room-question",
     question: composerText,
@@ -476,20 +483,30 @@ function Editor({
       return "";
     }
   });
+  const requested =
+    diagramPage === "overview" ? "" : (diagramPage ?? chosenDiagram);
+  useEffect(() => {
+    if (diagramPage) rememberDiagram(requested);
+  }, [diagramPage]);
   const overviewTitle = room.overview_title ?? "Overview";
   const diagrams = room.diagrams ?? [];
   const deletedDuringEdit =
     !!editTarget &&
+    editTarget.id === requested &&
     (editTarget.id
       ? !diagrams.some((v) => v.id === editTarget.id)
       : !overviewTitle);
   const diagram = deletedDuringEdit
     ? editTarget
-    : (diagrams.find((v) => v.id === chosenDiagram) ??
-      (!overviewTitle ? diagrams[0] : undefined));
+    : (diagrams.find((v) => v.id === requested) ??
+      (!overviewTitle && !diagramPage ? diagrams[0] : undefined));
   const diagramID = diagram?.id ?? "";
-  const diagramTitle = diagram?.title ?? overviewTitle;
-  const diagramSource = diagram?.source ?? room.source;
+  const missing =
+    !!diagramPage &&
+    !deletedDuringEdit &&
+    (requested ? !diagram : !overviewTitle);
+  const diagramTitle = missing ? "" : (diagram?.title ?? overviewTitle);
+  const diagramSource = missing ? "" : (diagram?.source ?? room.source);
   const boardKey = diagramID || (diagramTitle ? "overview" : "empty");
   const trackBoardEdit = useCallback(
     (editing: boolean) => {
@@ -508,7 +525,7 @@ function Editor({
   useEffect(() => {
     setSelectedIDs([]);
   }, [boardKey]);
-  function selectDiagram(id: string) {
+  function rememberDiagram(id: string) {
     setChosenDiagram(id);
     setSelectedIDs([]);
     try {
@@ -534,16 +551,28 @@ function Editor({
       setPending("");
     }
   }
-  function saveDiagramName(title: string, rename: boolean) {
+  function createDiagram(title: string, place: (id: string) => Promise<void>) {
     return saveName("diagram", async () => {
-      const result = await request<{ diagram_id: string }>(endpoint(project), {
+      const { diagram_id } = await request<{ diagram_id: string }>(
+        endpoint(project),
+        {
+          revision: room.revision,
+          new_diagram_title: title,
+        },
+      );
+      await refresh();
+      await place(diagram_id);
+      locate(diagram_id);
+    });
+  }
+  function renameDiagram(title: string) {
+    return saveName("diagram", async () => {
+      await request(endpoint(project), {
         revision: room.revision,
-        ...(rename
-          ? { diagram_id: diagramID, rename_diagram: title }
-          : { new_diagram_title: title }),
+        diagram_id: diagramID,
+        rename_diagram: title,
       });
       await refresh();
-      if (!rename) selectDiagram(result.diagram_id);
     });
   }
   const count = selectedIDs.length;
@@ -578,6 +607,7 @@ function Editor({
   const shared = workers.data?.some((w) => w.shared);
   const needsAgent =
     requireModel &&
+    showComposer &&
     !reply &&
     !!composerText.trim() &&
     workers.isSuccess &&
@@ -619,12 +649,21 @@ function Editor({
   }, []);
   const confirmLeave = editing || !!pending;
   useBlocker({
-    shouldBlockFn: ({ current, next }) =>
-      (current.pathname !== next.pathname ||
-        ("thread" in current.search ? current.search.thread : undefined) !==
-          ("thread" in next.search ? next.search.thread : undefined)) &&
-      confirmLeave &&
-      !window.confirm("Leave the design room with changes still in progress?"),
+    shouldBlockFn: ({ current, next }) => {
+      const nextDiagram =
+        "diagram" in next.search ? next.search.diagram : undefined;
+      if (dirty && nextDiagram && nextDiagram !== (diagramID || "overview"))
+        return !window.confirm(
+          "Discard the unpublished changes to this diagram?",
+        );
+      return (
+        (current.pathname !== next.pathname ||
+          ("thread" in current.search ? current.search.thread : undefined) !==
+            ("thread" in next.search ? next.search.thread : undefined)) &&
+        confirmLeave &&
+        !window.confirm("Leave with changes still in progress?")
+      );
+    },
     enableBeforeUnload: confirmLeave,
   });
   function sendBlocker() {
@@ -633,6 +672,7 @@ function Editor({
     if (workers.isError || capabilities.isError)
       return "Project settings could not load.";
     if (shared) return "Design requests require a project-isolated worker.";
+    if (view === "board" && missing) return "Choose an available diagram.";
     if (dirty) return "Finish your current whiteboard edit before sending.";
     if (reportOpen && reportEditing)
       return "Save or cancel your plan edit first.";
@@ -661,18 +701,18 @@ function Editor({
   );
   const hasPlan =
     !!room.source?.trim() ||
-    diagrams.some((v) => v.source.trim()) ||
+    diagrams.some((v) => v.source?.trim()) ||
     !!room.report?.trim() ||
     !!room.brief;
   function locate(id: string) {
-    if (id !== diagramID) {
-      if (dirty || pending) return;
-      selectDiagram(id);
-    }
+    if (id !== diagramID && (dirty || pending)) return;
     void navigate({
       to: "/projects/$projectId/$section",
       params,
-      search: { page, thread: thread || undefined },
+      search: {
+        thread: thread || undefined,
+        ...standaloneDiagram(id || "overview", page),
+      },
       resetScroll: false,
     }).then(() =>
       requestAnimationFrame(() => {
@@ -740,8 +780,10 @@ function Editor({
       acknowledge(String(result.revision));
       setReceipt(result.revision);
       await refresh();
-      if (result.diagram_id && result.diagram_id !== diagramID)
-        selectDiagram(result.diagram_id);
+      if (result.diagram_id && result.diagram_id !== diagramID) {
+        if (conversationOpen) rememberDiagram(result.diagram_id);
+        else locate(result.diagram_id);
+      }
     });
   }
   function draftDocument(instruction = "") {
@@ -873,24 +915,42 @@ function Editor({
                 )}
               </>
             ) : (
-              <h1 id="design-room-title">Design room</h1>
+              <h1 id="design-room-title">Documentation</h1>
             )}
           </div>
           <div className="thread-header-controls">
+            {canAssist && !missing && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={assistantOpen}
+                aria-controls="design-assistant"
+                onClick={() => {
+                  setAssistantOpen(!assistantOpen);
+                  if (!assistantOpen)
+                    requestAnimationFrame(() =>
+                      document.getElementById("room-question")?.focus(),
+                    );
+                }}
+              >
+                <Sparkles aria-hidden="true" />{" "}
+                {reportOpen ? "Draft with AI" : "Edit with AI"}
+              </Button>
+            )}
             <Sheet>
               <SheetTrigger asChild>
                 <TooltipButton
                   variant="ghost"
                   size="icon"
                   className="thread-settings-trigger"
-                  aria-label="Design room settings"
+                  aria-label="Documentation settings"
                 >
                   <Settings2 aria-hidden="true" />
                 </TooltipButton>
               </SheetTrigger>
               <SheetContent className="thread-settings-sheet">
                 <SheetHeader>
-                  <SheetTitle>Design room settings</SheetTitle>
+                  <SheetTitle>Documentation settings</SheetTitle>
                   <SheetDescription className="sr-only">
                     Connection and revision
                   </SheetDescription>
@@ -917,133 +977,152 @@ function Editor({
             threadTitle={activeThread.title}
           />
         )}
-        <div
-          className="thread-workspace design-board-pane"
-          hidden={view !== "board"}
-        >
-          <DrawingBoard
-            key={boardKey}
-            diagramID={diagramID}
-            deletedDuringEdit={deletedDuringEdit}
-            emptyRoom={!overviewTitle && !diagram}
-            navigation={
-              <DiagramSwitcher
-                diagrams={diagrams}
-                active={diagramID}
-                disabled={dirty || !!pending || waitingForTurn}
-                onSelect={selectDiagram}
-                overviewTitle={overviewTitle}
-                onSave={saveDiagramName}
-                onDelete={async () => {
-                  setPending("diagram");
-                  try {
-                    await request(endpoint(project) + "/delete-diagram", {
-                      revision: room.revision,
-                      diagram_id: diagramID || "overview",
-                    });
-                    selectDiagram("");
-                  } finally {
-                    try {
-                      await refresh();
-                    } finally {
-                      setPending("");
-                    }
-                  }
-                }}
-              />
-            }
-            presence={presence}
-            live={connections > 0}
-            visible={view === "board"}
+        {conversationOpen && (
+          <Discussion
+            key={thread || room.main_generation || 0}
+            thread={thread}
+            disabled={busy}
+            fork={(turn) => void createThread(turn)}
             project={project}
-            room={{
-              ...room,
-              source: diagramSource,
-              notes: diagramID
-                ? room.diagram_notes?.filter((n) => n.diagram_id === diagramID)
-                : room.notes,
-            }}
-            theme={theme}
+            visible={conversationOpen}
+            playback={(turn) =>
+              voice.playback(
+                String(turn.revision),
+                [turn.reply, turn.follow_up].filter(Boolean).join("\n"),
+              )
+            }
+            turns={room.turns ?? []}
+            hasPlan={hasPlan}
+            featureChat={!!activeThread.feature_id}
+            onPrompt={
+              voice.listening || question || reply || pending
+                ? undefined
+                : (prompt) => {
+                    setQuestion(prompt);
+                    document.getElementById("room-question")?.focus();
+                  }
+            }
+            tickets={room.tickets ?? []}
+            proposal={proposal}
             refresh={refresh}
-            onDirty={trackBoardEdit}
-            selected={selectedIDs[0]}
-            onSelect={(id) => setSelectedIDs(id ? [id] : [])}
+            reply={startReply}
+            replyDisabled={voice.listening || !!pending || !!reply?.text.trim()}
+            onLocate={locate}
+            diagrams={diagrams}
+            canLocate={(t) =>
+              (t.diagram_id
+                ? diagrams.some((v) => v.id === t.diagram_id && !!v.source)
+                : t.board?.elements?.some((id) => visibleIDs.has(id))) ===
+                true &&
+              ((t.diagram_id ?? "") === diagramID || (!dirty && !pending))
+            }
+            pending={turnPending}
+            pendingQuestion={
+              submitted &&
+              turnPending &&
+              !room.turns?.some(
+                (turn) =>
+                  turn.revision > submitted.base &&
+                  turn.question === submitted.text.trim(),
+              )
+                ? submitted.text
+                : undefined
+            }
           />
-        </div>
-        <Discussion
-          key={thread || room.main_generation || 0}
-          thread={thread}
-          disabled={busy}
-          fork={(turn) => void createThread(turn)}
-          project={project}
-          visible={conversationOpen}
-          playback={(turn) =>
-            voice.playback(
-              String(turn.revision),
-              [turn.reply, turn.follow_up].filter(Boolean).join("\n"),
-            )
-          }
-          turns={room.turns ?? []}
-          hasPlan={hasPlan}
-          featureChat={!!activeThread.feature_id}
-          onPrompt={
-            voice.listening || question || reply || pending
-              ? undefined
-              : (prompt) => {
-                  setQuestion(prompt);
-                  document.getElementById("room-question")?.focus();
-                }
-          }
-          tickets={room.tickets ?? []}
-          proposal={proposal}
-          refresh={refresh}
-          reply={startReply}
-          replyDisabled={voice.listening || !!pending || !!reply?.text.trim()}
-          onLocate={locate}
-          diagrams={diagrams}
-          canLocate={(t) =>
-            (t.diagram_id
-              ? diagrams.some((v) => v.id === t.diagram_id && !!v.source)
-              : t.board?.elements?.some((id) => visibleIDs.has(id))) === true &&
-            ((t.diagram_id ?? "") === diagramID || (!dirty && !pending))
-          }
-          pending={turnPending}
-          pendingQuestion={
-            submitted &&
-            turnPending &&
-            !room.turns?.some(
-              (turn) =>
-                turn.revision > submitted.base &&
-                turn.question === submitted.text.trim(),
-            )
-              ? submitted.text
-              : undefined
-          }
-        />
-        <div className="thread-workspace" hidden={!reportOpen}>
-          <DocumentDiagrams room={room} refresh={refresh}>
+        )}
+        <div className="thread-workspace" hidden={conversationOpen}>
+          <DocumentDiagrams
+            room={room}
+            refresh={refresh}
+            disabled={dirty || !!pending || waitingForTurn}
+            createPage={createDiagram}
+          >
             <ProjectWiki
               project={project}
-              visible={reportOpen}
+              visible={!conversationOpen}
+              diagram={diagramPage}
+              board={
+                <div
+                  className="wiki-reader design-board-pane"
+                  hidden={view !== "board"}
+                >
+                  {(view === "board" || dirty) && (
+                    <DrawingBoard
+                      key={boardKey}
+                      diagramID={diagramID}
+                      deletedDuringEdit={deletedDuringEdit}
+                      emptyRoom={missing}
+                      navigation={
+                        <DiagramPageHeader
+                          project={project}
+                          title={diagramTitle}
+                          disabled={dirty || !!pending || waitingForTurn}
+                          onRename={renameDiagram}
+                          onDelete={async () => {
+                            setPending("diagram");
+                            try {
+                              await request(
+                                endpoint(project) + "/delete-diagram",
+                                {
+                                  revision: room.revision,
+                                  diagram_id: diagramID || "overview",
+                                },
+                              );
+                              rememberDiagram("");
+                              await navigate({
+                                to: "/projects/$projectId/$section",
+                                params,
+                                search: {
+                                  page,
+                                  thread: thread || undefined,
+                                  view: "report",
+                                },
+                                replace: true,
+                                resetScroll: false,
+                              });
+                            } finally {
+                              try {
+                                await refresh();
+                              } finally {
+                                setPending("");
+                              }
+                            }
+                          }}
+                        />
+                      }
+                      presence={presence}
+                      live={connections > 0}
+                      visible={view === "board"}
+                      project={project}
+                      room={{
+                        ...room,
+                        source: diagramSource,
+                        notes: diagramID
+                          ? room.diagram_notes?.filter(
+                              (n) => n.diagram_id === diagramID,
+                            )
+                          : room.notes,
+                      }}
+                      theme={theme}
+                      refresh={refresh}
+                      onDirty={trackBoardEdit}
+                      selected={selectedIDs[0]}
+                      onSelect={(id) => setSelectedIDs(id ? [id] : [])}
+                    />
+                  )}
+                </div>
+              }
               page={page}
               report={room.report}
             >
               {(navigation) => (
                 <DesignPlan
                   navigation={navigation}
-                  hasDocument={hasPlan}
                   active={!page}
                   room={room}
                   draft={documentDraft}
                   setDraft={setDocumentDraft}
-                  generate={() => void draftDocument()}
                   busy={!!pending}
-                  blocked={
-                    blocked ||
-                    (!hasPlan && !room.turns?.length
-                      ? "Describe the system in the message field first."
-                      : "")
-                  }
                   refresh={refresh}
                 >
                   {room.work_id && (
@@ -1061,7 +1140,11 @@ function Editor({
             </ProjectWiki>
           </DocumentDiagrams>
         </div>
-        <footer className="thread-footer" hidden={reportOpen && !!page}>
+        <footer
+          id="design-assistant"
+          className="thread-footer"
+          hidden={!showComposer || missing}
+        >
           <div className="conversation-composer">
             {!!(actionError || threadError) && (
               <ErrorNotice error={actionError || threadError} />
@@ -1077,22 +1160,39 @@ function Editor({
               voice={voice}
               label={reply ? "Reply to " + reply.task.title : messageLabel}
               beforeField={
-                reply && (
-                  <div className="flex items-center justify-between gap-2 px-3 pt-1 text-xs text-muted-foreground">
-                    <span>Reply to {reply.task.title}</span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={!!pending}
-                      onClick={() => {
-                        setReplyDraft(null);
-                        setActionError(undefined);
-                      }}
-                    >
-                      Cancel reply
-                    </Button>
-                  </div>
+                reportOpen &&
+                !room.report &&
+                !documentRequest &&
+                (hasPlan || !!room.turns?.length) ? (
+                  <Button
+                    type="button"
+                    className="mx-2 mt-1"
+                    size="sm"
+                    variant="ghost"
+                    disabled={!ready}
+                    title={blocked || undefined}
+                    onClick={() => void draftDocument()}
+                  >
+                    <Sparkles aria-hidden="true" /> Draft from project
+                  </Button>
+                ) : (
+                  reply && (
+                    <div className="flex items-center justify-between gap-2 px-3 pt-1 text-xs text-muted-foreground">
+                      <span>Reply to {reply.task.title}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={!!pending}
+                        onClick={() => {
+                          setReplyDraft(null);
+                          setActionError(undefined);
+                        }}
+                      >
+                        Cancel reply
+                      </Button>
+                    </div>
+                  )
                 )
               }
               canSend={canSend}
@@ -1131,9 +1231,11 @@ function Editor({
                       ? "Discuss the selected component…"
                       : conversationOpen && activeThread.feature_id
                         ? "Ask about this feature…"
-                        : room.turns?.length
-                          ? "Answer the question or propose a change…"
-                          : "What should we design?",
+                        : view === "board"
+                          ? "Describe a change to this diagram…"
+                          : room.turns?.length
+                            ? "Answer the question or propose a change…"
+                            : "What should we design?",
               }}
               controls={!reply && agentPicker}
             >

@@ -8,7 +8,14 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, Columns3 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Columns3,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,6 +23,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
@@ -158,11 +166,14 @@ export function DataTable({
   const nextCursor = data?.next_cursor;
 
   return (
-    <div className="min-w-0 space-y-2 text-sm" aria-busy={busy}>
+    <div
+      className="@container/table min-w-0 space-y-3 text-sm"
+      aria-busy={busy}
+    >
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {spec.filterable && (
           <form
-            className="flex min-w-0 flex-wrap items-center gap-2"
+            className="grid w-full min-w-0 grid-cols-2 items-center gap-2 @2xl/table:flex @2xl/table:w-auto @2xl/table:flex-wrap"
             onSubmit={(event) => {
               event.preventDefault();
               if (!field) return;
@@ -177,7 +188,7 @@ export function DataTable({
             <NativeSelect
               aria-label="Filter column"
               size="sm"
-              wrapperClassName="w-36 max-w-full"
+              wrapperClassName="max-w-full @2xl/table:w-36"
               value={field}
               disabled={!schema?.length}
               onChange={(event) => setFilterField(event.target.value)}
@@ -194,7 +205,7 @@ export function DataTable({
             <NativeSelect
               aria-label="Match"
               size="sm"
-              wrapperClassName="w-auto max-w-full"
+              wrapperClassName="max-w-full @2xl/table:w-auto"
               value={filterOp}
               onChange={(event) =>
                 setFilterOp(event.target.value as Filter["op"])
@@ -209,7 +220,7 @@ export function DataTable({
               <Input
                 aria-label="Value"
                 placeholder="Filter value…"
-                className="h-8 w-48 max-w-full"
+                className="h-8 max-w-full @2xl/table:w-48"
                 value={filterValue}
                 maxLength={512}
                 onChange={(event) => setFilterValue(event.target.value)}
@@ -354,7 +365,7 @@ export function DataTable({
               )}
             </TableBody>
           </Table>
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span role="status" className="text-muted-foreground">
               {busy
                 ? "Loading rows…"
@@ -362,9 +373,12 @@ export function DataTable({
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 text-muted-foreground">
-                Rows per page
+                <span className="sr-only @lg/table:not-sr-only">
+                  Rows per page
+                </span>
                 <NativeSelect
                   size="sm"
+                  aria-label="Rows per page"
                   wrapperClassName="w-auto"
                   value={limit}
                   onChange={(event) => {
@@ -381,24 +395,30 @@ export function DataTable({
                     ))}
                 </NativeSelect>
               </label>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!cursors.length || busy}
-                onClick={() => setCursors(cursors.slice(0, -1))}
-              >
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!nextCursor || busy}
-                onClick={() => {
-                  if (nextCursor) setCursors([...cursors, nextCursor]);
-                }}
-              >
-                Next
-              </Button>
+              <div className="flex items-center gap-1">
+                <TooltipButton
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  aria-label="Previous"
+                  disabled={!cursors.length || busy}
+                  onClick={() => setCursors(cursors.slice(0, -1))}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </TooltipButton>
+                <TooltipButton
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  aria-label="Next"
+                  disabled={!nextCursor || busy}
+                  onClick={() => {
+                    if (nextCursor) setCursors([...cursors, nextCursor]);
+                  }}
+                >
+                  <ChevronRight aria-hidden="true" />
+                </TooltipButton>
+              </div>
             </div>
           </div>
         </>

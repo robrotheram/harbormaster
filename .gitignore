@@ -34,3 +34,4 @@ dashboard/test-results/
 # Local task plans
 TICKET-*.md
 /dashboard/public/voice/
+/dashboard/public/duckdb/

@@ -256,6 +256,9 @@ var specialPurposeDestinations = []netip.Prefix{
 	netip.MustParsePrefix("3fff::/20"),
 }
 
+// PublicDestination excludes private and special-purpose service addresses.
+func PublicDestination(ip netip.Addr) bool { return publicDestination(ip.Unmap()) }
+
 func publicDestination(ip netip.Addr) bool {
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() || (ip.Is6() && !ipv6GlobalUnicast.Contains(ip)) {
 		return false

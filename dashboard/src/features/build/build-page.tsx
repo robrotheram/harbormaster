@@ -1,7 +1,7 @@
 import { AddThread } from "./add-thread";
 import { isPersonalBuild, useBuildSpaces } from "./use-build-spaces";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import {
   Archive,
@@ -13,19 +13,13 @@ import {
   MessagesSquare,
   FolderKanban,
   PanelsTopLeft,
-  Pencil,
   Search,
 } from "lucide-react";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import {
-  ErrorNotice,
-  Form,
-  Modal,
-  QueryErrorNotice,
-} from "@/shared/components";
+import { QueryErrorNotice } from "@/shared/components";
 import type { Project } from "@/shared/types";
 import { date } from "@/shared/format";
 import { useFeatures, type Feature } from "@/features/delivery/feature-api";
@@ -41,82 +35,14 @@ import {
 import { useThreadBoard, useThreadTitles } from "@/features/work/thread-titles";
 import { workStage } from "@/features/work/stages";
 import { workspaceOptions } from "@/features/workspaces/api";
-import { buildSpacesKey, renameSpace, type BuildSpace } from "./api";
-import { recentSpaces, spaceItems, threadState } from "./space-navigation";
+import type { BuildSpace } from "./api";
+import { RenameWorkspace } from "./rename-workspace";
+import { profileName, workspaceProfile } from "@/features/work/profiles";
+import { spaceItems, threadState } from "./space-navigation";
 import { StartBuild } from "./start-build";
 import "./build-page.css";
 
 const pageSize = 8;
-
-function Rename({ project, space }: { project: string; space: BuildSpace }) {
-  const [name, setName] = useState(space.name);
-  const [editing, setEditing] = useState(false);
-  const client = useQueryClient();
-  const change = useMutation({
-    mutationFn: () => renameSpace(project, space.id, name.trim()),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: buildSpacesKey(project) });
-      setEditing(false);
-    },
-  });
-  const valid = !!name.trim() && Array.from(name.trim()).length <= 100;
-  return (
-    <>
-      <TooltipButton
-        size="icon"
-        variant="ghost"
-        aria-label={`Rename workspace ${space.name}`}
-        onClick={() => {
-          change.reset();
-          setName(space.name);
-          setEditing(true);
-        }}
-      >
-        <Pencil aria-hidden />
-      </TooltipButton>
-      {editing && (
-        <Modal
-          title="Rename workspace"
-          closeDisabled={change.isPending}
-          onClose={() => setEditing(false)}
-        >
-          <Form
-            onSubmit={() => {
-              if (valid && !change.isPending) change.mutate();
-            }}
-          >
-            <label>
-              Private workspace name
-              <Input
-                autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={change.isPending}
-              />
-            </label>
-            {Array.from(name.trim()).length > 100 && (
-              <p role="status">Use up to 100 characters.</p>
-            )}
-            {change.error && <ErrorNotice error={change.error} />}
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditing(false)}
-                disabled={change.isPending}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={!valid || change.isPending}>
-                Save name
-              </Button>
-            </div>
-          </Form>
-        </Modal>
-      )}
-    </>
-  );
-}
 
 function ListSearch({
   label,
@@ -143,73 +69,6 @@ function ListSearch({
         onChange={(e) => onChange(e.target.value)}
       />
     </label>
-  );
-}
-
-function RecentSpaces({
-  project,
-  matches,
-  searching,
-}: {
-  project: string;
-  matches: ReturnType<typeof recentSpaces>;
-  searching: boolean;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const shown = expanded || searching ? matches : matches.slice(0, pageSize);
-  return (
-    <section className="build-list build-spaces" aria-label="Your workspaces">
-      <header>
-        <h2>Your workspaces</h2>
-      </header>
-      {shown.map(({ space, updated, running, review, tasks }) => (
-        <Link
-          key={space.id}
-          className="build-space-link"
-          to="/projects/$projectId/$section"
-          params={{ projectId: project, section: "build" }}
-          search={{ space: space.id }}
-        >
-          <PanelsTopLeft size={17} />
-          <span className="build-space-title">{space.name}</span>
-          <span className="build-meta">
-            {review > 0 && (
-              <span className="build-live">
-                <span className="thread-state" data-stage="review" />
-                {review} awaiting review
-              </span>
-            )}
-            {running > 0 && (
-              <span className="build-live">
-                <span className="thread-state" data-stage="running" />
-                {running} running
-              </span>
-            )}
-            <span>
-              {tasks.length} {tasks.length === 1 ? "agent" : "agents"}
-            </span>
-            {updated && (
-              <time dateTime={updated} title={date(updated)}>
-                {updatedAgo(updated)}
-              </time>
-            )}
-          </span>
-          <ChevronRight size={15} />
-        </Link>
-      ))}
-      {matches.length > pageSize && !searching && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="mt-2"
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded
-            ? "Show fewer workspaces"
-            : `Show all ${matches.length} workspaces`}
-        </Button>
-      )}
-    </section>
   );
 }
 
@@ -246,12 +105,6 @@ function ThreadList({
           isPersonalBuild(item, !landing || byTask.has(item.id)) &&
           !outputsOnlyFor(cards.get(item.id)?.work),
       );
-  const workspaceMatches = recentSpaces(
-    spaces ?? [],
-    new Map(owned.map((item) => [item.id, item])),
-  ).filter(({ space }) =>
-    [space.name, space.id].some((s) => s.toLocaleLowerCase().includes(needle)),
-  );
   const archivedCount = owned.filter((item) => item.archived).length;
   const archived =
     archivedCount > 0 &&
@@ -297,6 +150,7 @@ function ThreadList({
           context.agent,
           item.id,
           item.workspace_id,
+          profileName(item),
           space?.id,
           space?.name,
           item.archived ? "Archived" : "",
@@ -316,6 +170,138 @@ function ThreadList({
       }}
     />
   );
+  const groups = new Map<BuildSpace | undefined, typeof matches>();
+  for (const row of matches.slice(0, limit)) {
+    const rows = groups.get(row.space) ?? [];
+    rows.push(row);
+    groups.set(row.space, rows);
+  }
+  // Keep empty workspaces reachable even before the first agent has run.
+  if (spaces && !archived) {
+    const occupied = new Set(owned.map((item) => byTask.get(item.id)));
+    for (const space of spaces) {
+      if (
+        !occupied.has(space) &&
+        [space.name, space.id].some((value) =>
+          value.toLocaleLowerCase().includes(needle),
+        )
+      )
+        groups.set(space, []);
+    }
+  }
+  function renderThread({
+    item,
+    title,
+    context,
+    feature,
+  }: (typeof matches)[number]) {
+    const params = { projectId: project, section: "work" };
+    const editor =
+      item.file_space === "worktree" &&
+      workspaceProfile(item) !== "data-science";
+    return (
+      <div className="build-agent" key={item.id}>
+        <Link
+          className="build-agent-title"
+          to="/projects/$projectId/$section"
+          params={params}
+          search={{
+            work: item.id,
+            view: isEmptyThread(item) ? "conversation" : "workspace",
+          }}
+        >
+          <span className="build-space-title">{title}</span>
+          <span className="build-meta">
+            {context.task} · {context.workspace} · {context.agent}
+            <span>{profileName(item)}</span>
+            {item.archived && (
+              <span className="build-archived">
+                <Archive size={13} aria-hidden />
+                Archived
+              </span>
+            )}
+            {landing && item.updated_at && (
+              <time dateTime={item.updated_at} title={date(item.updated_at)}>
+                {updatedAgo(item.updated_at)}
+              </time>
+            )}
+          </span>
+        </Link>
+        <span className="build-status">
+          <span
+            className="thread-state"
+            data-stage={
+              item.state === "in_progress" ? "queued" : workStage(item.state)
+            }
+          />
+          {threadState(item)}
+        </span>
+        <div className="build-agent-links">
+          {feature && (
+            <TooltipButton
+              asChild
+              variant="ghost"
+              size="icon"
+              aria-label={`Feature ${feature.title}`}
+            >
+              <Link
+                to="/projects/$projectId/$section"
+                params={{ projectId: project, section: "team" }}
+                search={{ feature: feature.id }}
+              >
+                <FolderKanban aria-hidden />
+              </Link>
+            </TooltipButton>
+          )}
+          <TooltipButton
+            asChild
+            variant="ghost"
+            size="icon"
+            aria-label={`Chat with ${title} · ${context.task}`}
+          >
+            <Link
+              to="/projects/$projectId/$section"
+              params={params}
+              search={{ work: item.id, view: "conversation" }}
+            >
+              <MessagesSquare aria-hidden />
+            </Link>
+          </TooltipButton>
+          {item.latest_attempt_id && (
+            <TooltipButton
+              asChild
+              variant="ghost"
+              size="icon"
+              aria-label={`${editor ? "Editor" : "Files"} for ${title} · ${context.task}`}
+            >
+              <Link
+                to="/projects/$projectId/$section"
+                params={params}
+                search={{ work: item.id, view: "files" }}
+              >
+                {editor ? <FilePenLine aria-hidden /> : <Files aria-hidden />}
+              </Link>
+            </TooltipButton>
+          )}
+          {item.state === "awaiting_review" && (
+            <Button asChild variant="outline" size="sm">
+              <Link
+                aria-label={`Review ${title} · ${context.task}`}
+                to="/projects/$projectId/$section"
+                params={params}
+                search={{
+                  work: item.id,
+                  view: item.file_space === "worktree" ? "review" : "files",
+                }}
+              >
+                Review
+              </Link>
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
   const threads = (
     <section
       className="build-list"
@@ -357,14 +343,15 @@ function ThreadList({
         <p role="status">Searching conversations…</p>
       ) : needle && titles.failed > 0 ? (
         <p role="status">Some conversation titles couldn’t be searched.</p>
-      ) : needle && !total ? (
+      ) : needle && !total && !groups.size ? (
         <p role="status">
-          {landing && !workspaceMatches.length
+          {landing
             ? "No matching workspaces or threads."
             : "No matching threads."}
         </p>
       ) : (
-        !eligible.length && (
+        !eligible.length &&
+        !groups.size && (
           <p role="status">
             {archivedCount
               ? "No active threads. Select Archived to see earlier work."
@@ -374,130 +361,26 @@ function ThreadList({
           </p>
         )
       )}
-      {matches
-        .slice(0, limit)
-        .map(({ item, title, context, feature, space }) => {
-          const params = { projectId: project, section: "work" };
-          const editor =
-            item.file_space === "worktree" && item.kind !== "data-science";
-          return (
-            <div className="build-agent" key={item.id}>
-              <Link
-                className="build-agent-title"
-                to="/projects/$projectId/$section"
-                params={params}
-                search={{
-                  work: item.id,
-                  view: isEmptyThread(item) ? "conversation" : "workspace",
-                }}
-              >
-                <span className="build-space-title">{title}</span>
-                <span className="build-meta">
-                  {context.task} · {context.workspace} · {context.agent}
-                  {space && (
-                    <span className="build-live">
-                      <PanelsTopLeft size={13} aria-hidden />
-                      {space.name}
-                    </span>
-                  )}
-                  {item.archived && (
-                    <span className="build-archived">
-                      <Archive size={13} aria-hidden />
-                      Archived
-                    </span>
-                  )}
-                  {landing && item.updated_at && (
-                    <time
-                      dateTime={item.updated_at}
-                      title={date(item.updated_at)}
-                    >
-                      {updatedAgo(item.updated_at)}
-                    </time>
-                  )}
-                </span>
-              </Link>
-              <span className="build-status">
-                <span
-                  className="thread-state"
-                  data-stage={
-                    item.state === "in_progress"
-                      ? "queued"
-                      : workStage(item.state)
-                  }
-                />
-                {threadState(item)}
-              </span>
-              <div className="build-agent-links">
-                {feature && (
-                  <TooltipButton
-                    asChild
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Feature ${feature.title}`}
-                  >
-                    <Link
-                      to="/projects/$projectId/$section"
-                      params={{ projectId: project, section: "team" }}
-                      search={{ feature: feature.id }}
-                    >
-                      <FolderKanban aria-hidden />
-                    </Link>
-                  </TooltipButton>
-                )}
-                <TooltipButton
-                  asChild
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Chat with ${title} · ${context.task}`}
-                >
-                  <Link
-                    to="/projects/$projectId/$section"
-                    params={params}
-                    search={{ work: item.id, view: "conversation" }}
-                  >
-                    <MessagesSquare aria-hidden />
-                  </Link>
-                </TooltipButton>
-                {item.latest_attempt_id && (
-                  <TooltipButton
-                    asChild
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`${editor ? "Editor" : "Files"} for ${title} · ${context.task}`}
-                  >
-                    <Link
-                      to="/projects/$projectId/$section"
-                      params={params}
-                      search={{ work: item.id, view: "files" }}
-                    >
-                      {editor ? (
-                        <FilePenLine aria-hidden />
-                      ) : (
-                        <Files aria-hidden />
-                      )}
-                    </Link>
-                  </TooltipButton>
-                )}
-                {item.state === "awaiting_review" && (
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      aria-label={`Review ${title} · ${context.task}`}
-                      to="/projects/$projectId/$section"
-                      params={params}
-                      search={{
-                        work: item.id,
-                        view:
-                          item.file_space === "worktree" ? "review" : "files",
-                      }}
-                    >
-                      Review
-                    </Link>
-                  </Button>
-                )}
-              </div>
-            </div>
-          );
-        })}
+      {Array.from(groups, ([space, rows]) => (
+        <div
+          className={space ? "build-space-group" : undefined}
+          key={space?.id ?? ""}
+        >
+          {space && (
+            <Link
+              className="build-space-link"
+              to="/projects/$projectId/$section"
+              params={{ projectId: project, section: "build" }}
+              search={{ space: space.id }}
+            >
+              <PanelsTopLeft size={16} aria-hidden />
+              <span className="build-space-title">{space.name}</span>
+              <ChevronRight size={15} aria-hidden />
+            </Link>
+          )}
+          {rows.map(renderThread)}
+        </div>
+      ))}
       {total > limit && (
         <Button
           className="mt-2"
@@ -514,16 +397,7 @@ function ThreadList({
   return (
     <div className="build-directory">
       {search}
-      <div className="build-columns">
-        {threads}
-        {workspaceMatches.length > 0 && (
-          <RecentSpaces
-            project={project}
-            matches={workspaceMatches}
-            searching={!!needle}
-          />
-        )}
-      </div>
+      {threads}
     </div>
   );
 }
@@ -637,7 +511,7 @@ export default function BuildPage({ project }: { project: Project }) {
         <h1>{feature?.title || space?.name || "Workspaces"}</h1>
         {!detail && <div className="build-promotion">{addThread}</div>}
         {space && !route.feature && (
-          <Rename key={space.id} project={id} space={space} />
+          <RenameWorkspace key={space.id} project={id} space={space} />
         )}
         {space && !route.feature && (
           <div className="build-promotion">

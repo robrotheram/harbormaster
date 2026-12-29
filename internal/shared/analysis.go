@@ -41,7 +41,7 @@ func AnalysisAgentRoute(method, route string) bool {
 	case "datasets":
 		return len(parts) == 1 && method == http.MethodGet ||
 			len(parts) == 3 && ValidID(parts[1]) &&
-				(parts[2] == "schema" && method == http.MethodGet || parts[2] == "preview" && method == http.MethodPost)
+				(parts[2] == "schema" && method == http.MethodGet || (parts[2] == "preview" || parts[2] == "delete") && method == http.MethodPost)
 	case "artifacts":
 		return len(parts) == 1 && method == http.MethodGet ||
 			len(parts) == 2 && ValidID(parts[1]) && method == http.MethodGet ||

@@ -13,12 +13,22 @@ import { Button } from "@/components/ui/button";
 import { ReportSnippets } from "@/features/analysis/report-snippets";
 import { useFullscreenPortal } from "@/shared/fullscreen";
 import { diagramSnippet } from "./report-diagrams";
-import { CreateDocumentDiagram } from "./create-document-diagram";
+import { DiagramEditor } from "./diagram-editor";
 import { request } from "@/shared/http";
 import { endpoint, type DesignView, type Room } from "./room-sync";
 
+type CreatePage = (
+  title: string,
+  place: (id: string) => Promise<void>,
+) => Promise<boolean>;
+
 const DiagramsContext = createContext<{
+  project: string;
+  pages: DesignView[];
   diagrams: Map<string, DesignView>;
+  disabled: boolean;
+  createPage: CreatePage;
+  edit: (view: DesignView) => void;
   create: (title: string, source: string) => Promise<string>;
 } | null>(null);
 export const useDocumentDiagrams = () => useContext(DiagramsContext)!;
@@ -26,22 +36,48 @@ export const useDocumentDiagrams = () => useContext(DiagramsContext)!;
 export function DocumentDiagrams({
   room,
   refresh,
+  createPage,
+  disabled,
   children,
 }: {
   room: Room;
   refresh: () => Promise<unknown>;
+  createPage: CreatePage;
+  disabled: boolean;
   children: ReactNode;
 }) {
   const { project_id, overview_title, source, diagrams } = room;
-  const views = useMemo(() => {
-    const published = [
+  const pages = useMemo(
+    () => [
       ...(overview_title === ""
         ? []
         : [{ id: "overview", title: overview_title ?? "Overview", source }]),
       ...(diagrams ?? []),
-    ].filter((view) => view.source?.trim());
-    return new Map(published.map((view) => [project_id + "/" + view.id, view]));
-  }, [project_id, overview_title, source, diagrams]);
+    ],
+    [overview_title, source, diagrams],
+  );
+  const views = useMemo(
+    () =>
+      new Map(
+        pages
+          .filter((view) => view.source?.trim())
+          .map((view) => [project_id + "/" + view.id, view]),
+      ),
+    [project_id, pages],
+  );
+  const [editing, edit] = useState<DesignView>();
+  async function update(view: DesignView, source: string) {
+    try {
+      await request(endpoint(project_id), {
+        revision: room.revision,
+        diagram_id: view.id === "overview" ? undefined : view.id,
+        source,
+      });
+      edit(undefined);
+    } finally {
+      await refresh();
+    }
+  }
   async function create(title: string, source: string) {
     try {
       const saved = await request<{ diagram_id: string }>(
@@ -58,8 +94,28 @@ export function DocumentDiagrams({
     }
   }
   return (
-    <DiagramsContext.Provider value={{ diagrams: views, create }}>
+    <DiagramsContext.Provider
+      value={{
+        project: project_id,
+        pages,
+        diagrams: views,
+        create,
+        edit,
+        createPage,
+        disabled,
+      }}
+    >
       {children}
+      {editing && (
+        <DiagramEditor
+          view={editing}
+          changed={
+            views.get(project_id + "/" + editing.id)?.source !== editing.source
+          }
+          close={() => edit(undefined)}
+          save={(_, source) => update(editing, source)}
+        />
+      )}
     </DiagramsContext.Provider>
   );
 }
@@ -97,7 +153,7 @@ export function InsertDiagram({
             align="start"
             sideOffset={6}
             collisionPadding={8}
-            aria-label="Whiteboard diagrams"
+            aria-label="Project diagrams"
             className="z-50 grid w-80 max-w-[calc(100vw-1rem)] max-h-[var(--radix-popover-content-available-height)] gap-2 overflow-auto rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
             onCloseAutoFocus={(event) => {
               if (openingCreator.current) {
@@ -109,7 +165,7 @@ export function InsertDiagram({
               inserted.current = false;
             }}
           >
-            <h3 className="font-medium">Whiteboard diagrams</h3>
+            <h3 className="font-medium">Project diagrams</h3>
             <Button
               type="button"
               size="sm"
@@ -124,7 +180,7 @@ export function InsertDiagram({
             </Button>
             {diagrams.size ? (
               <ReportSnippets
-                label="Whiteboard diagrams"
+                label="Project diagrams"
                 items={[...diagrams].map(([id, { title }]) => {
                   const snippet = diagramSnippet(id);
                   return {
@@ -159,13 +215,13 @@ export function InsertDiagram({
         </Popover.Portal>
       </Popover.Root>
       {creating && (
-        <CreateDocumentDiagram
-          create={create}
+        <DiagramEditor
           close={() => {
             setCreating(false);
             trigger.current?.focus();
           }}
-          insert={(id) => {
+          save={async (name, source) => {
+            const id = await create(name, source);
             setCreating(false);
             insert(diagramSnippet(id));
           }}

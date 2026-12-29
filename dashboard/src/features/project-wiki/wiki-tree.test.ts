@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  diagramPath,
   pageLink,
   pathError,
   wikiTree,
@@ -94,6 +95,37 @@ test("moves and custom order keep their file paths and include new pages", () =>
   expect(wikiTree(files, "teams/notes", moved).pages).toEqual([files[0]]);
   expect(movePage(moved, after, "docs/Notes.md", "docs/Missing")).toBe(moved);
   expect(wikiTree(files.slice(1), "", moved).root.count).toBe(2);
+});
+
+test("diagrams keep their place and link when renamed alongside documents", () => {
+  const files = ["docs/Intro.md", "docs/Notes.md", "docs/Team/Guide.md"].map(
+    file,
+  );
+  const diagram = { id: "diagram_1", title: "Map" };
+  const tree = wikiTree(files, "", emptyLayout, undefined, [diagram]);
+  expect(tree.root.pages.map((p) => p.title)).toEqual([
+    "Intro",
+    "Map",
+    "Notes",
+  ]);
+  const moved = movePage(
+    emptyLayout,
+    tree,
+    diagramPath(diagram.id),
+    "docs/Team",
+    "docs/Team/Guide.md",
+  );
+  const saved = parseLayout(JSON.stringify(moved));
+  const after = wikiTree(files, "", saved, undefined, [
+    { ...diagram, title: "Topology" },
+  ]);
+  const team = after.nodes.get("docs/Team")!;
+  expect(team.pages.map((p) => p.title)).toEqual(["Topology", "Guide"]);
+  expect(team.count).toBe(2);
+  expect(pageLink("docs", team.pages[0])).toBe(
+    "[Topology](?diagram=diagram_1)",
+  );
+  expect(wikiTree(files, "", saved).nodes.get("docs/Team")?.count).toBe(1);
 });
 
 test("invalid or ambiguous shared layouts fail closed", () => {

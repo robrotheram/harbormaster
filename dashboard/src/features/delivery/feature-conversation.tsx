@@ -49,7 +49,7 @@ export function FeatureConversationButton({
       }));
       void navigate({
         to: "/projects/$projectId/$section",
-        params: { projectId: project, section: "design" },
+        params: { projectId: project, section: "conversations" },
         search: { view: "conversation", thread: thread.id },
       });
     },

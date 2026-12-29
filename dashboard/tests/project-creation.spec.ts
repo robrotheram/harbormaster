@@ -16,7 +16,7 @@ async function fixture(page: Page, count = 1) {
       },
     }),
   );
-  await page.goto("/app/");
+  await page.goto("/app/projects");
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),
   ).toBeVisible();

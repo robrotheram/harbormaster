@@ -21,6 +21,7 @@ func (s *Server) registerWork(mux *shared.ManagementMux) {
 	s.registerWorkResponsibility(mux)
 	shared.GetWorkItems.Register(mux, handleRequest(s.getWorkItems))
 	shared.GetWorkItem.Register(mux, handleRequest(s.getWorkItem))
+	shared.PostWorkItemProfile.Register(mux, handleRequest(s.postWorkItemProfile))
 	shared.PostWorkItemArchive.Register(mux, handleRequest(s.postWorkItemArchive))
 	shared.PostWorkItemCancel.Register(mux, handleRequest(s.postWorkItemCancel))
 
@@ -157,6 +158,65 @@ func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request) error {
 		return notFound
 	}
 	// Keep the historical ID for attempts, files and history. The flag describes the next execution.
+	item.AutomaticWorker, err = s.usesProjectAgent(r, item)
+	if err != nil {
+		return storageFailure.wrap(err)
+	}
+	shared.JSON(w, 200, workForReader(principalFrom(r), item))
+	return nil
+}
+
+func (s *Server) postWorkItemProfile(w http.ResponseWriter, r *http.Request) error {
+	var input struct {
+		ProjectID       string `json:"project_id"`
+		Profile         string `json:"profile"`
+		ExpectedProfile string `json:"expected_profile"`
+		ExpectedAttempt string `json:"expected_attempt_id"`
+	}
+	if !decodeRouteBody(w, r, &input) || !s.AuthorizeProject(w, r, input.ProjectID) {
+		return nil
+	}
+	id := r.PathValue("id")
+	if !shared.ValidID(id) || !shared.ValidWorkspaceProfile(input.Profile) || !shared.ValidWorkspaceProfile(input.ExpectedProfile) {
+		return invalidRequest
+	}
+	unlock := s.operations.Lock("work:" + id)
+	defer unlock()
+	repo := s.workRepository()
+	item, err := repo.Work(r.Context(), input.ProjectID, id)
+	if err != nil {
+		return workFailure.wrap(err)
+	}
+	if !s.checkWorkController(w, r, item) {
+		return nil
+	}
+	if !workChatOwner(principalFrom(r), item) {
+		return notFound
+	}
+	if !shared.ValidWorkspaceProfile(item.Kind) {
+		return invalidRequest
+	}
+	if item.LatestAttemptID != input.ExpectedAttempt || (item.WorkspaceProfile() != input.ExpectedProfile && item.WorkspaceProfile() != input.Profile) {
+		shared.Error(w, 409, "WORK_STATE_CONFLICT")
+		return nil
+	}
+	if item.WorkspaceProfile() != input.Profile {
+		switch item.State {
+		case "draft", "planned", "in_progress", "awaiting_review", "changes_requested", "completed", "closed", "failed", "cancelled":
+		default:
+			shared.Error(w, 409, "WORK_PROFILE_BUSY")
+			return nil
+		}
+		updated := item
+		updated.Profile = input.Profile
+		if updated.Profile == item.Kind {
+			updated.Profile = ""
+		}
+		if err = repo.ReplaceWork(r.Context(), item, updated); err != nil {
+			return workFailure.wrap(err)
+		}
+		item = updated
+	}
 	item.AutomaticWorker, err = s.usesProjectAgent(r, item)
 	if err != nil {
 		return storageFailure.wrap(err)

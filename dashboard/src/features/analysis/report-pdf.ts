@@ -1,3 +1,4 @@
+import { reportSnapshot } from "./report-export";
 import pdfMake from "pdfmake/build/pdfmake";
 import fonts from "pdfmake/build/vfs_fonts";
 import type {
@@ -237,7 +238,7 @@ export async function downloadReportPDF(
   article: HTMLElement,
   filename: string,
 ) {
-  const snapshot = article.cloneNode(true) as HTMLElement;
+  const snapshot = reportSnapshot(article);
   // Convert browser-rendered diagrams and project images to PDF-compatible PNGs.
   for (const image of snapshot.querySelectorAll<HTMLImageElement>(
     "img[data-rasterize]",

@@ -745,6 +745,184 @@ test("retrying a stale task edit preserves another member's saved description", 
   expect(card.description).toBe("Description saved by another member.");
 });
 
+test("task details always show the dependency graph for an unlinked task", async ({
+  page,
+}) => {
+  const { cards } = await overview(page);
+  const task = cards[1];
+  task.dependencies = [];
+  await page.goto("/app/projects/A/team?work=" + task.id);
+  const details = page.getByRole("dialog", { name: "Task details" });
+  const graph = details.getByRole("region", { name: "Dependency graph" });
+  const current = graph.getByRole("button", { name: task.title });
+  await expect(current).toBeVisible();
+  await expect(current).toHaveAttribute("aria-pressed", "true");
+  await expect(graph.locator(".activity-map-node")).toHaveCount(1);
+  await expect(
+    details.getByRole("button", { name: /^(View|Hide) graph$/ }),
+  ).toHaveCount(0);
+
+  await graph.getByRole("button", { name: "Entire project" }).press("Enter");
+  await expect(graph.locator(".activity-map-node")).toHaveCount(cards.length);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await graph.getByRole("button", { name: "Task dependencies" }).press("Enter");
+  await expect(graph.locator(".activity-map-node")).toHaveCount(1);
+  await expect(current).toBeVisible();
+  expect(await details.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+});
+
+test("long dependency paths go around tasks and open on the selected task", async ({
+  page,
+}) => {
+  const example = overviewCards()[0];
+  const tickets: [string, number[]][] = [
+    ["Import Heathrow weather from NOAA", []],
+    ["Chart the July heatwave", [1]],
+    ["Map hot days across London", [1]],
+    ["Design an offline weather explorer", []],
+    ["Build the Rust desktop app", [2, 4]],
+    ["Switch between Celsius and Fahrenheit", [5]],
+    ["Test rounding and missing readings", [6]],
+    ["Review the desktop build together", [6, 7]],
+  ];
+  const cards = tickets.map(([title, inputs], i) => ({
+    ...example,
+    id: "work_" + (i + 1),
+    number: i + 1,
+    title,
+    dependencies: inputs.map((n) => "work_" + n),
+    work: { ...example.work, id: "work_" + (i + 1) },
+  }));
+  await overview(page, true, "alice", cards);
+  await page.goto("/app/projects/A/team?work=work_6");
+  const graph = page.getByRole("region", { name: "Dependency graph" });
+  const current = graph.getByRole("button", {
+    name: cards[5].title,
+    pressed: true,
+  });
+  await expect(current).toBeInViewport({ ratio: 1 });
+  const graphLines = graph.locator("svg g path[stroke]");
+  await expect(graphLines).toHaveCount(7);
+  // Sample each drawn connection, including the bypasses from #4 to #5 and #6 to #8.
+  const overlaps = await graphLines.evaluateAll((lines) => {
+    const boxes = [
+      ...document.querySelectorAll<HTMLElement>(".activity-map-node"),
+    ];
+    return lines.some((line) => {
+      const path = line as SVGPathElement;
+      const length = path.getTotalLength();
+      for (let distance = 1; distance < length - 1; distance += 2) {
+        const { x, y } = path.getPointAtLength(distance);
+        if (
+          boxes.some(
+            (b) =>
+              x > b.offsetLeft &&
+              x < b.offsetLeft + b.offsetWidth &&
+              y > b.offsetTop &&
+              y < b.offsetTop + b.offsetHeight,
+          )
+        )
+          return true;
+      }
+      return false;
+    });
+  });
+  expect(overlaps).toBe(false);
+  await graph.getByRole("button", { name: "Scroll graph left" }).press("Enter");
+  await graph.getByRole("button", { name: "Scroll graph left" }).press("Enter");
+  await expect(current).not.toBeInViewport();
+  await graph
+    .getByRole("button", { name: "Center current task" })
+    .press("Enter");
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await graph.getByRole("button", { name: "Enter fullscreen" }).press("Enter");
+  await expect(
+    graph.getByRole("button", { name: cards[7].title }),
+  ).toBeInViewport({ ratio: 1 });
+  await graph.getByRole("button", { name: "Exit fullscreen" }).press("Enter");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await graph.getByRole("button", { name: "Entire project" }).press("Enter");
+  await expect(graph.locator(".activity-map-node")).toHaveCount(8);
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await checkRegion(page, ".activity-map");
+});
+
+test("feature tasks keep secondary actions and history out of the way", async ({
+  page,
+}) => {
+  const { cards } = await overview(page);
+  const now = new Date().toISOString();
+  Object.assign(cards[0].work, {
+    file_space: "worktree",
+    workspace_id: "ws_existing",
+    latest_attempt_id: "attempt_one",
+    state: "failed",
+  });
+  await page.route("**/ui-api/projects/A/features", (r) =>
+    r.fulfill({
+      json: {
+        items: [
+          {
+            id: "feature_search",
+            project_id: "A",
+            title: "Find tasks from the dashboard",
+            owner: "alice",
+            risk: "local",
+            brief: 1,
+            revision: 1,
+            stage: "building",
+            updated_at: now,
+            example:
+              "Search by title and filter by owner without leaving the board.",
+            services: ["Dashboard"],
+            test_services: ["Search"],
+            contracts: [],
+            work_ids: cards.map((c) => c.id),
+            history: [
+              {
+                action: "decision",
+                actor: "alice",
+                brief: 1,
+                at: now,
+                note: "Keep the current filter when switching tasks.",
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/app/projects/A/team?feature=feature_search");
+  const dialog = page.getByRole("dialog");
+  const history = dialog.getByRole("button", { name: /Decisions and history/ });
+  await expect(history).toHaveAttribute("aria-expanded", "false");
+  const entry = dialog.getByText(
+    "Keep the current filter when switching tasks.",
+  );
+  await expect(entry).toBeHidden();
+  const actions = dialog.getByRole("button", { name: "Actions for task #2" });
+  await actions.press("Enter");
+  await expect(
+    page.getByRole("menuitem", { name: "Checkout files" }),
+  ).toHaveAttribute("href", /work_search/);
+  await expect(
+    page.getByRole("menuitem", { name: "Open terminal" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await history.press("Enter");
+  await expect(entry).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(
+    await dialog
+      .locator(".feature-scroll")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+});
+
 test("Activity presents prerequisites and owners without expanding the overview row", async ({
   page,
 }) => {

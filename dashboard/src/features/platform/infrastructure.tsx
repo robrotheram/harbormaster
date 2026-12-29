@@ -371,7 +371,7 @@ export function Infrastructure({ projects }: { projects: Project[] }) {
             )}
             {!workers.length && !pending && !failures.length && (
               <Button asChild variant="outline">
-                <Link to="/">
+                <Link to="/projects">
                   Open projects
                   <ArrowUpRight aria-hidden />
                 </Link>

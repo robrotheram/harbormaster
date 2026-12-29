@@ -15,6 +15,7 @@ import (
 
 	assistant "agent-workbench/assistant/protocol"
 	"agent-workbench/internal/coordination"
+	"agent-workbench/internal/datasources"
 	"agent-workbench/internal/mcpauth"
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/projectfiles"
@@ -26,6 +27,7 @@ import (
 )
 
 type Config struct {
+	DataSources *datasources.Catalog
 	Assistant   *assistant.Client
 	MatrixToken string
 	workspacesvc.Config
@@ -75,6 +77,9 @@ type Server struct {
 }
 
 func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
+	if c.DataSources == nil {
+		c.DataSources = datasources.NewCatalog()
+	}
 	if c.IdleTimeout == 0 {
 		c.IdleTimeout = 60 * time.Minute
 	}
@@ -214,6 +219,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	shared.PostMatrixSettings.Register(secured, handleRequest(s.matrixSettings))
 	shared.PostTodayMatrix.Register(secured, handleRequest(s.matrixAccount))
+	shared.GetTodayWork.Register(secured, handleRequest(s.todayWork))
 	shared.GetToday.Register(secured, handleRequest(s.today))
 	shared.PostTodayOrder.Register(secured, handleRequest(s.today))
 	s.registerFeatures(secured)

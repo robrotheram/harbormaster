@@ -1,6 +1,6 @@
 import { mockSpeech } from "./voice-fixture";
 import { test, expect } from "@playwright/test";
-import { changeRoomView } from "./design-room-view";
+import { openDiagram } from "./design-room-view";
 
 test.beforeEach(async ({ page }) => {
   await page.routeWebSocket("**/design-room/live*", (socket) =>
@@ -273,7 +273,8 @@ test("cancelling, permission denial and leaving the conversation preserve typed 
   await expect(field).toBeEditable();
   await page.evaluate(() => localStorage.clear());
   await mic.click();
-  await changeRoomView(page, "Whiteboard");
+  await openDiagram(page);
+  await page.getByRole("button", { name: "Edit with AI" }).click();
   await expect(field).toHaveValue("Team");
   expect(await page.evaluate(() => localStorage.getItem("aborted"))).toBe(
     "yes",
@@ -399,9 +400,10 @@ test("Whiteboard and Documentation send finished speech to their own actions", a
     );
   };
   await page.goto(url);
-  await changeRoomView(page, "Whiteboard");
+  await openDiagram(page);
+  await page.getByRole("button", { name: "Edit with AI" }).click();
   await dictate("Show the dependencies.");
-  await changeRoomView(page, "Documentation");
+  await page.goBack();
   await expect(page.getByText("Speaking", { exact: true })).toBeHidden();
   await dictate("Draft the rollout.");
   expect(await page.evaluate(() => localStorage.getItem("spoken"))).toBe(

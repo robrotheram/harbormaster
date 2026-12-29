@@ -261,7 +261,7 @@ function GeneralSettings({ project }: { project: Project }) {
         if (localStorage.getItem("workbench.last-project") === project.id)
           localStorage.removeItem("workbench.last-project");
       } catch {}
-      await navigate({ to: "/" });
+      await navigate({ to: "/projects" });
       await queryClient.invalidateQueries({ queryKey: keys.projects });
     },
   });

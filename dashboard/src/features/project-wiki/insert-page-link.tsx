@@ -61,7 +61,7 @@ export function InsertPageLink({
             autoFocus
             type="search"
             aria-label="Search documentation"
-            placeholder="Find pages or folders…"
+            placeholder="Find pages, diagrams or folders…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -78,7 +78,7 @@ export function InsertPageLink({
                     insert(pageLink(folder, page));
                   }}
                 >
-                  <PageIcon icon={icons?.[page.path]} />
+                  <PageIcon icon={icons?.[page.path]} diagram={page.diagram} />
                   {label(page)}
                 </Button>
               </li>

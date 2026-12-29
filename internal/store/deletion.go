@@ -67,6 +67,8 @@ func (s *Store) DeleteStopped(ctx context.Context, workspaces []shared.Workspace
 			"DELETE FROM build_space_work WHERE project_id=$1",
 			"DELETE FROM build_spaces WHERE project_id=$1",
 			"DELETE FROM conversation_pins WHERE project_id=$1",
+			"DELETE FROM dataset_connections WHERE project_id=$1",
+			"DELETE FROM data_connections WHERE project_id=$1",
 		} {
 			if _, err = tx.ExecContext(ctx, q, project); err != nil {
 				return err

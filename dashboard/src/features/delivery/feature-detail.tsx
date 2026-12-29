@@ -8,6 +8,8 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
+  ChevronRight,
+  Ellipsis,
   FileArchive,
   Plus,
   Pencil,
@@ -22,6 +24,12 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -34,6 +42,7 @@ import { memberOptions } from "@/features/work/responsibility";
 import { useThreadBoard, useThreadTitles } from "@/features/work/thread-titles";
 import type { BoardCard } from "./board-api";
 import { featureTaskLimit, promotionTasks } from "./feature-promotion";
+import { taskReference } from "./task-controls";
 import { FeatureConversationButton } from "./feature-conversation";
 import { FeatureReviewFocus } from "./feature-review-focus";
 import { ReviewSettings } from "./review-settings";
@@ -106,7 +115,10 @@ export function FeatureReview({ projectId, workId }: WorkProps) {
       params={{ projectId, section: "team" }}
       search={{ feature: linked.id }}
     >
-      <strong>{linked.title}</strong> · {featureStatus(linked)} · Open feature
+      <strong>{linked.title}</strong>
+      <span>
+        {featureStatus(linked)} <ArrowUpRight aria-hidden size={14} />
+      </span>
     </Link>
   );
 }
@@ -141,7 +153,8 @@ export function LinkFeature(props: WorkProps & { controller?: string }) {
         Start feature from task
       </Link>
       {choices.length > 0 && (
-        <>
+        <details className="task-link-feature">
+          <summary>Link to feature</summary>
           <NativeSelect
             size="sm"
             aria-label="Choose a feature"
@@ -161,10 +174,10 @@ export function LinkFeature(props: WorkProps & { controller?: string }) {
             disabled={!feature || link.isPending}
             onClick={() => link.mutate({ action: "link", work: workId })}
           >
-            Link to feature
+            Link task
           </Button>
           {link.error && <ErrorNotice error={link.error} />}
-        </>
+        </details>
       )}
     </div>
   );
@@ -526,9 +539,11 @@ function FeatureBody({
       "Abandon feature",
     ],
   };
+  const [historyOpen, setHistoryOpen] = useState(false);
   const active = form?.action;
   const stale =
     form && (form.revision !== f.revision || (active === "observe" && moved));
+  const showActions = !active || stale;
   const feedback = f.history.findLast(
     (e) => e.action === "fail" && e.brief === f.brief,
   );
@@ -538,7 +553,7 @@ function FeatureBody({
   return (
     <>
       <div className="feature-section">
-        <div className="feature-actions">
+        <div className="feature-actions feature-example-heading">
           <h3>Acceptance example</h3>
           {owner && canEdit && (
             <TooltipButton
@@ -549,17 +564,6 @@ function FeatureBody({
             >
               <Pencil aria-hidden />
             </TooltipButton>
-          )}
-          {owner && !busy && canAddWork(f) && (
-            <Button asChild size="sm">
-              <Link
-                to="/projects/$projectId/$section"
-                params={{ projectId: project.id, section: "build" }}
-                search={{ feature: f.id }}
-              >
-                <Play /> Start building
-              </Link>
-            </Button>
           )}
           <FeatureConversationButton
             project={project.id}
@@ -573,51 +577,49 @@ function FeatureBody({
             <strong>Out of scope</strong> · {f.exclusions}
           </p>
         )}
-        <div className="feature-meta">
-          <span>Owner · {name(f.owner)}</span>
-          <span>
-            Tester ·{" "}
-            {f.reviewer
-              ? name(f.reviewer)
-              : f.risk === "local"
-                ? "Owner"
-                : "Unassigned"}
-          </span>
-          <span>{label(f.risk)} risk</span>
-        </div>
-        {(f.services.length > 0 || f.test_services.length > 0) && (
-          <p className="flex flex-wrap gap-x-4 gap-y-1">
+        <dl className="feature-meta">
+          <div>
+            <dt>Owner</dt>
+            <dd>{name(f.owner)}</dd>
+          </div>
+          <div>
+            <dt>Tester</dt>
+            <dd>
+              {f.reviewer
+                ? name(f.reviewer)
+                : f.risk === "local"
+                  ? name(f.owner)
+                  : "Unassigned"}
+            </dd>
+          </div>
+          <div>
+            <dt>Risk</dt>
+            <dd>{label(f.risk)}</dd>
+          </div>
+        </dl>
+        {(f.services.length > 0 ||
+          f.test_services.length > 0 ||
+          f.contracts.length > 0) && (
+          <dl className="feature-meta">
             {f.services.length > 0 && (
-              <span>Edit · {f.services.join(", ")} </span>
+              <div>
+                <dt>Edit</dt>
+                <dd>{f.services.join(", ")}</dd>
+              </div>
             )}
             {f.test_services.length > 0 && (
-              <span>Test only · {f.test_services.join(", ")}</span>
-            )}
-          </p>
-        )}
-        {f.contracts.length > 0 && <p>Contracts · {f.contracts.join(", ")}</p>}
-        {!!f.briefs?.length && (
-          <details>
-            <summary>Previous briefs</summary>
-            {f.briefs.map((b, i) => (
-              <div key={i} className="feature-event">
-                <strong>
-                  Brief {i + 1} · {b.title}
-                </strong>
-                <p>{b.example}</p>
-                <p>{b.exclusions}</p>
-                <p>
-                  {b.services.join(", ")} · {label(b.risk)}
-                </p>
-                {b.design && (
-                  <details>
-                    <summary>Design revision {b.design_revision}</summary>
-                    <p>{b.design}</p>
-                  </details>
-                )}
+              <div>
+                <dt>Test only</dt>
+                <dd>{f.test_services.join(", ")}</dd>
               </div>
-            ))}
-          </details>
+            )}
+            {f.contracts.length > 0 && (
+              <div>
+                <dt>Contracts</dt>
+                <dd>{f.contracts.join(", ")}</dd>
+              </div>
+            )}
+          </dl>
         )}
         {!!f.design &&
           plan.data &&
@@ -817,7 +819,7 @@ function FeatureBody({
           or remove the changes before retesting.
         </p>
       )}
-      <div className="feature-section">
+      <div className="feature-section feature-workflow">
         {active && !stale ? (
           <form
             className="feature-edit"
@@ -963,27 +965,7 @@ function FeatureBody({
                   Reopen feature
                 </Button>
               )}
-              {owner && canEdit && (
-                <Button variant="outline" onClick={() => open("task")}>
-                  <Plus />
-                  Add task
-                </Button>
-              )}
-              {canEdit && (
-                <Button variant="outline" onClick={() => open("decision")}>
-                  Record decision
-                </Button>
-              )}
             </div>
-            {f.stage === "building" &&
-              tasks.length > 0 &&
-              !canTest &&
-              !integrated &&
-              !corrections.length && (
-                <p className="feature-hint">
-                  Finish each linked run before handing the feature to a tester.
-                </p>
-              )}
             {f.stage === "accepted" && !integrated && !moved && (
               <p className="feature-hint">
                 {f.review_policy === "provider"
@@ -1000,22 +982,69 @@ function FeatureBody({
           </>
         )}
       </div>
-      {tasks.length > 0 && (
-        <div className="feature-section">
-          <h3>Implementation</h3>
-          {tasks.map((card) => (
-            <div key={card.id} className="feature-task">
-              <div className="feature-actions">
+      {(tasks.length > 0 || (owner && canEdit && showActions)) && (
+        <section className="feature-section feature-implementation">
+          <div className="feature-actions">
+            <h3>Implementation</h3>
+            {owner && canEdit && showActions && (
+              <Button variant="outline" size="sm" onClick={() => open("task")}>
+                <Plus aria-hidden /> Add task
+              </Button>
+            )}
+            {showActions && owner && !busy && canAddWork(f) && (
+              <Button
+                asChild
+                size="sm"
+                variant={canTest ? "outline" : "default"}
+              >
+                <Link
+                  to="/projects/$projectId/$section"
+                  params={{ projectId: project.id, section: "build" }}
+                  search={{ feature: f.id }}
+                >
+                  <Play /> Start building
+                </Link>
+              </Button>
+            )}
+          </div>
+          {f.stage === "building" &&
+            tasks.length > 0 &&
+            !canTest &&
+            !integrated &&
+            !corrections.length && (
+              <p className="feature-hint mb-2">
+                Finish each linked run before testing.
+              </p>
+            )}
+          {tasks.map((card) => {
+            const checkout = card.work.file_space === "worktree";
+            const worker = card.work.workspace_id;
+            const terminal =
+              checkout &&
+              canManage &&
+              worker &&
+              (!card.work.controller_id || card.work.controller_id === me) &&
+              [
+                "awaiting_review",
+                "failed",
+                "cancelled",
+                "changes_requested",
+              ].includes(card.work.state);
+            const unlink =
+              owner &&
+              canEdit &&
+              (!card.work.latest_attempt_id || card.work.state === "closed");
+            return (
+              <div key={card.id} className="feature-task">
                 <Button
                   variant="link"
                   className="feature-task-name h-auto min-w-0 whitespace-normal p-0 text-inherit"
                   onClick={() => onTask(card.id)}
                 >
-                  #{card.number} {card.title || card.id}
+                  <span className="task-reference">{taskReference(card)}</span>{" "}
+                  {card.title || card.id}
                 </Button>
                 <span className="feature-hint">{label(card.work.state)}</span>
-              </div>
-              <div className="feature-actions">
                 {card.work.latest_attempt_id && (
                   <Link
                     to="/projects/$projectId/$section"
@@ -1028,101 +1057,152 @@ function FeatureBody({
                     <ArrowUpRight />
                   </Link>
                 )}
-                {card.work.file_space === "worktree" && (
-                  <>
-                    <Link
-                      to="/projects/$projectId/$section"
-                      params={{ projectId: project.id, section: "files" }}
-                      search={{ work: card.id }}
-                    >
-                      Checkout files
-                    </Link>
-                    {canManage &&
-                      card.work.workspace_id &&
-                      (!card.work.controller_id ||
-                        card.work.controller_id === me) &&
-                      [
-                        "awaiting_review",
-                        "failed",
-                        "cancelled",
-                        "changes_requested",
-                      ].includes(card.work.state) && (
-                        <Link
-                          to="/projects/$projectId/workspaces/$workerId"
-                          params={{
-                            projectId: project.id,
-                            workerId: card.work.workspace_id,
-                          }}
-                          search={{ checkout: card.id }}
-                        >
-                          Open terminal
-                        </Link>
+                {(checkout || unlink) && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <TooltipButton
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Actions for task ${taskReference(card)}`}
+                      >
+                        <Ellipsis aria-hidden />
+                      </TooltipButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {checkout && (
+                        <DropdownMenuItem asChild>
+                          <Link
+                            to="/projects/$projectId/$section"
+                            params={{ projectId: project.id, section: "files" }}
+                            search={{ work: card.id }}
+                          >
+                            Checkout files
+                          </Link>
+                        </DropdownMenuItem>
                       )}
-                  </>
+                      {terminal && worker && (
+                        <DropdownMenuItem asChild>
+                          <Link
+                            to="/projects/$projectId/workspaces/$workerId"
+                            params={{ projectId: project.id, workerId: worker }}
+                            search={{ checkout: card.id }}
+                          >
+                            Open terminal
+                          </Link>
+                        </DropdownMenuItem>
+                      )}
+                      {unlink && (
+                        <DropdownMenuItem
+                          disabled={busy}
+                          onSelect={() =>
+                            send({
+                              action: "unlink",
+                              work: card.id,
+                              note: "Removed from feature scope",
+                            })
+                          }
+                        >
+                          Unlink task
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )}
-                {owner &&
-                  canEdit &&
-                  (!card.work.latest_attempt_id ||
-                    card.work.state === "closed") && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        send({
-                          action: "unlink",
-                          work: card.id,
-                          note: "Removed from feature scope",
-                        })
-                      }
-                      disabled={busy}
-                    >
-                      Unlink
-                    </Button>
-                  )}
               </div>
-            </div>
-          ))}
-        </div>
+            );
+          })}
+        </section>
       )}
       <div className="feature-section">
-        <h3>Decisions and history</h3>
-        {f.history
-          .slice()
-          .reverse()
-          .map((event, index) => (
-            <div key={f.history.length - index} className="feature-event">
-              <strong>{label(event.action)}</strong> · {name(event.actor)}{" "}
-              <small>
-                {date(event.at)} · Brief {event.brief}
-                {event.candidate ? ` · Candidate ${event.candidate}` : ""}
-              </small>
-              {event.note && (
-                <p>
-                  {event.action === "task_feedback"
-                    ? tasks.find((t) => t.id === event.note)?.title ||
-                      event.note
-                    : event.note}
-                </p>
-              )}
-              {event.action === "ready" &&
-                f.previous?.find((v) => v.number === event.candidate) && (
-                  <details>
-                    <summary>Previous test instructions</summary>
-                    <p>
-                      {
-                        f.previous.find((v) => v.number === event.candidate)
-                          ?.test_plan
-                      }
-                    </p>
-                  </details>
+        <div className="feature-actions feature-history-heading">
+          <h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-ml-2"
+              aria-expanded={historyOpen}
+              aria-controls="feature-history"
+              onClick={() => setHistoryOpen(!historyOpen)}
+            >
+              <ChevronRight
+                aria-hidden
+                className={historyOpen ? "rotate-90" : undefined}
+              />
+              Decisions and history ({f.history.length})
+            </Button>
+          </h3>
+          {canEdit && showActions && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => open("decision")}
+            >
+              Record decision
+            </Button>
+          )}
+        </div>
+        <div id="feature-history" hidden={!historyOpen}>
+          {!!f.briefs?.length && (
+            <details>
+              <summary>Previous briefs</summary>
+              {f.briefs.map((b, i) => (
+                <div key={i} className="feature-event">
+                  <strong>
+                    Brief {i + 1} · {b.title}
+                  </strong>
+                  <p>{b.example}</p>
+                  <p>{b.exclusions}</p>
+                  <p>
+                    {b.services.join(", ")} · {label(b.risk)}
+                  </p>
+                  {b.design && (
+                    <details>
+                      <summary>Design revision {b.design_revision}</summary>
+                      <p>{b.design}</p>
+                    </details>
+                  )}
+                </div>
+              ))}
+            </details>
+          )}
+          {f.history
+            .slice()
+            .reverse()
+            .map((event, index) => (
+              <div key={f.history.length - index} className="feature-event">
+                <strong>{label(event.action)}</strong> · {name(event.actor)}{" "}
+                <small>
+                  {date(event.at)} · Brief {event.brief}
+                  {event.candidate ? ` · Candidate ${event.candidate}` : ""}
+                </small>
+                {event.note && (
+                  <p>
+                    {event.action === "task_feedback"
+                      ? tasks.find((t) => t.id === event.note)?.title ||
+                        event.note
+                      : event.note}
+                  </p>
                 )}
-            </div>
-          ))}
-        {owner && canEdit && (
-          <Button variant="ghost" size="sm" onClick={() => open("abandon")}>
-            Abandon feature…
-          </Button>
-        )}
+                {event.action === "ready" &&
+                  f.previous?.find((v) => v.number === event.candidate) && (
+                    <details>
+                      <summary>Previous test instructions</summary>
+                      <p>
+                        {
+                          f.previous.find((v) => v.number === event.candidate)
+                            ?.test_plan
+                        }
+                      </p>
+                    </details>
+                  )}
+              </div>
+            ))}
+          {owner && canEdit && showActions && (
+            <Button variant="ghost" size="sm" onClick={() => open("abandon")}>
+              Abandon feature…
+            </Button>
+          )}
+        </div>
       </div>
     </>
   );

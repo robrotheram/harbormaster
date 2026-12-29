@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Sparkles } from "lucide-react";
+import { FilePenLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DocumentWorkspace,
@@ -45,26 +45,20 @@ List unresolved decisions, their impact and who can resolve them.`;
 
 export function DesignPlan({
   active,
-  hasDocument,
   navigation,
   room,
   draft,
   setDraft,
-  generate,
-  blocked,
   busy,
   refresh,
   children,
 }: {
   children: ReactNode;
   active: boolean;
-  hasDocument: boolean;
   navigation: WikiNavigation;
   room: Room;
   draft: DocumentDraft | null;
   setDraft: (draft: DocumentDraft | null) => void;
-  generate: () => void;
-  blocked: string;
   busy: boolean;
   refresh: () => Promise<unknown>;
 }) {
@@ -108,14 +102,19 @@ export function DesignPlan({
   // Keep the revision receipt alive if another page opens during a save.
   if (!active) return null;
   const locked = saving || receipt !== undefined;
-  const published = hasDocument && (!!saved || revision === 0);
+  const published = !!saved || (!!room.brief && revision === 0);
   const tooLong =
     draft !== null && new TextEncoder().encode(draft.text).length > 24000;
+  const write =
+    busy || locked ? undefined : () => edit(saved || newDocument(room));
   const narrative =
     (draft?.text ?? saved).trim() ||
     reportMarkdown("System design", room.brief?.trim() || "");
   const title =
-    draft?.title ?? reportDraft(narrative, "System design.md").title;
+    draft?.title ??
+    (!published && !draft
+      ? "Design plan"
+      : reportDraft(narrative, "System design.md").title);
   return (
     <DocumentWorkspace
       navigation={navigation}
@@ -139,9 +138,9 @@ export function DesignPlan({
         setError(undefined);
       }}
       editLabel={saved ? "Edit Markdown" : "Write document"}
-      edit={busy || locked ? undefined : () => edit(saved || newDocument(room))}
+      edit={write}
       actions={
-        saved ? (
+        saved && (
           <Button
             size="sm"
             variant="outline"
@@ -161,21 +160,6 @@ export function DesignPlan({
           >
             Start feature
           </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!!blocked || busy}
-            aria-label="Draft from room"
-            title={blocked || undefined}
-            onClick={generate}
-          >
-            <Sparkles />
-            <span>
-              Draft
-              <span className="plan-action-context"> from room</span>
-            </span>
-          </Button>
         )
       }
       remove={
@@ -183,7 +167,7 @@ export function DesignPlan({
           <DeleteAction
             label="Delete design plan"
             name={title}
-            description="This clears the Design plan. The project’s whiteboard diagrams and tickets are kept."
+            description="This clears the design plan. The project keeps its diagrams and tickets."
             disabled={busy || locked}
             remove={async () => {
               try {
@@ -226,9 +210,24 @@ export function DesignPlan({
       }
       empty={
         !published && (
-          <p className="text-sm text-muted-foreground">
-            Start a design on the whiteboard or write the document here.
-          </p>
+          <div className="mx-auto flex max-w-lg flex-col items-center gap-4 px-6 py-[clamp(2rem,12vh,9rem)] text-center">
+            <FilePenLine
+              aria-hidden="true"
+              className="size-7 text-muted-foreground"
+            />
+            <div className="space-y-2">
+              <h2 className="text-xl font-semibold tracking-tight">
+                Start your design plan
+              </h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Use the outline to record goals and decisions. Add diagrams
+                where they help explain the design.
+              </p>
+            </div>
+            <Button disabled={!write} onClick={write}>
+              Write document
+            </Button>
+          </div>
         )
       }
     >

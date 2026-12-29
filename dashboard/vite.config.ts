@@ -7,7 +7,17 @@ const proxyTarget =
 
 export default defineConfig({
   base: "/app/",
-  resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
+  resolve: {
+    alias: {
+      // The package's /blocking export targets Node. Our dedicated worker
+      // needs the synchronous browser bindings to service random-access reads.
+      "duckdb-browser-blocking": new URL(
+        "./node_modules/@duckdb/duckdb-wasm/dist/duckdb-browser-blocking.mjs",
+        import.meta.url,
+      ).pathname,
+      "@": new URL("./src", import.meta.url).pathname,
+    },
+  },
   plugins: [react(), tailwindcss()],
   // Keep small fonts as same-origin files; production CSP disallows data: fonts.
   build: { outDir: "dist", sourcemap: false, assetsInlineLimit: 0 },

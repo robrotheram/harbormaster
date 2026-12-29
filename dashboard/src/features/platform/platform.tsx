@@ -52,7 +52,7 @@ export function GettingStarted() {
       <div className="page-title">
         <h1>Getting started</h1>
         <Button asChild>
-          <Link to="/">Open projects</Link>
+          <Link to="/projects">Open projects</Link>
         </Button>
       </div>
       <div className="grid min-w-0 gap-6 [overflow-wrap:anywhere] lg:grid-cols-[minmax(0,1fr)_300px]">

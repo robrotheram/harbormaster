@@ -79,7 +79,7 @@ func readBuildSpaces(ctx context.Context, db interface {
 		if err := json.Unmarshal(raw, &item); err != nil {
 			return nil, err
 		}
-		profile := item.Kind == "software" || item.Kind == shared.WorkKindDesktop || item.Kind == shared.WorkKindDataScience
+		profile := shared.ValidWorkspaceProfile(item.Kind)
 		if profile && (item.WorkspaceID != "" || item.SpecificationPath != "") && owns(item) {
 			space := &spaces[len(spaces)-1]
 			space.WorkIDs = append(space.WorkIDs, item.ID)

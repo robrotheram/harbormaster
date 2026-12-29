@@ -65,7 +65,13 @@ import { useCompletedReports } from "./completed-report";
 import { replyOutputs } from "./reply-outputs";
 import { instructionOptions } from "./conversation-title";
 import { ThreadComposer } from "./thread-composer";
-import { agentMessagePlaceholder } from "./profiles";
+import {
+  agentMessagePlaceholder,
+  workspaceProfile,
+  workProfiles,
+  profileNames,
+  type WorkProfile,
+} from "./profiles";
 import { ThreadDetails } from "./thread-details";
 import { AgentUpdate } from "./review-brief";
 import { ThreadFeature } from "./thread-feature";
@@ -217,7 +223,6 @@ export function WorkConversation({
   }>();
   const [previewView, setPreviewView] = useState<PreviewView>();
   const personal = usePersonalWork();
-  const revision = personal.editRevisions[id];
   const { focusComposer, drafts } = personal;
   const message = useSyncExternalStore(drafts.subscribe, () => drafts.get(id));
   const draftSource = useSyncExternalStore(drafts.subscribe, () =>
@@ -290,7 +295,8 @@ export function WorkConversation({
     : latest;
   const outputsOnly = outputsOnlyFor(item);
   // Grouped desktop and data science threads keep their own workspace tools.
-  const softwareBuild = !!build && !outputsOnly && item?.kind === "software";
+  const softwareBuild =
+    !!build && !outputsOnly && workspaceProfile(item) === "software";
   const awaitingHandoff =
     !!accepted && item?.workspace_id !== accepted.attempt.workspace_id;
   // Wait for the selected run's access flag before opening a worker or
@@ -445,6 +451,30 @@ export function WorkConversation({
       attempt: latestRevision ? undefined : route.attempt,
     });
   const workers = useQuery(workspaceOptions(project.id));
+  const [editingFile, setEditingFile] = useState(false);
+  const setProfile = useMutation({
+    mutationFn: ({
+      thread,
+      profile,
+    }: {
+      thread: WorkItem;
+      profile: WorkProfile;
+    }) => workApi.setProfile(thread, profile),
+    onSuccess: (updated) => {
+      client.setQueryData(workKeys.detail(project.id, updated.id), updated);
+      client.setQueryData<WorkItem[]>(workKeys.list(project.id), (items) =>
+        items?.map((entry) => (entry.id === updated.id ? updated : entry)),
+      );
+      void client.invalidateQueries({ queryKey: boardKey(project.id) });
+      if (updated.id !== id) return;
+      lastWorkspaceTool.current = undefined;
+      setPreviewView(undefined);
+      if (!reviewOpen) void navigateThread({ view: "workspace" }, true);
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: workKeys.list(project.id) });
+    },
+  });
   const archive = useMutation({
     mutationFn: (archived: boolean) =>
       workApi.setArchived(project.id, id, archived),
@@ -459,8 +489,12 @@ export function WorkConversation({
       });
     },
   });
-  const dataScience = !sharedRevision && item?.kind === "data-science";
-  const desktop = item?.kind === "desktop";
+  const dataScience =
+    !sharedRevision &&
+    !editingFile &&
+    workspaceProfile(item) === "data-science";
+  const revision = dataScience ? personal.editRevisions[id] : undefined;
+  const desktop = workspaceProfile(item) === "desktop";
   const datasetsOpen =
     dataScience && route.view === "datasets" && route.work === id;
   const reportOpen =
@@ -1037,7 +1071,7 @@ export function WorkConversation({
             (candidate) =>
               candidate.id !== id &&
               candidate.workspace_id === sourceWorker.id &&
-              candidate.kind === "data-science" &&
+              workspaceProfile(candidate) === "data-science" &&
               canContinueWork(candidate) &&
               (local || (!!user && candidate.controller_id === user)),
           );
@@ -1628,6 +1662,54 @@ export function WorkConversation({
                     <Server size={14} /> Project workers
                   </Link>
                 ))}
+              {controlsAgent &&
+                !route.attempt &&
+                workProfiles.some((p) => p.kind === item.kind) && (
+                  <div className="space-y-2">
+                    <label
+                      className="text-xs font-medium"
+                      htmlFor="workspace-profile"
+                    >
+                      Workspace profile
+                    </label>
+                    <NativeSelect
+                      id="workspace-profile"
+                      aria-describedby="workspace-profile-hint"
+                      value={workspaceProfile(item)}
+                      disabled={
+                        editingFile ||
+                        running ||
+                        mutation.isPending ||
+                        setProfile.isPending
+                      }
+                      onChange={(event) =>
+                        setProfile.mutate({
+                          thread: item,
+                          profile: event.target.value as WorkProfile,
+                        })
+                      }
+                    >
+                      {workProfiles.map(({ kind }) => (
+                        <option key={kind} value={kind}>
+                          {profileNames[kind]}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                    <p
+                      className="text-xs text-muted-foreground"
+                      id="workspace-profile-hint"
+                    >
+                      {editingFile
+                        ? "Save or discard your file edits before switching profiles."
+                        : running
+                          ? "Wait for the agent to finish before switching profiles."
+                          : "Changes the tools for this thread and its next run. Files and history stay here."}
+                    </p>
+                    {setProfile.isError && (
+                      <ErrorNotice error={setProfile.error} />
+                    )}
+                  </div>
+                )}
               {showWorkerPicker && (
                 <div className="space-y-2">
                   <label
@@ -2116,8 +2198,8 @@ export function WorkConversation({
         {datasetsOpen && (
           <section className="thread-workspace" aria-label="Datasets page">
             <div className="min-w-0 space-y-4 px-4 py-5 sm:px-6">
-              <h2 className="text-lg font-semibold">Datasets</h2>
               <ProjectDatasets
+                embedded
                 key={route.dataset}
                 project={project.id}
                 initialDataset={route.dataset}
@@ -2201,6 +2283,7 @@ export function WorkConversation({
                     controlsAgent &&
                     canCorrectCheckout(item, roster.data)
                   }
+                  onEditing={setEditingFile}
                   onHistory={() => setRunFiles(true)}
                 />
               </Suspense>
@@ -2336,7 +2419,7 @@ export function WorkConversation({
                     ? "Draft your next instruction…"
                     : revision
                       ? "Describe what to change…"
-                      : agentMessagePlaceholder(item.kind),
+                      : agentMessagePlaceholder(workspaceProfile(item)),
                   disabled: fieldDisabled,
                 }}
                 beforeField={

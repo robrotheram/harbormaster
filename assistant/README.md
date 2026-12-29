@@ -1,12 +1,13 @@
 # Harbormaster assistant system
 
-The optional assistant service saves the order of **Today**, a personal action
-list across projects. It runs as one Go process with its own PostgreSQL database.
+The optional assistant service adds **Needs attention** to the **Today** dashboard
+and saves your action order across projects. It runs as one Go process with
+its own PostgreSQL database.
 Today works without Hermes, a model account or running workers. The optional
 [Matrix bot](#enable-the-matrix-bot) delivers the list on request in encrypted
 direct chats. Free-form chat, project rooms and routines are planned.
 
-## Enable Today in local Compose
+## Enable Today actions in local Compose
 
 Start with the [local setup](../README.md#try-it-locally). From the repository
 root, add the assistant overlay to the Compose files you normally use. This
@@ -21,13 +22,13 @@ export COMPOSE_FILE="$files:assistant/compose.yaml"
 docker compose up -d --build --wait assistant controlplane dashboard
 ```
 
-Reload the dashboard and select **Today** above **Projects**. Local sign-in
+Reload the dashboard and look for **Needs attention** on **Today**. Local sign-in
 represents one operator. Hosted users have separate orders. If you have no
 assigned actions the list is empty. Open a row to follow the link to its source.
 
 Keep the same `COMPOSE_FILE` for subsequent Compose commands, including
-`make down`. To disable Today, run the following in the same shell. This keeps
-the saved order in the `assistant-data` volume.
+`make down`. To disable the action list, run these commands in the same shell.
+This keeps the saved order in the `assistant-data` volume.
 
 ```sh
 docker compose stop assistant assistant-db
@@ -37,8 +38,8 @@ docker compose up -d --wait controlplane
 
 ## Enable the Matrix bot
 
-After enabling Today, add the Matrix overlay in the same shell. This starts
-the bot in standby. You can configure it after the containers are running.
+After enabling the action list, add the Matrix overlay in the same shell.
+This starts the bot in standby. You can configure it after the containers are running.
 
 ```sh
 export COMPOSE_FILE="$files:assistant/compose.yaml:assistant/matrix.yaml"
@@ -154,7 +155,7 @@ workflows available.
 
 ### Today
 
-Today is a private list of actions across the user's projects. It works with
+The action list on Today is private to each user. It works with
 model access, Matrix, email, and calendar all disabled. The control plane
 supplies current actions. Today applies the user's order without changing a
 project board or another person's list.

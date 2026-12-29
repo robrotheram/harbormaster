@@ -22,7 +22,7 @@ test("slow page navigation reveals a static skeleton with reduced motion", async
     await route.fulfill({ json: { items: [] } });
   });
 
-  await page.goto("/app/");
+  await page.goto("/app/projects");
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),
   ).toBeVisible();

@@ -8,9 +8,10 @@ export function parentFolder(path: string) {
   return path.slice(0, path.lastIndexOf("/"));
 }
 
-// The room report has a stable layout key, but is never a project file.
+// Shared designs use stable layout keys alongside Markdown files.
 export const planPath = "docs/.harbormaster-design-plan";
-export type PageItem = { path: string; title: string };
+export const diagramPath = (id: string) => "docs/.harbormaster-diagram-" + id;
+export type PageItem = { path: string; title: string; diagram?: string };
 
 export type WikiFolder = {
   path: string;
@@ -100,6 +101,7 @@ export function wikiTree(
   query = "",
   layout = emptyLayout,
   planTitle?: string,
+  diagrams: readonly { id: string; title: string }[] = [],
 ) {
   const root: WikiFolder = {
     path: "docs",
@@ -151,6 +153,8 @@ export function wikiTree(
     if (!ranks.has(planPath)) ranks.set(planPath, -1);
     include({ path: planPath, title: planTitle });
   }
+  for (const { id, title } of diagrams)
+    include({ path: diagramPath(id), title, diagram: id });
   for (const file of candidates) {
     if (
       include({
@@ -176,6 +180,7 @@ export function wikiTree(
     pages,
     items,
     planTitle,
+    diagrams,
     nodes,
     locations,
   };
@@ -256,6 +261,8 @@ export function pathError(folder: string, title: string) {
 
 export function pageLink(folder: string, target: PageItem) {
   const label = target.title.replace(/[\\`*_\[\]<>~&]/g, "\\$&");
+  if (target.diagram)
+    return `[${label}](?diagram=${encodeURIComponent(target.diagram)})`;
   if (target.path === planPath) return `[${label}](?view=report)`;
   const from = folder.split("/");
   const to = target.path.split("/");

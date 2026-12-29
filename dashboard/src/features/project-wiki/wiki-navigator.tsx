@@ -28,10 +28,15 @@ import {
   Plus,
   Search,
   Trash2,
+  Workflow,
   X,
 } from "lucide-react";
+import {
+  DiagramName,
+  standaloneDiagram,
+} from "@/features/design-room/diagram-page";
+import { useDocumentDiagrams } from "@/features/design-room/document-diagrams";
 import { TooltipButton } from "@/shared/tooltip-button";
-import { Button } from "@/components/ui/button";
 import { SidebarTooltip } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { useLayoutPreference } from "@/features/work/personal-work";
@@ -48,10 +53,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import {
+  diagramPath,
   movePage,
   planPath,
   parentFolder,
   wikiTree,
+  type PageItem,
   type WikiFolder,
 } from "./wiki-tree";
 import type { useWikiLayout } from "./use-wiki-layout";
@@ -59,9 +66,15 @@ import type { useWikiLayout } from "./use-wiki-layout";
 type Tree = ReturnType<typeof wikiTree>;
 type Target = { folder: string; before?: string };
 
+function preserveActionFocus(event: Event) {
+  // A dialog or new tree row may already have focus when the menu finishes closing.
+  if (document.activeElement !== document.body) event.preventDefault();
+}
+
 export function WikiNavigator({
   project,
   page,
+  diagram,
   folder,
   visible,
   ref,
@@ -72,6 +85,7 @@ export function WikiNavigator({
 }: {
   project: string;
   page?: string;
+  diagram?: string;
   folder: string;
   visible: boolean;
   ref: React.Ref<{ focusFolder: (path: string) => void }>;
@@ -100,12 +114,13 @@ export function WikiNavigator({
   const toggleLabel = expandedPanel
     ? "Collapse wiki sidebar"
     : "Expand wiki sidebar";
-  const folderButton = useRef<HTMLButtonElement>(null);
+  const newButton = useRef<HTMLButtonElement>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(() => new Set<string>());
   const navigate = useNavigate();
   const [inline, setInline] = useState<string>();
+  const [diagramFolder, setDiagramFolder] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>();
   const [drag, setDrag] = useState("");
   const [drop, setDrop] = useState<{
@@ -116,8 +131,9 @@ export function WikiNavigator({
   const [status, setStatus] = useState("");
   const nav = useRef<HTMLElement>(null);
   const query = filter?.trim().toLocaleLowerCase() ?? "";
+  const { createPage, disabled: diagramDisabled } = useDocumentDiagrams();
   const root = query
-    ? wikiTree(tree.pages, query, layout, tree.planTitle).root
+    ? wikiTree(tree.pages, query, layout, tree.planTitle, tree.diagrams).root
     : tree.root;
   // A closed parent can still have expanded descendants in memory.
   const foldersOpen = [...tree.root.children.values()].some((folder) =>
@@ -160,8 +176,12 @@ export function WikiNavigator({
       `[data-folder="${CSS.escape(focusTarget)}"]`,
     );
     if (!button) return;
-    button.focus();
-    setFocusTarget(undefined);
+    // Let the creation dialog release focus before handing it to the folder.
+    const frame = requestAnimationFrame(() => {
+      button.focus();
+      setFocusTarget(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [focusTarget, tree, expanded]);
 
   useImperativeHandle(ref, () => ({ focusFolder }));
@@ -169,7 +189,7 @@ export function WikiNavigator({
     reveal(folder);
     setFilter(null);
     setInline(undefined);
-  }, [page, folder]);
+  }, [page, diagram, folder]);
   useEffect(() => {
     if (!visible || (mobile && !mobileOpen) || query) return;
     const frame = requestAnimationFrame(() =>
@@ -178,8 +198,8 @@ export function WikiNavigator({
         ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [page, folder, visible, compact, mobile, mobileOpen, query]);
-  useEffect(() => setMobileOpen(false), [page]);
+  }, [page, diagram, folder, visible, compact, mobile, mobileOpen, query]);
+  useEffect(() => setMobileOpen(false), [page, diagram]);
   useEffect(() => {
     if (compact) {
       setFilter(null);
@@ -219,7 +239,7 @@ export function WikiNavigator({
   function cancelInline() {
     clearError();
     setInline(undefined);
-    if (inline === "docs") folderButton.current?.focus();
+    if (inline === "docs") newButton.current?.focus();
     else if (inline) focusFolder(inline);
   }
   async function move(path: string, target: Target) {
@@ -288,32 +308,73 @@ export function WikiNavigator({
     );
   }
 
-  function link(
-    target: string | undefined,
-    content: ReactNode,
-    label?: string,
-  ) {
+  function link(item: PageItem) {
+    const target = item.path === planPath ? undefined : item.path;
+    const selected = item.diagram
+      ? diagram === item.diagram
+      : !diagram && page === target;
     return (
       <Link
         to="/projects/$projectId/$section"
         params={params}
-        search={(prev) => ({
-          thread: prev.thread,
-          view: "report",
-          page: target,
-        })}
+        search={({ thread }) =>
+          item.diagram
+            ? { thread, ...standaloneDiagram(item.diagram, page) }
+            : { thread, view: "report", page: target }
+        }
+        resetScroll={item.diagram ? false : undefined}
         activeOptions={{ exact: true, explicitUndefined: true }}
-        aria-current={page === target ? "page" : undefined}
-        aria-label={label}
-        title={compact ? undefined : label}
+        aria-current={selected ? "page" : undefined}
+        aria-label={compact ? item.title : undefined}
+        aria-description={item.diagram ? "Diagram" : undefined}
         draggable={false}
         onClick={() => {
           setFilter(null);
           setMobileOpen(false);
         }}
       >
-        {content}
+        <PageIcon icon={layout.icons?.[item.path]} diagram={item.diagram} />
+        {!compact && <span title={item.title}>{item.title}</span>}
       </Link>
+    );
+  }
+
+  function newDiagram(parent: string) {
+    setInline(undefined);
+    clearError();
+    setDiagramFolder(parent);
+  }
+
+  async function placeDiagram(id: string) {
+    if (!diagramFolder || diagramFolder === "docs") return;
+    const siblings = tree.nodes.get(diagramFolder)?.pages ?? [];
+    const order = {
+      ...layout.order,
+      [diagramFolder]: [...siblings.map((item) => item.path), diagramPath(id)],
+    };
+    // The drawing is already shared. A conflicting layout leaves it at the root.
+    if (!(await save({ ...layout, order }))) showSidebar();
+  }
+
+  function creationActions(parent: string) {
+    return (
+      <>
+        <DropdownMenuItem onSelect={() => newPage(parent)}>
+          <FilePlus /> New page
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={diagramDisabled}
+          onSelect={() => newDiagram(parent)}
+        >
+          <Workflow /> New diagram
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={disabled}
+          onSelect={() => open({ kind: "create", path: parent })}
+        >
+          <FolderPlus /> {parent === "docs" ? "New folder" : "New subfolder"}
+        </DropdownMenuItem>
+      </>
     );
   }
 
@@ -332,7 +393,9 @@ export function WikiNavigator({
             <Ellipsis aria-hidden="true" />
           </TooltipButton>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">{items}</DropdownMenuContent>
+        <DropdownMenuContent align="end" onCloseAutoFocus={preserveActionFocus}>
+          {items}
+        </DropdownMenuContent>
       </DropdownMenu>
     );
   }
@@ -388,17 +451,7 @@ export function WikiNavigator({
                 {actions(
                   name,
                   <>
-                    <DropdownMenuItem onSelect={() => newPage(child.path)}>
-                      <FilePlus /> New page
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() =>
-                        open({ kind: "create", path: child.path })
-                      }
-                    >
-                      <FolderPlus />
-                      New subfolder
-                    </DropdownMenuItem>
+                    {creationActions(child.path)}
                     {!child.count && !child.children.size && (
                       <DropdownMenuItem
                         variant="destructive"
@@ -454,14 +507,7 @@ export function WikiNavigator({
                 {!compact && <GripVertical aria-hidden="true" />}
                 {tip(
                   [...node.path.split("/").slice(1), name].join(" / "),
-                  link(
-                    file.path === planPath ? undefined : file.path,
-                    <>
-                      <PageIcon icon={layout.icons?.[file.path]} />
-                      {!compact && <span title={name}>{name}</span>}
-                    </>,
-                    compact ? name : undefined,
-                  ),
+                  link(file),
                 )}
                 {actions(
                   name,
@@ -530,9 +576,7 @@ export function WikiNavigator({
             <PanelLeftOpen aria-hidden="true" />
           )}
         </TooltipButton>
-        {!mobile && expandedPanel && (
-          <h2>{drag ? "Drop at root" : "Project wiki"}</h2>
-        )}
+        {!mobile && expandedPanel && <h2>{drag ? "Drop at root" : "Pages"}</h2>}
         <div className="wiki-tools">
           <TooltipButton
             ref={searchButton}
@@ -575,29 +619,25 @@ export function WikiNavigator({
               <ChevronsUpDown aria-hidden="true" />
             )}
           </TooltipButton>
-          <TooltipButton
-            ref={folderButton}
-            variant="ghost"
-            size="icon-sm"
-            aria-label="New folder"
-            disabled={disabled}
-            onClick={() => open({ kind: "create", path: "docs" })}
-          >
-            <FolderPlus aria-hidden="true" />
-          </TooltipButton>
-          {tip(
-            "New page",
-            <Button size={mobile ? "sm" : "icon-sm"} asChild>
-              {link(
-                "new",
-                <>
-                  <Plus />
-                  {mobile && "New page"}
-                </>,
-                "New page",
-              )}
-            </Button>,
-          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <TooltipButton
+                ref={newButton}
+                size={compact ? "icon-sm" : "sm"}
+                aria-label="New"
+                tooltip="New page, diagram or folder"
+              >
+                <Plus aria-hidden="true" />
+                {!compact && "New"}
+              </TooltipButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              onCloseAutoFocus={preserveActionFocus}
+            >
+              {creationActions("docs")}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
       <nav
@@ -615,7 +655,7 @@ export function WikiNavigator({
               autoFocus
               type="search"
               aria-label="Find pages"
-              placeholder="Find pages or folders"
+              placeholder="Find pages or diagrams"
               value={filter}
               onChange={(e) => {
                 setInline(undefined);
@@ -643,6 +683,7 @@ export function WikiNavigator({
             setInline(parent);
           }}
           newPage={newPage}
+          newDiagram={diagramDisabled ? undefined : newDiagram}
         >
           <div className="wiki-tree">
             {compact ? (
@@ -682,6 +723,12 @@ export function WikiNavigator({
           {saving ? "Saving…" : status}
         </span>
       </nav>
+      {diagramFolder && (
+        <DiagramName
+          close={() => setDiagramFolder(undefined)}
+          save={(title) => createPage(title, placeDiagram)}
+        />
+      )}
       {dialog && (
         <OrganizeDialog
           dialog={dialog}

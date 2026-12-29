@@ -110,3 +110,26 @@ test("rejects a contour cell size that would create an oversized grid", () => {
     }),
   ).toBe(false);
 });
+
+test.each(["grid", "hexagon"] as const)(
+  "3D %s columns use the same weights as the colour scale",
+  (layer) => {
+    const spec: GeoPointSpec = {
+      ...geographic,
+      geometry: "point",
+      layer,
+      encoding: { x: "x", y: "y", weight: "days" },
+    };
+    const points = [{ position: [-0.2, 51.5] as [number, number], weight: 11 }];
+    const flat = aggregateLayer(spec, points);
+    expect(flat.props).toMatchObject({ extruded: false });
+    const columns = aggregateLayer(spec, points, undefined, true);
+    expect(columns.props).toMatchObject({
+      extruded: true,
+      elevationAggregation: "SUM",
+    });
+    expect(Reflect.get(columns.props, "getElevationWeight")(points[0])).toBe(
+      11,
+    );
+  },
+);

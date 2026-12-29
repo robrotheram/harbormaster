@@ -168,7 +168,6 @@ export function ReportPreview({
   renderToolbar,
   renderBlock,
   downloadMarkdown,
-  appendix,
   onEdit,
 }: {
   project: string;
@@ -180,7 +179,6 @@ export function ReportPreview({
   renderToolbar?: (exportMenu: React.ReactNode) => React.ReactNode;
   renderBlock?: RenderBlock;
   downloadMarkdown?: string;
-  appendix?: React.ReactNode;
   onEdit?: () => void;
 }) {
   const loadingImages =
@@ -323,7 +321,6 @@ export function ReportPreview({
               >
                 {report.markdown}
               </Markdown>
-              {appendix}
             </ReportEmbeds.Provider>
           </article>
         </div>

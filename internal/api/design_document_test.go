@@ -11,7 +11,19 @@ import (
 
 	"agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 )
+
+func TestDocumentDiagramsOnlyListsPublishedProjectReferences(t *testing.T) {
+	t.Parallel()
+	room := store.DesignRoom{Project: "demo", Diagrams: []store.DesignView{
+		{ID: "flow", Title: "Checkout flow", Source: "flowchart LR\n A --> B"},
+		{ID: "blank", Title: "Future", Source: " "},
+	}}
+	if got := documentDiagrams(room); got != "\n\nAvailable diagram references\ndemo/flow — Checkout flow" {
+		t.Fatal(got)
+	}
+}
 
 func TestDraftDesignDocumentUsesRoomWithoutPublishing(t *testing.T) {
 	t.Parallel()
@@ -20,7 +32,7 @@ func TestDraftDesignDocumentUsesRoomWithoutPublishing(t *testing.T) {
 	response := document
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		for _, want := range []string{"Keep checkpoints", "Explain recovery", "standalone technical design document"} {
+		for _, want := range []string{"Keep checkpoints", "Explain recovery", "standalone technical design document", "default/overview", "harbormaster-diagram"} {
 			if !strings.Contains(string(body), want) {
 				t.Errorf("document prompt missing %q", want)
 			}
@@ -36,7 +48,8 @@ func TestDraftDesignDocumentUsesRoomWithoutPublishing(t *testing.T) {
 	}
 	const room = "/v1/projects/default/design-room"
 	checkStatus(t, request(t, s, "POST", room+"/report", `{"base_revision":0,"markdown":"Keep checkpoints"}`), 200)
-	input := fmt.Sprintf(`{"workspace_id":%q,"revision":1,"question":"Explain recovery"}`, ws.ID)
+	checkStatus(t, request(t, s, "POST", room, `{"revision":1,"source":"flowchart LR\n A --> B"}`), 200)
+	input := fmt.Sprintf(`{"workspace_id":%q,"revision":2,"question":"Explain recovery"}`, ws.ID)
 	action := room + "/draft-document"
 	if w := humanRequest(t, s, "outsider@example.com", "POST", action, input); w.Code != 404 {
 		t.Fatal(w.Code)
@@ -54,7 +67,7 @@ func TestDraftDesignDocumentUsesRoomWithoutPublishing(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	saved, err := s.Store.DesignRoom(t.Context(), "default", -1)
-	if err != nil || saved.Report != "Keep checkpoints" || saved.Revision != 1 || len(saved.Turns) != 0 {
+	if err != nil || saved.Report != "Keep checkpoints" || saved.Revision != 2 || len(saved.Turns) != 0 {
 		t.Fatal(saved, err)
 	}
 }

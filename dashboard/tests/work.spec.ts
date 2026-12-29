@@ -3365,13 +3365,47 @@ test("opens Datasets from project navigation with no configured workers", async 
   await page.route("**/projects/A/analysis/datasets?**", (route) =>
     route.fulfill({ json: { items: [] } }),
   );
+  await page.route("**/projects/A/analysis/sources?**", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
   await page.goto("/app/projects/A/work");
   await page.getByRole("link", { name: "Datasets", exact: true }).click();
   await expect(page).toHaveURL(/projects\/A\/datasets$/);
-  await expect(page.getByText("No datasets yet.")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Upload dataset" }),
+    page.getByText("No datasets in this project yet."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Add data" }).press("Enter");
+  await expect(
+    page.getByRole("button", { name: /File upload/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByRole("button", { name: "Browse files" }),
   ).toBeEnabled();
+  await expect(page.getByRole("button", { name: /PostgreSQL/ })).toBeVisible();
+  const picker = page.getByLabel("CSV or Parquet file");
+  await picker.setInputFiles({
+    name: "empty.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.alloc(0),
+  });
+  await expect(page.getByRole("alert")).toContainText("empty");
+  const drop = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(["x,y\n1,2"], "example.csv", { type: "text/csv" }),
+    );
+    return transfer;
+  });
+  await page
+    .getByText("Drop a file here")
+    .dispatchEvent("drop", { dataTransfer: drop });
+  await expect(page.getByText("example.csv")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Remove selected file" })
+    .press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Browse files" }),
+  ).toBeVisible();
 });
 
 test("uploads project datasets and sends only paginated preview requests", async ({
@@ -3391,6 +3425,8 @@ test("uploads project datasets and sends only paginated preview requests", async
     const req = route.request();
     const url = new URL(req.url());
     expect(url.searchParams.get("project_id")).toBe("A");
+    if (url.pathname.endsWith("/sources"))
+      return route.fulfill({ json: { items: [] } });
     if (url.pathname.endsWith("/upload")) {
       expect(url.searchParams.get("name")).toBe("sensor.csv");
       expect(req.headers()["content-type"]).toBe("application/octet-stream");
@@ -3429,6 +3465,10 @@ test("uploads project datasets and sends only paginated preview requests", async
   });
   await page.goto("/app/projects/A/workspaces/ws_one?panel=datasets");
   await expect(page).toHaveURL(/projects\/A\/datasets$/);
+  await expect(
+    page.getByText("No datasets in this project yet."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Add data" }).press("Enter");
   await page.getByLabel("CSV or Parquet file").setInputFiles({
     name: "sensor.csv",
     mimeType: "text/csv",
@@ -6265,3 +6305,630 @@ test("resizes review discussion while preserving comment drafts", async ({
   await expect(grip).toBeHidden();
   await expect(panel).toBeVisible();
 });
+
+for (const width of [390, 1280]) {
+  test(`imports a project snapshot at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await conversationFixture(page);
+    const dataset = {
+      dataset_id: "dataset_sales",
+      name: "sales.csv",
+      format: "csv",
+      size_bytes: 12,
+      sha256: "a".repeat(64),
+    };
+    let saved = false;
+    await page.route("**/projects/A/analysis/**", (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      expect(url.searchParams.get("project_id")).toBe("A");
+      if (url.pathname.endsWith("/sources"))
+        return route.fulfill({
+          json: {
+            items: [
+              { id: "sales", name: "Weekly sales", kind: "postgresql" },
+              { id: "logs", name: "Events", kind: "elasticsearch" },
+              { id: "archive", name: "Sales archive", kind: "s3" },
+              { id: "warehouse", name: "Monthly totals", kind: "snowflake" },
+            ],
+          },
+        });
+      if (url.pathname.endsWith("/import")) {
+        expect(req.postDataJSON()).toEqual({ source: "sales" });
+        saved = true;
+        return route.fulfill({ status: 201, json: dataset });
+      }
+      if (url.pathname.endsWith("/preview"))
+        return route.fulfill({
+          json: {
+            columns: [{ name: "amount", type: "BIGINT" }],
+            rows: [[12345]],
+            has_more: false,
+            truncated: false,
+            sampled: false,
+            next_cursor: null,
+          },
+        });
+      return route.fulfill({ json: { items: saved ? [dataset] : [] } });
+    });
+    await page.goto("/app/projects/A/datasets");
+    await page.getByRole("button", { name: "Add data" }).click();
+    const services = page.getByRole("region", { name: "Data sources" });
+    await services.getByRole("button", { name: /S3/ }).click();
+    await page.getByRole("button", { name: /Sales archive/ }).click();
+    await expect(page.getByText(/Up to 1 GiB per file/)).toBeVisible();
+    await services.getByRole("button", { name: /Snowflake/ }).click();
+    await page.getByRole("button", { name: /Monthly totals/ }).click();
+    await expect(page.getByText(/Up to 10,000 rows/)).toBeVisible();
+    await services.getByRole("button", { name: /PostgreSQL/ }).click();
+    await page.getByRole("button", { name: /Weekly sales/ }).click();
+    await expect(page.getByLabel("CSV or Parquet file")).toHaveCount(0);
+    const button = page.getByRole("button", { name: "Import snapshot" });
+    await button.press("Enter");
+    await expect(page.getByRole("table")).toContainText("12345");
+    await expect(
+      page.getByRole("heading", { name: "sales.csv" }),
+    ).toBeVisible();
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.getByRole("button", { name: "Copy dataset ID" }).press("Enter");
+    await expect(
+      page.getByRole("button", { name: "Dataset ID copied" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Back to datasets" }).click();
+    await page.getByLabel("Search datasets").fill("unmatched");
+    await expect(page.getByText("No matching datasets.")).toBeVisible();
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(
+      page.getByRole("button", { name: /^sales.csv/ }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Add data", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Browse files" }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`deletes a dataset and connection independently at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await conversationFixture(page);
+    const source = {
+      name: "Weather",
+      id: "conn_weather",
+      kind: "s3",
+      personal: true,
+    };
+    const file = {
+      name: "Daily.csv",
+      dataset_id: "dataset_daily",
+      format: "csv",
+      size_bytes: 14,
+    };
+    let deleted = false,
+      removed = false;
+    await page.route("**/projects/A/analysis/**", (route) => {
+      const req = route.request(),
+        url = new URL(req.url());
+      if (url.pathname.endsWith("/datasets/dataset_daily/delete")) {
+        expect(req.method()).toBe("POST");
+        deleted = true;
+        return route.fulfill({ json: { deleted: true } });
+      }
+      if (url.pathname.endsWith("/sources/delete")) {
+        expect(req.postDataJSON()).toEqual({ id: source.id });
+        removed = true;
+        return route.fulfill({ json: { deleted: true } });
+      }
+      if (url.pathname.endsWith("/sources"))
+        return route.fulfill({
+          json: {
+            items: removed ? [] : [source],
+            links: deleted ? {} : { dataset_daily: source.id },
+          },
+        });
+      return route.fulfill({ json: { items: deleted ? [] : [file] } });
+    });
+    await page.goto("/app/projects/A/datasets");
+    const trash = page.getByRole("button", {
+      name: "Delete dataset Daily.csv",
+    });
+    await trash.press("Enter");
+    const modal = page.getByRole("dialog");
+    await modal.getByRole("button", { name: "Cancel" }).click();
+    expect(deleted).toBe(false);
+    await trash.click();
+    await modal.getByRole("button", { name: "Delete dataset" }).click();
+    await expect(
+      page.getByText("No datasets in this project yet."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Add data" }).click();
+    await expect(
+      page.getByRole("button", { name: "Browse files" }),
+    ).toBeVisible();
+    expect(deleted).toBe(true);
+    expect(removed).toBe(false);
+    await page.getByRole("button", { name: /S3/ }).click();
+    await page
+      .getByRole("button", { name: "Delete connection Weather" })
+      .press("Enter");
+    await modal.getByRole("button", { name: "Delete connection" }).click();
+    await expect(page.getByText("Connection deleted.")).toBeVisible();
+    expect(removed).toBe(true);
+  });
+  test(`edits a linked S3 connection from a dataset at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await conversationFixture(page);
+    const item = {
+      id: "conn_weather",
+      kind: "s3",
+      personal: true,
+      name: "Daily weather",
+    };
+    const settings = {
+      bucket: "noaa-gsod-pds",
+      region: "us-east-1",
+      url: "",
+      anonymous: true,
+      path_style: false,
+    };
+    const file = {
+      dataset_id: "dataset_weather",
+      name: "Heathrow.csv",
+      format: "csv",
+      size_bytes: 100,
+    };
+    await page.route("**/projects/A/analysis/**", (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname.endsWith("/sources")) {
+        if (url.searchParams.has("edit")) {
+          expect(url.searchParams.get("edit")).toBe(item.id);
+          return route.fulfill({ json: settings });
+        }
+        if (req.method() === "POST") {
+          expect(req.postDataJSON()).toEqual({
+            id: item.id,
+            name: "Updated weather",
+            kind: "s3",
+            connection: { ...settings, bucket: "updated-bucket" },
+          });
+          item.name = "Updated weather";
+          settings.bucket = "updated-bucket";
+          return route.fulfill({ json: item });
+        }
+        return route.fulfill({
+          json: { items: [item], links: { dataset_weather: item.id } },
+        });
+      }
+      if (url.pathname.endsWith("/preview"))
+        return route.fulfill({
+          json: {
+            columns: [{ name: "value", type: "BIGINT" }],
+            rows: [[12]],
+            has_more: false,
+          },
+        });
+      return route.fulfill({
+        json: {
+          items: [
+            file,
+            { ...file, dataset_id: "dataset_other", name: "Upload.csv" },
+          ],
+        },
+      });
+    });
+    await page.goto("/app/projects/A/datasets");
+    const edit = page.getByRole("button", { name: /Edit S3 connection for/ });
+    await expect(edit).toHaveCount(1);
+    await edit.press("Enter");
+    const dialog = page.getByRole("dialog");
+    const bucket = dialog.getByLabel("Bucket", { exact: true });
+    await expect(bucket).toHaveValue(settings.bucket);
+    await expect(dialog.getByLabel("Region", { exact: true })).toHaveValue(
+      "us-east-1",
+    );
+    await expect(
+      dialog.getByRole("checkbox", { name: /Public bucket/ }),
+    ).toBeChecked();
+    await expect(dialog.getByLabel("Secret access key")).toHaveCount(0);
+    expect(
+      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBeTruthy();
+    await bucket.fill("updated-bucket");
+    await dialog.getByLabel("Connection name").fill("Updated weather");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: /^Heathrow.csv/ }).click();
+    await page.getByRole("button", { name: "Edit S3 connection" }).click();
+    await expect(bucket).toHaveValue("updated-bucket");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  });
+
+  test(`saves public S3 without credentials at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await conversationFixture(page);
+    const item = {
+      id: "conn_public",
+      kind: "s3",
+      name: "Weather",
+      personal: true,
+    };
+    let saved = false;
+    await page.route("**/projects/A/analysis/**", (route) => {
+      const req = route.request();
+      if (new URL(req.url()).pathname.endsWith("/sources")) {
+        if (req.method() === "GET")
+          return route.fulfill({ json: { items: saved ? [item] : [] } });
+        expect(req.postDataJSON().connection).toEqual({
+          bucket: "noaa-gsod-pds",
+          region: "us-east-1",
+          anonymous: true,
+          path_style: false,
+          url: "",
+        });
+        saved = true;
+        return route.fulfill({ status: 201, json: item });
+      }
+      return route.fulfill({ json: { items: [] } });
+    });
+    await page.goto("/app/projects/A/datasets");
+    await page.getByRole("button", { name: "Add data" }).click();
+    await page.getByRole("button", { name: /S3/ }).click();
+    await page.getByLabel("Secret access key").fill("discard");
+    await page.getByRole("checkbox", { name: /Public bucket/ }).click();
+    await expect(page.getByLabel("Secret access key")).toHaveCount(0);
+    await page.getByLabel("Connection name").fill("Weather");
+    await page.getByLabel("Bucket", { exact: true }).fill("noaa-gsod-pds");
+    await page.getByLabel("Region", { exact: true }).fill("us-east-1");
+    await page.getByRole("button", { name: "Save connection" }).click();
+    await expect(page.getByLabel("Object key")).toBeVisible();
+  });
+
+  test(`finds and adds multiple PostgreSQL connections at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await conversationFixture(page);
+    const postgres = { kind: "postgresql", personal: true };
+    const items = [
+      ...Array.from({ length: 24 }, (_, i) => ({
+        ...postgres,
+        id: `conn_branch_${i}`,
+        name: `Branch ${i}`,
+      })),
+      { ...postgres, id: "conn_deadbeef", name: "Reports" },
+      { ...postgres, id: "conn_abcd1234", name: "Reports" },
+      { id: "archive", kind: "s3", name: "Other archive", personal: true },
+    ];
+    await page.route("**/projects/A/analysis/**", (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (path.endsWith("/sources")) {
+        if (req.method() === "GET") return route.fulfill({ json: { items } });
+        expect(req.postDataJSON().id).toBeUndefined();
+        const saved = {
+          ...postgres,
+          id: "conn_new",
+          name: req.postDataJSON().name,
+        };
+        items.push(saved);
+        return route.fulfill({ status: 201, json: saved });
+      }
+      if (path.endsWith("/import")) {
+        expect(req.postDataJSON()).toEqual({
+          source: "conn_deadbeef",
+          target: { sql: "select 42" },
+        });
+        return route.fulfill({
+          status: 422,
+          json: { code: "DATA_SOURCE_EMPTY" },
+        });
+      }
+      return route.fulfill({ json: { items: [] } });
+    });
+    await page.goto("/app/projects/A/datasets");
+    await page.getByRole("button", { name: "Add data" }).click();
+    const services = page.getByRole("region", { name: "Data sources" });
+    const provider = services.getByRole("button", { name: /PostgreSQL/ });
+    await expect(provider).toContainText("26");
+    await provider.press("Enter");
+    const list = page.getByRole("region", { name: "Saved connections" });
+    const rows = list.getByRole("listitem");
+    await expect(rows).toHaveCount(26);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    const search = list.getByRole("searchbox");
+    await search.fill("report");
+    await expect(rows).toHaveCount(2);
+    await list.getByRole("button", { name: /^Reports · deadbeef/ }).click();
+    await page.getByLabel("SQL query").fill("select 42");
+    await page.getByRole("button", { name: "Import snapshot" }).click();
+    await expect(page.getByText(/The source returned no data/)).toBeVisible();
+    const back = page.getByRole("button", { name: "PostgreSQL connections" });
+    await back.click();
+    await expect(search).toHaveValue("report");
+    await list.getByRole("button", { name: "Add connection" }).click();
+    await expect(page.getByLabel("Connection name")).toHaveValue("");
+    await expect(page.getByLabel("Connection string")).toHaveValue("");
+    await page.getByLabel("Connection name").fill("Finance");
+    await page
+      .getByLabel("Connection string")
+      .fill("postgresql://reader:temporary@reports.example.org/db");
+    await page.getByRole("button", { name: "Save connection" }).click();
+    await expect(page.getByRole("heading", { name: "Finance" })).toBeVisible();
+    await back.click();
+    await expect(rows).toHaveCount(27);
+    await expect(list.getByText(/Reports · deadbeef/)).toHaveCount(1);
+    await search.fill("reports");
+    await services.getByRole("button", { name: /S3/ }).click();
+    await expect(search).toHaveValue("");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("Other archive");
+  });
+
+  test(`manages a private data connection at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await conversationFixture(page);
+    const item = {
+      name: "Reports",
+      kind: "postgresql",
+      id: "conn_reports",
+      personal: true,
+    };
+    const secret = "postgresql://reader:fake-password@db.example.org/sales";
+    let saved = false;
+    await page.route("**/projects/A/analysis/**", (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      expect(req.url()).not.toContain("fake-password");
+      if (path.endsWith("/sources/delete")) {
+        expect(req.postDataJSON()).toEqual({ id: item.id });
+        saved = false;
+        return route.fulfill({ json: { deleted: true } });
+      }
+      if (path.endsWith("/sources")) {
+        if (req.method() === "GET")
+          return route.fulfill({ json: { items: saved ? [item] : [] } });
+        expect(req.postDataJSON()).toEqual({
+          name: "Reports",
+          kind: "postgresql",
+          connection: { url: secret },
+        });
+        saved = true;
+        return route.fulfill({ status: 201, json: item });
+      }
+      if (path.endsWith("/import")) {
+        expect(req.postDataJSON()).toEqual({
+          source: item.id,
+          target: { sql: "select 42" },
+        });
+        return route.fulfill({
+          status: 422,
+          json: { code: "DATA_SOURCE_EMPTY" },
+        });
+      }
+      return route.fulfill({ json: { items: [] } });
+    });
+    await page.goto("/app/projects/A/datasets");
+    await page.getByRole("button", { name: "Add data" }).click();
+    const dialog = page.getByRole("dialog");
+    const panel = page.getByRole("region", { name: "Project datasets" });
+    await expect(
+      panel.getByRole("button", { name: "Browse files" }),
+    ).toBeVisible();
+
+    for (const [service, label] of [
+      ["S3", "Secret access key"],
+      ["Snowflake", "Bearer token"],
+      ["Elasticsearch", "Encoded API key"],
+      ["PostgreSQL", "Connection string"],
+    ]) {
+      await panel
+        .getByRole("button", { name: new RegExp(service) })
+        .press("Enter");
+      await expect(panel.getByLabel(label)).toHaveAttribute("type", "password");
+      expect(
+        await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBeTruthy();
+    }
+
+    await panel.getByLabel("Connection name").fill("Reports");
+    await panel.getByLabel("Connection string").fill(secret);
+    await panel.getByRole("button", { name: "Save connection" }).click();
+    await page.getByLabel("SQL query").fill("select 42");
+    await page.getByRole("button", { name: "Import snapshot" }).click();
+    await expect(page.getByText(/The source returned no data/)).toBeVisible();
+    expect(
+      await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
+    ).not.toContain("fake-password");
+    await page
+      .getByRole("button", { name: "Replace connection Reports" })
+      .press("Enter");
+    await expect(dialog.getByLabel("Connection string")).toHaveValue("");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page
+      .getByRole("button", { name: "Delete connection Reports" })
+      .press("Enter");
+    await dialog.getByRole("button", { name: "Delete connection" }).click();
+    await expect(
+      page.getByRole("button", { name: "Browse files" }),
+    ).toBeVisible();
+    expect(saved).toBe(false);
+  });
+}
+
+for (const format of ["csv", "parquet"])
+  test(
+    "queries S3 " + format + " in place with DuckDB",
+    async ({ page }, info) => {
+      await page.setViewportSize({
+        width: format === "csv" ? 390 : 1280,
+        height: 870,
+      });
+      await conversationFixture(page);
+      const data =
+        format === "csv"
+          ? Buffer.from("city,temperature\nLondon,11\nOxford,13\n")
+          : await readFile("tests/fixtures/weather.parquet");
+      // A sparse 1 TiB object. The row group stays at the start and the Parquet
+      // footer moves to the end, requiring real random access in the browser.
+      const size = format === "csv" ? data.length : 2 ** 40;
+      const footer =
+        format === "csv" ? 0 : data.readUInt32LE(data.length - 8) + 8;
+      const source = "conn_public";
+      const key = "exports/weather." + format;
+      const etag = '"version"';
+      let read = 0;
+      let saved: string | undefined;
+      const dataset = {
+        dataset_id: "dataset_weather",
+        name: "query-result.csv",
+        format: "csv",
+        size_bytes: 40,
+        sha256: "a".repeat(64),
+      };
+      const requests: string[] = [];
+      await page.route("**/projects/A/analysis/**", async (route) => {
+        const req = route.request();
+        const path = new URL(req.url()).pathname;
+        if (path.endsWith("/sources"))
+          return route.fulfill({
+            json: {
+              items: [
+                {
+                  id: source,
+                  name: "Weather archive",
+                  kind: "s3",
+                  personal: true,
+                },
+              ],
+            },
+          });
+        if (req.method() === "POST") requests.push(path.split("/").at(-1)!);
+        if (path.endsWith("/datasets/upload")) {
+          saved = req.postData() ?? undefined;
+          return route.fulfill({ status: 201, json: dataset });
+        }
+        if (path.endsWith("/preview"))
+          return route.fulfill({
+            json: {
+              columns: [{ name: "city", type: "VARCHAR" }],
+              rows: [["London"]],
+              has_more: false,
+            },
+          });
+        if (path.endsWith("/datasets"))
+          return route.fulfill({ json: { items: saved ? [dataset] : [] } });
+        if (!path.endsWith("/s3-read"))
+          return route.fulfill({ json: { items: [] } });
+        const body = req.postDataJSON();
+        expect(req.headers()["x-workbench-request"]).toBe("1");
+        expect(body).toMatchObject({ source, key });
+        expect(body.sql).toBeUndefined();
+        if (!body.length)
+          return route.fulfill({ json: { size, etag, format } });
+        expect(body).toMatchObject({ etag, size });
+        const { offset, length } = body;
+        read += length;
+        expect(length).toBeLessThanOrEqual(8 << 20);
+        const bytes = Buffer.alloc(length);
+        data.copy(
+          bytes,
+          0,
+          Math.min(offset, data.length),
+          data.length - footer,
+        );
+        if (footer && offset + length > size - footer) {
+          data.copy(
+            bytes,
+            Math.max(0, size - footer - offset),
+            data.length - Math.min(footer, size - offset),
+          );
+        }
+        return route.fulfill({
+          body: bytes,
+          contentType: "application/octet-stream",
+        });
+      });
+      await page.goto("/app/projects/A/datasets");
+      await page.getByRole("button", { name: "Add data" }).click();
+      await page.getByRole("button", { name: /S3/ }).click();
+      await page.getByRole("button", { name: /^Weather archive/ }).click();
+      await page.getByLabel("Object key").fill(key);
+      await page.getByRole("button", { name: "Query in place" }).press("Enter");
+      await page
+        .getByLabel("DuckDB SQL")
+        .fill("SELECT city, temperature FROM source WHERE temperature < 12");
+      await page.getByRole("button", { name: "Run query" }).press("Enter");
+      const table = page.getByRole("table", { name: "Query results" });
+      await expect(table.or(page.getByRole("alert")).first()).toBeVisible({
+        timeout: 15000,
+      });
+      if (!(await table.isVisible()))
+        throw new Error(await page.getByRole("alert").first().innerText());
+      await expect(table).toContainText("London");
+      await expect(table).not.toContainText("Oxford");
+      await expect(
+        page.getByRole("button", { name: "Save 1 row as dataset" }),
+      ).toBeVisible();
+      if (process.env.BUILD_SCREENSHOTS)
+        await page.screenshot({
+          path: info.outputPath("query.png"),
+          fullPage: true,
+        });
+      expect(read).toBeGreaterThan(0);
+      expect(read).toBeLessThan(4 << 20);
+      expect([...new Set(requests)]).toEqual(["s3-read"]);
+      if (format === "parquet") {
+        await page
+          .getByRole("button", { name: "Save 1 row as dataset" })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: dataset.name }),
+        ).toBeVisible();
+        expect(saved).toContain("London");
+        expect(saved).not.toContain("Oxford");
+      } else {
+        await page
+          .getByLabel("DuckDB SQL")
+          .fill("SELECT missing_field FROM source");
+        await page.getByRole("button", { name: "Run query" }).click();
+        await expect(page.getByRole("alert")).toContainText("missing_field", {
+          timeout: 10000,
+        });
+        await page
+          .getByLabel("DuckDB SQL")
+          .fill("SELECT * FROM read_csv('other.csv')");
+        await expect(table).toHaveCount(0);
+        await page.getByRole("button", { name: "Run query" }).click();
+        await expect(page.getByRole("alert")).toContainText(
+          /access|permission|disabled/i,
+          { timeout: 10000 },
+        );
+        await page
+          .getByLabel("DuckDB SQL")
+          .fill("SELECT * FROM source; DROP VIEW source");
+        await page.getByRole("button", { name: "Run query" }).click();
+        await expect(page.getByRole("alert")).toContainText("single SELECT");
+        await page.getByLabel("DuckDB SQL").fill("SELECT * FROM source");
+        await page.getByRole("button", { name: "Run query" }).click();
+        await page.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(
+          page.getByRole("button", { name: "Run query" }),
+        ).toBeEnabled();
+        expect(saved).toBeUndefined();
+      }
+    },
+  );

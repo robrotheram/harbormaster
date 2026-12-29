@@ -12,6 +12,9 @@
     "resolveJsonModule": true,
     "types": ["vite/client", "node"],
     "paths": {
+      "duckdb-browser-blocking": [
+        "./node_modules/@duckdb/duckdb-wasm/dist/duckdb-browser-blocking.d.ts"
+      ],
       "@/*": ["./src/*"]
     },
     "noUnusedLocals": true,

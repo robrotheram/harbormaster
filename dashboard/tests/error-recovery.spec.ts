@@ -10,7 +10,7 @@ test("network errors explain recovery and keep support details out of the main m
       ? route.abort("failed")
       : route.fulfill({ json: { items: [] } }),
   );
-  await page.goto("/app/");
+  await page.goto("/app/projects");
   await expect(
     page.getByRole("heading", { name: "Projects unavailable", level: 1 }),
   ).toBeVisible();
@@ -68,7 +68,7 @@ test("unknown pages provide an accessible recovery action on phones", async ({
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Open Projects" }),
-  ).toHaveAttribute("href", "/app/");
+  ).toHaveAttribute("href", "/app/projects");
   await expect(page).toHaveTitle("Page not found · Harbormaster");
   await expect(
     page.getByRole("heading", { name: "Page not found" }),
@@ -145,7 +145,7 @@ for (const theme of ["dark", "light"]) {
             })
           : route.continue(),
       );
-      await page.goto("/app/");
+      await page.goto("/app/projects");
       const heading = page.getByRole("heading", {
         name: "This page could not load",
         level: 1,

@@ -45,7 +45,7 @@ export function BuildLink({ project }: { project: string }) {
   );
 }
 
-export function threadState(item: WorkItem) {
+export function threadState(item: Pick<WorkItem, "state">) {
   if (item.state === "in_progress") return "Ready to start";
   if (item.state === "blocked") return "Waiting for capacity";
   return label(workStatus(item.state));

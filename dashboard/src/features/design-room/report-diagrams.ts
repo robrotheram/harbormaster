@@ -31,17 +31,15 @@ function figureBlocks(view: DesignView): RootContent[] {
 export function diagramReport(
   markup: string,
   diagrams: Map<string, DesignView>,
-  appendRemaining: boolean,
 ) {
-  if (!markup.includes(diagramLanguage) && !(appendRemaining && diagrams.size))
-    return { remaining: [], download: markup };
+  if (!markup.includes(diagramLanguage)) return markup;
   const tree = markdown.parse(markup);
-  const placed = new Set<string>();
+  let placed = false;
   visit(tree, "code", (node, index, parent) => {
     if (node.lang !== diagramLanguage || index === undefined || !parent) return;
     const ref = node.value.trim();
     const view = diagrams.get(ref);
-    placed.add(ref);
+    placed = true;
     const blocks: RootContent[] = view
       ? figureBlocks(view)
       : [
@@ -53,21 +51,5 @@ export function diagramReport(
     parent.children.splice(index, 1, ...blocks);
     return index + blocks.length;
   });
-  const remaining = appendRemaining
-    ? [...diagrams].filter(([ref]) => !placed.has(ref)).map(([, view]) => view)
-    : [];
-  if (remaining.length) {
-    const title = "Architecture diagrams";
-    tree.children.push({
-      type: "heading",
-      depth: 2,
-      children: [{ type: "text", value: title }],
-    });
-    for (const view of remaining) tree.children.push(...figureBlocks(view));
-  }
-  return {
-    remaining,
-    download:
-      placed.size || remaining.length ? markdown.stringify(tree) : markup,
-  };
+  return placed ? markdown.stringify(tree) : markup;
 }

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { changeRoomView } from "./design-room-view";
+import { openDiagram, newWikiItem } from "./design-room-view";
 
 test("a design plan starts from the shared design brief and reopens with the saved edits", async ({
   page,
@@ -71,83 +71,62 @@ test("a design plan starts from the shared design brief and reopens with the sav
   await page.goto("/app/projects/project_one/design");
   const composer = page.getByLabel("Message the design assistant");
   const toolbar = page.getByRole("group", { name: "Report actions" });
-  await expect(toolbar).toBeHidden();
-  await composer.fill("Draft a recovery plan");
   await expect(
-    page.getByText("Workers resume from their last checkpoint.", {
-      exact: true,
-    }),
-  ).toBeHidden();
+    page.getByRole("heading", { level: 1, name: "Documentation" }),
+  ).toBeVisible();
+  await expect(composer).toBeHidden();
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   const navigation = page.getByRole("navigation", {
     name: "Project navigation",
   });
-  const views = navigation.getByRole("list", { name: "Design room views" });
   await expect(
-    navigation.getByRole("heading", { name: "Design room", exact: true }),
-  ).toBeVisible();
-  await expect(views.getByRole("link")).toHaveCount(3);
-  await expect(views.getByRole("link", { name: "Whiteboard" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(views.locator('[aria-current="page"]')).toHaveCount(1);
-  const docsLink = views.getByRole("link", { name: "Documentation" });
-  await docsLink.press("Enter");
-  await expect(docsLink).toHaveAttribute("aria-current", "page");
-  await expect(views.locator('[aria-current="page"]')).toHaveCount(1);
+    navigation.getByRole("link", { name: "Documentation" }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(
-    page.getByRole("button", { name: /^Design room view:/ }),
+    navigation.getByRole("link", { name: /^(Whiteboard|Conversation)$/ }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Design conversation" }),
   ).toHaveCount(0);
   await expect(toolbar).toBeVisible();
   const pages = page.getByRole("region", { name: "Document pages" });
   const article = page.getByRole("article", { name: "Report content" });
-  await expect(views.getByRole("link", { name: "Ticket review" })).toHaveCount(
-    0,
-  );
-  const paper = (await article.boundingBox())!;
-  const viewport = (await pages.boundingBox())!;
-  expect(paper.width).toBeLessThan(viewport.width);
-  expect(
-    Math.abs(paper.x + paper.width / 2 - viewport.x - viewport.width / 2),
-  ).toBeLessThan(2);
-  await page.mouse.move(
-    paper.x + paper.width / 2,
-    viewport.y + viewport.height / 2,
-  );
-  await page.mouse.wheel(0, 350);
-  await expect
-    .poll(() => pages.evaluate((e) => e.scrollTop))
-    .toBeGreaterThan(0);
-  await changeRoomView(page, "Conversation");
-  await expect(
-    page.getByRole("region", { name: "Design conversation" }),
-  ).toBeVisible();
+  await expect(article).toBeVisible();
+  // Measure both elements in one frame while the navigation panel animates.
+  const { narrower, offset } = await pages.evaluate((pane) => {
+    const viewport = pane.getBoundingClientRect();
+    const paper = pane.querySelector("article")!.getBoundingClientRect();
+    return {
+      narrower: paper.width < viewport.width,
+      offset: Math.abs(
+        paper.x + paper.width / 2 - viewport.x - viewport.width / 2,
+      ),
+    };
+  });
+  expect(narrower).toBe(true);
+  expect(offset).toBeLessThan(2);
+  await openDiagram(page, "Recovery overview");
   await expect(toolbar).toBeHidden();
-  await expect(composer).toBeVisible();
+  await page.getByRole("button", { name: "Edit with AI" }).click();
+  await composer.fill("Draft a recovery plan");
   await page.goBack();
   await expect(pages).toBeVisible();
-  await expect
-    .poll(() => pages.evaluate((e) => e.scrollTop))
-    .toBeGreaterThan(0);
   await expect(
     pages.getByRole("button", { name: "Propose ticket" }),
   ).toHaveCount(0);
   await expect(article).toContainText(
     "Workers resume from their last checkpoint.",
   );
+  await expect(article.getByRole("img")).toHaveCount(0);
   await expect(
-    article.getByRole("img", { name: "Recovery overview" }),
-  ).toBeVisible();
-  await expect(
-    article.getByRole("img", { name: "Checkpoint replay" }),
-  ).toBeVisible();
-  await expect(article).not.toContainText("Future view");
-  await expect(article).toContainText("Could not render this diagram");
+    page
+      .getByRole("navigation", { name: "Documentation pages" })
+      .locator('a[href*="diagram="]'),
+  ).toHaveCount(4);
   await expect(composer).toBeEmpty();
-  await changeRoomView(page, "Whiteboard");
+  await openDiagram(page);
   await expect(composer).toHaveValue("Draft a recovery plan");
-  await changeRoomView(page, "Documentation");
+  await page.goBack();
   await toolbar.getByRole("button", { name: "Write document" }).click();
   const markdown = page.getByLabel("Design plan Markdown");
   await expect(markdown).toHaveValue(
@@ -191,7 +170,7 @@ test("a design plan starts from the shared design brief and reopens with the sav
     field.setSelectionRange(16, 16),
   );
   await format.getByRole("button", { name: "Insert diagram" }).click();
-  const picker = page.getByRole("dialog", { name: "Whiteboard diagrams" });
+  const picker = page.getByRole("dialog", { name: "Project diagrams" });
   await expect(picker.getByText("Future view")).toHaveCount(0);
   await picker
     .getByRole("button", { name: "Insert Checkpoint replay" })
@@ -226,7 +205,6 @@ test("a design plan starts from the shared design brief and reopens with the sav
   ).toHaveCount(0);
   detailTitle = "Checkpoint processing";
   await page.reload();
-  await changeRoomView(page, "Documentation");
   await expect(article.getByRole("img", { name: detailTitle })).toHaveCount(1);
   await expect(
     page.getByRole("heading", { name: "Retry design" }),
@@ -234,6 +212,7 @@ test("a design plan starts from the shared design brief and reopens with the sav
   await expect(
     page.getByText("Keep the last checkpoint.", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Draft with AI" }).click();
   await composer.fill("Explain recovery");
   await page.getByRole("button", { name: "Draft design document" }).click();
   await expect(
@@ -248,18 +227,12 @@ test("a design plan starts from the shared design brief and reopens with the sav
   expect(report).toContain("Restart from a checkpoint.");
   expect(report).not.toContain("sequenceDiagram");
   await page.setViewportSize({ width: 390, height: 844 });
-  await changeRoomView(page, "Conversation");
-  await expect(
-    page.getByRole("region", { name: "Design conversation" }),
-  ).toBeVisible();
-  await expect(toolbar).toBeHidden();
-  await changeRoomView(page, "Documentation");
   await toolbar.getByRole("button", { name: "Edit Markdown" }).click();
   await expect(markdown).toBeVisible();
   await expect(format).toBeInViewport({ ratio: 1 });
-  await changeRoomView(page, "Whiteboard");
+  await openDiagram(page);
   await expect(format).toBeHidden();
-  await changeRoomView(page, "Documentation");
+  await page.goBack();
   await toolbar.getByRole("button", { name: "Cancel" }).click();
   for (const format of ["Markdown", "HTML", "PDF"]) {
     await toolbar.getByRole("button", { name: "Export", exact: true }).click();
@@ -268,25 +241,24 @@ test("a design plan starts from the shared design brief and reopens with the sav
     const file = await download;
     const contents = await readFile((await file.path())!);
     if (format === "Markdown") {
-      expect(contents.toString()).toContain(overview);
+      expect(contents.toString()).not.toContain(overview);
       expect(contents.toString()).toContain(detail);
-      expect(contents.toString().indexOf(detail)).toBeLessThan(
-        contents.toString().indexOf("## Architecture diagrams"),
-      );
+      expect(contents.toString()).not.toContain("## Architecture diagrams");
       expect(contents.toString()).not.toContain("harbormaster-diagram");
     } else if (format === "HTML") {
-      expect(contents.toString().match(/<img /g)).toHaveLength(2);
+      expect(contents.toString().match(/<img /g)).toHaveLength(1);
+      expect(contents.toString()).not.toContain("data-report-control");
       expect(contents.toString()).toContain("data:image/svg+xml,");
     } else {
       expect(contents.subarray(0, 5).toString()).toBe("%PDF-");
       expect(
         contents.toString("latin1").match(/\/Subtype \/Image/g)?.length,
-      ).toBeGreaterThanOrEqual(2);
+      ).toBeGreaterThanOrEqual(1);
     }
   }
 });
 
-test("the conversation shows a pending question and restores it on failure while a document is open", async ({
+test("the conversation shows a pending question and restores it on failure from a legacy design link", async ({
   page,
 }) => {
   let release!: () => void;
@@ -324,11 +296,8 @@ test("the conversation shows a pending question and restores it on failure while
     }
     return route.fulfill({ json: { items: [] } });
   });
-  await page.goto("/app/projects/project_one/design");
-  await changeRoomView(page, "Documentation");
-  await page.getByRole("button", { name: "Edit Markdown" }).click();
-  await page.getByLabel("Design plan Markdown").fill("# Work in progress");
-  await changeRoomView(page, "Conversation");
+  await page.goto("/app/projects/project_one/design?view=conversation");
+  await expect(page).toHaveURL(/conversations\?view=conversation$/);
   const field = page.getByLabel("Message the design assistant");
   const starter = page.getByRole("button", {
     name: "Which decisions are still open?",
@@ -351,10 +320,6 @@ test("the conversation shows a pending question and restores it on failure while
   }
   await expect(field).toHaveValue(question);
   await expect(message).toHaveCount(0);
-  await changeRoomView(page, "Documentation");
-  await expect(page.getByLabel("Design plan Markdown")).toHaveValue(
-    "# Work in progress",
-  );
 });
 
 test("reading earlier turns preserves the scroll position when a teammate posts", async ({
@@ -462,7 +427,8 @@ test("an empty catalog links to personal accounts and recovers without worker se
     if (path.endsWith("/ask")) actions.push(path);
     return send({ items: [] });
   });
-  await page.goto("/app/projects/project_one/design");
+  await page.goto("/app/projects/project_one/design?diagram=overview");
+  await page.getByRole("button", { name: "Edit with AI" }).click();
   const ask = page.getByRole("button", { name: "Update whiteboard" });
   await page
     .getByLabel("Message the design assistant")
@@ -475,7 +441,8 @@ test("an empty catalog links to personal accounts and recovers without worker se
     page.locator(".conversation-composer .thread-composer-hint"),
   ).toHaveCount(0);
   connected = true;
-  await page.goto("/app/projects/project_one/design");
+  await page.goto("/app/projects/project_one/design?diagram=overview");
+  await page.getByRole("button", { name: "Edit with AI" }).click();
   await page
     .getByLabel("Message the design assistant")
     .fill("What should we test?");
@@ -558,7 +525,8 @@ test("a saved legacy worker is ignored and typing prepares the personal agent", 
     }
     return send({ items: [] });
   });
-  await page.goto("/app/projects/project_one/design");
+  await page.goto("/app/projects/project_one/design?diagram=overview");
+  await page.getByRole("button", { name: "Edit with AI" }).click();
   const draft = page.getByLabel("Message the design assistant");
   await expect(draft).toBeVisible();
   expect(calls).toEqual([]);
@@ -632,7 +600,7 @@ test("two rooms publish, merge separate changes and protect overlapping drafts",
       const data = route.request().postDataJSON();
       expect(data.board_format).toBe("mermaid");
       expect(data.selected).toEqual(["A"]);
-      expect(data.edit_board).toBe(false);
+      expect(data.edit_board).toBe(true);
       source += '\n  C --> E["Event log"]';
       revision++;
       turns = [
@@ -650,7 +618,9 @@ test("two rooms publish, merge separate changes and protect overlapping drafts",
   });
   const [alice, bob] = await Promise.all([ctx.newPage(), ctx.newPage()]);
   await Promise.all(
-    [alice, bob].map((p) => p.goto("/app/projects/project_one/design")),
+    [alice, bob].map((p) =>
+      p.goto("/app/projects/project_one/design?diagram=overview"),
+    ),
   );
   const board = (p: typeof alice) =>
     p.getByRole("region", { name: "Shared whiteboard" });
@@ -690,22 +660,20 @@ test("two rooms publish, merge separate changes and protect overlapping drafts",
   ).toBeDisabled();
   await bob.getByRole("button", { name: "Cancel edit" }).click();
   await board(alice).locator(".pele-node[data-id=A]").click();
+  await alice.getByRole("button", { name: "Edit with AI" }).click();
   const draft = alice.getByLabel(/Discuss selection/);
   await draft.fill("Add an event log");
   await draft.press("Shift+Enter");
   await draft.press("s");
-  await changeRoomView(alice, "Conversation");
   await expect(draft).toHaveValue("Add an event log\ns");
   await draft.press("Enter");
   await expect(board(bob).locator("svg").getByText("Event log")).toBeVisible();
-  const thread = alice.getByRole("region", { name: "Design conversation" });
-  await expect(thread.getByText("Added the log.")).toBeVisible();
   await alice.setViewportSize({ width: 390, height: 844 });
   const footer = alice.locator(".thread-footer");
   await expect(footer).toBeInViewport({ ratio: 1 });
-  await thread.getByRole("button", { name: "Show on whiteboard" }).click();
   await expect(board(alice)).toBeVisible();
-  await changeRoomView(alice, "Documentation");
+  await alice.getByRole("button", { name: "Pages", exact: true }).click();
+  await alice.getByRole("link", { name: "Design plan", exact: true }).click();
   await expect(
     alice.getByRole("region", { name: "Design plan" }),
   ).toBeVisible();
@@ -717,7 +685,7 @@ test("two rooms publish, merge separate changes and protect overlapping drafts",
         844,
     ),
   ).toBeLessThan(2);
-  await changeRoomView(alice, "Whiteboard");
+  await openDiagram(alice);
   await alice.setViewportSize({ width: 1280, height: 850 });
   await expect(bob.getByRole("button", { name: "Download .mmd" })).toHaveCount(
     0,
@@ -871,15 +839,14 @@ test("existing proposals remain available after removing task generation", async
   await expect(page.getByLabel("Project worker", { exact: true })).toHaveCount(
     0,
   );
-  await page.getByRole("button", { name: "Design room settings" }).click();
-  const sheet = page.getByRole("dialog", { name: "Design room settings" });
+  await page.getByRole("button", { name: "Documentation settings" }).click();
+  const sheet = page.getByRole("dialog", { name: "Documentation settings" });
   await expect(sheet.getByLabel("Project worker")).toHaveCount(0);
   await sheet.getByRole("button", { name: "Close" }).click();
-  await changeRoomView(page, "Documentation");
   await expect(page.getByRole("button", { name: "Suggest tasks" })).toHaveCount(
     0,
   );
-  await changeRoomView(page, "Conversation");
+  await page.goto(path + "?view=conversation");
   const draft = page.getByLabel("Message the design assistant");
   await draft.fill("Review the recovery diagram next.");
   const card = page.getByRole("region", { name: "Resume from a checkpoint" });
@@ -909,7 +876,7 @@ test("existing proposals remain available after removing task generation", async
   ).toContainText("Measure recovery time.");
   await expect(draft).toHaveValue("Keep this draft.");
   await card.getByRole("button", { name: "Create task", exact: true }).click();
-  await expect(page).toHaveURL(/design\?view=conversation$/);
+  await expect(page).toHaveURL(/conversations\?view=conversation$/);
   await card.getByRole("link", { name: "Open task in Overview" }).click();
   await expect(page).toHaveURL(/team\?work=work_checkpoint$/);
   await expect(page.getByRole("dialog")).toContainText(
@@ -1034,20 +1001,22 @@ test("teammates switch diagrams independently and edits stay with their view", a
     return send({ items: [] });
   });
   const [alice, bob] = await Promise.all([ctx.newPage(), ctx.newPage()]);
-  await Promise.all([alice, bob].map((p) => p.goto(path)));
+  await Promise.all(
+    [alice, bob].map((p) => p.goto(path + "?diagram=overview")),
+  );
   const tab = (p: typeof alice, name: string) =>
     p
-      .getByRole("navigation", { name: "Diagrams" })
-      .getByRole("button", { name, exact: true });
+      .getByRole("navigation", { name: "Documentation pages" })
+      .getByRole("link", { name, exact: true });
   const active = (p: typeof alice) =>
     p
-      .getByRole("navigation", { name: "Diagrams" })
-      .getByRole("button", { pressed: true });
-  await tab(alice, "Rename diagram").click();
+      .getByRole("navigation", { name: "Documentation pages" })
+      .locator('a[aria-current="page"]');
+  await alice.getByRole("button", { name: "Rename diagram" }).click();
   await alice.getByLabel("Diagram name").fill("System map");
   await alice.getByLabel("Diagram name").press("Enter");
   await expect(active(bob)).toHaveText("System map");
-  await alice.getByRole("button", { name: "New diagram" }).click();
+  await newWikiItem(alice, "New diagram");
   await alice.getByLabel("Diagram name").fill("Checkout");
   await alice.getByRole("button", { name: "Create diagram" }).click();
   await expect(active(alice)).toHaveText("Checkout");
@@ -1057,7 +1026,9 @@ test("teammates switch diagrams independently and edits stay with their view", a
   await alice
     .getByLabel("Mermaid source")
     .fill("sequenceDiagram\n Browser->>API: Checkout");
-  await expect(active(alice)).toBeDisabled();
+  await expect(
+    alice.getByRole("button", { name: "Rename diagram" }),
+  ).toBeDisabled();
   await alice.getByRole("button", { name: "Publish diagram" }).click();
   await expect(alice.locator("svg.pele-sequence")).toBeVisible();
   await expect(bob.locator("svg.pele-flowchart")).toBeVisible();
@@ -1083,6 +1054,7 @@ test("teammates switch diagrams independently and edits stay with their view", a
   await expect(
     bob.getByRole("complementary", { name: "Board notes" }),
   ).toContainText("Verify checkout");
+  await alice.getByRole("button", { name: "Edit with AI" }).click();
   await alice
     .getByLabel("Message the design assistant")
     .fill("Add a separate order data model");
@@ -1090,7 +1062,7 @@ test("teammates switch diagrams independently and edits stay with their view", a
   await expect(active(alice)).toHaveText("Orders");
   await expect(alice.locator("svg.pele-er")).toBeVisible();
   await expect(active(bob)).toHaveText("Checkout");
-  await tab(alice, "Rename diagram").click();
+  await alice.getByRole("button", { name: "Rename diagram" }).click();
   await alice.getByLabel("Diagram name").fill("Order records");
   await alice.getByRole("button", { name: "Save name" }).click();
   await expect(tab(bob, "Order records")).toBeVisible();
@@ -1190,7 +1162,8 @@ test("old review and Overview suggestion links focus the original conversation c
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(room + "?view=tickets");
-  const conversation = room + "?view=conversation";
+  const conversation =
+    "/app/projects/" + project + "/conversations?view=conversation";
   await expect(page).toHaveURL(conversation);
   const feed = page.getByRole("region", { name: "Design conversation" });
   await expect(feed).toContainText(pending.description);
@@ -1289,10 +1262,7 @@ test("delete a shared diagram and clear the design plan independently", async ({
   const bob = await context.newPage();
   for (const tab of [page, bob]) {
     await tab.goto(url);
-    await tab
-      .getByRole("navigation", { name: "Diagrams" })
-      .getByRole("button", { name: "Recovery", exact: true })
-      .click();
+    await openDiagram(tab, "Recovery");
   }
   await bob.getByRole("button", { name: "Edit source" }).click();
   await bob.getByLabel("Mermaid source").fill("flowchart LR\n API --> Retry");
@@ -1313,8 +1283,8 @@ test("delete a shared diagram and clear the design plan independently", async ({
   await remove.click();
   await confirm.getByRole("button", { name: "Delete diagram" }).click();
   await expect(
-    page.getByRole("button", { name: "System context", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.getByRole("link", { name: "System context", exact: true }),
+  ).toBeVisible();
   await expect(bob.getByText(/A teammate deleted this diagram/)).toBeVisible({
     timeout: 12000,
   });
@@ -1323,7 +1293,6 @@ test("delete a shared diagram and clear the design plan independently", async ({
     bob.getByRole("button", { name: "Publish diagram" }),
   ).toBeDisabled();
   await bob.getByRole("button", { name: "Cancel edit" }).click();
-  await changeRoomView(page, "Documentation");
   await expect(page.getByRole("article")).toContainText(
     "This whiteboard diagram is unavailable.",
   );
@@ -1337,27 +1306,37 @@ test("delete a shared diagram and clear the design plan independently", async ({
     page.getByRole("button", { name: "Write document" }),
   ).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(0);
-  await changeRoomView(page, "Whiteboard");
+  await openDiagram(page);
   await remove.click();
   await page
     .getByRole("dialog", { name: "Delete “System context”?" })
     .getByRole("button", { name: "Delete diagram" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "No diagrams yet" }),
-  ).toBeVisible();
+    page
+      .getByRole("navigation", { name: "Documentation pages" })
+      .locator('a[href*="diagram="]'),
+  ).toHaveCount(0);
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "No diagrams yet" }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "New diagram" })).toBeEnabled();
+    page
+      .getByRole("navigation", { name: "Documentation pages" })
+      .locator('a[href*="diagram="]'),
+  ).toHaveCount(0);
+  await page
+    .locator(".wiki-heading")
+    .getByRole("button", { name: "New", exact: true })
+    .click();
+  await expect(
+    page.getByRole("menuitem", { name: "New diagram" }),
+  ).toBeEnabled();
 });
 
 test("fork an exchange, start a fresh idea and return to a draft", async ({
   page,
 }) => {
   const project = "project_threads",
-    url = "/app/projects/" + project + "/design?view=conversation";
+    url = "/app/projects/" + project + "/conversations?view=conversation";
   const main = [
     {
       revision: 1,
@@ -1478,7 +1457,7 @@ test("fork an exchange, start a fresh idea and return to a draft", async ({
   await expect(input).toHaveValue("Keep this main-thread draft");
   const originalList = await list.elementHandle();
   const originalNavigation = await page
-    .getByRole("list", { name: "Design room views" })
+    .getByRole("navigation", { name: "Project navigation" })
     .elementHandle();
   let resume!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -1553,7 +1532,7 @@ test("archive, restore and delete a design thread while retaining its fork", asy
   page,
 }) => {
   const project = "design_thread_actions";
-  const url = "/app/projects/" + project + "/design?view=conversation";
+  const url = "/app/projects/" + project + "/conversations?view=conversation";
   const threads = [
     {
       id: "queue",

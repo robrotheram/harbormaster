@@ -305,7 +305,7 @@ test("factory layout review at desktop and mobile widths", async ({ page }) => {
   const errors = await fixture(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   for (const [name, path, ready] of [
-    ["projects", "/app/", "Projects"],
+    ["projects", "/app/projects", "Projects"],
     ["project-work", "/app/projects/atlas/work", "Project work"],
     ["infrastructure", "/app/infrastructure", "Platform"],
     ["services", "/app/platform-services", "Platform"],
@@ -675,7 +675,7 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
     }
     await expect(sidebar).toHaveCSS("width", collapsed ? "64px" : "228px");
     const before = await measure();
-    for (const label of ["Projects", "Connections", "Platform"]) {
+    for (const label of ["Today", "Projects", "Connections", "Platform"]) {
       const link = sidebar
         .getByRole("navigation", { name: "Harbormaster navigation" })
         .getByRole("link", { name: label, exact: true });
@@ -771,6 +771,7 @@ test("global links, platform tabs and header health are available on desktop and
     name: "Harbormaster navigation",
   });
   await expect(globalNav.getByRole("link")).toHaveText([
+    "Today",
     "Projects",
     "Connections",
     "Platform",
@@ -834,7 +835,7 @@ test.describe("phone tooltips", () => {
     await page.route("**/dashboard-api/v1/health", (route) =>
       route.fulfill({ json: { status: "healthy", version } }),
     );
-    await page.goto("/app/");
+    await page.goto("/app/projects");
     const badge = page.getByRole("button", {
       name: "Platform health: Healthy",
     });

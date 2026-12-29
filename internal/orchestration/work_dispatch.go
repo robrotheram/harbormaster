@@ -214,8 +214,8 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 					payload["checkout_targets"] = a.CheckoutTargets
 				}
 			}
-			if item.Kind == shared.WorkKindDataScience || item.Kind == shared.WorkKindDesktop {
-				payload["work_kind"] = item.Kind
+			if profile := item.WorkspaceProfile(); profile == shared.WorkKindDataScience || profile == shared.WorkKindDesktop {
+				payload["work_kind"] = profile
 			}
 			// Older workers reject unknown fields. Omit an unset model so the
 			// existing worker-default execution contract remains compatible.

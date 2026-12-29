@@ -10,14 +10,30 @@ Project members share dataset IDs, schemas and source files. Query results, temp
 
 | Method | Path | Body |
 | --- | --- | --- |
+| GET | `/sources` | |
+| POST | `/sources` | `name`, `kind`, write-only `connection` object and optional `id` for replacement |
+| POST | `/sources/delete` | `{"id":"conn_example"}` |
+| POST | `/import` | `{"source":"conn_example","target":{"sql":"SELECT 42 AS answer"}}` |
+| POST | `/s3-read` | Project route only. Send `source`, an object `key` for personal connections and optional range fields. |
 | GET | `/datasets` | |
 | POST | `/datasets/upload?name=sensors.parquet` | File bytes as `application/octet-stream` |
 | GET | `/datasets/{dataset}/schema` | |
 | POST | `/datasets/{dataset}/preview` | Preview request |
+| POST | `/datasets/{dataset}/delete` | Project route only. Send `{}` to delete the shared snapshot. |
 | GET | `/artifacts` | |
 | GET | `/artifacts/{artifact}` | |
 | POST | `/artifacts/{artifact}/data` | Table page controls or an empty object for a chart or geo artifact |
 | POST | `/artifacts/{artifact}/delete` | Empty object |
+
+The project-only `/sources` route returns `items` with `id`, `name` and `kind` (`postgresql`, `elasticsearch`, `s3` or `snowflake`). Personal entries include `personal: true` and require the owning user or local operator account and current project access. Listing and managing connections do not start a worker. The list omits connection settings.
+
+The sources list can include `links`, a map from dataset IDs to the caller’s private S3 connection IDs. Use `GET /v1/projects/{id}/analysis/sources?edit={connection_id}` for the owner’s editable S3 settings. This returns bucket, region, endpoint URL, path style and anonymous mode. To rename a private S3 connection, send `keep_credentials: true` with unchanged destination settings and omit all keys and tokens.
+
+For [personal connections](../data-science-workbench.md#add-a-private-connection), send the service settings in `connection`. Use the [configuration field names](../development/analysis.md#configure-project-data-sources) for the service, with the query or object supplied separately at import. Send `target.sql` for PostgreSQL and Snowflake, `target.key` for S3 or `target.index`, `target.fields` (array) and optional `target.query` (object) for Elasticsearch. Omit `target` for a fixed operator source.
+
+The dashboard uses `/s3-read` to run DuckDB in a browser worker. A request with only `source` and the optional personal `key` returns `size`, `etag` and `format` from object metadata. Send the same identifiers with that `size` and `etag`, a zero-based `offset` and a positive `length` up to 8 MiB to read a range as `application/octet-stream`. Each request checks project and connection access. The control plane uses S3 `If-Match` and verifies the returned range, size and entity tag. A changed object requires a fresh query. The browser limits reads to 128 MiB per query. This route never starts a project worker or stores a dataset. Explicitly saved results use the usual dataset upload route.
+
+The project-only `/import` route returns the same dataset metadata as a file upload. It rejects unknown sources (404), oversized results (413), empty results (422), busy import slots (429) and upstream failures (502).
 
 Browser POSTs require the existing `X-Workbench-Request: 1` header. Include the current `project_id` when calling the dashboard API. The project ID must match the project in the route.
 

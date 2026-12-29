@@ -107,9 +107,6 @@ textarea.document-markdown:focus-visible {
     margin-inline-start: auto;
     gap: 0.375rem;
   }
-  .plan-action-context {
-    display: none;
-  }
   .plan-toolbar > button,
   .plan-toolbar .plan-toolbar-actions button {
     padding-inline: 0.375rem;

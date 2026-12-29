@@ -51,11 +51,7 @@ import {
 } from "./hub-model";
 import { GroupPicker, HubHeading, SharedEntry } from "./hub-sections";
 import { workspaceOptions } from "@/features/workspaces/api";
-import {
-  ErrorNotice,
-  QueryErrorNotice,
-  useRequestKey,
-} from "@/shared/components";
+import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { date, label } from "@/shared/format";
 import { request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
@@ -64,13 +60,19 @@ import { usePersonalWork } from "./personal-work";
 import { threadContext } from "./thread-context";
 import { useThreadBoard, useThreadTitles } from "./thread-titles";
 import { conversationTitle } from "./conversation-title";
+import {
+  useNewDesignThread,
+  preferencesPath,
+  setConversationPin,
+  type Preferences,
+} from "./thread-actions";
 import { stages, workStatus } from "./stages";
 import {
   ThreadListControls,
   ThreadRowTooltip,
   ThreadStatusFilter,
 } from "./thread-panel";
-import { workProfiles } from "./profiles";
+import { workProfiles, workspaceProfile } from "./profiles";
 import "./project-threads.css";
 
 type DesignActions = {
@@ -93,7 +95,7 @@ type Props = {
   design?: DesignActions;
 };
 type Index = { items: DesignThread[]; main_generation?: number };
-type Preferences = { pins: string[] };
+
 export const designDraftKey = (id: string, generation = 0) =>
   id ? "design:" + id : "design:main/" + generation;
 const defaults = { stage: "all", term: "", limit: 20, workspace: "" };
@@ -111,8 +113,7 @@ export function Conversations({ project }: { project: string }) {
 
 function usePins(project: string, identity: string) {
   const client = useQueryClient();
-  const path =
-    "/projects/" + encodeURIComponent(project) + "/conversation-preferences";
+  const path = preferencesPath(project);
   const queryKey = ["project", project, "conversation-preferences", identity];
   const query = useQuery({
     ...privateContentOptions,
@@ -121,7 +122,7 @@ function usePins(project: string, identity: string) {
   });
   const toggle = useMutation({
     mutationFn: (change: { key: string; pinned: boolean }) =>
-      request<Preferences>(path, change),
+      setConversationPin(project, change),
     onSuccess: async (result) => {
       await client.cancelQueries({ queryKey });
       client.setQueryData(queryKey, result);
@@ -157,7 +158,6 @@ export function ProjectThreadList({
   const { board, cards } = useThreadBoard(project);
   const badges = useSyncExternalStore(drafts.subscribe, drafts.badges);
   const navigate = useNavigate();
-  const key = useRequestKey();
   const query = useQuery(workOptions(project));
   const workers = useQuery(workspaceOptions(project));
   const spaces = useBuildSpaces(project);
@@ -174,27 +174,9 @@ export function ProjectThreadList({
     refetchInterval: 15000,
   });
   const pins = usePins(project, identity);
-  const create = useMutation({
-    mutationFn: async () => {
-      const payload = { title: "", fork_revision: 0 };
-      return {
-        origin: location.href,
-        thread: await request<DesignThread>(endpoint(project) + "/threads", {
-          ...payload,
-          id: key(payload),
-        }),
-      };
-    },
-    onSuccess: ({ origin, thread }) => {
-      if (location.href !== origin) return;
-      setFilters(defaults);
-      onSelect?.();
-      void navigate({
-        to: "/projects/$projectId/$section",
-        params: { projectId: project, section: "design" },
-        search: { view: "conversation", thread: thread.id },
-      });
-    },
+  const create = useNewDesignThread(() => {
+    setFilters(defaults);
+    onSelect?.();
   });
   const designRows =
     design?.threads ??
@@ -334,10 +316,10 @@ export function ProjectThreadList({
         row.task,
         row.owner,
         row.parent,
-        item?.kind,
+        workspaceProfile(item),
         item?.specification_path,
         item?.state,
-        workProfiles.find((p) => p.kind === item?.kind)?.label,
+        workProfiles.find((p) => p.kind === workspaceProfile(item))?.label,
       ].some((value) => value?.toLocaleLowerCase().includes(needle))
     );
   });
@@ -441,17 +423,17 @@ export function ProjectThreadList({
         ? parent
           ? CornerDownRight
           : PencilRuler
-        : item?.kind === "desktop"
+        : workspaceProfile(item) === "desktop"
           ? Monitor
-          : item?.kind === "data-science"
+          : workspaceProfile(item) === "data-science"
             ? ChartNoAxesCombined
             : FolderGit2;
     const kind =
-      item?.kind === "software"
+      workspaceProfile(item) === "software"
         ? "Web"
-        : item?.kind === "data-science"
+        : workspaceProfile(item) === "data-science"
           ? "Research"
-          : label(item?.kind || "Design");
+          : label(workspaceProfile(item) || "Design");
     const card = item && cards.get(item.id);
     const status =
       item?.state === "blocked"
@@ -558,7 +540,7 @@ export function ProjectThreadList({
       <Link
         {...common}
         to="/projects/$projectId/$section"
-        params={{ projectId: project, section: "design" }}
+        params={{ projectId: project, section: "conversations" }}
         search={{ view: "conversation", thread: thread.id || undefined }}
         resetScroll={false}
         activeOptions={{ exact: true, explicitUndefined: true }}
@@ -712,7 +694,7 @@ export function ProjectThreadList({
               variant="outline"
               aria-label="New design thread"
               disabled={create.isPending}
-              onClick={() => create.mutate()}
+              onClick={() => create.mutate(project)}
             >
               <PencilRuler />
               New design

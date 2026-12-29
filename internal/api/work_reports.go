@@ -37,7 +37,7 @@ func (s *Server) postWorkItemReports(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	if item.Kind != shared.WorkKindDataScience || item.WorkspaceID != in.WorkerID {
+	if item.WorkspaceProfile() != shared.WorkKindDataScience || item.WorkspaceID != in.WorkerID {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil
 	}

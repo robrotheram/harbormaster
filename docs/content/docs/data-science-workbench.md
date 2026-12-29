@@ -4,14 +4,63 @@ title = "Analyze project data"
 
 ## Upload and explore a dataset
 
-1. In the project sidebar, open **Datasets**.
-2. Choose a CSV or Parquet file up to 1 GiB and select **Upload dataset**. Everyone in the project can use the uploaded data.
-3. Select the dataset to preview rows, sort by a column, or apply a filter.
+1. In the project sidebar, open **Datasets** to see the shared files. Choose **Add data**.
+2. Select **File upload**. Drop a CSV or Parquet file up to 1 GiB into the upload area or select **Browse files**. Review the name and size, then select **Upload dataset**. Everyone in the project can use the uploaded data.
+3. The preview opens automatically. Sort by a column, apply a filter or copy the dataset ID. Choose **Back to datasets** to search by filename, format or ID.
 4. Open a **Research / Data Science** thread. Select the dataset in **Analysis**, or use **Datasets** in the thread to browse the same project collection.
 
 Harbormaster starts your Project Agent as needed to inspect and query files. The project keeps the datasets when workers stop or are replaced. Derived query results and visualization specifications stay on their originating worker.
 
 Older files stored only on a worker remain private. To share one with the project, upload the original file from **Datasets**.
+
+## Delete a dataset
+
+Select the trash button beside a dataset or in its preview. Confirm **Delete dataset** to remove it for everyone in the project. Visualizations that depend on it may stop working. The saved connection and the original object in S3 stay intact. To delete only a private connection, open **Add data**, choose the service and select the trash button beside the connection.
+
+## Add a private connection
+
+1. Open **Datasets**. Under **Add data**, select PostgreSQL, Elasticsearch, S3 or Snowflake. If you already have connections for that service, select **Add connection**.
+2. Give the connection a name that contains no secrets. Enter read-only credentials for a public TLS endpoint. For public S3 objects, select **Public bucket (no AWS credentials)** instead.
+3. Select **Save connection**. Harbormaster encrypts the connection details and keeps credentials hidden. The first import or query checks access.
+4. Enter the data to fetch and select **Import snapshot**. For S3, you can also [query the file in place](#query-an-s3-file-in-place). To reuse a connection later, select the service under **Add data** and search by name.
+
+You can save several connections for the same service. Use distinct names such as `Sales staging` and `Sales production`. If names match, the list shows a short connection ID beside each name.
+
+| Service | Connection details | Enter for each import |
+| --- | --- | --- |
+| PostgreSQL | A URL like `postgresql://user:password@db.example.org/analytics`. Percent-encode special characters. Harbormaster verifies the server certificate and hostname. | A SELECT or WITH query |
+| Elasticsearch | HTTPS endpoint and encoded API key | Index, comma-separated top-level fields and optional query JSON |
+| S3 | Bucket and region. For private objects, add access keys and an optional session token. For compatible storage, supply a custom HTTPS endpoint and choose path-style addressing if required. | CSV or Parquet object key |
+| Snowflake | HTTPS account URL, bearer token, warehouse and optional role, database and schema | A SELECT or WITH query. Each import may consume warehouse credits. |
+
+Only your account can use the saved connection in this project. People sharing the local operator login share that account. **Everyone in the project can read imported data.** Check your query or object before importing. Keep secrets out of queries and results.
+
+For a dataset imported through your S3 connection, select the pencil on its row or **Edit S3 connection** in the preview. You can also open **Add data**, choose **S3**, select your connection and use the pencil. Editing affects future imports. Existing snapshots stay unchanged.
+
+You can rename a connection without re-entering S3 keys. To change a private bucket, region, endpoint or addressing style, select **Change destination or replace credentials** and enter new keys. Public buckets require no keys. For other services, use the pencil on the connection and enter all credentials again. The trash button removes the saved connection and leaves earlier snapshots available. Revoke credentials at the source service if needed.
+
+S3 imports preserve CSV or Parquet files up to 1 GiB. Query snapshots accept up to 10,000 rows and 16 MiB. Narrow the query if the result exceeds the limit. Import again to capture newer results. Select **File upload** to return to file uploads.
+
+Your operator may also provide [shared sources](development/analysis.md#configure-project-data-sources) that run a fixed query or import a specific object.
+
+## Query an S3 file in place
+
+Open **Datasets → Add data → S3**, choose a connection and select **Query in place**. For a private connection, enter a single CSV or Parquet object key. A project connection already points to a specific file.
+
+DuckDB runs in your browser. Use `source` as the table name and select **Run query**. For example, connect to the public bucket `noaa-gsod-pds` in `us-east-1` and enter `2022/03772099999.csv`. To see Heathrow’s five hottest July days in Fahrenheit, run
+
+```sql
+SELECT "DATE", "MAX" AS high_f
+FROM source
+WHERE "DATE" BETWEEN '2022-07-01' AND '2022-07-31'
+  AND "MAX" < 9999
+ORDER BY high_f DESC
+LIMIT 5
+```
+
+The result shows the file size and how many bytes the query read. On a large Parquet file, select only the necessary columns and filter on values such as dates so [DuckDB can skip unrelated data](https://duckdb.org/docs/stable/core_extensions/httpfs/https). A CSV scan or a sort may need the entire file even for a short result. Each query stops after 128 MiB of reads or 90 seconds. Requests may incur S3 charges.
+
+Results stay in the browser until you choose **Save … as dataset**. That shares only the displayed rows, up to 100, as a CSV for the project. To keep an entire file up to 1 GiB, select **Copy file → Import snapshot**.
 
 ## Ask an agent to analyze the data
 
@@ -24,7 +73,7 @@ date,temperature_c
 2026-11-03,11
 ```
 
-Open a **Research / Data Science** thread in the same project. In your message, paste the dataset ID shown in **Datasets**. Ask the agent to chart the temperature by date and explain which day was warmest. Open **Analysis** to inspect the result.
+Open a **Research / Data Science** thread in the same project. In your message, paste the dataset ID copied from the preview. Ask the agent to chart the temperature by date and explain which day was warmest. Open **Analysis** to inspect the result.
 
 ## Explore and delete visualizations
 

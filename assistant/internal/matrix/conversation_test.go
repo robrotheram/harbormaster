@@ -13,6 +13,7 @@ import (
 	"agent-workbench/assistant/protocol"
 	"agent-workbench/internal/api"
 	"agent-workbench/internal/orchestration"
+	"agent-workbench/internal/projectplan"
 	runtime "agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"agent-workbench/internal/store"
@@ -257,4 +258,15 @@ func TestRecentTaskScope(t *testing.T) {
 	check(q.Room, q.Sender, "", now.Add(10*time.Minute), false)
 	recent.remember(q, protocol.MatrixResponse{Total: 2, Binding: one.Binding, Tasks: one.Tasks}, "$list", now)
 	check(q.Room, q.Sender, "", now, false)
+}
+
+func TestImportedProjectStandup(t *testing.T) {
+	db, ask := conversation(t)
+	plan := projectplan.Plan{Version: 1, Name: "Book Club", Tasks: []projectplan.Task{{Title: "Choose an author", Kind: "software", Priority: "normal"}}}
+	if err := db.ImportProject(t.Context(), shared.Project{ID: "club", Name: plan.Name, PlanDigest: plan.Digest(), CreatedAt: time.Now().UTC()}, "club-import", plan); err != nil {
+		t.Fatal(err)
+	}
+	ask("Show tasks in Book Club", "", "Book Club", "Choose an author")
+	draft := ask("Create a ticket in Book Club: Pick a date", "", "draft", "Book Club", "Pick a date")
+	ask("yes", draft, "Created Book Club #2", "planned")
 }

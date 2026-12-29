@@ -19,7 +19,12 @@ import { ErrorNotice, Form, useRequestKey } from "@/shared/components";
 import type { Project } from "@/shared/types";
 import { WorkConversation } from "./work-thread";
 import { workApi, workKeys, workOptions, type WorkItem } from "./api";
-import { startsInWorkspace, workProfiles, type WorkProfile } from "./profiles";
+import {
+  workspaceProfile,
+  startsInWorkspace,
+  workProfiles,
+  type WorkProfile,
+} from "./profiles";
 
 export function Work({ project }: { project: Project }) {
   const navigate = useNavigate();
@@ -109,7 +114,7 @@ export function Work({ project }: { project: Project }) {
                 onCreated={(item) => {
                   personal.focusComposer.current = item.id;
                   resetFilters();
-                  select(item.id, startsInWorkspace(item.kind));
+                  select(item.id, startsInWorkspace(workspaceProfile(item)));
                 }}
               />
             </div>

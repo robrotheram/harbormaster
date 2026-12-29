@@ -56,12 +56,24 @@ export function aggregateLayer(
   spec: GeoPointSpec,
   points: WeightedPoint[],
   group?: { key: string; color: [number, number, number] },
+  extruded = false,
 ) {
   const common = {
     data: points,
     coordinateSystem: COORDINATE_SYSTEM.LNGLAT,
     getPosition: (point: WeightedPoint) => point.position,
     getWeight: (point: WeightedPoint) => point.weight,
+  };
+  // Keep both dimensions on the same SUM aggregation, including
+  // pre-aggregated data with a weight column. Scale height to cell size.
+  const cellSize = spec.radius_m ?? spec.cell_size_m ?? 250;
+  const depth = {
+    pickable: true,
+    extruded,
+    elevationAggregation: "SUM" as const,
+    getElevationWeight: common.getWeight,
+    elevationRange: [cellSize / 2, 5 * cellSize] as [number, number],
+    opacity: extruded ? 0.94 : 0.75,
   };
   switch (spec.layer) {
     case "grid":
@@ -72,8 +84,7 @@ export function aggregateLayer(
         colorAggregation: "SUM",
         getColorWeight: common.getWeight,
         gpuAggregation: false,
-        extruded: false,
-        opacity: 0.75,
+        ...depth,
       });
     case "hexagon":
       return new HexagonLayer<WeightedPoint>({
@@ -83,8 +94,7 @@ export function aggregateLayer(
         colorAggregation: "SUM",
         getColorWeight: common.getWeight,
         gpuAggregation: false,
-        extruded: false,
-        opacity: 0.75,
+        ...depth,
       });
     case "contour":
       return new ContourLayer<WeightedPoint>({

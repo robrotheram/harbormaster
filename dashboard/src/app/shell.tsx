@@ -14,7 +14,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type LucideIcon,
   BotMessageSquare,
-  ListTodo,
+  LayoutDashboard,
   Plus,
   Server,
   Cable,
@@ -71,7 +71,7 @@ import { usePlatformAdmin } from "@/features/auth/session";
 import type { PlatformTab } from "@/features/platform/platform-page";
 import { cn } from "@/lib/utils";
 import { UserProfileMenu } from "@/features/auth/user-profile";
-import type { DesignSidebarHost } from "@/features/design-room/sidebar";
+
 import type { Project, Section } from "@/shared/types";
 const DesignRoom = lazy(() => import("@/features/design-room/design-room"));
 const ProjectDatasets = lazy(() =>
@@ -134,7 +134,7 @@ const sections = [
   { id: "team", label: "Overview", icon: Layers3 },
   { id: "conversations", label: "Conversations", icon: MessagesSquare },
   { id: "build", label: "Workspaces", icon: PanelsTopLeft },
-  { id: "design", label: "Design room", icon: Presentation },
+  { id: "design", label: "Documentation", icon: Presentation },
   { id: "files", label: "Project files", icon: Files },
   { id: "datasets", label: "Datasets", icon: Database },
   { id: "workspaces", label: "Agents", icon: BotMessageSquare },
@@ -177,9 +177,6 @@ export function ProjectShell({
   const navigate = useNavigate();
   const [create, setCreate] = useState(false);
   const [mobile, setMobile] = useState(false);
-  const [designSidebar, setDesignSidebar] = useState<HTMLDivElement | null>(
-    null,
-  );
   const mobileTrigger = useRef<HTMLButtonElement>(null);
   const pathname = useLocation({ select: (location) => location.pathname });
   const mobileOpenedAt = useRef(pathname);
@@ -218,7 +215,8 @@ export function ProjectShell({
     section === "repositories";
   const isGlobal = platform || repositories || help || !projectID;
   const designChat = useLocation({
-    select: (l) => section === "design" && l.search.view === "conversation",
+    select: (l) =>
+      section === "conversations" && l.search.view === "conversation",
   });
   const workId = useLocation({
     select: (l) => (section === "work" ? l.search.work : undefined),
@@ -253,7 +251,7 @@ export function ProjectShell({
       s.id ===
       (workspaceTool || personalBuild
         ? "build"
-        : section === "work" || designChat
+        : section === "work"
           ? "conversations"
           : section === "homes"
             ? "workspaces"
@@ -302,10 +300,11 @@ export function ProjectShell({
     { label, icon: Icon }: { label: string; icon: LucideIcon },
     active: boolean,
     route:
-      | { to: "/" | "/today" | "/connections" | "/platform" }
+      | { to: "/projects" | "/today" | "/connections" | "/platform" }
       | {
           to: "/projects/$projectId/$section";
           params: { projectId: string; section: Section };
+          search?: (prev: { thread?: string }) => { thread?: string };
         },
   ) {
     const projectLink = "params" in route;
@@ -317,6 +316,7 @@ export function ProjectShell({
       >
         <Link
           {...route}
+          activeOptions={{ exact: true }}
           aria-label={label}
           aria-current={active ? "page" : undefined}
           className={cn(
@@ -337,12 +337,13 @@ export function ProjectShell({
       aria-label="Harbormaster navigation"
       className="shrink-0 px-2.5 pt-3 space-y-1"
     >
-      {features?.today &&
-        navLink({ label: "Today", icon: ListTodo }, today, { to: "/today" })}
+      {navLink({ label: "Today", icon: LayoutDashboard }, today, {
+        to: "/today",
+      })}
       {navLink(
         { label: "Projects", icon: FolderGit2 },
         !projectID && !globalPage,
-        { to: "/" },
+        { to: "/projects" },
       )}
       {navLink({ label: "Connections", icon: Cable }, repositories, {
         to: "/connections",
@@ -456,21 +457,14 @@ export function ProjectShell({
                     />
                   )}
                 </div>
-              ) : item.id === "design" && inProject && section === "design" ? (
-                <div className="design-nav-section" key={item.id}>
-                  <h2 className="design-nav-heading">
-                    <item.icon aria-hidden="true" size={16} />
-                    <span className="rail-label">{item.label}</span>
-                    {sidebarTooltips && (
-                      <span className="sr-only">{item.label}</span>
-                    )}
-                  </h2>
-                  <div ref={setDesignSidebar} />
-                </div>
               ) : (
                 navLink(item, inProject && selected?.id === item.id, {
                   to: "/projects/$projectId/$section",
                   params: { projectId: navigationProject.id, section: item.id },
+                  search:
+                    item.id === "design" && designChat
+                      ? (prev) => ({ thread: prev.thread })
+                      : undefined,
                 })
               ),
             )}
@@ -595,7 +589,11 @@ export function ProjectShell({
                 />
               )}
               {today ? (
-                <Today />
+                <Today
+                  projects={projects.data}
+                  actionsEnabled={features?.today === true}
+                  onRefresh={() => void projects.refetch()}
+                />
               ) : platform ? (
                 isAdmin ? (
                   <PlatformPage
@@ -613,7 +611,7 @@ export function ProjectShell({
                       operators.
                     </p>
                     <Button asChild variant="outline" className="mt-4">
-                      <Link to="/">Open Projects</Link>
+                      <Link to="/projects">Open Projects</Link>
                     </Button>
                   </section>
                 )
@@ -672,7 +670,7 @@ export function ProjectShell({
                       title="Choose another project"
                       action={
                         <Button asChild>
-                          <Link to="/">Open Projects</Link>
+                          <Link to="/projects">Open Projects</Link>
                         </Button>
                       }
                     >
@@ -695,15 +693,12 @@ export function ProjectShell({
                     project={project}
                     theme={dark ? "dark" : "light"}
                     section={
-                      section === "work" || section === "design"
-                        ? section
-                        : selected.id
+                      designChat
+                        ? "design"
+                        : section === "work"
+                          ? section
+                          : selected.id
                     }
-                    designSidebar={{
-                      element: designSidebar,
-                      tooltips: sidebarTooltips,
-                      close: () => setMobile(false),
-                    }}
                   />
                 )
               ) : (
@@ -790,20 +785,16 @@ function ProjectListNotice({
   );
 }
 function ProjectView({
-  designSidebar,
   theme,
   project,
   section,
 }: {
-  designSidebar: DesignSidebarHost;
   project: Project;
   section: Section;
   theme: "light" | "dark";
 }) {
   if (section === "design")
-    return (
-      <DesignRoom project={project.id} theme={theme} sidebar={designSidebar} />
-    );
+    return <DesignRoom project={project.id} theme={theme} />;
   if (section === "team") return <Delivery project={project} />;
   if (section === "build") return <BuildPage project={project} />;
   if (section === "settings") return <ProjectSettings project={project} />;
@@ -811,14 +802,7 @@ function ProjectView({
     return <Conversations project={project.id} />;
   if (section === "work") return <Work project={project} />;
   if (section === "datasets")
-    return (
-      <div className="min-w-0 space-y-4">
-        <header className="page-title">
-          <h1>Datasets</h1>
-        </header>
-        <ProjectDatasets key={project.id} project={project.id} />
-      </div>
-    );
+    return <ProjectDatasets key={project.id} project={project.id} />;
   if (section === "files")
     return (
       <ProjectFiles

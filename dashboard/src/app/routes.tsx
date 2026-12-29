@@ -22,6 +22,11 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
+  component: () => <ProjectShell globalPage="today" />,
+});
+const projectsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/projects",
   component: () => <ProjectShell />,
 });
 const projectRoute = createRoute({
@@ -34,6 +39,8 @@ const projectRoute = createRoute({
     space?: string;
     feature?: string;
     page?: string;
+    diagram?: string;
+    from?: "tree" | "document";
     proposal?: string;
     thread?: string;
     pane?: "document" | "tickets";
@@ -93,6 +100,15 @@ const projectRoute = createRoute({
       (search.pane === "document" || search.pane === "tickets")
         ? search.pane
         : undefined,
+    diagram:
+      typeof search.diagram === "string" &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(search.diagram)
+        ? search.diagram
+        : undefined,
+    from:
+      search.diagram && (search.from === "tree" || search.from === "document")
+        ? search.from
+        : undefined,
     page: typeof search.page === "string" ? search.page : undefined,
     thread:
       typeof search.thread === "string" &&
@@ -117,7 +133,8 @@ const projectRoute = createRoute({
         search.view === "suggestions" &&
         !search.work) ||
       (params.section === "design" &&
-        (search.view === "tickets" ||
+        (search.view === "conversation" ||
+          search.view === "tickets" ||
           (search.view === "report" &&
             !search.page &&
             (search.pane === "tickets" ||
@@ -125,8 +142,12 @@ const projectRoute = createRoute({
     )
       throw redirect({
         to: "/projects/$projectId/$section",
-        params: { projectId: params.projectId, section: "design" },
-        search: { view: "conversation", proposal: search.proposal },
+        params: { projectId: params.projectId, section: "conversations" },
+        search: {
+          view: "conversation",
+          thread: search.thread,
+          proposal: search.proposal,
+        },
         replace: true,
       });
     if (params.section === "documentation")
@@ -289,6 +310,7 @@ const helpRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
+    projectsRoute,
     todayRoute,
     platformRoute,
     projectRoute,

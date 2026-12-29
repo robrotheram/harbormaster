@@ -232,9 +232,14 @@ test("threads and workspaces share search across pages and archive, respecting h
   const { threads, search, reads, writes } = await openDirectory(page, work, [
     { id: "space_returns", name: "Refunds", work_ids: ["orders"] },
   ]);
-  const named = page.getByRole("region", { name: "Your workspaces" });
+  const named = threads
+    .locator(".build-space-group")
+    .filter({ hasText: "Refunds" });
   const orders = threads.getByRole("link", { name: /^Inspect orders #2/ });
-  await expect(orders).toContainText("Refunds");
+  await expect(
+    named.getByRole("link", { name: /^Inspect orders #2/ }),
+  ).toBeVisible();
+  await expect(orders).not.toContainText("Refunds");
   await expect(threads).not.toContainText(request);
   await expect(
     threads.getByRole("button", { name: "Show more (8 of 10)" }),
@@ -1192,6 +1197,14 @@ test("workspace editor protects drafts on navigation and stale saves", async ({
     await openEditor(page);
   await code.press("Control+End");
   await page.keyboard.insertText("// my draft");
+  await page
+    .getByRole("button", { name: "Task settings", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Workspace profile", { exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(code).toContainText("my draft");
   await button("index.html").click();
   await dialog.getByRole("button", { name: "Stay in editor" }).click();
   await expect(code).toContainText("my draft");
