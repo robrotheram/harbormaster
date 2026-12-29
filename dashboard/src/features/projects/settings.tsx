@@ -1,3 +1,4 @@
+import { ExportProject } from "@/features/project-plans/controls";
 import { ReviewPriorities } from "./review-priorities";
 import { useUserSession } from "@/features/auth/session";
 import { memberOptions } from "@/features/work/responsibility";
@@ -347,6 +348,7 @@ function GeneralSettings({ project }: { project: Project }) {
           </dl>
         )}
       </section>
+      <ExportProject project={project} />
       {canManage && <ReviewPolicySetting project={project} />}
       {canManage && <ReviewPriorities key={project.id} project={project} />}
       {canManage && <WorkerLimitSetting project={project.id} />}

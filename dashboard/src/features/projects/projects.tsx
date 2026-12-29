@@ -1,20 +1,13 @@
-import { projectsApi } from "./api";
-import { keys } from "@/shared/query-keys";
+import { ProjectActions } from "@/features/project-plans/controls";
 import { ProjectInvitations } from "./members";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-  Search,
-} from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
-import { Empty, ErrorNotice, useRequestKey } from "@/shared/components";
+import { Empty } from "@/shared/components";
 import type { Project } from "@/shared/types";
 import { workOptions } from "@/features/work/api";
 import { workStage } from "@/features/work/stages";
@@ -30,28 +23,6 @@ export function Projects({
   projects: Project[];
   onCreate: () => void;
 }) {
-  const client = useQueryClient();
-  const navigate = useNavigate();
-  const requestKey = useRequestKey();
-  const sample = useMutation({
-    mutationFn: () =>
-      projectsApi.create(
-        "Sample project",
-        requestKey({ name: "Sample project", sample: true }),
-        true,
-      ),
-    onSuccess: async (project) => {
-      client.setQueryData<Project[]>(keys.projects, (old) => [
-        ...(old || []).filter((p) => p.id !== project.id),
-        project,
-      ]);
-      await navigate({
-        to: "/projects/$projectId/$section",
-        params: { projectId: project.id, section: "team" },
-      });
-      await client.invalidateQueries({ queryKey: keys.projects });
-    },
-  });
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const pageSize = 20;
@@ -66,18 +37,15 @@ export function Projects({
     setSearch(value);
     setPage(0);
   };
-  const newProject = (
-    <Button onClick={onCreate} disabled={sample.isPending}>
-      <Plus />
-      New project
-    </Button>
+  const actions = (
+    <ProjectActions showSample={!projects.length} onCreate={onCreate} />
   );
   return (
     <>
       <ProjectInvitations />
-      <div className="page-title">
+      <div className="page-title flex-wrap gap-2">
         <h1>Projects</h1>
-        {!!projects.length && newProject}
+        {!!projects.length && actions}
       </div>
       {!!projects.length && (
         <div className="inventory-toolbar">
@@ -99,28 +67,10 @@ export function Projects({
           </div>
         </div>
       )}
-      {!projects.length && sample.isError && (
-        <ErrorNotice error={sample.error} />
-      )}
       {!projects.length ? (
-        <Empty
-          title="Getting started"
-          action={
-            <div className="flex flex-wrap justify-center gap-2">
-              {newProject}
-              <Button
-                variant="outline"
-                disabled={sample.isPending}
-                onClick={() => sample.mutate()}
-              >
-                {sample.isPending
-                  ? "Adding sample project…"
-                  : "Add sample project"}
-              </Button>
-            </div>
-          }
-        >
-          The sample includes three planned tasks. No agents run automatically.
+        <Empty title="Getting started" action={actions}>
+          Create a project or try eight sample tasks. No agents run
+          automatically.
         </Empty>
       ) : !visible.length ? (
         <Empty

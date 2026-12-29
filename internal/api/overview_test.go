@@ -11,10 +11,15 @@ import (
 
 func sampleForOverview(t *testing.T, s *Server) (shared.Project, []boardCard) {
 	t.Helper()
-	res := humanRequest(t, s, "alice@example.com", "POST", "/v1/projects", `{"name":"Sample","idempotency_key":"overview","sample":true}`)
+	res := humanRequest(t, s, "alice@example.com", "POST", "/v1/projects", `{"name":"Sample","idempotency_key":"overview"}`)
 	var p shared.Project
 	if res.Code != 201 || json.Unmarshal(res.Body.Bytes(), &p) != nil {
 		t.Fatal(res.Code, res.Body)
+	}
+	// These tests need three independent software tasks and an empty design room.
+	for i := 1; i <= 3; i++ {
+		body := fmt.Sprintf(`{"project_id":%q,"title":"Task %d","description":"Test plan","kind":"software","idempotency_key":"overview-%d"}`, p.ID, i, i)
+		checkStatus(t, humanRequest(t, s, "alice@example.com", "POST", "/v1/board", body), 201)
 	}
 	res = humanRequest(t, s, "alice@example.com", "GET", "/v1/board?project_id="+p.ID, "")
 	var list struct {

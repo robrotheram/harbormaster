@@ -21,6 +21,8 @@ make smoke
 
 When you see `Functional smoke passed`, open [the dashboard](http://127.0.0.1:8080/app/) and sign in as `operator`. The password is in `.local/secrets/dashboard_local_password`. Run `make down` to stop the local services.
 
+If you have no projects yet, choose **Projects → Add sample project** to [try eight planned tasks](docs/content/docs/user-guide.md#try-london-weather) without starting a worker. You can also [export a project](docs/content/docs/user-guide.md#export-and-import-a-project) to start another project.
+
 To have an agent write files, [configure a provider](docs/content/docs/deployment.md#configure-inference-and-credentials) and [run your first agent task](docs/content/docs/work-conversations.md).
 
 ## Deployment limits

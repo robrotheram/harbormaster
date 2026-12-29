@@ -9,11 +9,27 @@ Use the dashboard to give an agent work and check what comes back. Start here if
 
 1. Open the dashboard link from your operator or project administrator.
 2. Sign in with the account they approved. If you received a project invitation, select **Accept invitation** on **Projects**.
-3. Open the project you want to work in. If you have permission, use **New project** to start an empty one. When no projects exist, **Add sample project** lets you explore a task board without starting a worker.
+3. Open the project you want to work in. If you have permission, choose **New project** and select **Blank project** or **Import project**.
 
-![The Projects page with Getting started, New project, and Add sample project.](../../static/screenshots/projects.png)
+![The Projects page with Add sample project and New project.](../../static/screenshots/projects.png)
 
 If your project is missing, check that you signed in with the invited email address. Ask your project administrator to confirm your access.
+
+## Try London Weather
+
+If your project list is empty, open **Projects** and select **Add sample project**. This creates London Weather in one step. The button disappears once you have a project.
+
+The project opens in **Overview** with eight planned tasks. You can edit the tasks and inspect their dependencies without starting a worker. Creating the project adds no files or datasets.
+
+For the first task, download the [Heathrow CSV](https://noaa-gsod-pds.s3.amazonaws.com/2022/03772099999.csv) and [St James Park CSV](https://noaa-gsod-pds.s3.amazonaws.com/2022/03770099999.csv) from NOAA. [Upload each file in Datasets](data-science-workbench.md#upload-and-explore-a-dataset).
+
+## Export and import a project
+
+Open the project you want to reuse. In **Settings → General**, choose **Export project** to download a JSON file. It includes the project name and the titles, descriptions, types, priorities and dependencies of named, unarchived tasks you can see. Review the descriptions for sensitive information before sharing the file.
+
+Choose **New project → Import project**, select the JSON file and review the task list. You can change the name before choosing **Create project**. Each import creates a new project. All tasks start as unassigned and planned, including tasks that were complete in the source project. Files, repositories, credentials, conversations, feature briefs and run history stay in the original project.
+
+The JSON file can contain up to 200 tasks and must be 1 MB or smaller. If a task depends on one outside the export, check the dependency and whether the other task is archived or missing a title. Export stops to preserve those links.
 
 ## Find your way around
 

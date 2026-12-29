@@ -133,6 +133,7 @@ func TestUIRouteBodyBoundaries(t *testing.T) {
 		method, path string
 		limit        int
 	}{
+		{"POST", "/projects/import", 1 << 20},
 		{"POST", "/forge-hosts", 4096},
 		{"POST", "/forge-connections/forge_one/issues/1/import", 4096},
 		{"POST", "/board/work_one/sync", 4096},

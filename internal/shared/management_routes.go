@@ -183,6 +183,7 @@ var (
 	PostConnectionProfile                    = declareRoute("POST /v1/connection-profiles/{id}", 32768, 32768, noSharedHuman)
 	PostConnectionProfileDelete              = declareRoute("POST /v1/connection-profiles/{id}/delete", 32768, 4096, noSharedHuman)
 	GetProjects                              = declareRoute("GET /v1/projects", 4096, 0, sharedHumanAnyExact)
+	PostProjectImport                        = declareRoute("POST /v1/projects/import", 1<<20, 1<<20, sharedHumanExact)
 	PostProjects                             = declareRoute("POST /v1/projects", 32768, 32768, noSharedHuman)
 	GetProjectAuditHistory                   = declareRoute("GET /v1/projects/{id}/audit-history", 4096, 0, noSharedHuman)
 	GetProjectCapabilities                   = declareRoute("GET /v1/projects/{id}/capabilities", 4096, 0, sharedHumanAnyTrimmed)

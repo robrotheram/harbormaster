@@ -1,4 +1,8 @@
 const messages: Record<string, string> = {
+  PROJECT_ALREADY_EXISTS:
+    "You already have a project. Refresh Projects to see it.",
+  INVALID_PROJECT_PLAN:
+    "Check the project file version, task fields and dependencies.",
   BUILD_SPACE_CONFLICT:
     "This thread already belongs to a workspace. Refresh Workspaces to find it.",
   PRIVATE_INSTRUCTIONS_REQUIRED:

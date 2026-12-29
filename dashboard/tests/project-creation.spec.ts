@@ -135,6 +135,7 @@ test("large project portfolios remain searchable and keyboard reachable", async 
   await expect(page.locator(".project-inventory-row")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/projects\/project_119\/team/);
+  await expect(page.locator("main:focus, main h1:focus")).toHaveCount(1);
   const switcher = page.getByRole("button", {
     name: "Switch project: Customer operations 120",
     exact: true,

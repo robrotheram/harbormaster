@@ -16,6 +16,7 @@ Use this map to find the package that owns a change. See the [component views](.
 | `internal/lifecycle` | Workspace state projection, idle-stop rules, and network transition rules |
 | `internal/workspacesvc` | Startup, readiness, quota reservation, and applied workspace configuration |
 | `internal/orchestration` | Work attempts, scheduled occurrences, dispatch, and recovery. Its repository owns scheduling SQL. |
+| `internal/projectplan` | Versioned project plan format, validation and retry fingerprints |
 | `internal/store` | Platform metadata, ownership checks, profile revisions, and startup migrations |
 | `internal/store/storetest` | Independent copies of a migrated SQLite database for application tests |
 | `internal/testutil` | HTTP transport, TLS certificate, and preview archive fixtures for Go tests |
@@ -33,5 +34,7 @@ Runtime providers share the neutral protocol and operate independently. Applicat
 ## Independent frontend features
 
 `dashboard/src/app` owns bootstrap, routing, and the shell. It loads feature screens on demand. Each feature keeps its API client and query keys beside its views. To share a query, import the feature's API module. Shared components and HTTP utilities have no feature dependencies.
+
+The dashboard package `dashboard/src/features/project-plans` owns the London Weather starter, file import and export. Its starter JSON uses the same format as a downloaded plan. The control plane accepts [generic project plans](../architecture/contracts.md#project-plans).
 
 The browser owns navigation, presentation, and local drafts. The backend selects and starts the personal Project Agent for the current user and project. See the [frontend development guide](frontend.md) for browser contracts and tests.

@@ -29,6 +29,28 @@ The [Workspace and Task types](../../../../internal/shared/model.go) define the 
 
 Errors use `{code,message,retryable}`. Common codes include `INVALID_REQUEST` (400), `UNAUTHORIZED` (401), `NOT_FOUND_OR_FORBIDDEN` (404), `WORKSPACE_BUSY` and `IDEMPOTENCY_CONFLICT` (409), and `QUOTA_EXCEEDED` (429). Unavailable dependencies can return `NOT_READY`, `RUNTIME_UNAVAILABLE`, or `AGENT_PROTOCOL_UNAVAILABLE` (503).
 
+### Project plans
+
+`POST /v1/projects/import` requires the same authorization and project quota as `POST /v1/projects`. The dashboard sends the starter and uploaded plans through this route. The separate **Add sample project** action sets `first_project_only: true` alongside `plan`. If the caller already has a visible project, a new request returns 409 (`PROJECT_ALREADY_EXISTS`). Retrying a successful request with the original key still returns the created project. Clients that previously sent `sample: true` to project creation should send the [starter file](../../../../dashboard/src/features/project-plans/london-weather.json) as `plan` instead.
+
+```json
+{
+  "idempotency_key": "release-plan-1",
+  "plan": {
+    "version": 1,
+    "name": "Release",
+    "tasks": [
+      {"title": "Test the release", "description": "", "kind": "software", "priority": "high", "dependencies": []},
+      {"title": "Publish", "description": "", "kind": "software", "priority": "normal", "dependencies": [{"task": 1, "mode": "decision"}]}
+    ]
+  }
+}
+```
+
+A downloaded file contains the `plan` object alone. Dependencies use one-based task positions and a mode of `related`, `decision` or `integrated`. A task can refer to a later task. Self-links, duplicate links and out-of-range references are invalid. Each plan contains 1–200 tasks, with at most 32 dependencies per task. The API accepts up to 1 MiB including the request envelope.
+
+The project and planned tickets commit together with new IDs. Success returns the project with status 201. Repeating the same request returns 200 without replacing edited tasks. Reusing the key for a different plan returns 409. The dashboard builds exports from the caller’s paginated `GET /v1/board` results.
+
 ### Worker soft limits
 
 Platform administrators use `/v1/worker-limit`. Project administrators use `/v1/projects/{id}/worker-limit`. GET returns `running` (including pending reservations) and `soft_limit`. POST accepts `{"soft_limit": 3}` and returns the updated values. Zero disables the warning for that scope.

@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "name": "London Weather",
+  "tasks": [
+    {
+      "title": "Import Heathrow weather from NOAA",
+      "description": "Download 2022/03772099999.csv for Heathrow and 2022/03770099999.csv for St James Park from the public noaa-gsod-pds bucket in us-east-1. Upload both CSV files in Datasets. Check station IDs and UTC dates. Treat 9999.9 as missing before converting temperatures from Fahrenheit to Celsius.",
+      "kind": "data-science",
+      "priority": "high",
+      "dependencies": []
+    },
+    {
+      "title": "Chart the July heatwave",
+      "description": "In a Research workspace, chart daily highs, means and lows in Celsius from the imported station data in Analysis. Compare 18 and 19 July at Heathrow and St James Park. Explain the difference between the daily maximum and the mean.",
+      "kind": "data-science",
+      "priority": "high",
+      "dependencies": [
+        {
+          "task": 1,
+          "mode": "related"
+        }
+      ]
+    },
+    {
+      "title": "Map hot days across London",
+      "description": "Count observed days with a high of at least 30°C at each station. Register a weighted heatmap and a hexagon map in Analysis. Turn on 3D columns to compare the counts. Label missing days and explain why a station count is not a neighbourhood forecast.",
+      "kind": "data-science",
+      "priority": "normal",
+      "dependencies": [
+        {
+          "task": 1,
+          "mode": "related"
+        }
+      ]
+    },
+    {
+      "title": "Design an offline weather explorer",
+      "description": "Create a diagram of the station picker and date selection. Document keyboard access, missing readings and how to refresh the offline data.",
+      "kind": "software",
+      "priority": "high",
+      "dependencies": []
+    },
+    {
+      "title": "Build the Rust desktop app",
+      "description": "Build a Rust desktop app that loads the station data locally and plots daily temperatures. Add tests and run cargo test and cargo run. Check station switching, chart inspection and offline startup. Record the Heathrow peak in the wiki.",
+      "kind": "desktop",
+      "priority": "high",
+      "dependencies": [
+        {
+          "task": 2,
+          "mode": "related"
+        },
+        {
+          "task": 4,
+          "mode": "related"
+        }
+      ]
+    },
+    {
+      "title": "Switch between Celsius and Fahrenheit",
+      "description": "Add a unit switch to the Rust view. Keep the selected day and station. Convert from the original value on every switch and update the chart labels and peak together.",
+      "kind": "software",
+      "priority": "normal",
+      "dependencies": [
+        {
+          "task": 5,
+          "mode": "related"
+        }
+      ]
+    },
+    {
+      "title": "Test rounding and missing readings",
+      "description": "Cover freezing, 104.4°F and a missing daily high. Preserve gaps in both units and check that switching twice does not move the selected day or change the peak.",
+      "kind": "software",
+      "priority": "normal",
+      "dependencies": [
+        {
+          "task": 6,
+          "mode": "related"
+        }
+      ]
+    },
+    {
+      "title": "Review the desktop build together",
+      "description": "Have a teammate open Review and compare the selected day with NOAA. Discuss the unit labels inline. Send the agreed changes to the agent and retest the revised build before approving it.",
+      "kind": "desktop",
+      "priority": "normal",
+      "dependencies": [
+        {
+          "task": 6,
+          "mode": "related"
+        },
+        {
+          "task": 7,
+          "mode": "related"
+        }
+      ]
+    }
+  ]
+}

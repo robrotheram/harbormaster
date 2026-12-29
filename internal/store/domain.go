@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"agent-workbench/internal/jsonmetadata"
+	"agent-workbench/internal/projectplan"
 	"agent-workbench/internal/shared"
 )
 
@@ -33,6 +34,18 @@ func (s *Store) CreatedProjectCount(ctx context.Context, userID string) (int, er
 }
 
 func (s *Store) CreateProject(ctx context.Context, p shared.Project, key string) error {
+	return s.createProject(ctx, p, key, nil)
+}
+
+// ImportProject commits the project and all of its planned tickets together.
+func (s *Store) ImportProject(ctx context.Context, p shared.Project, key string, plan projectplan.Plan) error {
+	if !plan.Valid() || p.Name != plan.Name || p.PlanDigest != plan.Digest() {
+		return ErrOwnership
+	}
+	return s.createProject(ctx, p, key, plan.Tasks)
+}
+
+func (s *Store) createProject(ctx context.Context, p shared.Project, key string, tasks []projectplan.Task) error {
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -45,10 +58,8 @@ func (s *Store) CreateProject(ctx context.Context, p shared.Project, key string)
 	if _, err = tx.ExecContext(ctx, `INSERT INTO projects(id,create_key,metadata) VALUES($1,$2,$3)`, p.ID, key, string(b)); err != nil {
 		return err
 	}
-	if p.Sample {
-		if err = s.createSampleTasks(ctx, tx, p); err != nil {
-			return err
-		}
+	if err = s.insertProjectTasks(ctx, tx, p, tasks); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

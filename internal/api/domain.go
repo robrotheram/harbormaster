@@ -1,7 +1,6 @@
 package api
 
 import (
-	"agent-workbench/internal/store"
 	"context"
 	"crypto/subtle"
 	"net/http"
@@ -10,7 +9,9 @@ import (
 	"time"
 
 	"agent-workbench/internal/orchestration"
+	"agent-workbench/internal/projectplan"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 )
 
 type principalKey struct{}
@@ -163,6 +164,7 @@ func (s *Server) registerDomains(mux *shared.ManagementMux) {
 	shared.PostProjectAgentAccess.Register(mux, handleRequest(s.postProjectAgentAccess))
 	shared.GetProjects.Register(mux, handleRequest(s.getProjects))
 	shared.PostProjects.Register(mux, handleRequest(s.postProjects))
+	shared.PostProjectImport.Register(mux, handleRequest(s.importProject))
 	shared.PostProjectRename.Register(mux, handleRequest(s.postProjectRename))
 }
 
@@ -213,15 +215,9 @@ func (s *Server) getProjects(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
-	if project != "" || (p.human.ID != "" && !p.admin) {
-		filtered := []shared.Project{}
-		for _, item := range items {
-			role, _ := s.Store.MemberRole(r.Context(), item.ID, p.human.ID)
-			if item.ID == project || (p.human.ID != "" && role != "") {
-				filtered = append(filtered, item)
-			}
-		}
-		items = filtered
+	items, err = s.visibleProjects(r.Context(), p, project, items)
+	if err != nil {
+		return storageFailure.wrap(err)
 	}
 	response := map[string]any{"items": items}
 	if s.cfg.Assistant != nil && p.subscriptionOwner() != "" {
@@ -234,19 +230,68 @@ func (s *Server) getProjects(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// Use the same project visibility for the list and the first-project precondition.
+func (s *Server) visibleProjects(ctx context.Context, p principal, scoped string, items []shared.Project) ([]shared.Project, error) {
+	if scoped == "" && p.admin {
+		return items, nil
+	}
+	visible := []shared.Project{}
+	for _, item := range items {
+		if item.ID == scoped {
+			visible = append(visible, item)
+		} else if p.human.ID != "" {
+			role, err := s.Store.MemberRole(ctx, item.ID, p.human.ID)
+			if err != nil && err != store.ErrNotFound {
+				return nil, err
+			}
+			if role != "" {
+				visible = append(visible, item)
+			}
+		}
+	}
+	return visible, nil
+}
+
+type projectCreate struct {
+	FirstProjectOnly bool                       `json:"-"`
+	Repositories     []shared.ProjectRepository `json:"repositories,omitempty"`
+	Name             string                     `json:"name"`
+	Key              string                     `json:"idempotency_key"`
+}
+
 func (s *Server) postProjects(w http.ResponseWriter, r *http.Request) error {
+	var input projectCreate
+	if !decodeRouteBody(w, r, &input) {
+		return nil
+	}
+	return s.createProject(w, r, input, nil)
+}
+
+func (s *Server) importProject(w http.ResponseWriter, r *http.Request) error {
+	var input struct {
+		Plan             projectplan.Plan `json:"plan"`
+		FirstProjectOnly bool             `json:"first_project_only,omitempty"`
+		Key              string           `json:"idempotency_key"`
+	}
+	if !decodeRouteBody(w, r, &input) {
+		return nil
+	}
+	input.Plan.Name = strings.TrimSpace(input.Plan.Name)
+	if !input.Plan.Valid() {
+		shared.Error(w, 400, "INVALID_PROJECT_PLAN")
+		return nil
+	}
+	return s.createProject(w, r, projectCreate{Name: input.Plan.Name, Key: input.Key, FirstProjectOnly: input.FirstProjectOnly}, &input.Plan)
+}
+
+func (s *Server) createProject(w http.ResponseWriter, r *http.Request, input projectCreate, plan *projectplan.Plan) error {
 	p := principalFrom(r)
 	if p.human.ID == "" && !s.admin(w, r) {
 		return nil
 	}
-	var input struct {
-		Repositories []shared.ProjectRepository `json:"repositories,omitempty"`
-		Name         string                     `json:"name"`
-		Key          string                     `json:"idempotency_key"`
-		Sample       bool                       `json:"sample,omitempty"`
-	}
-	if !decodeRouteBody(w, r, &input) {
-		return nil
+	digest := ""
+	if plan != nil {
+		digest = plan.Digest()
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	if !shared.ValidProjectRepositories(input.Repositories) || input.Name == "" || len(input.Name) > 80 || strings.ContainsAny(input.Name, "\r\n\x00") || !shared.ValidKey(input.Key) {
@@ -263,7 +308,8 @@ func (s *Server) postProjects(w http.ResponseWriter, r *http.Request) error {
 	defer s.createMu.Unlock()
 	old, err := s.Store.ProjectByKey(r.Context(), input.Key)
 	if err == nil {
-		if old.Name != input.Name || old.Sample != input.Sample || !slices.Equal(old.Repositories, input.Repositories) {
+		// A key used by the previous sample API must not match a blank project.
+		if old.Name != input.Name || old.Sample || old.PlanDigest != digest || !slices.Equal(old.Repositories, input.Repositories) {
 			shared.Error(w, 409, "IDEMPOTENCY_CONFLICT")
 			return nil
 		}
@@ -293,15 +339,31 @@ func (s *Server) postProjects(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
+	// Check under createMu after the retry lookup so a lost response is safe to retry.
+	if input.FirstProjectOnly {
+		visible, err := s.visibleProjects(r.Context(), p, "", projects)
+		if err != nil {
+			return storageFailure.wrap(err)
+		}
+		if len(visible) != 0 {
+			shared.Error(w, 409, "PROJECT_ALREADY_EXISTS")
+			return nil
+		}
+	}
 	if len(projects) >= 100 {
 		shared.Error(w, 429, "QUOTA_EXCEEDED")
 		return nil
 	}
-	project := shared.Project{ID: shared.NewID("prj_"), Name: input.Name, Sample: input.Sample, Repositories: input.Repositories, CreatedAt: s.now()}
+	project := shared.Project{ID: shared.NewID("prj_"), Name: input.Name, PlanDigest: digest, Repositories: input.Repositories, CreatedAt: s.now()}
 	if s.cfg.ProvisionProjectNamespaces {
 		project.DeploymentNamespace = shared.ProjectNamespace(project.ID)
 	}
-	if err := s.Store.CreateProject(r.Context(), project, input.Key); err != nil {
+	if plan != nil {
+		err = s.Store.ImportProject(r.Context(), project, input.Key, *plan)
+	} else {
+		err = s.Store.CreateProject(r.Context(), project, input.Key)
+	}
+	if err != nil {
 		return storageFailure.wrap(err)
 	}
 	if !s.provisionProjectNamespace(w, r, &project) {

@@ -1,43 +1,47 @@
+import starter from "../src/features/project-plans/london-weather.json" with { type: "json" };
+import { readFile } from "node:fs/promises";
 import { mockSession } from "./session";
 import { test, expect } from "@playwright/test";
 
 test("empty projects expose only Projects navigation and retry sample creation safely", async ({
   page,
 }) => {
-  const project = { id: "sample", name: "Sample project" };
+  const project = {
+    id: "sample",
+    name: "London Weather",
+  };
   let created = false;
-  const titles = [
-    "Build a welcome page",
-    "Add task search and filters",
-    "Check keyboard navigation",
-  ];
-  const cards = titles.map((title, i) => ({
-    id: `sample_task_${i}`,
-    project_id: "sample",
-    title,
-    description: "Sample task acceptance criteria",
-    stage: "planned",
-    revision: 1,
-    priority: i === 0 ? "high" : "normal",
-    dependencies: i ? [`sample_task_${i - 1}`] : [],
-    work: {
+  const titles = starter.tasks.map((t) => t.title);
+  const cards = starter.tasks.map(
+    ({ title, kind, priority, dependencies }, i) => ({
       id: `sample_task_${i}`,
       project_id: "sample",
-      state: "planned",
-      workspace_id: "",
-      specification_path: "",
-      specification_digest: "",
-      kind: "software",
-      updated_at: "2026-11-17T10:00:00Z",
-    },
-  }));
+      title,
+      number: i + 1,
+      description: "Sample task acceptance criteria",
+      stage: "planned",
+      revision: 1,
+      priority,
+      dependencies: dependencies.map(({ task }) => `sample_task_${task - 1}`),
+      work: {
+        id: `sample_task_${i}`,
+        project_id: "sample",
+        state: "planned",
+        workspace_id: "",
+        specification_path: "",
+        specification_digest: "",
+        kind,
+        updated_at: "2026-11-17T10:00:00Z",
+      },
+    }),
+  );
   const writes: { path: string; body: Record<string, unknown> }[] = [];
   await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
   await page.route("**/ui-api/**", (r) => {
     const path = new URL(r.request().url()).pathname;
     if (r.request().method() === "POST") {
       writes.push({ path, body: r.request().postDataJSON() });
-      if (path === "/ui-api/projects") {
+      if (path === "/ui-api/projects/import") {
         if (writes.length === 1)
           return r.fulfill({
             status: 503,
@@ -79,7 +83,18 @@ test("empty projects expose only Projects navigation and retry sample creation s
     name: "Add sample project",
     exact: true,
   });
-  await add.click();
+  await expect(
+    page.getByRole("button", { name: /^(Import|Export) (plan|project)$/ }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "New project" }).click();
+  const picker = page.getByRole("dialog", { name: "Create project" });
+  await picker.getByRole("tab", { name: "Import project" }).click();
+  await expect(picker.getByLabel("Project file (.json)")).toBeVisible();
+  await expect(picker.getByText(/sample|London Weather/i)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New project" })).toBeFocused();
+  await add.press("Enter");
   await expect(page.getByRole("alert")).toBeVisible();
   await add.click();
   await expect(page).toHaveURL(/projects\/sample\/team/);
@@ -87,11 +102,13 @@ test("empty projects expose only Projects navigation and retry sample creation s
     await expect(
       page.getByRole("button", { name: title, exact: true }),
     ).toBeVisible();
-  await expect(page.getByText("Not started", { exact: true })).toHaveCount(3);
+  await expect(page.getByText("Not started", { exact: true })).toHaveCount(
+    titles.length,
+  );
   expect(writes).toHaveLength(2);
   expect(writes[0]).toEqual(writes[1]);
-  expect(writes[1].body.name).toBe("Sample project");
-  expect(writes[1].body.sample).toBe(true);
+  expect(writes[1].body.plan).toEqual(starter);
+  expect(writes[1].body.first_project_only).toBe(true);
   expect(writes[1].body.idempotency_key).toBeTruthy();
   await page.getByRole("button", { name: titles[0], exact: true }).click();
   await expect(
@@ -111,7 +128,7 @@ test("empty projects expose only Projects navigation and retry sample creation s
 
   await sidebar.getByRole("link", { name: "Projects", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Sample project", exact: true }),
+    page.getByRole("heading", { name: "London Weather", exact: true }),
   ).toBeVisible();
   await expect(add).toHaveCount(0);
 });
@@ -172,4 +189,174 @@ test("a project administrator deletes and returns to clean getting started navig
   expect(
     await page.evaluate(() => localStorage.getItem("workbench.last-project")),
   ).toBeNull();
+});
+
+test("export from project settings and review the import in New project", async ({
+  page,
+}) => {
+  const source = { id: "source", name: "Release" };
+  const copy = { id: "copy", name: "Next release" };
+  const projects = [{ id: "other", name: "Other project" }, source];
+  const writes: unknown[] = [];
+  const card = (number: number, title: string) => ({
+    id: `work_${number}`,
+    number,
+    project_id: source.id,
+    title,
+    description: "Ticket notes",
+    priority: "high",
+    stage: "done",
+    owner: "alice",
+    source: { url: "private" },
+    work: { kind: "software", workspace_id: "private", state: "completed" },
+  });
+  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await page.route("**/ui-api/**", (r) => {
+    const url = new URL(r.request().url());
+    if (r.request().method() === "POST") {
+      expect(url.pathname).toBe("/ui-api/projects/import");
+      writes.push(r.request().postDataJSON());
+      return r.fulfill({ status: 201, json: copy });
+    }
+    if (url.pathname === "/ui-api/projects")
+      return r.fulfill({
+        json: { items: writes.length ? [...projects, copy] : projects },
+      });
+    if (
+      url.pathname === "/ui-api/board" &&
+      url.searchParams.get("project_id") === source.id
+    ) {
+      const second = {
+        ...card(9, "Publish"),
+        dependencies: ["work_3"],
+        dependency_modes: { work_3: "integrated" },
+      };
+      return r.fulfill({
+        json: url.searchParams.has("after")
+          ? { items: [second] }
+          : {
+              items: [
+                { ...card(1, "Old"), stage: "archived" },
+                card(3, "Test"),
+              ],
+              next: "work_3",
+            },
+      });
+    }
+    return r.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/app/");
+  await expect(
+    page.getByRole("heading", { name: "Projects", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^(Import|Export) (plan|project)$/ }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Add sample project" }),
+  ).toHaveCount(0);
+  await page.goto("/app/projects/source/settings");
+  const download = page.waitForEvent("download");
+  await page
+    .getByRole("tabpanel", { name: "General" })
+    .getByRole("button", { name: "Export project" })
+    .press("Enter");
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Release.project.json");
+  const buffer = await readFile(await file.path());
+  const exported = JSON.parse(buffer.toString());
+  const task = {
+    description: "Ticket notes",
+    kind: "software",
+    priority: "high",
+  };
+  expect(exported).toEqual({
+    name: "Release",
+    version: 1,
+    tasks: [
+      { ...task, title: "Test", dependencies: [] },
+      {
+        ...task,
+        title: "Publish",
+        dependencies: [{ task: 1, mode: "integrated" }],
+      },
+    ],
+  });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto("/app/");
+  await page.getByRole("button", { name: "New project" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Create project" });
+  const blank = dialog.getByRole("tab", { name: "Blank project" });
+  await expect(blank).toHaveAttribute("aria-selected", "true");
+  await dialog.getByLabel("Project name").fill("Draft project");
+  const importTab = dialog.getByRole("tab", { name: "Import project" });
+  await importTab.press("Enter");
+  await expect(dialog.getByText(/sample|London Weather/i)).toHaveCount(0);
+  const input = dialog.getByLabel("Project file (.json)");
+  const upload = {
+    name: file.suggestedFilename(),
+    mimeType: "application/json",
+    buffer,
+  };
+  await input.setInputFiles({
+    ...upload,
+    buffer: Buffer.from('{"version":8}'),
+  });
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await input.setInputFiles(upload);
+  await expect(dialog.getByRole("listitem")).toHaveText(["Test", "Publish"]);
+  await expect(dialog.getByLabel("Project name")).toHaveValue(source.name);
+  await dialog.getByLabel("Project name").fill(copy.name);
+  await blank.click();
+  await expect(
+    dialog.getByRole("textbox", { name: "Project name" }),
+  ).toHaveValue("Draft project");
+  await importTab.click();
+  await expect(
+    dialog.getByRole("textbox", { name: "Project name" }),
+  ).toHaveValue(copy.name);
+  expect(writes).toEqual([]);
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(page).toHaveURL(/projects\/copy\/team/);
+  expect(writes).toEqual([
+    {
+      plan: { ...exported, name: copy.name },
+      idempotency_key: expect.any(String),
+    },
+  ]);
+});
+
+test("a stale empty list refreshes if another tab already created a project", async ({
+  page,
+}) => {
+  let created = false;
+  await page.route("**/dashboard-api/**", (r) => r.fulfill({ json: {} }));
+  await page.route("**/ui-api/**", (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path === "/ui-api/projects/import") {
+      expect(r.request().postDataJSON().first_project_only).toBe(true);
+      created = true;
+      return r.fulfill({
+        status: 409,
+        json: { code: "PROJECT_ALREADY_EXISTS" },
+      });
+    }
+    const items =
+      path === "/ui-api/projects" && created
+        ? [{ id: "existing", name: "Existing project" }]
+        : [];
+    return r.fulfill({ json: { items } });
+  });
+  await page.goto("/app/");
+  const sample = page.getByRole("button", { name: "Add sample project" });
+  await sample.click();
+  await expect(
+    page.getByRole("heading", { name: "Existing project" }),
+  ).toBeVisible();
+  await expect(sample).toHaveCount(0);
+  await page
+    .getByRole("textbox", { name: "Search projects" })
+    .fill("No matches");
+  await expect(page.getByText("No matching projects")).toBeVisible();
+  await expect(sample).toHaveCount(0);
 });

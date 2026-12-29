@@ -12,13 +12,11 @@ export const projectsApi = {
   create: (
     name: string,
     idempotency_key: string,
-    sample = false,
     repositories?: ProjectRepository[],
   ) =>
     request<Project>("/projects", {
       name,
       repositories,
       idempotency_key,
-      ...(sample ? { sample: true } : {}),
     }),
 };

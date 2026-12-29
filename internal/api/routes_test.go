@@ -28,6 +28,8 @@ func TestSharedHumanRouteParity(t *testing.T) {
 		allowed      bool
 	}{
 		{"GET", "/v1/projects", true},
+		{"POST", "/v1/projects/import", true},
+		{"GET", "/v1/projects/import", false},
 		{"DELETE", "/v1/projects", true},
 		{"GET", "/v1/projects/", false},
 		{"HEAD", "/v1/projects/project_one/members/", true},
@@ -81,6 +83,7 @@ func TestAPIRouteBodyBoundaries(t *testing.T) {
 	}{
 		{"/v1/workspaces/missing/start", `{"idempotency_key":"start-workspace"}`, "NOT_FOUND_OR_FORBIDDEN", 1024},
 		{"/v1/projects", `{"name":"Demo","idempotency_key":"test-limit"}`, "", 32768},
+		{"/v1/projects/import", `{"idempotency_key":"test-import-limit","plan":{"version":1,"name":"Demo","tasks":[{"title":"Plan","kind":"software","priority":"normal"}]}}`, "", 1 << 20},
 		{"/v1/board/unknown/sync", `{"project_id":"missing"}`, "NOT_FOUND_OR_FORBIDDEN", 100000},
 		{"/v1/work-items", `{"project_id":"missing"}`, "NOT_FOUND_OR_FORBIDDEN", 400000},
 		{"/v1/work-items/unknown/continue", `{"project_id":"missing"}`, "NOT_FOUND_OR_FORBIDDEN", 6 << 20},

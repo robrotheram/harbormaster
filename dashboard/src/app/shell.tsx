@@ -1,3 +1,4 @@
+import { NewProjectDialog } from "@/features/project-plans/controls";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { SpaceNavigation } from "@/features/build/space-navigation";
 import {
@@ -60,7 +61,6 @@ import {
   ErrorNotice,
   QueryErrorNotice,
   Form,
-  Modal,
   useRequestKey,
 } from "@/shared/components";
 import { keys } from "@/shared/query-keys";
@@ -856,7 +856,6 @@ function CreateProject({
       return projectsApi.create(
         payload.name,
         key(payload),
-        false,
         payload.repositories,
       );
     },
@@ -870,11 +869,10 @@ function CreateProject({
   };
   const canCreate = !!name.trim() && !mutation.isPending;
   return (
-    <Modal
-      title="Create project"
+    <NewProjectDialog
       onClose={close}
-      closeOnEscape={!mutation.isPending}
-      closeDisabled={mutation.isPending}
+      onCreated={onCreated}
+      creating={mutation.isPending}
     >
       <Form
         onSubmit={() => {
@@ -980,6 +978,6 @@ function CreateProject({
           </Button>
         </div>
       </Form>
-    </Modal>
+    </NewProjectDialog>
   );
 }
