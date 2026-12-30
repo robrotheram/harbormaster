@@ -103,7 +103,7 @@ To remove a result, select **Delete visualization** and confirm. The project kee
 
 Open **Report** in a data science task. When the agent updates the same report file, Harbormaster keeps one entry. Use the **Report version** menu to preview or export an earlier captured version.
 
-1. Select **New report** or open an existing report and select **Edit**.
+1. Select **New report** or open the latest version of an existing report and select the **Edit report** pencil.
 2. Set the title and write your findings. Use the formatting toolbar for headings, lists, links, and other Markdown formatting.
 3. Find a table, chart, or map under **Visualizations**, select **Copy Markdown**, and paste the snippet on a blank line where the result should appear. You can paste a result more than once.
 4. Select **Save and preview** to save the Markdown to the worker and review the report.

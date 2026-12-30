@@ -174,15 +174,15 @@ export function RasterInspector({
   }, [pixel, data, load, overview, spec.unit]);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
         <span className="font-medium [overflow-wrap:anywhere]">
           {spec.encoding.value}
           {spec.unit && ` (${spec.unit})`}
         </span>
-        <span className="inline-flex items-center gap-2">
+        <span className="inline-flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
           {spec.domain[0]}
           <span
-            className="h-2.5 w-28 rounded-sm"
+            className="h-2 w-28 min-w-12 rounded-sm"
             aria-hidden="true"
             style={{
               backgroundImage: `linear-gradient(to right,${spec.colors.join(",")})`,
@@ -198,49 +198,55 @@ export function RasterInspector({
         </span>
       </div>
       <form
-        className="flex flex-wrap items-end gap-2"
+        className="@container flex flex-wrap items-center gap-x-3 gap-y-2 tabular-nums"
         onSubmit={(e) => {
           e.preventDefault();
           setPixel([Number(column), Number(row)]);
         }}
       >
-        <label className="grid gap-1">
-          Column
-          <Input
-            className="w-22"
-            type="number"
-            required
-            min={0}
-            max={spec.width - 1}
-            value={column}
-            onChange={(e) => {
-              setColumn(e.target.value);
-              setPixel(undefined);
-            }}
-          />
-        </label>
-        <label className="grid gap-1">
-          Row
-          <Input
-            className="w-22"
-            type="number"
-            required
-            min={0}
-            max={spec.height - 1}
-            value={row}
-            onChange={(e) => {
-              setRow(e.target.value);
-              setPixel(undefined);
-            }}
-          />
-        </label>
-        <Button type="submit" variant="outline" disabled={!map}>
-          Inspect
-        </Button>
-        <output className="py-2 tabular-nums [overflow-wrap:anywhere]">
-          {pixel
-            ? result
-            : "Select a pixel on the map or enter its column and row."}
+        <div className="grid w-full grid-cols-[1fr_1fr_auto] items-end gap-2 @sm:w-auto @sm:grid-cols-[auto_auto_auto] @sm:gap-3">
+          <label className="grid min-w-0 items-center gap-1 text-xs font-medium @sm:flex @sm:gap-2">
+            Column
+            <Input
+              className="h-8 px-2 @sm:w-22"
+              type="number"
+              required
+              min={0}
+              max={spec.width - 1}
+              value={column}
+              onChange={(e) => {
+                setColumn(e.target.value);
+                setPixel(undefined);
+              }}
+            />
+          </label>
+          <label className="grid min-w-0 items-center gap-1 text-xs font-medium @sm:flex @sm:gap-2">
+            Row
+            <Input
+              className="h-8 px-2 @sm:w-22"
+              type="number"
+              required
+              min={0}
+              max={spec.height - 1}
+              value={row}
+              onChange={(e) => {
+                setRow(e.target.value);
+                setPixel(undefined);
+              }}
+            />
+          </label>
+          <Button type="submit" variant="outline" disabled={!map}>
+            Inspect
+          </Button>
+        </div>
+        <output className="min-w-0 [overflow-wrap:anywhere]">
+          {pixel ? (
+            <span className="font-medium">{result}</span>
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              Select a pixel on the map or enter coordinates.
+            </span>
+          )}
         </output>
       </form>
     </>

@@ -1,8 +1,19 @@
 import { mockSpeech } from "./voice-fixture";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import type { Workspace } from "../src/shared/types";
 import { checkAccessibility, checkRegion } from "./accessibility";
 import { readFile } from "node:fs/promises";
+
+async function expectAlignedControls(...controls: Locator[]) {
+  const boxes = await Promise.all(
+    controls.map((control) => control.boundingBox()),
+  );
+  for (const box of boxes) {
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeCloseTo(boxes[0]!.y, 0);
+    expect(box!.height).toBe(boxes[0]!.height);
+  }
+}
 
 async function openTaskDetails(page: Page) {
   const trigger = page.getByRole("button", { name: /^Task details/ });
@@ -3016,6 +3027,11 @@ test("thread direction stays clear while settings and model controls preserve th
       "Stop the current run before changing control or the reviewer.",
     ),
   ).toBeVisible();
+  await expect(settings.getByText("work_one", { exact: true })).toBeHidden();
+  await settings
+    .getByText("Task and run details", { exact: true })
+    .press("Enter");
+  await expect(settings.getByText("work_one", { exact: true })).toBeVisible();
   await checkRegion(page, ".thread-settings-sheet");
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
@@ -4309,11 +4325,19 @@ test("groups captured revisions under a single task report", async ({
   await expect(version.locator("option:checked")).toHaveText(
     "Version 2 (latest)",
   );
+  const copy = page.getByRole("button", { name: "Copy to wiki" });
+  const edit = page.getByRole("button", { name: "Edit report", exact: true });
+  const download = page.getByRole("button", { name: "Export", exact: true });
+  await expectAlignedControls(version, copy, edit, download);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect(version).toBeInViewport();
+  await expectAlignedControls(copy, edit, download);
+  await expect(download).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(desktop);
   await version.selectOption({ label: "Version 1" });
   await expect(article.getByText("First captured observations.")).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Edit", exact: true }),
-  ).toHaveCount(0);
+  await expect(edit).toHaveCount(0);
   await expect(reportList.getByRole("listitem")).toHaveCount(2);
   await version.selectOption("latest");
   await expect(
@@ -4389,7 +4413,7 @@ test("groups captured revisions under a single task report", async ({
   await page
     .getByRole("button", { name: "Completed field report", exact: true })
     .click();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await edit.press("Enter");
   await expect(page.getByRole("textbox", { name: "Report title" })).toHaveValue(
     "Completed field report",
   );
@@ -4572,7 +4596,7 @@ test("opens and revises a report visualization from the unified Analysis workspa
       .getByRole("button", { name: "Visualizations", exact: true }),
   ).toHaveCount(0);
   await conversationTool(page, "Report");
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit report", exact: true }).click();
   const picker = page.getByRole("list", {
     name: "Visualizations",
     exact: true,
@@ -4638,7 +4662,7 @@ test("opens and revises a report visualization from the unified Analysis workspa
   });
   expect(reportWrites[0].markdown).toContain("Census observations.");
   expect(reportWrites[0].markdown).toContain(fence("ws_one/fur"));
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit report", exact: true }).click();
   await picker.getByRole("link", { name: "Fur colors" }).click();
   await expect(
     results.getByRole("button", { name: /^Fur colors/ }),
@@ -4978,7 +5002,7 @@ test("exports a report with findings, a bounded table, a chart, and a map", asyn
     ).toHaveAttribute("src", /^data:image\/svg\+xml,/);
 
     const reportBody = page.getByRole("region", { name: "Report body" });
-    const edit = page.getByRole("button", { name: "Edit", exact: true });
+    const edit = page.getByRole("button", { name: "Edit report", exact: true });
     const exportButton = page.getByRole("button", {
       name: "Export",
       exact: true,
@@ -5047,7 +5071,7 @@ test("exports a report with findings, a bounded table, a chart, and a map", asyn
     expect(pdf).toContain("/Type /Font");
     expect(pdf.length).toBeGreaterThan(10_000);
 
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await edit.click();
     await expect(
       page.getByRole("textbox", { name: "Report title" }),
     ).toHaveValue("Field report");
@@ -7206,21 +7230,32 @@ test("raster zoom, pixel values and timestamp gaps work at desktop and phone wid
       exact: true,
     });
     await expect(inspect).toBeEnabled();
+    const column = region.getByLabel("Column", { exact: true });
+    const row = region.getByLabel("Row", { exact: true });
+    const play = region.getByRole("button", { name: "Play observations" });
+    const time = region.getByRole("combobox", { name: "Observation time" });
+    await expectAlignedControls(column, row, inspect);
+    await expectAlignedControls(play, time);
     await canvas.click();
     await expect(region.locator("output")).toHaveText("254.5 K");
     await region.getByRole("button", { name: "Zoom in" }).click();
     await expect.poll(() => zoomed).toBe(true);
     const node = await canvas.elementHandle();
-    await region
-      .getByRole("button", { name: "Play observations" })
-      .press("Enter");
+    await play.press("Enter");
     await expect(region.locator("output")).toHaveText("255.5 K");
     await expect(region.getByText(/Gap since previous/)).toBeVisible();
     expect(await node!.evaluate((el) => el.isConnected)).toBe(true);
     await region.screenshot({ path: testInfo.outputPath("raster.png") });
     await page.setViewportSize({ width: 390, height: 844 });
-    await region.getByLabel("Column", { exact: true }).fill("0");
-    await region.getByLabel("Row", { exact: true }).fill("0");
+    await expectAlignedControls(column, row, inspect);
+    await region.getByRole("button", { name: "Previous frame" }).press("Enter");
+    await expect(time).toHaveValue("0");
+    await expect(region.locator("output")).toHaveText("254.5 K");
+    await region.getByRole("button", { name: "Next frame" }).press("Enter");
+    await expect(time).toHaveValue("1");
+    await expect(region.locator("output")).toHaveText("255.5 K");
+    await column.fill("0");
+    await row.fill("0");
     await inspect.press("Enter");
     await expect(region.locator("output")).toHaveText("No data");
     expect(

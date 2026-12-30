@@ -183,7 +183,11 @@ RUN --mount=type=bind,source=workspace/wland-viewer.patch,target=/tmp/wland-view
 RUN --mount=type=cache,target=/root/.cache/pip python3 -m venv /opt/workbench-analysis && \
     /opt/workbench-analysis/bin/python -m pip install --only-binary=:all: duckdb==1.5.4 boto3==1.40.76 netCDF4==1.7.3
 COPY workspace/workbench_s3.py /opt/workbench-analysis/lib/python3.13/site-packages/
-RUN ln -s service /usr/local/bin/workbench-tools && \
+# Invoke the venv by its own path so Python finds pyvenv.cfg. Leave python3 alone.
+RUN printf '%s\n' '#!/bin/sh' 'exec /opt/workbench-analysis/bin/python "$@"' > /usr/local/bin/python && \
+    chmod 755 /usr/local/bin/python && \
+    python -I -B -c 'import duckdb, netCDF4, workbench_s3' && \
+    ln -s service /usr/local/bin/workbench-tools && \
     for tool in desktop preview analysis; do ln -s workbench-tools "/usr/local/bin/workbench-$tool"; done
 COPY --from=mise-build /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=workspace-build /out/service /usr/local/bin/service

@@ -117,7 +117,13 @@ func TestProcessStateHandlesNamesAndZombies(t *testing.T) {
 func TestDataScienceInstructionUsesArtifactDelivery(t *testing.T) {
 	t.Parallel()
 	got := dataScienceInstruction("Find anomalies.")
-	for _, want := range []string{"Find anomalies.", "workbench-analysis register-artifact", "Do not build a website"} {
+	for _, want := range []string{
+		"Find anomalies.",
+		"workbench-analysis register-artifact",
+		"Do not build a website",
+		"lead with what the data contains",
+		"Distinguish samples from complete coverage",
+	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("data science prompt is missing %q", want)
 		}

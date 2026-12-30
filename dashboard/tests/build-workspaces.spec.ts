@@ -1210,6 +1210,13 @@ test("switches the workspace profile in Task settings and preserves the thread",
   await expect(choice).toHaveValue("software");
   await choice.selectOption("data-science");
   await expect(choice).toHaveValue("data-science");
+  const save = page.getByRole("button", { name: "Save changes" });
+  const reviewer = page.getByLabel("Required reviewer", { exact: true });
+  await expect(save).toHaveCount(0);
+  await reviewer.selectOption("sam");
+  await expect(save).toBeEnabled();
+  await reviewer.selectOption("");
+  await expect(save).toHaveCount(0);
   await capture(page, info, "profile");
   await page.setViewportSize({ width: 360, height: 740 });
   await expect(choice).toBeVisible();

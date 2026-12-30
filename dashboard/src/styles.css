@@ -3613,7 +3613,8 @@
 }
 .thread-environment {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 .thread-environment a {
   overflow-wrap: anywhere;
@@ -3624,6 +3625,7 @@
 }
 .thread-responsibility-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   border-top: 1px solid var(--border);
   padding-top: 24px;
@@ -3634,13 +3636,8 @@
   font-size: 12px;
   font-weight: 500;
 }
-.thread-responsibility-form select {
-  border-radius: 6px;
-  font-size: 13px;
-}
 .thread-responsibility-form > [data-slot="button"] {
   justify-self: start;
-  border-radius: 6px;
 }
 .thread-responsibility-form ul {
   font-size: 11px;

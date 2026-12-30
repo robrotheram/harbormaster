@@ -1708,7 +1708,7 @@ export function WorkConversation({
                         ? "Save or discard your file edits before switching profiles."
                         : running
                           ? "Wait for the agent to finish before switching profiles."
-                          : "Changes the tools for this thread and its next run. Files and history stay here."}
+                          : "Switches tools now and keeps your files and history."}
                     </p>
                     {setProfile.isError && (
                       <ErrorNotice error={setProfile.error} />
@@ -1764,14 +1764,27 @@ export function WorkConversation({
                   )}
                 </div>
               )}
-              <p>Created {date(item.created_at)}</p>
-              <p className="wrap-anywhere">
-                Task {context.task} · {item.id}
-              </p>
-              <p className="wrap-anywhere">
-                {context.workspace} · {context.agent}
-              </p>
-              {card?.owner && <p>Task assignee: {card.owner}</p>}
+              <details className="space-y-2 text-xs wrap-anywhere">
+                <summary className="cursor-pointer py-1">
+                  Task and run details
+                </summary>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [&_dt]:text-muted-foreground">
+                  <dt>Task {context.task}</dt>
+                  <dd>{item.id}</dd>
+                  <dt>Created</dt>
+                  <dd>{date(item.created_at)}</dd>
+                  <dt>Worker and agent</dt>
+                  <dd>
+                    {context.workspace} · {context.agent}
+                  </dd>
+                  {card?.owner && (
+                    <>
+                      <dt>Assignee</dt>
+                      <dd>{card.owner}</dd>
+                    </>
+                  )}
+                </dl>
+              </details>
             </Responsibility>
           </div>
           {compact && !agentViews && (

@@ -53,38 +53,46 @@ export function FrameControls({
     change(target);
   }
   return (
-    <div className="flex flex-wrap items-center gap-1 text-sm tabular-nums">
-      <TooltipButton
-        variant="outline"
-        size="icon-sm"
-        aria-label="Previous frame"
-        disabled={!frame}
-        onClick={() => seek(frame - 1)}
+    <div className="@container flex flex-wrap items-center gap-2 text-sm tabular-nums">
+      <div
+        role="group"
+        aria-label="Playback"
+        className="flex shrink-0 rounded-md bg-muted/50"
       >
-        <ChevronLeft />
-      </TooltipButton>
-      <TooltipButton
-        variant="outline"
-        size="icon-sm"
-        aria-label={playing ? "Pause playback" : "Play observations"}
-        disabled={last === 0}
-        onClick={() => {
-          if (!playing && frame === last) change(0);
-          setPlaying(!playing);
-        }}
-      >
-        {playing ? <Pause /> : <Play />}
-      </TooltipButton>
-      <TooltipButton
-        variant="outline"
-        size="icon-sm"
-        aria-label="Next frame"
-        disabled={frame === last}
-        onClick={() => seek(frame + 1)}
-      >
-        <ChevronRight />
-      </TooltipButton>
+        <TooltipButton
+          variant="ghost"
+          size="icon"
+          aria-label="Previous frame"
+          disabled={!frame}
+          onClick={() => seek(frame - 1)}
+        >
+          <ChevronLeft />
+        </TooltipButton>
+        <TooltipButton
+          variant="ghost"
+          size="icon"
+          aria-label={playing ? "Pause playback" : "Play observations"}
+          disabled={last === 0}
+          onClick={() => {
+            if (!playing && frame === last) change(0);
+            setPlaying(!playing);
+          }}
+        >
+          {playing ? <Pause /> : <Play />}
+        </TooltipButton>
+        <TooltipButton
+          variant="ghost"
+          size="icon"
+          aria-label="Next frame"
+          disabled={frame === last}
+          onClick={() => seek(frame + 1)}
+        >
+          <ChevronRight />
+        </TooltipButton>
+      </div>
       <NativeSelect
+        size="sm"
+        wrapperClassName="order-last @md:order-none @md:w-fit"
         aria-label="Observation time"
         value={frame}
         onChange={(e) => seek(Number(e.target.value))}
@@ -95,7 +103,10 @@ export function FrameControls({
           </option>
         ))}
       </NativeSelect>
-      <span role="status" className="px-1 text-muted-foreground">
+      <span
+        role="status"
+        className="min-w-0 flex-1 text-xs text-muted-foreground"
+      >
         {failed
           ? "Frame unavailable"
           : busy && frame !== shown

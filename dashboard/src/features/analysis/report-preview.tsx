@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorNotice } from "@/shared/components";
+import { TooltipButton } from "@/shared/tooltip-button";
 import { visualizationReference } from "./api";
 import { downloadReport, reportHTML } from "./report-export";
 import {
@@ -221,7 +222,11 @@ export function ReportPreview({
   const exportMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="sm" disabled={exporting}>
+        <Button
+          type="button"
+          size={renderToolbar ? "sm" : "default"}
+          disabled={exporting}
+        >
           <FileDown /> {exporting ? "Exporting…" : "Export"} <ChevronDown />
         </Button>
       </DropdownMenuTrigger>
@@ -265,18 +270,18 @@ export function ReportPreview({
       {renderToolbar ? (
         renderToolbar(exportMenu)
       ) : (
-        <header className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-5 pb-4 sm:px-6">
-          {toolbarStart && <div className="mr-auto">{toolbarStart}</div>}
+        <header className="@container flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-6">
+          {toolbarStart}
           <div className="flex items-center gap-2">
             {onEdit && (
-              <Button
-                type="button"
-                size="sm"
+              <TooltipButton
+                aria-label="Edit report"
+                size="icon"
                 variant="outline"
                 onClick={onEdit}
               >
-                <Pencil /> Edit
-              </Button>
+                <Pencil />
+              </TooltipButton>
             )}
             {exportMenu}
           </div>

@@ -94,6 +94,9 @@ export function Responsibility({
     (roster.data.can_manage ||
       roster.data.user_id === item.controller_id ||
       !item.controller_id);
+  const changed =
+    controller !== (item.controller_id || "") ||
+    reviewer !== (item.reviewer_id || "");
   const fixedReviewer = !!item.reviewer_id && !roster.data?.can_manage;
   return (
     <>
@@ -138,18 +141,15 @@ export function Responsibility({
               </section>
             )}
             {children && (
-              <section className="thread-environment">
-                <h3>Environment</h3>
-                {children}
-              </section>
+              <section className="thread-environment">{children}</section>
             )}
             <section className="thread-responsibility-form">
-              <h3>Agent control</h3>
-              <p className="thread-settings-hint">
-                {running
-                  ? "Stop the current run before changing control or the reviewer."
-                  : "Choose who can direct this agent and who reviews its output."}
-              </p>
+              <h3>Access and review</h3>
+              {running && canManage && (
+                <p>
+                  Stop the current run before changing control or the reviewer.
+                </p>
+              )}
               {!canManage && (
                 <p>
                   Controller: {name(item.controller_id)} · Reviewer:{" "}
@@ -198,39 +198,37 @@ export function Responsibility({
                       reviewer.
                     </p>
                   )}
-                  {item.approval &&
-                    !item.approval.integrated_at &&
-                    (controller !== (item.controller_id || "") ||
-                      reviewer !== (item.reviewer_id || "")) && (
-                      <p className="thread-settings-hint">
-                        Changing responsibility requires a fresh approval before
-                        integration.
-                      </p>
-                    )}
-                  <Button
-                    size="sm"
-                    disabled={
-                      running ||
-                      change.isPending ||
-                      roster.isError ||
-                      (controller === (item.controller_id || "") &&
-                        reviewer === (item.reviewer_id || ""))
-                    }
-                    onClick={() => change.mutate()}
-                  >
-                    {change.isPending ? "Saving…" : "Save changes"}
-                  </Button>
+                  {item.approval && !item.approval.integrated_at && changed && (
+                    <p className="thread-settings-hint">
+                      Changing responsibility requires a fresh approval before
+                      integration.
+                    </p>
+                  )}
+                  {(changed || change.isPending) && (
+                    <Button
+                      size="sm"
+                      disabled={running || change.isPending || roster.isError}
+                      onClick={() => change.mutate()}
+                    >
+                      {change.isPending ? "Saving…" : "Save changes"}
+                    </Button>
+                  )}
                 </>
               )}
               {!!item.control_history?.length && (
-                <ul>
-                  {item.control_history.map((h, i) => (
-                    <li key={i}>
-                      {name(h.from)} → {name(h.to)} ·{" "}
-                      {new Date(h.at).toLocaleString()}
-                    </li>
-                  ))}
-                </ul>
+                <details className="text-xs wrap-anywhere">
+                  <summary className="cursor-pointer py-1">
+                    Control history
+                  </summary>
+                  <ul>
+                    {item.control_history.map((h, i) => (
+                      <li key={i}>
+                        {name(h.from)} → {name(h.to)} ·{" "}
+                        {new Date(h.at).toLocaleString()}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
             </section>
             {taskActions}

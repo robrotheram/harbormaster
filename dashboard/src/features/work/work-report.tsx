@@ -210,6 +210,7 @@ export function WorkReport({
               earlier.length > 0 && (
                 <NativeSelect
                   size="sm"
+                  wrapperClassName="@md:w-fit"
                   aria-label="Report version"
                   value={historical === undefined ? "latest" : version}
                   onChange={(event) =>
@@ -299,17 +300,17 @@ function WorkspaceReportPreview({
       source={source}
       preparing={preparing}
       toolbarStart={
-        <div className="flex flex-wrap items-center gap-2">
+        <>
           {versionPicker}
           <Button
-            size="sm"
+            className="mr-auto"
             variant="outline"
             onClick={copyToWiki}
             title="Open a private draft for review before publishing"
           >
             <BookPlus /> Copy to wiki
           </Button>
-        </div>
+        </>
       }
       onEdit={onEdit}
     />

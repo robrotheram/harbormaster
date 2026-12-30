@@ -109,7 +109,7 @@ For a new invitation or a phone that cannot reach your dashboard, open **Connect
 
 In the workspace view, **Software** opens a web preview, **Desktop App Development** opens the worker desktop and **Research / Data Science** opens **Analysis**. In a software workspace, use **Chat** to talk to the agent, **Editor** to [edit the task's files](#edit-a-task-worktree) and **Review** to discuss or approve a revision.
 
-To change tools on an existing thread, open **Task settings → Environment → Workspace profile**. Choose **Web**, **Desktop** or **Research**. The switch applies to this thread and its next run. It keeps the same files, chat, review history and feature links. Other agents in the workspace keep their own profiles. Only the controller can switch profiles. Wait for the run to finish and save any open file edits first.
+To change tools on an existing thread, open **Task settings → Workspace profile**. Choose **Web**, **Desktop** or **Research**. The switch applies to this thread and its next run. It keeps the same files, chat, review history and feature links. Other agents in the workspace keep their own profiles. Only the controller can switch profiles. Wait for the run to finish and save any open file edits first.
 
 If workspace creation fails after Harbormaster creates the thread, select **Retry creation** to reuse it. Select **Open draft** to check the thread first.
 
@@ -131,7 +131,7 @@ Start with **Conversations** on **Today** to find your chats across projects. Op
 
 **Activity** starts with **Needs your attention** when you have a decision or a problem to investigate. Select **Review changes** to inspect a revision or **Test the example** to open the feature for testing. A review assigned to you can appear here even when a teammate controls the task. The link opens their shared outputs.
 
-**Running** shows your active runs. A task marked **Ready to start** has no agent running yet. **Waiting for capacity** means the dispatcher will retry automatically. Open **Task settings** and check **Environment** for the task number, worker and model before sending a follow-up. If the next message will use another worker, the thread shows **Next message goes to** above the composer.
+**Running** shows your active runs. A task marked **Ready to start** has no agent running yet. **Waiting for capacity** means the dispatcher will retry automatically. Open **Task settings → Task and run details** to check the task number, worker and model before sending a follow-up. If the next message will use another worker, the thread shows **Next message goes to** above the composer.
 
 ### Follow a feature
 

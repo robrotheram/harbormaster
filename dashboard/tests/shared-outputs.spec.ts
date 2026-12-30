@@ -154,7 +154,10 @@ for (const access of ["outputs", "audit"] as const) {
     await page.keyboard.press("Escape");
     await header.getByRole("button", { name: "Task settings" }).click();
     const settings = page.getByRole("dialog", { name: "Task settings" });
-    await expect(settings).toContainText("Orders · Codex gpt-example");
+    await settings.getByText("Task and run details").click();
+    await expect(
+      settings.getByText("Orders · Codex gpt-example"),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(
       task.getByRole("button", { name: "outputs/summary.md" }),
