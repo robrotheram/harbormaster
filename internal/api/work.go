@@ -133,6 +133,21 @@ func (s *Server) getWorkItems(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// Conversation ownership does not grant access to a legacy worker's files.
+// Keep this viewer-specific capability out of persisted work metadata.
+func (s *Server) writeWorkDetail(w http.ResponseWriter, r *http.Request, item shared.WorkItem) {
+	p := principalFrom(r)
+	canBrowse := false
+	if item.WorkspaceID != "" && (s.cfg.SharedWorkspaceID == "" || p.admin) {
+		_, err := s.workFileTarget(r, item)
+		canBrowse = err == nil
+	}
+	shared.JSON(w, 200, struct {
+		shared.WorkItem
+		CanBrowseFiles bool `json:"can_browse_files"`
+	}{workForReader(p, item), canBrowse})
+}
+
 func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request) error {
 	repo := s.workRepository()
 
@@ -162,7 +177,7 @@ func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
-	shared.JSON(w, 200, workForReader(principalFrom(r), item))
+	s.writeWorkDetail(w, r, item)
 	return nil
 }
 
@@ -221,7 +236,7 @@ func (s *Server) postWorkItemProfile(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return storageFailure.wrap(err)
 	}
-	shared.JSON(w, 200, workForReader(principalFrom(r), item))
+	s.writeWorkDetail(w, r, item)
 	return nil
 }
 
@@ -255,7 +270,7 @@ func (s *Server) postWorkItemArchive(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	shared.JSON(w, 200, workForReader(principalFrom(r), item))
+	s.writeWorkDetail(w, r, item)
 	return nil
 }
 

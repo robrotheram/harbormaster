@@ -300,7 +300,7 @@ For new or edited files, select **Save** or press Ctrl+S on Windows and Linux or
 
 Saving or deleting changes the task worktree without starting an agent run. Harbormaster clears any approval and returns the same attempt to review. Open **Review** to check the diff. If a linked feature was in testing or accepted, it returns to **Building**. Earlier test results apply only to the previous revision.
 
-Use **Run files** to inspect changes and outputs recorded for a run.
+Use **Run files** to inspect changes and outputs recorded for a run. On older threads, the original worker may have no recorded owner. If **Workspace files** says live files are unavailable, open **Changed files** or **Saved files** to review any copies the run kept.
 
 ### Approve thread changes
 

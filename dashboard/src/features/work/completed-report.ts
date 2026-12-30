@@ -74,9 +74,10 @@ export async function loadCompletedReports({
   const knownPaths = new Set<string>();
   const deletedPaths = new Set<string>();
   const reports = new Map<string, CompletedReport>();
-  const liveFiles = live
-    ? workApi.files(project, work.id, signal).catch(() => undefined)
-    : undefined;
+  const liveFiles =
+    live && work.can_browse_files !== false
+      ? workApi.files(project, work.id, signal).catch(() => undefined)
+      : undefined;
   let failed: unknown;
   for (const attempt of attempts) {
     signal.throwIfAborted();
@@ -131,7 +132,11 @@ export async function loadCompletedReports({
         else if (retainedURL) markdown = await readOutput(retainedURL, signal);
         else if (patch)
           markdown = wholeFileFromPatch(patch, files.get(path)?.status || "");
-        if (markdown === undefined && current) {
+        if (
+          markdown === undefined &&
+          current &&
+          work.can_browse_files !== false
+        ) {
           const file = await workApi.file(project, work.id, path, signal);
           if (file.path === path && file.content !== undefined)
             markdown = decodeReport(file.content);
@@ -221,6 +226,7 @@ export function useCompletedReports({
     "work-reports",
     work?.id,
     work?.workspace_id,
+    work?.can_browse_files,
     pinnedAttempt,
     candidates.map((attempt) => attempt.id),
     replyAttempt,

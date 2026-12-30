@@ -54,7 +54,8 @@ export function WorkFiles({
   outputsOnly?: boolean;
 }) {
   // Retained outputs are available separately from the owner's worker root.
-  const canBrowse = !outputsOnly || item.file_space === "worktree";
+  const canViewChanges = !outputsOnly || item.file_space === "worktree";
+  const canBrowse = canViewChanges && item.can_browse_files !== false;
   const completedRuns = attempts
     .filter(
       (run) =>
@@ -112,11 +113,11 @@ export function WorkFiles({
       }
       return null;
     },
-    enabled: canBrowse && candidates.length > 0,
+    enabled: canViewChanges && candidates.length > 0,
     placeholderData: (previous, query) =>
       !pinnedAttempt && query?.queryKey[5] === undefined ? previous : undefined,
   });
-  const captured = canBrowse ? changes.data?.captured : undefined;
+  const captured = canViewChanges ? changes.data?.captured : undefined;
   const bothListsFailed =
     canBrowse && !running && changes.isError && workspace.isError;
   const diffRun = changes.data?.run;
@@ -235,10 +236,13 @@ export function WorkFiles({
           )}
           {matches.map(
             (group, i) =>
-              ((canBrowse && i < 2) || group.files.length > 0) && (
+              ((canViewChanges && i < 2) || group.files.length > 0) && (
                 <section key={group.title} aria-label={group.title}>
                   <h4>
-                    {group.title} <span>{groups[i].files.length}</span>
+                    {group.title}
+                    {(i !== 1 || canBrowse) && (
+                      <span>{groups[i].files.length}</span>
+                    )}
                   </h4>
                   {i === 0 &&
                     (running ? (
@@ -265,7 +269,9 @@ export function WorkFiles({
                     ) : null)}
                   {i === 1 &&
                     !bothListsFailed &&
-                    (workspace.isError ? (
+                    (!canBrowse ? (
+                      <p>Live files are unavailable for this task.</p>
+                    ) : workspace.isError ? (
                       <QueryErrorNotice
                         query={workspace}
                         retrying={workspace.isFetching}

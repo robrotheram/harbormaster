@@ -334,6 +334,23 @@ func writeReviewError(w http.ResponseWriter, in shared.ProjectBrowseRequest, dat
 	return false
 }
 
+// The caller must already have project access. A nil worker on success
+// selects the project checkout, which can outlive the original worker.
+func (s *Server) workFileTarget(r *http.Request, item shared.WorkItem) (*shared.Workspace, error) {
+	p := principalFrom(r)
+	if item.FileSpace == "worktree" && p.subscriptionOwner() != "" {
+		return nil, nil
+	}
+	if item.FileSpace != "worktree" && (!workChatOwner(p, item) || !ownsSpecification(p, item)) {
+		return nil, notFound
+	}
+	ws, err := s.Store.Workspace(r.Context(), item.WorkspaceID)
+	if err != nil || !s.workspaceInProject(ws, item.ProjectID) || (item.FileSpace != "worktree" && !privateChatTarget(p, ws)) {
+		return nil, notFound
+	}
+	return &ws, nil
+}
+
 func (s *Server) browseWorkFiles(w http.ResponseWriter, r *http.Request) error {
 	repo := s.workRepository()
 
@@ -353,21 +370,17 @@ func (s *Server) browseWorkFiles(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	if item.FileSpace == "worktree" && principalFrom(r).subscriptionOwner() != "" {
+	ws, err := s.workFileTarget(r, item)
+	if err != nil {
+		return err
+	}
+	if ws == nil {
 		r.SetPathValue("checkout", item.ID)
 		r.SetPathValue("id", project)
 		s.browseProjectWorkFiles(w, r)
 		return nil
 	}
-	if item.FileSpace != "worktree" && (!workChatOwner(principalFrom(r), item) || !ownsSpecification(principalFrom(r), item)) {
-		return notFound
-	}
-	ws, err := s.Store.Workspace(ctx, item.WorkspaceID)
-	if err != nil || !s.workspaceInProject(ws, project) || (item.FileSpace != "worktree" && !privateChatTarget(principalFrom(r), ws)) {
-		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
-		return nil
-	}
-	if ws.ProjectWorktrees && item.FileSpace == "" && !s.sharedWorkspace(ws) {
+	if ws.ProjectWorktrees && item.FileSpace == "" && !s.sharedWorkspace(*ws) {
 		// A new work item has no files until dispatch creates its worktree.
 		// Historical attempts without a placement still use the private root.
 		pending := item.LatestAttemptID == ""
@@ -387,7 +400,7 @@ func (s *Server) browseWorkFiles(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 	}
-	s.browseCheckout(w, r, ws, item.CheckoutEndpoint("/v1/files"))
+	s.browseCheckout(w, r, *ws, item.CheckoutEndpoint("/v1/files"))
 	return nil
 }
 

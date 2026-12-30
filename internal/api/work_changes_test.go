@@ -16,6 +16,56 @@ import (
 	"agent-workbench/internal/shared"
 )
 
+func TestWorkFilesSeparateLegacyChatFromWorkerAccess(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	project := domainProject(t, s, "legacy-work-files")
+	const email = "alice@example.com"
+	addProjectMembers(t, s, project.ID, email)
+	legacy := domainWorkspace(t, s, "control-token", project.ID, "legacy")
+	var owned shared.Workspace
+	created := humanRequest(t, s, email, "POST", "/v1/workspaces", `{"project_id":"`+project.ID+`","idempotency_key":"owned"}`)
+	checkStatus(t, created, 201)
+	decodeResponse(t, created, &owned)
+
+	for _, tc := range []struct {
+		name, workspace, space string
+		browse                 bool
+	}{
+		{"legacy", legacy.ID, "worker", false},
+		{"owned", owned.ID, "worker", true},
+		{"worktree", legacy.ID, "worktree", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item, _, err := s.workRepository().CreateWork(t.Context(), shared.WorkItem{
+				ProjectID: project.ID, WorkspaceID: tc.workspace, Kind: "software",
+				ControllerID: "user_alice_example_com", FileSpace: tc.space,
+			}, tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, scope := "/v1/work-items/"+item.ID, "?project_id="+project.ID
+			detail := humanRequest(t, s, email, "GET", root+scope, "")
+			checkStatus(t, detail, 200)
+			var view struct {
+				ChatAccess     string `json:"chat_access"`
+				CanBrowseFiles *bool  `json:"can_browse_files"`
+			}
+			decodeResponse(t, detail, &view)
+			if view.ChatAccess != "owner" || view.CanBrowseFiles == nil || *view.CanBrowseFiles != tc.browse {
+				t.Fatalf("incorrect file access for conversation owner: %s", detail.Body)
+			}
+			if !tc.browse {
+				checkStatus(t, humanRequest(t, s, email, "GET", root+"/files"+scope, ""), 404)
+				checkStatus(t, humanRequest(t, s, email, "POST", root+"/files"+scope, `{"path":"private.txt"}`), 404)
+			}
+		})
+	}
+	if rt.starts != 0 {
+		t.Fatal("checking file access started a worker")
+	}
+}
+
 func TestWorkAttemptShowsRetainedGitChanges(t *testing.T) {
 	t.Parallel()
 	s, rt := setup(t)

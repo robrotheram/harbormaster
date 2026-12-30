@@ -2633,6 +2633,62 @@ test("retry is inside the task error and icon controls have accessible labels", 
   ).toBeVisible();
 });
 
+test("Files keeps recorded changes and saved outputs when the worker is private", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page, "awaiting_review");
+  Object.assign(f.item, {
+    kind: "software",
+    chat_access: "owner",
+    file_space: "worker",
+    can_browse_files: false,
+  });
+  let liveRequests = 0;
+  await page.route(
+    "**/ui-api/work-items/work_one/files?project_id=A",
+    (route) => {
+      liveRequests++;
+      return route.fulfill({
+        status: 404,
+        json: { code: "NOT_FOUND_OR_FORBIDDEN" },
+      });
+    },
+  );
+  await page.route(
+    "**/ui-api/work-items/work_one/attempts/*/changes?project_id=A",
+    (route) =>
+      route.fulfill({
+        json: {
+          files: [
+            {
+              path: "app.js",
+              status: "A",
+              source: Buffer.from("recorded source").toString("base64"),
+            },
+          ],
+        },
+      }),
+  );
+  await page.goto("/app/projects/A/work?work=work_one&view=files");
+  const files = page.getByRole("region", { name: "Task files" });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(
+      files.getByText("Live files are unavailable for this task."),
+    ).toBeVisible();
+    await expect(files.getByRole("alert")).toHaveCount(0);
+    await files.getByRole("button", { name: "app.js, Added" }).click();
+    await expect(
+      files.getByRole("region", { name: "File contents" }),
+    ).toContainText("recorded source");
+    await files.getByRole("button", { name: "outputs/report.md" }).click();
+    await expect(
+      files.getByRole("region", { name: "File contents" }),
+    ).toContainText("All four tests passed.");
+  }
+  expect(liveRequests).toBe(0);
+});
+
 test("Files shows one retry when both lists fail", async ({ page }) => {
   await conversationFixture(page, "awaiting_review");
   let unavailable = true;

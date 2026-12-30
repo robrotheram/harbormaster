@@ -40,6 +40,7 @@ export type WorkItem = Partial<AgentModel> & {
   approval?: WorktreeApproval;
   automatic_worker?: boolean;
   file_space?: "worker" | "worktree";
+  can_browse_files?: boolean;
   archived?: boolean;
   workspace_profile?: "software" | "desktop" | "data-science";
   controller_id?: string;
