@@ -15,7 +15,7 @@ The local CLI uses the control token as an Authorization bearer. Project credent
 | `GET /v1/workspaces` | Returns `{"items":[Workspace]}` for the request's scope. |
 | `GET /v1/workspaces/{id}` | Returns a workspace with its current observed state when available. |
 | `POST /v1/workspaces` | Send only `project_id` and `project_agent: true` to get or create the project’s default worker without starting it. For a separate worker, send `project_id`, `idempotency_key`, and optional `name`, `parent_id`, and `branch`. Branching requires an idle source and a new branch name. Returns a workspace with HTTP 201 or HTTP 200 on replay. |
-| `POST /v1/workspaces/{id}/start` | Accepts `idempotency_key`. Applies the selected connection profile and waits for readiness within the startup deadline. Returns a workspace. |
+| `POST /v1/workspaces/{id}/start` | Accepts `idempotency_key`. Applies the selected connection profiles and waits for readiness within the startup deadline. Returns a workspace. |
 | `POST /v1/workspaces/{id}/stop` | Accepts `idempotency_key`. Returns a workspace and keeps its storage. Busy workers and workers with unknown activity reject a normal stop. |
 | `POST /v1/workspaces/{id}/tasks` | Accepts `instruction`, `idempotency_key`, and optional `provider`. Starts the worker if needed and returns task metadata. |
 | `GET /v1/workspaces/{id}/tasks/{task_id}` | Returns task metadata. |
@@ -154,8 +154,9 @@ If the Docker controller loses contact with a running worker after a redeploy, t
 ## Workspace settings
 
 `POST /v1/workspaces/{id}/settings` accepts `idle_timeout_minutes` (0 or an
-integer from 5 to 1440) and either `connection_profile_id` or an inline
-`connections` policy. Inline policies use mode `blocked`, `allowlist`, or `open`.
+integer from 5 to 1440) and one of `connection_profile_id`,
+`connection_profile_ids` or an administrator-supplied inline `connections` policy.
+Inline policies use mode `blocked`, `allowlist`, or `open`.
 Only allowlist mode accepts destinations, up to 64 exact lowercase `host:port`
 entries. Changing into or out of open mode on a running workspace returns
 `STOP_WORKSPACE_FIRST` before saving. Project
@@ -192,13 +193,22 @@ Names are bounded to 80 bytes, descriptions to 500, policies use existing rules.
 Profiles persist in PostgreSQL metadata, seeded once without replacing edits.
 The package registry migration updates only the original, unedited revision
 of Development allowlist. It leaves deleted profiles and worker snapshots alone.
-Workspace creation/settings accept `connection_profile_id`; workspace metadata
-stores `connection_profile_revision` plus an applied `connections` snapshot.
+
+Workspace creation and settings accept either `connection_profile_id` or
+`connection_profile_ids`, an array of up to 32 distinct IDs. Order does not
+affect creation retries. Only allowlists can be combined. The union can contain
+up to 120 distinct destinations. Unknown IDs, duplicates, incompatible modes
+and oversized selections return `INVALID_CONNECTION_PROFILE` (400).
+
+A single selection retains `connection_profile_id` and `connection_profile_revision`.
+Multiple selections store sorted `connection_profile_ids` and a
+`connection_profile_revisions` map keyed by ID. Both forms store a single applied
+`connections` snapshot. A failed resolution leaves the previous snapshot intact.
 Explicit starts/opens or saving workspace settings resolve the latest version.
-Internal access to an already-running workspace retains its snapshot; an actual
-cold start resolves current policy. Desired direct-network changes on running
+Internal access to a running workspace retains its snapshot. A cold start
+resolves the current policy. Desired direct-network changes on running
 workspaces are refused without overwriting the applied snapshot. Workspace-local
-connections detach the global reference. Profile configuration contains no
+connections detach all global references. Profile configuration contains no
 workspace data, conversation content or credential material.
 
 ## Application and runtime compatibility

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -85,6 +86,32 @@ func TestLocalProxyPreservesPolicyDenial(t *testing.T) {
 	Handler(nil, upstream.URL, "private-grant").ServeHTTP(w, r)
 	if w.Code != 403 {
 		t.Fatalf("policy denial was not explicit: %d", w.Code)
+	}
+}
+
+func TestCombinedAllowlistFitsGrantVerification(t *testing.T) {
+	// A maximum-length DNS name is 253 bytes including label separators.
+	suffix := strings.Repeat("."+strings.Repeat("a", 63), 2) + "." + strings.Repeat("b", 61)
+	p := shared.ConnectionPolicy{Mode: "allowlist"}
+	for i := range shared.MaxWorkerDestinations {
+		p.Destinations = append(p.Destinations, fmt.Sprintf("%063d%s:65535", i, suffix))
+	}
+	id := strings.Repeat("x", 128)
+	controller := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		shared.JSON(w, 200, gateway.Identity{WorkspaceID: id, ProjectID: id, PrincipalID: id, Connections: &p})
+	}))
+	defer controller.Close()
+	verify, err := gateway.NewVerifier(controller.URL, "service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("CONNECT", "http://example.org:443", nil)
+	r.Header.Set("Authorization", "Bearer grant")
+	if err := authorize(r, verify, p.Destinations[len(p.Destinations)-1]); err != nil {
+		t.Fatal("last destination in maximum worker policy denied", err)
+	}
+	if authorize(r, verify, "other.example.org:443") == nil {
+		t.Fatal("unlisted destination allowed")
 	}
 }
 

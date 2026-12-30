@@ -263,8 +263,8 @@ test("project workflows preserve boundaries and UI behavior", async ({
     .click();
   await page
     .getByRole("region", { name: "Worker settings" })
-    .getByLabel("Global connection profile", { exact: true })
-    .selectOption("github");
+    .getByRole("checkbox", { name: "GitHub only", exact: true })
+    .check();
   await page
     .getByRole("button", { name: "Save settings", exact: true })
     .click();

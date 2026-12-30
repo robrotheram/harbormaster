@@ -382,11 +382,13 @@ For example, if two workers are running and the project worker limit is two, sta
 
 ## Change a worker's network access
 
-If the task needs a repository or another external service, ask your project administrator which [connection profile](architecture/security.md#workspace-connection-profiles) to use. In **Agents**, open the worker and select **Settings** to see the applied profile. Some changes require a stop and start.
+Workers start with external connections blocked. In **Agents**, open the worker and go to **Settings → General → Network access**. Under **Global connection profiles**, select one or more allowlists. Every agent on the worker shares this access. You can also select profiles when creating or branching a worker.
 
-Workers start with **Blocked** by default. To fetch public dependencies, select **Development allowlist** under **Global connection profile**, inspect the allowed destinations and save. The built-in list includes GitHub and package indexes and download hosts for npm, PyPI, Cargo, Go modules, Maven, Gradle, NuGet, RubyGems, Packagist and other ecosystems.
+For example, select **Development allowlist** for GitHub and public package registries. If your project also needs a public package mirror, ask a platform operator to add a separate allowlist under **Platform → Network profiles**. Select both profiles, expand the allowed destinations to review the combined list, then select **Save settings**.
 
-If a package redirects to an unlisted mirror or uses a private registry, the worker will still be blocked from that host. Ask a platform operator to review the destination under **Platform** → **Network profiles**. The built-in Development list uses all 64 entries. To add a host, replace an unused entry or create a narrower profile for the project.
+A worker can use up to 32 allowlists with 120 distinct destinations in total. Each profile can contain up to 64 entries. If you remove a profile, destinations in another selected profile stay allowed. **Blocked** and **Fully open** each replace the entire selection. Only platform administrators can select **Fully open**. Stop the worker before switching into or out of that mode.
+
+If a [connection profile](architecture/security.md#workspace-connection-profiles) changes, save settings or reopen the worker to apply the latest versions. If the profiles can no longer be combined, remove the incompatible profile before starting the worker.
 
 ## Invite someone to your project
 

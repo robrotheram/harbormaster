@@ -11,6 +11,14 @@ type ConnectionProfile struct {
 	UpdatedAt   time.Time        `json:"updated_at"`
 }
 
+// Single-profile workers retain the original metadata shape.
+func (w Workspace) SelectedConnectionProfileIDs() []string {
+	if w.ConnectionProfileID != "" {
+		return []string{w.ConnectionProfileID}
+	}
+	return w.ConnectionProfileIDs
+}
+
 func DefaultConnectionProfiles() []ConnectionProfile {
 	return []ConnectionProfile{
 		{ID: "blocked", Name: "Blocked", Description: "Platform integrations only.", Policy: ConnectionPolicy{Mode: "blocked", Destinations: []string{}}, Revision: 1},

@@ -1,5 +1,5 @@
 import { Checkbox } from "@/components/ui/checkbox";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   COORDINATE_SYSTEM,
   Deck,
@@ -24,12 +24,26 @@ import {
   type Cell,
   type DataPage,
   type GeoSpec,
+  type Hierarchy,
+  type LinkedSelection,
+  analysisAPI,
   type GeoPointSpec,
 } from "./api";
 
 import { aggregateLayer, contourTooFine } from "./geo-aggregation";
 import { geoShapes, latitudeLimit, shapeLayer, type XY } from "./geo-geometry";
 
+import {
+  rasterBounds,
+  rasterLayer,
+  rasterLegend,
+  type LoadWindow,
+} from "./geo-raster";
+import { RasterInspector, useRasterDetail } from "./raster-inspector";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Button } from "@/components/ui/button";
+import { DataTable } from "./data-table";
+import { useVisualizationSpec } from "./use-visualization-spec";
 import { installNativeHeatmaps } from "./geo-heatmap-fallback";
 import type { ReportFigure } from "./report-model";
 
@@ -180,15 +194,43 @@ export default function GeoPoints({
   spec,
   page,
   onSnapshot,
+  loadWindow,
+  link,
+  hierarchy,
+  project,
+  worker,
 }: {
+  loadWindow?: LoadWindow;
+  link?: LinkedSelection;
+  hierarchy?: Hierarchy;
+  project?: string;
+  worker?: string;
   spec: GeoSpec;
   page: DataPage;
   onSnapshot?: (figure: ReportFigure | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const [rasterMap, setRasterMap] = useState<MapLibreMap>();
+  const raster = spec.geometry === "raster" ? spec : undefined;
+  const { detail, status } = useRasterDetail(
+    raster,
+    page.raster,
+    rasterMap,
+    loadWindow,
+  );
+  const bitmap = useMemo(() => {
+    if (!raster || !page.raster) return;
+    try {
+      return rasterLayer(raster, detail?.data ?? page.raster, detail?.window);
+    } catch {
+      return;
+    }
+  }, [raster, page.raster, detail]);
   const [show3D, setShow3D] = useState(false);
   const [tilesUnavailable, setTilesUnavailable] = useState(false);
   const [picked, setPicked] = useState<Point | null>(null);
+  const idColumn = page.columns.findIndex((c) => c.name === hierarchy?.id);
+  const linkColumn = page.columns.findIndex((c) => c.name === link?.field);
   const [error, setError] = useState(false);
   const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(
     () => new Set(),
@@ -212,14 +254,21 @@ export default function GeoPoints({
   );
   const groups = useMemo(() => pointGroups(points), [points]);
   const shapes = useMemo(
-    () => (spec.geometry === "point" ? undefined : geoShapes(page, spec)),
+    () =>
+      spec.geometry === "point" || spec.geometry === "raster"
+        ? undefined
+        : geoShapes(page, spec),
     [page, spec],
   );
-  const bounds = useMemo(
-    () =>
-      pointBounds(shapes?.vertices ?? points.map(({ position }) => position)),
-    [shapes, points],
-  );
+  const bounds = useMemo(() => {
+    if (raster) {
+      const [left, bottom, right, top] = rasterBounds(raster);
+      return { left, bottom, right, top };
+    }
+    return pointBounds(
+      shapes?.vertices ?? points.map(({ position }) => position),
+    );
+  }, [shapes, points, raster]);
   const isMap = spec.view.mode === "map";
   const pointSpec = spec.geometry === "point" ? spec : undefined;
   const aggregation =
@@ -231,33 +280,21 @@ export default function GeoPoints({
     isMap &&
     (aggregation === "hexagon" || aggregation === "grid");
   const tilted = canTilt && show3D;
-  const hasGeometry = Boolean(shapes ? shapes.vertices.length : points.length);
+  const hasGeometry = Boolean(
+    raster ? bitmap : shapes ? shapes.vertices.length : points.length,
+  );
   const contourLimit = Boolean(
     hasGeometry && pointSpec && contourTooFine(pointSpec, bounds),
   );
   useEffect(() => {
     if (error || !hasGeometry || contourLimit) onSnapshot?.(null);
   }, [error, hasGeometry, contourLimit, onSnapshot]);
-  useEffect(() => {
-    const node = host.current;
-    if (!node || !hasGeometry || contourLimit) return;
+  const layers = useMemo(() => {
     const numeric = points
       .map(({ value }) => finite(value))
       .filter((value) => value !== null);
     const min = Math.min(...numeric);
     const max = Math.max(...numeric);
-    const binTitle = (info: PickingInfo<{ colorValue: number }>) =>
-      info.object
-        ? {
-            text: `${pointSpec?.encoding.weight ?? "Observations"} ${info.object.colorValue}`,
-          }
-        : null;
-    const title = (info: PickingInfo<Point>) =>
-      pointSpec && info.object
-        ? {
-            text: `${pointSpec.encoding.x} ${info.object.position[0]}\n${pointSpec.encoding.y} ${info.object.position[1]}`,
-          }
-        : null;
     function scatter(data: Point[], id: string, color?: RGB) {
       return new ScatterplotLayer<Point>({
         id,
@@ -272,12 +309,16 @@ export default function GeoPoints({
         pickable: true,
         opacity: 0.8,
         onClick: ({ object }) => {
-          if (object) setPicked(object);
+          if (!object) return;
+          setPicked(object);
+          const id = object.row[linkColumn];
+          if (link && id != null) link.select(new Set([String(id)]));
         },
       });
     }
+    if (bitmap) return [bitmap];
     const layers =
-      spec.geometry !== "point" && shapes
+      spec.geometry !== "point" && spec.geometry !== "raster" && shapes
         ? [shapeLayer(spec, shapes)]
         : pointSpec && aggregation
           ? aggregation === "heatmap" && groups.length
@@ -290,9 +331,74 @@ export default function GeoPoints({
                 scatter(group.points, group.key, group.color),
               )
             : [scatter(points, "analysis-points")];
-    // Removing a layer finalizes its GPU resources. Keep it mounted when hidden.
+    if (!link?.ids.size) return layers;
+    const visible = groups.length
+      ? groups.filter((g) => !hiddenGroups.has(g.key)).flatMap((g) => g.points)
+      : points;
+    const selected = visible.filter(
+      (p) =>
+        p.row[linkColumn] != null && link.ids.has(String(p.row[linkColumn])),
+    );
+    return [
+      ...layers,
+      new ScatterplotLayer<Point>({
+        id: "analysis-selection",
+        data: selected,
+        getPosition: (p) => p.position,
+        coordinateSystem: isMap
+          ? COORDINATE_SYSTEM.LNGLAT
+          : COORDINATE_SYSTEM.CARTESIAN,
+        radiusUnits: "pixels",
+        getRadius: 8,
+        stroked: true,
+        getLineColor: [20, 32, 54],
+        lineWidthUnits: "pixels",
+        getLineWidth: 2,
+        getFillColor: [255, 201, 64],
+      }),
+    ];
+  }, [
+    bitmap,
+    link,
+    linkColumn,
+    hiddenGroups,
+    points,
+    groups,
+    shapes,
+    spec,
+    pointSpec,
+    aggregation,
+    tilted,
+    isMap,
+  ]);
+  const latest = useRef(layers);
+  useLayoutEffect(() => {
+    latest.current = layers;
+    applyVisibility.current?.(visibility.current);
+  }, [layers]);
+  useEffect(() => {
+    setPicked(null);
+  }, [page]);
+  // Keep the camera and overlay mounted when frames or linked IDs change.
+  useEffect(() => {
+    const node = host.current;
+    if (!node || !hasGeometry || contourLimit) return;
     const layersWithVisibility = (hidden: Set<string>) =>
-      layers.map((layer) => layer.clone({ visible: !hidden.has(layer.id) }));
+      latest.current.map((layer) =>
+        layer.clone({ visible: !hidden.has(layer.id) }),
+      );
+    const binTitle = (info: PickingInfo<{ colorValue: number }>) =>
+      info.object
+        ? {
+            text: `${pointSpec?.encoding.weight ?? "Observations"} ${info.object.colorValue}`,
+          }
+        : null;
+    const title = (info: PickingInfo<Point>) =>
+      pointSpec && info.object
+        ? {
+            text: `${pointSpec.encoding.x} ${info.object.position[0]}\n${pointSpec.encoding.y} ${info.object.position[1]}`,
+          }
+        : null;
     const autoFit = !!onSnapshot || spec.view.auto_fit !== false;
     let captured = false;
     function capture(canvas: HTMLCanvasElement | null, attribution?: string) {
@@ -305,10 +411,12 @@ export default function GeoPoints({
             ? {
                 src,
                 attribution,
-                legend: groups.map(({ label, color }) => ({
-                  label,
-                  color: `rgb(${color.join(",")})`,
-                })),
+                legend: raster
+                  ? rasterLegend(raster)
+                  : groups.map(({ label, color }) => ({
+                      label,
+                      color: `rgb(${color.join(",")})`,
+                    })),
                 density: aggregation === "heatmap" && groups.length === 0,
               }
             : null,
@@ -425,6 +533,7 @@ export default function GeoPoints({
               ],
               { padding: tilted ? 54 : 30, maxZoom: 15, duration: 0 },
             );
+          if (raster && !onSnapshot) setRasterMap(geographic);
           if (tilted) geographic.jumpTo({ pitch: 52, bearing: -14 });
           if (onSnapshot) {
             geographic.on("idle", () => {
@@ -485,20 +594,7 @@ export default function GeoPoints({
       map?.remove();
       deck?.finalize();
     };
-  }, [
-    points,
-    groups,
-    isMap,
-    pointSpec,
-    aggregation,
-    tilted,
-    spec,
-    shapes,
-    bounds,
-    hasGeometry,
-    contourLimit,
-    onSnapshot,
-  ]);
+  }, [spec, tilted, hasGeometry, contourLimit, onSnapshot]);
   if (error)
     return (
       <p role="status">
@@ -516,19 +612,21 @@ export default function GeoPoints({
   if (!hasGeometry)
     return (
       <p role="status">
-        {shapes
-          ? "No valid geographic shapes are available."
-          : "No valid XY points are available."}
+        {raster
+          ? "Raster data is unavailable."
+          : shapes
+            ? "No valid geographic shapes are available."
+            : "No valid XY points are available."}
       </p>
     );
   const layerLabel = aggregation
     ? aggregation.replace("_", " ")
-    : shapes
+    : shapes || raster
       ? spec.geometry
       : "points";
   const rowExclusions = shapes?.excluded ?? page.rows.length - points.length;
   const details =
-    aggregation === "heatmap"
+    aggregation === "heatmap" || raster
       ? []
       : [
           pointSpec
@@ -598,6 +696,15 @@ export default function GeoPoints({
         }
         aria-label={isMap ? `Geographic ${layerLabel}` : "Cartesian points"}
       />
+      {raster && page.raster && loadWindow && !onSnapshot && (
+        <RasterInspector
+          spec={raster}
+          map={rasterMap}
+          data={page.raster}
+          load={loadWindow}
+          status={status}
+        />
+      )}
       {aggregation === "heatmap" && groups.length === 0 && (
         <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
           <span>Lower density</span>
@@ -611,7 +718,42 @@ export default function GeoPoints({
       {details.length > 0 && (
         <p className="text-muted-foreground">{details.join(" · ")}</p>
       )}
-      {picked && (
+      {hierarchy && worker && project && pointSpec && (
+        <>
+          <label className="flex flex-wrap items-center gap-2">
+            {hierarchy.id}
+            <NativeSelect
+              aria-label={`Explore ${hierarchy.id}`}
+              value={picked ? points.indexOf(picked) : -1}
+              onChange={(e) =>
+                setPicked(points[Number(e.target.value)] ?? null)
+              }
+            >
+              <option value={-1}>Choose an observation</option>
+              {points.map(
+                (p, i) =>
+                  p.row[idColumn] != null && (
+                    <option key={i} value={i}>
+                      {String(p.row[idColumn])}
+                    </option>
+                  ),
+              )}
+            </NativeSelect>
+          </label>
+          {picked && picked.row[idColumn] != null && (
+            <Children
+              key={String(picked.row[idColumn])}
+              hierarchy={hierarchy}
+              parent={String(picked.row[idColumn])}
+              project={project}
+              worker={worker}
+              spec={pointSpec}
+              back={() => setPicked(null)}
+            />
+          )}
+        </>
+      )}
+      {picked && !hierarchy && (
         <dl
           className="grid grid-cols-[auto_1fr] gap-x-3 rounded-md border p-3"
           aria-label="Selected point"
@@ -627,5 +769,97 @@ export default function GeoPoints({
         </dl>
       )}
     </div>
+  );
+}
+
+function Children({
+  hierarchy,
+  parent,
+  project,
+  worker,
+  spec,
+  back,
+}: {
+  hierarchy: Hierarchy;
+  parent: string;
+  project: string;
+  worker: string;
+  spec: GeoPointSpec;
+  back: () => void;
+}) {
+  const [level, ...rest] = hierarchy.levels;
+  const query = useVisualizationSpec(project, worker, level.artifact_id);
+  const child = useMemo<GeoPointSpec>(
+    () => ({
+      geometry: "point",
+      coordinate_system: spec.coordinate_system,
+      view: spec.view,
+      encoding: { x: level.x, y: level.y },
+    }),
+    [spec, level],
+  );
+  return (
+    <section aria-label={level.label} className="space-y-2 border-l-2 pl-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={back}>
+          Back
+        </Button>
+        <h4 className="font-medium [overflow-wrap:anywhere]">
+          {hierarchy.id} {parent} · {level.label}
+        </h4>
+      </div>
+      {query.isPending ? (
+        <p role="status">Loading observations…</p>
+      ) : query.data?.type !== "table" ||
+        !query.data.visualization.filterable ? (
+        <p role="status">A filterable child table is unavailable.</p>
+      ) : (
+        <DataTable
+          project={project}
+          worker={worker}
+          id={level.artifact_id}
+          compact
+          spec={{ ...query.data.visualization, filterable: false }}
+          fixedFilter={{ field: level.parent, op: "eq", value: parent }}
+          load={(params, signal) =>
+            analysisAPI(project, worker).data(
+              level.artifact_id,
+              { ...params, include_total: true },
+              signal,
+            )
+          }
+          renderPage={(page) => {
+            if (!page.rows.length)
+              return <p role="status">No child observations.</p>;
+            if (
+              ![level.x, level.y, level.id, level.parent].every((field) =>
+                page.columns.some((c) => c.name === field),
+              )
+            )
+              return (
+                <p role="status">
+                  The child table lacks coordinates or identifiers.
+                </p>
+              );
+            return (
+              <>
+                <p>
+                  {page.total ?? page.rows.length} {level.label}
+                </p>
+                <GeoPoints
+                  spec={child}
+                  page={page}
+                  worker={worker}
+                  project={project}
+                  hierarchy={
+                    rest.length ? { id: level.id, levels: rest } : undefined
+                  }
+                />
+              </>
+            );
+          }}
+        />
+      )}
+    </section>
   );
 }

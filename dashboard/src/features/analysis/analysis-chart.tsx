@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EChartsCoreOption } from "echarts/core";
+import { Checkbox } from "@/components/ui/checkbox";
 import { createChart } from "@/features/work/chart-engine";
 import {
   finite,
@@ -7,6 +8,7 @@ import {
   type Cell,
   type ChartSpec,
   type DataPage,
+  type LinkedSelection,
 } from "./api";
 
 const palettes = {
@@ -119,6 +121,7 @@ export function chartOptions(
   spec: ChartSpec,
   page: DataPage,
   dark = false,
+  controls: { logX?: boolean; logY?: boolean; link?: LinkedSelection } = {},
 ): EChartsCoreOption | undefined {
   const theme = chartTheme(dark);
   const base = {
@@ -144,6 +147,54 @@ export function chartOptions(
     );
   }
 
+  if ("bins" in spec) {
+    const { x } = spec.encoding;
+    const label = x.label || x.field;
+    const format = (v: Cell) => String(Number(Number(v).toPrecision(6)));
+    const ranges = page.rows.map(
+      ([low, high], i) =>
+        `[${format(low)}, ${format(high)}${i === page.rows.length - 1 ? "]" : ")"}`,
+    );
+    return {
+      ...base,
+      grid: { left: 12, right: 18, top: 30, bottom: 42, containLabel: true },
+      xAxis: {
+        type: "category",
+        name: label,
+        nameLocation: "middle",
+        nameGap: 32,
+        data: ranges,
+        axisLabel: { color: theme.label, hideOverlap: true },
+      },
+      yAxis: {
+        type: controls.logY ? "log" : "value",
+        name: "Count",
+        minInterval: 1,
+        axisLabel: { color: theme.label },
+        splitLine: { lineStyle: { color: theme.grid } },
+      },
+      tooltip: {
+        ...tooltip,
+        trigger: "item",
+        formatter: ({ dataIndex }: { dataIndex: number }) =>
+          `${label} ${ranges[dataIndex]}\nCount ${page.rows[dataIndex][2]}`,
+      },
+      series: [
+        {
+          type: "bar",
+          barCategoryGap: 0,
+          itemStyle: {
+            color: theme.palette[0],
+            borderColor: theme.surface,
+            borderWidth: 0.5,
+          },
+          data: page.rows.map((row) =>
+            controls.logY && !row[2] ? null : row[2],
+          ),
+        },
+      ],
+    };
+  }
   const { x, y, series } = spec.encoding;
   const indexOf = (field: string) =>
     page.columns.findIndex(({ name }) => field === name);
@@ -159,6 +210,8 @@ export function chartOptions(
     !spec.style?.series_colors;
   const groups = new Map<string, [string | number, number | null][]>();
   const labels = new Set<string>();
+  const sourceRows = new Map<string, Cell[][]>();
+  const idIndex = controls.link ? indexOf(controls.link.field) : -1;
   for (const row of page.rows) {
     const key =
       seriesIndex < 0 ? y.label || y.field : String(row[seriesIndex] ?? "null");
@@ -168,6 +221,11 @@ export function chartOptions(
     if (category) labels.add(String(value));
     seriesRows.push([category ? String(value) : value, finite(row[yIndex])]);
     groups.set(key, seriesRows);
+    if (spec.chart_type === "scatter") {
+      const rows = sourceRows.get(key) ?? [];
+      rows.push(row);
+      sourceRows.set(key, rows);
+    }
   }
   const axisLabel = { color: theme.label, hideOverlap: true, fontSize: 12 };
   const axisLine = { lineStyle: { color: theme.border } };
@@ -181,6 +239,9 @@ export function chartOptions(
   );
   return {
     ...base,
+    brush: controls.link
+      ? { toolbox: [], xAxisIndex: 0, yAxisIndex: 0, brushMode: "single" }
+      : undefined,
     grid: {
       left: 12,
       right: 24,
@@ -189,7 +250,13 @@ export function chartOptions(
       containLabel: true,
     },
     xAxis: {
-      type: category ? "category" : x.type === "temporal" ? "time" : "value",
+      type: controls.logX
+        ? "log"
+        : category
+          ? "category"
+          : x.type === "temporal"
+            ? "time"
+            : "value",
       data: category ? [...labels] : undefined,
       name: x.label || x.field.replaceAll("_", " "),
       scale: x.type === "quantitative",
@@ -203,7 +270,7 @@ export function chartOptions(
       splitLine: splitLine(spec.style?.gridlines?.x ?? false),
     },
     yAxis: {
-      type: "value",
+      type: controls.logY ? "log" : "value",
       name: y.label || y.field.replaceAll("_", " "),
       nameLocation: "end",
       nameTextStyle: { ...axisName, align: "left" },
@@ -213,6 +280,23 @@ export function chartOptions(
     },
     tooltip: {
       ...tooltip,
+      ...(spec.chart_type === "scatter" && {
+        formatter: ({
+          seriesName,
+          dataIndex,
+        }: {
+          seriesName: string;
+          dataIndex: number;
+        }) => {
+          const row = sourceRows.get(seriesName)?.[dataIndex];
+          return page.columns
+            .map(
+              ({ name }, i) =>
+                `${i === xIndex ? x.label || name : i === yIndex ? y.label || name : name}  ${row?.[i] ?? "—"}`,
+            )
+            .join("\n");
+        },
+      }),
       trigger: spec.chart_type === "scatter" ? "item" : "axis",
       axisPointer: {
         type: spec.chart_type === "bar" && category ? "shadow" : "line",
@@ -231,19 +315,34 @@ export function chartOptions(
       return {
         type: histogram ? "bar" : spec.chart_type,
         name,
-        data: categoryBars
-          ? data.map(([label, value]) => ({
-              value: [label, value],
-              itemStyle: {
-                color: colorFor(
-                  spec.style?.category_colors,
-                  String(label),
-                  categoryOrder.get(String(label)) ?? 0,
-                  theme.palette,
-                ),
-              },
-            }))
-          : data,
+        data: controls.link
+          ? data.map((value, i) => {
+              const id = sourceRows.get(name)?.[i][idIndex];
+              const selected = id != null && controls.link!.ids.has(String(id));
+              return {
+                value,
+                name: id == null ? "" : String(id),
+                symbolSize: selected ? 12 : 7,
+                itemStyle: {
+                  opacity: controls.link!.ids.size && !selected ? 0.3 : 1,
+                  borderColor: theme.text,
+                  borderWidth: selected ? 2 : 0,
+                },
+              };
+            })
+          : categoryBars
+            ? data.map(([label, value]) => ({
+                value: [label, value],
+                itemStyle: {
+                  color: colorFor(
+                    spec.style?.category_colors,
+                    String(label),
+                    categoryOrder.get(String(label)) ?? 0,
+                    theme.palette,
+                  ),
+                },
+              }))
+            : data,
         itemStyle: {
           color,
           borderRadius: spec.chart_type === "bar" ? 3 : undefined,
@@ -264,7 +363,9 @@ export function AnalysisChart({
   spec,
   page,
   title,
+  link,
 }: {
+  link?: LinkedSelection;
   spec: ChartSpec;
   page: DataPage;
   title: string;
@@ -274,9 +375,26 @@ export function AnalysisChart({
   const [dark, setDark] = useState(() =>
     document.documentElement.classList.contains("dark"),
   );
+  const [logX, setLogX] = useState(false);
+  const [logY, setLogY] = useState(false);
+  const [brush, setBrush] = useState(false);
+  const filtered = useMemo(() => {
+    if (spec.chart_type === "pie" || "bins" in spec || (!logX && !logY))
+      return page;
+    const xi = page.columns.findIndex((c) => c.name === spec.encoding.x.field);
+    const yi = page.columns.findIndex((c) => c.name === spec.encoding.y.field);
+    return {
+      ...page,
+      rows: page.rows.filter(
+        (row) =>
+          (!logX || (finite(row[xi]) ?? 0) > 0) &&
+          (!logY || (finite(row[yi]) ?? 0) > 0),
+      ),
+    };
+  }, [spec, page, logX, logY]);
   const options = useMemo(
-    () => chartOptions(spec, page, dark),
-    [spec, page, dark],
+    () => chartOptions(spec, filtered, dark, { logX, logY, link }),
+    [spec, filtered, dark, logX, logY, link],
   );
   useEffect(() => {
     const root = document.documentElement;
@@ -294,6 +412,47 @@ export function AnalysisChart({
     try {
       chart = createChart(node);
       chart.setOption(options);
+      if (link && spec.chart_type === "scatter") {
+        chart.on("click", (e) => {
+          if (e.name) link.select(new Set([String(e.name)]));
+        });
+        if (brush) {
+          chart.dispatchAction({
+            type: "takeGlobalCursor",
+            key: "brush",
+            brushOption: { brushType: "rect", brushMode: "single" },
+          });
+          chart.on("brushEnd", (event) => {
+            const range = (event as { areas?: { coordRange?: number[][] }[] })
+              .areas?.[0]?.coordRange;
+            if (!range) return;
+            const [[x0, x1], [y0, y1]] = range;
+            const xi = filtered.columns.findIndex(
+              (c) => c.name === spec.encoding.x.field,
+            );
+            const yi = filtered.columns.findIndex(
+              (c) => c.name === spec.encoding.y.field,
+            );
+            const id = filtered.columns.findIndex((c) => c.name === link.field);
+            const ids = new Set<string>();
+            for (const row of filtered.rows) {
+              const x = finite(row[xi]),
+                y = finite(row[yi]);
+              if (
+                row[id] != null &&
+                x !== null &&
+                y !== null &&
+                x >= x0 &&
+                x <= x1 &&
+                y >= y0 &&
+                y <= y1
+              )
+                ids.add(String(row[id]));
+            }
+            link.select(ids);
+          });
+        }
+      }
       resize = new ResizeObserver(() => chart?.resize());
       resize.observe(node);
     } catch {
@@ -303,7 +462,7 @@ export function AnalysisChart({
       resize?.disconnect();
       chart?.dispose();
     };
-  }, [options]);
+  }, [options, brush, link, spec, filtered]);
   if (!page.rows.length)
     return (
       <p className="text-sm text-muted-foreground">
@@ -321,12 +480,50 @@ export function AnalysisChart({
   if (error)
     return <p role="status">The chart renderer could not draw this data.</p>;
   return (
-    <div
-      ref={host}
-      data-analysis-plot
-      role="img"
-      aria-label={title}
-      className="h-80 min-w-0"
-    />
+    <>
+      {spec.chart_type !== "pie" && (
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          {!("bins" in spec) && spec.encoding.x.type === "quantitative" && (
+            <label className="flex items-center gap-2">
+              <Checkbox
+                checked={logX}
+                onCheckedChange={(v) => setLogX(v === true)}
+              />
+              Log X
+            </label>
+          )}
+          <label className="flex items-center gap-2">
+            <Checkbox
+              checked={logY}
+              onCheckedChange={(v) => setLogY(v === true)}
+            />
+            Log Y
+          </label>
+          {link && (
+            <label className="flex items-center gap-2">
+              <Checkbox
+                checked={brush}
+                onCheckedChange={(v) => setBrush(v === true)}
+              />
+              Select area
+            </label>
+          )}
+          {(logX || logY) && (
+            <span className="text-muted-foreground" role="status">
+              {"bins" in spec
+                ? page.rows.filter((r) => !r[2]).length + " empty bins hidden"
+                : page.rows.length - filtered.rows.length + " rows excluded"}
+            </span>
+          )}
+        </div>
+      )}
+      <div
+        ref={host}
+        data-analysis-plot
+        role="img"
+        aria-label={title}
+        className="h-80 min-w-0"
+      />
+    </>
   );
 }

@@ -13,12 +13,14 @@ export type WorkspaceCreate = {
   agent_kind: string;
   template_id?: string;
   connection_profile_id?: string;
+  connection_profile_ids?: string[];
   parent_id?: string;
   branch?: string;
 };
 export type WorkspaceSettings = {
   idle_timeout_minutes: number;
   connection_profile_id?: string;
+  connection_profile_ids?: string[];
   connections?: import("@/shared/types").ConnectionPolicy;
 };
 export interface StartReadiness {

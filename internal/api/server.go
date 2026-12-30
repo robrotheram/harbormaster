@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	pathpkg "path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -575,15 +576,16 @@ func (s *Server) DashboardHandler() http.Handler {
 }
 
 type workspaceCreate struct {
-	ProjectAgent        bool   `json:"project_agent,omitempty"`
-	Project             string `json:"project_id"`
-	ConnectionProfileID string `json:"connection_profile_id,omitempty"`
-	Key                 string `json:"idempotency_key"`
-	Name                string `json:"name,omitempty"`
-	ParentID            string `json:"parent_id,omitempty"`
-	Branch              string `json:"branch,omitempty"`
-	AgentKind           string `json:"agent_kind,omitempty"`
-	TemplateID          string `json:"template_id,omitempty"`
+	ProjectAgent         bool     `json:"project_agent,omitempty"`
+	Project              string   `json:"project_id"`
+	ConnectionProfileID  string   `json:"connection_profile_id,omitempty"`
+	ConnectionProfileIDs []string `json:"connection_profile_ids,omitempty"`
+	Key                  string   `json:"idempotency_key"`
+	Name                 string   `json:"name,omitempty"`
+	ParentID             string   `json:"parent_id,omitempty"`
+	Branch               string   `json:"branch,omitempty"`
+	AgentKind            string   `json:"agent_kind,omitempty"`
+	TemplateID           string   `json:"template_id,omitempty"`
 }
 
 func (s *Server) createWorkspace(ctx context.Context, actor principal, req workspaceCreate) (shared.Workspace, bool, error) {
@@ -601,7 +603,8 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 	}
 	if req.ProjectAgent {
 		// Only the verified identity may select the internal allocation key.
-		if req != (workspaceCreate{Project: req.Project, ProjectAgent: true}) {
+		if req.Key != "" || req.Name != "" || req.ParentID != "" || req.Branch != "" ||
+			req.AgentKind != "" || req.TemplateID != "" || req.ConnectionProfileID != "" || req.ConnectionProfileIDs != nil {
 			return shared.Workspace{}, false, invalidRequest
 		}
 		if s.cfg.SharedWorkspaceID == "" {
@@ -614,6 +617,11 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 		}
 		req.Key = "shared"
 	}
+	ids, err := connectionProfileIDs(req.ConnectionProfileID, req.ConnectionProfileIDs)
+	if err != nil {
+		return shared.Workspace{}, false, err
+	}
+	req.ConnectionProfileIDs = ids
 	if s.cfg.SharedWorkspaceID != "" {
 		if !shared.ValidKey(req.Key) {
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST"}
@@ -625,7 +633,7 @@ func (s *Server) createWorkspace(ctx context.Context, actor principal, req works
 		if err != nil {
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
 		}
-		if req.ConnectionProfileID != "" && req.ConnectionProfileID != ws.ConnectionProfileID {
+		if len(ids) > 0 && !slices.Equal(ids, ws.SelectedConnectionProfileIDs()) {
 			return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "SHARED_WORKSPACE_ONLY"}
 		}
 		return ws, false, nil
@@ -738,7 +746,7 @@ func (s *Server) getWorkspaceStartReadiness(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) startWorkspace(ctx context.Context, ws *shared.Workspace) error {
-	if err := s.Service.ResolveConnectionProfile(ctx, ws); err != nil {
+	if err := s.Service.ResolveConnectionProfiles(ctx, ws); err != nil {
 		return err
 	}
 	return s.Service.Start(ctx, ws)
@@ -839,8 +847,8 @@ func (s *Server) createWorkspaceLocked(ctx context.Context, actor principal, req
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusServiceUnavailable, Code: "STORAGE_UNAVAILABLE"}
 	}
 	now := s.now()
-	ws := shared.Workspace{ConnectionProfileID: req.ConnectionProfileID, ID: shared.NewID("ws_"), ProjectID: req.Project, HomeID: shared.NewID("home_"), AgentKind: req.AgentKind, TemplateID: req.TemplateID, State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "docker", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: s.cfg.WorkspaceMemory}
-	if err := s.selectConnectionProfile(ctx, actor, &ws); err != nil {
+	ws := shared.Workspace{ID: shared.NewID("ws_"), ProjectID: req.Project, HomeID: shared.NewID("home_"), AgentKind: req.AgentKind, TemplateID: req.TemplateID, State: "STOPPED", CreatedAt: now, UpdatedAt: now, RuntimeType: "docker", IsolationStatus: "unverified", NetworkStatus: "unverified", CPULimit: 1, MemoryLimitBytes: s.cfg.WorkspaceMemory}
+	if err := s.selectConnectionProfiles(ctx, actor, &ws, req.ConnectionProfileIDs); err != nil {
 		return shared.Workspace{}, false, err
 	}
 	if req.ParentID != "" {
@@ -880,7 +888,7 @@ func existingWorkspace(actor principal, req workspaceCreate, old shared.Workspac
 	if req.ProjectAgent && old.ProjectAgent {
 		return old, false, nil
 	}
-	if old.Name != req.Name || old.ParentID != req.ParentID || old.Branch != req.Branch || old.AgentKind != req.AgentKind || old.TemplateID != req.TemplateID || old.ConnectionProfileID != req.ConnectionProfileID {
+	if old.Name != req.Name || old.ParentID != req.ParentID || old.Branch != req.Branch || old.AgentKind != req.AgentKind || old.TemplateID != req.TemplateID || !slices.Equal(old.SelectedConnectionProfileIDs(), req.ConnectionProfileIDs) {
 		return shared.Workspace{}, false, shared.CodedError{Status: http.StatusConflict, Code: "IDEMPOTENCY_CONFLICT"}
 	}
 	return old, false, nil

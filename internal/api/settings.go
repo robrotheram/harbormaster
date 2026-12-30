@@ -45,15 +45,23 @@ func (s *Server) postWorkspaceUpdatePreference(w http.ResponseWriter, r *http.Re
 
 func (s *Server) postWorkspaceSettings(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
-		IdleTimeoutMinutes  *int                     `json:"idle_timeout_minutes"`
-		Connections         *shared.ConnectionPolicy `json:"connections"`
-		ConnectionProfileID *string                  `json:"connection_profile_id"`
+		IdleTimeoutMinutes   *int                     `json:"idle_timeout_minutes"`
+		Connections          *shared.ConnectionPolicy `json:"connections"`
+		ConnectionProfileID  string                   `json:"connection_profile_id"`
+		ConnectionProfileIDs []string                 `json:"connection_profile_ids"`
 	}
 	if !decodeRouteBody(w, r, &input) {
 		return nil
 	}
-	hasProfile := input.ConnectionProfileID != nil && *input.ConnectionProfileID != ""
-	if input.IdleTimeoutMinutes == nil || (input.Connections == nil && !hasProfile) || (input.Connections != nil && !input.Connections.Valid()) || (*input.IdleTimeoutMinutes != 0 && (*input.IdleTimeoutMinutes < 5 || *input.IdleTimeoutMinutes > 1440)) {
+	ids, err := connectionProfileIDs(input.ConnectionProfileID, input.ConnectionProfileIDs)
+	if err != nil {
+		return err
+	}
+	hasProfile := len(ids) != 0
+	if hasProfile == (input.Connections != nil) || (input.Connections != nil && !input.Connections.ValidProfile()) {
+		return invalidRequest
+	}
+	if input.IdleTimeoutMinutes == nil || (*input.IdleTimeoutMinutes != 0 && (*input.IdleTimeoutMinutes < 5 || *input.IdleTimeoutMinutes > 1440)) {
 		return invalidRequest
 	}
 	unlock := s.operations.Lock(r.PathValue("id"))
@@ -71,15 +79,14 @@ func (s *Server) postWorkspaceSettings(w http.ResponseWriter, r *http.Request) e
 	previous := ws
 	ws.IdleTimeoutMinutes = input.IdleTimeoutMinutes
 	if hasProfile {
-		ws.ConnectionProfileID = *input.ConnectionProfileID
-		if err := s.selectConnectionProfile(r.Context(), principalFrom(r), &ws); err != nil {
+		if err := s.selectConnectionProfiles(r.Context(), principalFrom(r), &ws, ids); err != nil {
 			return runtimeFailure.wrap(err)
 		}
 	} else {
 		ws.ConnectionProfileID = ""
 		ws.ConnectionProfileRevision = 0
+		ws.ConnectionProfileIDs, ws.ConnectionProfileRevisions = nil, nil
 		ws.Connections = input.Connections
-
 	}
 	if err := lifecycle.CheckConnections(ws); err != nil {
 		return runtimeFailure.wrap(err)

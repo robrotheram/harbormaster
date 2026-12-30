@@ -6,11 +6,35 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 )
 
-func (s *Server) selectConnectionProfile(ctx context.Context, actor principal, w *shared.Workspace) error {
-	if err := s.Service.ResolveConnectionProfile(ctx, w); err != nil {
+// Profile selection is an unordered set, including for idempotent retries.
+func connectionProfileIDs(id string, ids []string) ([]string, error) {
+	invalid := shared.CodedError{Status: http.StatusBadRequest, Code: "INVALID_CONNECTION_PROFILE"}
+	if id != "" {
+		if ids != nil {
+			return nil, invalid
+		}
+		ids = []string{id}
+	}
+	if len(ids) > 32 {
+		return nil, invalid
+	}
+	slices.Sort(ids)
+	for i, id := range ids {
+		if !shared.ValidID(id) || (i > 0 && ids[i-1] == id) {
+			return nil, invalid
+		}
+	}
+	return ids, nil
+}
+
+func (s *Server) selectConnectionProfiles(ctx context.Context, actor principal, w *shared.Workspace, ids []string) error {
+	w.ConnectionProfileID, w.ConnectionProfileRevision = "", 0
+	w.ConnectionProfileIDs, w.ConnectionProfileRevisions = ids, nil
+	if err := s.Service.ResolveConnectionProfiles(ctx, w); err != nil {
 		return err
 	}
 	if !actor.admin && w.EffectiveConnections().Mode == "open" {
@@ -79,7 +103,7 @@ func (s *Server) saveConnectionProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
-	if input.Name == "" || len(input.Name) > 80 || len(input.Description) > 500 || strings.ContainsAny(input.Name+input.Description, "\r\n\x00") || !input.Policy.Valid() {
+	if input.Name == "" || len(input.Name) > 80 || len(input.Description) > 500 || strings.ContainsAny(input.Name+input.Description, "\r\n\x00") || !input.Policy.ValidProfile() {
 		requestFailure.write(w, invalidRequest)
 		return
 	}

@@ -55,3 +55,13 @@ func TestDevelopmentRegistryDestinations(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionProfileAndWorkerBounds(t *testing.T) {
+	p := ConnectionPolicy{Mode: "allowlist"}
+	for i := 1; i <= MaxWorkerDestinations+1; i++ {
+		p.Destinations = append(p.Destinations, "example.org:443")
+		if p.ValidProfile() != (i <= 64) || p.Valid() != (i <= MaxWorkerDestinations) {
+			t.Fatalf("unexpected connection limits at %d destinations", i)
+		}
+	}
+}

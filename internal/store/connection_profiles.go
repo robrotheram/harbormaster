@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"agent-workbench/internal/jsonmetadata"
@@ -21,6 +23,19 @@ func (s *Store) ConnectionProfile(ctx context.Context, id string) (shared.Connec
 func (s *Store) ConnectionProfiles(ctx context.Context) ([]shared.ConnectionProfile, error) {
 	return jsonmetadata.Query[shared.ConnectionProfile](ctx, s.DB, `SELECT metadata FROM connection_profiles ORDER BY id`)
 }
+
+// Read the entire selection in one statement so revisions share a snapshot.
+func (s *Store) ConnectionProfilesByID(ctx context.Context, ids []string) ([]shared.ConnectionProfile, error) {
+	params := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		params[i] = "$" + strconv.Itoa(i+1)
+		args[i] = id
+	}
+	return jsonmetadata.Query[shared.ConnectionProfile](ctx, s.DB,
+		`SELECT metadata FROM connection_profiles WHERE id IN (`+strings.Join(params, ",")+`) ORDER BY id`, args...)
+}
+
 func (s *Store) SaveConnectionProfile(ctx context.Context, p shared.ConnectionProfile, expected int) error {
 	b, _ := json.Marshal(p)
 	if expected == 0 {
@@ -58,13 +73,14 @@ func (s *Store) DeleteConnectionProfile(ctx context.Context, id string, expected
 	}
 	for rows.Next() {
 		var ref struct {
-			ProfileID string `json:"connection_profile_id"`
+			ProfileID  string   `json:"connection_profile_id"`
+			ProfileIDs []string `json:"connection_profile_ids"`
 		}
 		if err = jsonmetadata.Scan(rows, &ref); err != nil {
 			rows.Close()
 			return err
 		}
-		if ref.ProfileID == id {
+		if ref.ProfileID == id || slices.Contains(ref.ProfileIDs, id) {
 			rows.Close()
 			return ErrProfileInUse
 		}

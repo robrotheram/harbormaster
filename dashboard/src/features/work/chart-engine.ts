@@ -2,6 +2,7 @@ import { init, use, type EChartsCoreOption } from "echarts/core";
 import { BarChart, LineChart, ScatterChart, PieChart } from "echarts/charts";
 import {
   GridComponent,
+  BrushComponent,
   TooltipComponent,
   LegendComponent,
   DataZoomComponent,
@@ -14,6 +15,7 @@ use([
   ScatterChart,
   PieChart,
   GridComponent,
+  BrushComponent,
   TooltipComponent,
   LegendComponent,
   DataZoomComponent,

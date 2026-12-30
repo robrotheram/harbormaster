@@ -27,6 +27,14 @@ var resolveSchema = sync.OnceValues(func() (*jsonschema.Resolved, error) {
 })
 
 type artifact struct {
+	Link *struct {
+		ID   string `json:"id"`
+		Peer string `json:"peer"`
+	} `json:"link"`
+	Timeline  *timeline `json:"timeline"`
+	Hierarchy *struct {
+		ID string `json:"id"`
+	} `json:"hierarchy"`
 	ID   string `json:"artifact_id"`
 	Type string `json:"type"`
 	Data struct {
@@ -51,13 +59,15 @@ type axis struct {
 }
 
 type chartSpec struct {
+	Bins      int    `json:"bins"`
 	ChartType string `json:"chart_type"`
 	Encoding  struct {
-		X        axis   `json:"x"`
-		Y        axis   `json:"y"`
-		Series   string `json:"series"`
-		Category string `json:"category"`
-		Value    string `json:"value"`
+		X        axis     `json:"x"`
+		Y        axis     `json:"y"`
+		Series   string   `json:"series"`
+		Tooltip  []string `json:"tooltip"`
+		Category string   `json:"category"`
+		Value    string   `json:"value"`
 	} `json:"encoding"`
 	Style struct {
 		CategoryColors map[string]string `json:"category_colors"`
@@ -66,6 +76,7 @@ type chartSpec struct {
 }
 
 type geoSpec struct {
+	rasterSpec
 	Geometry         string    `json:"geometry"`
 	CellSizeMetres   *int      `json:"cell_size_m"`
 	RadiusMetres     *int      `json:"radius_m"`
@@ -84,6 +95,7 @@ type geoSpec struct {
 		Group  string `json:"group"`
 		Weight string `json:"weight"`
 		Shape  string `json:"shape"`
+		Value  string `json:"value"`
 	} `json:"encoding"`
 	View struct {
 		Mode string `json:"mode"`
@@ -132,7 +144,13 @@ func (a artifact) spec() (p Preview, sample bool, limit int, err error) {
 			p.Sort = []Sort{{Field: spec.Encoding.Category, Direction: "asc"}}
 			break
 		}
-		p.Columns = distinct(spec.Encoding.X.Field, spec.Encoding.Y.Field, spec.Encoding.Series)
+		if spec.Bins != 0 {
+			p.Columns = []string{spec.Encoding.X.Field}
+			p.query.Bins = spec.Bins
+			break
+		}
+		fields := []string{spec.Encoding.X.Field, spec.Encoding.Y.Field, spec.Encoding.Series}
+		p.Columns = distinct(append(fields, spec.Encoding.Tooltip...)...)
 		sample = spec.ChartType == "scatter"
 		if !sample {
 			p.Sort = []Sort{{Field: spec.Encoding.X.Field, Direction: "asc"}}
@@ -140,8 +158,20 @@ func (a artifact) spec() (p Preview, sample bool, limit int, err error) {
 	case "geo":
 		var spec geoSpec
 		err = json.Unmarshal(a.Visualization, &spec)
+		if spec.Geometry == "raster" {
+			p.Columns = []string{spec.Encoding.X, spec.Encoding.Y, spec.Encoding.Value}
+			p.query.Raster = &spec.rasterSpec
+			limit = maxPoints
+			break
+		}
 		p.Columns = distinct(spec.Encoding.X, spec.Encoding.Y, spec.Encoding.Color, spec.Encoding.Weight, spec.Encoding.Shape, spec.Encoding.Group)
 		p.Limit, limit, sample = maxPoints, maxPoints, true
+	}
+	if a.Link != nil {
+		p.Columns = distinct(append(p.Columns, a.Link.ID)...)
+	}
+	if a.Hierarchy != nil {
+		p.Columns = distinct(append(p.Columns, a.Hierarchy.ID)...)
 	}
 	return
 }
@@ -180,6 +210,11 @@ func (a artifact) validateColumns(columns []Column) string {
 	for _, column := range columns {
 		types[column.Name] = classifyColumn(column.Type)
 	}
+	if a.Link != nil && (a.Link.Peer == a.ID || a.Type == "table") ||
+		a.Timeline != nil && (a.Type != "geo" || !a.Timeline.valid(columns)) ||
+		a.Hierarchy != nil && a.Type != "geo" {
+		return "ANALYSIS_INVALID_ENCODING"
+	}
 	p, _, _, _ := a.spec()
 	for _, field := range p.Columns {
 		if types[field] == "" {
@@ -190,6 +225,15 @@ func (a artifact) validateColumns(columns []Column) string {
 	case "chart":
 		var spec chartSpec
 		_ = json.Unmarshal(a.Visualization, &spec)
+		if spec.ChartType != "scatter" && (a.Link != nil || len(spec.Encoding.Tooltip) > 0) {
+			return "ANALYSIS_INVALID_ENCODING"
+		}
+		if spec.Bins != 0 {
+			if spec.Encoding.X.Type != "quantitative" || types[spec.Encoding.X.Field] != "quantitative" {
+				return "ANALYSIS_INVALID_ENCODING"
+			}
+			break
+		}
 		if spec.ChartType == "pie" {
 			if types[spec.Encoding.Value] != "quantitative" || spec.Encoding.Value == spec.Encoding.Category {
 				return "ANALYSIS_INVALID_ENCODING"
@@ -209,6 +253,16 @@ func (a artifact) validateColumns(columns []Column) string {
 	case "geo":
 		var spec geoSpec
 		_ = json.Unmarshal(a.Visualization, &spec)
+		points := spec.Geometry == "point" && (spec.Layer == "" || spec.Layer == "points")
+		if (a.Hierarchy != nil || a.Link != nil) && !points || a.Timeline != nil && !points && spec.Geometry != "raster" {
+			return "ANALYSIS_INVALID_ENCODING"
+		}
+		if spec.Geometry == "raster" {
+			if !spec.validRaster(types) {
+				return "ANALYSIS_INVALID_ENCODING"
+			}
+			break
+		}
 		cs := spec.CoordinateSystem
 		encoding := spec.Encoding
 		geographic := cs.Type == "geographic" && cs.CRS == "EPSG:4326" && spec.View.Mode == "map"
@@ -423,13 +477,17 @@ func (s *Store) artifactData(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var input Preview
+	var input artifactInput
 	if !shared.Decode(w, r, &input, shared.AnalysisRequestLimit) {
 		return
 	}
 	p, sample, limit, err := spec.spec()
 	if err != nil {
 		shared.Error(w, 422, "INVALID_ANALYSIS_ARTIFACT")
+		return
+	}
+	if !spec.configure(&p, input) {
+		shared.Error(w, 400, "INVALID_ANALYSIS_PREVIEW")
 		return
 	}
 	if spec.Type == "table" {

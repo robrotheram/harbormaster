@@ -3,18 +3,15 @@ import { useState } from "react";
 import { taskTemplate, taskTemplates } from "./task-templates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
-import {
-  ErrorNotice,
-  QueryErrorNotice,
-  Form,
-  Modal,
-  useRequestKey,
-} from "@/shared/components";
+import { ErrorNotice, Form, Modal, useRequestKey } from "@/shared/components";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 import { NativeSelect } from "@/components/ui/native-select";
-import { useConnectionProfiles } from "@/features/connection-profiles/api";
+import {
+  ProfilePicker,
+  useProfileSelection,
+} from "@/features/connection-profiles/profile-picker";
 import type { Project, Workspace } from "@/shared/types";
 export function WorkspaceForm({
   project,
@@ -27,10 +24,7 @@ export function WorkspaceForm({
   onClose: () => void;
   onCreated: (worker: Workspace) => void;
 }) {
-  const globalConnections = useConnectionProfiles();
-  const [globalConnectionID, setGlobalConnectionID] = useState(
-    parent?.connection_profile_id || "",
-  );
+  const selection = useProfileSelection(parent);
   const [name, setName] = useState(
     parent ? (parent.name || "Project") + " branch" : "",
   );
@@ -52,9 +46,7 @@ export function WorkspaceForm({
     mutationFn: () => {
       const payload = {
         project_id: project.id,
-        ...(globalConnectionID
-          ? { connection_profile_id: globalConnectionID }
-          : {}),
+        ...selection.payload,
         name: name.trim(),
         agent_kind: task ? "codex" : agent,
         ...(task ? { template_id: agent } : {}),
@@ -64,16 +56,11 @@ export function WorkspaceForm({
     },
     onSuccess: onCreated,
   });
-  const selectedProfile = globalConnections.data?.find(
-    (p) => p.id === globalConnectionID,
-  );
-  const profileUnavailable =
-    !!globalConnectionID && (!globalConnections.isSuccess || !selectedProfile);
   const canCreate =
     !mutation.isPending &&
     !!name.trim() &&
     (!parent || !!branch.trim()) &&
-    !profileUnavailable;
+    !selection.problem;
   return (
     <Modal
       title={parent ? "Branch worker" : "Create worker"}
@@ -138,45 +125,18 @@ export function WorkspaceForm({
               </small>
             )}
           </label>
-          <label>
-            Global connection profile
-            <NativeSelect
-              aria-label="Global connection profile"
-              value={globalConnectionID}
-              disabled={
-                globalConnections.isPending || globalConnections.isError
-              }
-              onChange={(e) => setGlobalConnectionID(e.target.value)}
-            >
-              <option value="">Worker-specific (blocked initially)</option>
-              {globalConnectionID && !selectedProfile && (
-                <option value={globalConnectionID} disabled>
-                  {globalConnections.isPending
-                    ? "Loading selected profile…"
-                    : globalConnections.isError
-                      ? "Selected profile could not be checked"
-                      : "Selected profile is unavailable"}
-                </option>
-              )}
-              {globalConnections.data?.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-          <QueryErrorNotice
-            query={globalConnections}
-            retrying={globalConnections.isFetching}
-          />
-          {globalConnectionID &&
-            globalConnections.isSuccess &&
-            !selectedProfile && (
-              <p role="status" className="form-note">
-                Choose an available connection profile before creating this
-                worker.
-              </p>
-            )}
+          <ProfilePicker selection={selection} />
+          {!selection.ids.length && (
+            <p className="form-note">
+              Without a profile, external connections start blocked.
+            </p>
+          )}
+          {selection.policy?.mode === "open" && (
+            <p className="notice">
+              Fully open allows direct connections to the Internet, LAN and
+              reachable host services.
+            </p>
+          )}
           {parent && (
             <label>
               New local Git branch

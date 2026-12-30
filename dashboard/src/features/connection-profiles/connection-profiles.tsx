@@ -215,8 +215,8 @@ export function ConnectionProfiles() {
       <div className="mt-5 flex items-start gap-2 text-xs leading-6 text-muted-foreground">
         <Network className="mt-1 size-3.5 shrink-0" />
         <p>
-          Workers keep their own rules until you link a profile at creation or
-          in Settings.
+          Link profiles when you create a worker or in worker settings. You can
+          combine multiple allowlists.
         </p>
       </div>
       {edit !== undefined && (

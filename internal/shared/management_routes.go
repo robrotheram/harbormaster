@@ -213,7 +213,7 @@ var (
 	PostScheduleDelete                       = declareRoute("POST /v1/schedules/{id}/delete", 4096, 1024, noSharedHuman)
 	GetRuns                                  = declareRoute("GET /v1/runs", 4096, 0, noSharedHuman)
 	GetWorkspaces                            = declareRoute("GET /v1/workspaces", 4096, 0, noSharedHuman)
-	PostWorkspaces                           = declareRoute("POST /v1/workspaces", 4096, 1024, noSharedHuman)
+	PostWorkspaces                           = declareRoute("POST /v1/workspaces", 8192, 8192, noSharedHuman)
 	GetWorkspaceStartReadiness               = declareRoute("GET /v1/workspaces/{id}/start-readiness", 4096, 0, noSharedHuman)
 	GetWorkspacePorts                        = declareRoute("GET /v1/workspaces/{id}/ports", 4096, 0, noSharedHuman)
 	GetWorkspaceModels                       = declareRoute("GET /v1/workspaces/{id}/models", 4096, 0, noSharedHuman)

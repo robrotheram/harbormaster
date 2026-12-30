@@ -1039,16 +1039,21 @@ export function WorkConversation({
   }
   const analysisRunning =
     running && (!route.attempt || route.attempt === latest?.id);
-  if (analysisRunning) {
-    analysisTitle =
-      latest?.state === "cancel_requested"
-        ? "Stopping the run…"
-        : latest?.task_id
-          ? "Agent is working"
-          : "Preparing the worker";
-    analysisMessage =
-      "Any charts, maps, or images the agent shares will appear here as they become available.";
-  }
+  const analysisStatus = analysisRunning
+    ? {
+        title:
+          latest?.state === "cancel_requested"
+            ? "Stopping the run…"
+            : latest?.task_id
+              ? "Agent is working"
+              : "Preparing the worker",
+        startedAt: latest?.created_at,
+        hasOutput: !!workOutput,
+        onViewActivity: () => showConversation(true),
+      }
+    : analysisLoading || (route.attempt && !fileAttempt)
+      ? analysisTitle
+      : undefined;
   const revisionOnWorker =
     !revision || item.workspace_id === revision.worker_id;
   function startEditRevision(edit: VisualizationRevision) {
@@ -2105,13 +2110,7 @@ export function WorkConversation({
                     references={[...references.values()]}
                     initialArtifact={route.artifact}
                     pinned={!!route.attempt}
-                    status={
-                      analysisLoading ||
-                      analysisRunning ||
-                      (route.attempt && !fileAttempt)
-                        ? analysisTitle
-                        : undefined
-                    }
+                    status={analysisStatus}
                     emptyMessage={analysisMessage}
                     canDelete={controlsAgent && !route.attempt}
                     onRevise={startEditRevision}

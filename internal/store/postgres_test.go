@@ -321,6 +321,20 @@ func TestPostgresMetadataContract(t *testing.T) {
 		t.Fatal("stale profile revision accepted", err)
 	}
 
+	w.ConnectionProfileIDs = []string{"custom", "github"}
+	profiles, err := s.ConnectionProfilesByID(ctx, w.ConnectionProfileIDs)
+	if err != nil || len(profiles) != 2 || profiles[0].ID != "custom" || profiles[1].Revision != profile.Revision {
+		t.Fatal("read linked profiles", profiles, err)
+	}
+	w.ConnectionProfileRevisions = map[string]int{"custom": profiles[0].Revision, "github": profile.Revision}
+	w.Connections = &profiles[0].Policy
+	if err := s.Save(ctx, w); err != nil {
+		t.Fatal("persist linked profiles", err)
+	}
+	if err := s.DeleteConnectionProfile(ctx, "github", profile.Revision); !errors.Is(err, ErrProfileInUse) {
+		t.Fatal("deleted linked profile", err)
+	}
+
 	repo := orchestration.Repository{DB: s.DB}
 	schedule := shared.Schedule{ID: "schedule_test", ProjectID: project.ID, WorkspaceID: w.ID, Name: "Test schedule", Provider: "codex", InstructionPath: "task.md", RunAt: now, NextRunAt: now, CreatedAt: now, Enabled: true}
 	if _, created, err := repo.CreateSchedule(ctx, schedule, "create-schedule"); err != nil || !created {
@@ -359,5 +373,7 @@ func TestPostgresMetadataContract(t *testing.T) {
 	}
 	if got, err := s.Workspace(ctx, w.ID); err != nil || got.HomeID != w.HomeID || got.ProjectID != project.ID {
 		t.Fatal("workspace ownership did not survive reopen", err)
+	} else if !slices.Equal(got.ConnectionProfileIDs, w.ConnectionProfileIDs) || got.ConnectionProfileRevisions["github"] != profile.Revision {
+		t.Fatal("linked profiles did not survive reopen", got)
 	}
 }

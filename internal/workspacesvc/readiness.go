@@ -64,9 +64,9 @@ func (s *Service) StartReadiness(ctx context.Context, w shared.Workspace) StartR
 		add("agent", "Agent type", "blocked", "UNSUPPORTED_AGENT_KIND", "This agent type is unavailable. Choose a supported worker.")
 	}
 	profileOK := true
-	if err := s.ResolveConnectionProfile(ctx, &w); err != nil {
+	if err := s.ResolveConnectionProfiles(ctx, &w); err != nil {
 		profileOK = false
-		add("profile", "Connection profile", "blocked", "INVALID_CONNECTION_PROFILE", "The connection profile is unavailable. Choose an existing profile in worker settings.")
+		add("profile", "Connection profiles", "blocked", "INVALID_CONNECTION_PROFILE", "The selected profiles are unavailable or cannot be combined. Review network access in worker settings.")
 	}
 	c, err := s.Runtime.Capabilities(ctx)
 	if errors.Is(err, protocol.ErrCapabilitiesIncompatible) || (err == nil && c.SchemaVersion != 1) {

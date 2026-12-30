@@ -91,6 +91,12 @@ Open **Analysis** in a data science task to browse the charts, maps, and tables 
 
 Select **New visualization** to describe a new result to the agent. To experiment with an existing result, select it and choose **Ask agent to edit**. The agent registers the revision as a separate visualization. Select the pencil beside the title to edit the title or description for your account.
 
+For a satellite band or flood depth, ask the agent for a [raster map](development/analysis.md#map-a-raster-band). Zoom in to load more detail. **Cell averages** shows the mean of valid values in each displayed cell. **Source pixels** shows individual values. Select a pixel on the map or enter its **Column** and **Row** and choose **Inspect**. Both start at zero in the upper left. Transparent gaps indicate missing data.
+
+Ask the agent to link a scatter plot and a point map using the same observation IDs. In **Analysis**, select a point or choose an ID to highlight it in both views. Turn on **Select area** to drag a rectangle over the scatter plot. **Clear selection** restores the full view. When child tables are available, choose an observation to explore its groups and events. **Back** closes the current level.
+
+For an adjustable histogram, supply individual readings. Change **Bins** and select **Apply**. **Log bins** spaces intervals by powers of ten and excludes nonpositive readings. Precomputed histogram totals retain their original intervals. On maps with a timeline, select a UTC observation time or use the playback controls. Static reports use the first frame and registered chart settings.
+
 To remove a result, select **Delete visualization** and confirm. The project keeps the dataset and the worker keeps the derived data. Reports and replies that reference the deleted visualization show it as unavailable.
 
 ## Build and export a report

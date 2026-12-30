@@ -20,7 +20,7 @@ type Repository interface {
 	WorkerLimits(context.Context, string, shared.WorkerLimitDefaults) (shared.WorkerLimits, error)
 	CheckWorkspaceCapacity(context.Context, shared.Workspace, shared.WorkspaceLimits) error
 	ReserveWorkspace(context.Context, *shared.Workspace, shared.WorkspaceLimits) error
-	ConnectionProfile(context.Context, string) (shared.ConnectionProfile, error)
+	ConnectionProfilesByID(context.Context, []string) ([]shared.ConnectionProfile, error)
 }
 type Config struct {
 	SharedWorkspaceID string
@@ -84,12 +84,12 @@ func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, update
 	if w.AgentKind != "" && !shared.ValidAgentKind(w.AgentKind) {
 		return shared.CodedError{Status: shared.StatusConflict, Code: "UNSUPPORTED_AGENT_KIND"}
 	}
-	if w.ConnectionProfileID != "" {
+	if len(w.SelectedConnectionProfileIDs()) != 0 {
 		if err := s.Refresh(ctx, w); err != nil {
 			return err
 		}
 		if w.State == "STOPPED" {
-			if err := s.ResolveConnectionProfile(ctx, w); err != nil {
+			if err := s.ResolveConnectionProfiles(ctx, w); err != nil {
 				return err
 			}
 		}
@@ -257,21 +257,52 @@ func (s *Service) stop(ctx context.Context, w *shared.Workspace, stop func(conte
 	w.UpdatedAt = s.Now()
 	return s.Store.Save(ctx, *w)
 }
-func (s *Service) ResolveConnectionProfile(ctx context.Context, w *shared.Workspace) error {
-	if w.ConnectionProfileID == "" {
+
+// Only publish a new snapshot once every linked profile resolves. A change
+// to open or blocked must never silently override another profile.
+func (s *Service) ResolveConnectionProfiles(ctx context.Context, w *shared.Workspace) error {
+	ids := w.SelectedConnectionProfileIDs()
+	if len(ids) == 0 {
 		return nil
 	}
-	if !shared.ValidID(w.ConnectionProfileID) {
-		return shared.CodedError{Status: shared.StatusBadRequest, Code: "INVALID_CONNECTION_PROFILE"}
+	invalid := shared.CodedError{Status: shared.StatusBadRequest, Code: "INVALID_CONNECTION_PROFILE"}
+	profiles, err := s.Store.ConnectionProfilesByID(ctx, ids)
+	if err != nil || len(profiles) != len(ids) {
+		return invalid
 	}
-	p, err := s.Store.ConnectionProfile(ctx, w.ConnectionProfileID)
-	if err != nil {
-		return shared.CodedError{Status: shared.StatusBadRequest, Code: "INVALID_CONNECTION_PROFILE"}
+	if len(profiles) == 1 {
+		p := profiles[0]
+		if !p.Policy.ValidProfile() {
+			return invalid
+		}
+		w.ConnectionProfileID, w.ConnectionProfileRevision = p.ID, p.Revision
+		w.ConnectionProfileIDs, w.ConnectionProfileRevisions = nil, nil
+		w.Connections = &p.Policy
+		return nil
 	}
-	w.Connections = &p.Policy
-	w.ConnectionProfileRevision = p.Revision
+	policy := shared.ConnectionPolicy{Mode: "allowlist", Destinations: []string{}}
+	revisions := make(map[string]int, len(ids))
+	seen := make(map[string]bool)
+	for _, p := range profiles {
+		if p.Policy.Mode != "allowlist" || !p.Policy.ValidProfile() {
+			return invalid
+		}
+		revisions[p.ID] = p.Revision
+		for _, dest := range p.Policy.Destinations {
+			if !seen[dest] {
+				seen[dest] = true
+				policy.Destinations = append(policy.Destinations, dest)
+			}
+		}
+	}
+	if !policy.Valid() {
+		return invalid
+	}
+	w.ConnectionProfileRevisions = revisions
+	w.Connections = &policy
 	return nil
 }
+
 func (s *Service) ConfigureConnections(ctx context.Context, w shared.Workspace) error {
 	return s.Runtime.ConfigureConnections(ctx, w.ID, w.EffectiveConnections())
 }

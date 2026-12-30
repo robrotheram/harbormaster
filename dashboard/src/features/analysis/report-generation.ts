@@ -41,6 +41,14 @@ export async function prepareReportParts({
       );
       loaded = true;
       part.note = reportDataNote(page, spec.type === "table");
+      if (spec.timeline)
+        part.note = [spec.timeline.frames[0], part.note]
+          .filter(Boolean)
+          .join(" · ");
+      if (page.excluded)
+        part.note = [part.note, `${page.excluded} observations excluded`]
+          .filter(Boolean)
+          .join(" · ");
       if (spec.type === "table") {
         part.table = page;
       } else if (spec.type === "chart") {
@@ -53,6 +61,23 @@ export async function prepareReportParts({
             src: "data:image/svg+xml," + encodeURIComponent(chartSVG(options)),
           };
       } else {
+        if (spec.visualization.geometry === "raster" && page.raster) {
+          const { width, height, encoding, coordinate_system } =
+            spec.visualization;
+          const summary =
+            page.raster.width < width || page.raster.height < height
+              ? "Cell averages"
+              : "Source pixels";
+          part.note = [
+            part.note,
+            encoding.value,
+            `${width} × ${height}`,
+            coordinate_system.crs,
+            summary,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+        }
         const { captureReportMap } = await import("./report-map");
         part.figure =
           (await captureReportMap(spec.visualization, page, signal)) ??

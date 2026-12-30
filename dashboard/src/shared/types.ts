@@ -36,6 +36,8 @@ export interface Workspace {
   };
   connection_profile_id?: string;
   connection_profile_revision?: number;
+  connection_profile_ids?: string[];
+  connection_profile_revisions?: Record<string, number>;
   connections?: ConnectionPolicy;
   connection_mode?: string;
   idle_timeout_minutes?: number;

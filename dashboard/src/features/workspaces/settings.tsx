@@ -2,23 +2,23 @@ import { WorkerSubscriptions } from "./subscription";
 import { workspacesApi } from "./api";
 import {
   parseDestinations,
+  profileIDs,
+  profileUpdatePending,
   isGitHubOnly,
   connectionChangeNeedsStop,
 } from "@/features/connection-profiles/policy";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 
-import {
-  ErrorNotice,
-  QueryErrorNotice,
-  Form,
-  Modal,
-} from "@/shared/components";
+import { ErrorNotice, Form, Modal } from "@/shared/components";
 import { Button } from "@/components/ui/button";
 
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect } from "@/components/ui/native-select";
-import { useConnectionProfiles } from "@/features/connection-profiles/api";
+import {
+  ProfilePicker,
+  useProfileSelection,
+} from "@/features/connection-profiles/profile-picker";
 import type { Workspace, ConnectionPolicy } from "@/shared/types";
 export function WorkspaceSettings({
   workspace,
@@ -32,12 +32,11 @@ export function WorkspaceSettings({
   initialSection?: "worker" | "subscriptions";
 }) {
   const [section, setSection] = useState(initialSection);
-  const globals = useConnectionProfiles();
-  const [globalID, setGlobalID] = useState(
-    workspace.connection_profile_id || "",
-  );
+  const selection = useProfileSelection(workspace);
+  const linked = selection.ids.length > 0;
+  const originalIDs = profileIDs(workspace);
   const [idle, setIdle] = useState(workspace.idle_timeout_minutes ?? 60);
-  const original = workspace.connections;
+  const original = originalIDs.length ? undefined : workspace.connections;
   const [preset, setPreset] = useState(
     original?.mode === "open"
       ? "open"
@@ -65,32 +64,33 @@ export function WorkspaceSettings({
           ? parseDestinations(destinations)
           : [],
   };
-  const globalProfile = globals.data?.find((p) => p.id === globalID);
-  const sharedDestinations = globalProfile?.policy.destinations ?? [];
-  const connections = globalProfile?.policy || localConnections;
-  const needsStop = connectionChangeNeedsStop(workspace, connections);
+  const connections = selection.policy ?? localConnections;
+  const needsStop =
+    (!linked || !!selection.policy) &&
+    connectionChangeNeedsStop(workspace, connections);
   const mutation = useMutation({
     mutationFn: () =>
       workspacesApi.settings(workspace.id, {
         idle_timeout_minutes: idle,
-        ...(globalID ? { connection_profile_id: globalID } : { connections }),
+        ...(linked ? selection.payload : { connections }),
       }),
     onSuccess: onSaved,
   });
   const hasEdits =
     idle !== (workspace.idle_timeout_minutes ?? 60) ||
-    globalID !== (workspace.connection_profile_id || "") ||
-    (!globalID &&
+    selection.ids.join(",") !== originalIDs.join(",") ||
+    (!linked &&
       (localConnections.mode !== (original?.mode ?? "blocked") ||
         localConnections.destinations.join("\n") !==
           (original?.destinations ?? []).join("\n")));
-  const profileUpdate =
-    !!globalProfile &&
-    globalProfile.revision > (workspace.connection_profile_revision ?? 0);
+  const profileUpdate = selection.selected.some((p) =>
+    profileUpdatePending(workspace, p),
+  );
   const canSave =
     !mutation.isPending &&
     !needsStop &&
-    (!globalID || (globals.isSuccess && !!globalProfile));
+    !selection.problem &&
+    (linked || selection.admin);
   const content = (
     <>
       <div
@@ -166,77 +166,23 @@ export function WorkspaceSettings({
               <h2 id="worker-network-title" className="settings-panel-title">
                 Network access
               </h2>
-              <label>
-                Global connection profile
-                <NativeSelect
-                  aria-label="Global connection profile"
-                  value={globalID}
-                  disabled={globals.isPending || globals.isError}
-                  onChange={(e) => setGlobalID(e.target.value)}
-                >
-                  <option value="">Worker-specific settings</option>
-                  {globalID && !globalProfile && (
-                    <option value={globalID} disabled>
-                      {globals.isPending
-                        ? "Loading selected profile…"
-                        : globals.isError
-                          ? "Selected profile could not be checked"
-                          : "Selected profile is unavailable"}
-                    </option>
-                  )}
-                  {globals.data?.map((p) => (
-                    <option
-                      key={p.id}
-                      value={p.id}
-                      disabled={
-                        workspace.runtime_type === "firecracker" &&
-                        p.policy.mode === "open"
-                      }
-                    >
-                      {p.name} · version {p.revision}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </label>
-              <QueryErrorNotice query={globals} retrying={globals.isFetching} />
-              {globalID && globals.isSuccess && !globalProfile && (
-                <p role="status" className="form-note">
-                  Choose an available connection profile before saving.
-                </p>
-              )}
-              {globalID && (
+              <ProfilePicker selection={selection} />
+              {profileUpdate && (
                 <p className="form-note">
-                  Save to apply the latest version of the shared profile.
+                  Save settings to apply the latest profile versions.
                 </p>
               )}
-              {globalID && globalProfile && (
-                <>
-                  <p>
-                    {globalProfile.description} Selected mode:{" "}
-                    {globalProfile.policy.mode}.{" "}
-                    {sharedDestinations.length <= 3 &&
-                      sharedDestinations.join(", ")}
-                  </p>
-                  {sharedDestinations.length > 3 && (
-                    <details key={globalID}>
-                      <summary className="cursor-pointer text-sm">
-                        {sharedDestinations.length} allowed destinations
-                      </summary>
-                      <ul className="mt-2 max-h-40 overflow-y-auto break-all font-mono text-xs leading-5">
-                        {sharedDestinations.map((host, index) => (
-                          <li key={index}>{host}</li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </>
+              {!linked && !selection.admin && (
+                <p className="form-note">
+                  Select a profile to save these settings.
+                </p>
               )}
-              {!globalID && (
+              {!linked && selection.admin && (
                 <>
                   <label>
-                    Connection profile
+                    Worker-specific access
                     <NativeSelect
-                      aria-label="Connection profile"
+                      aria-label="Worker-specific access"
                       value={preset}
                       onChange={(e) => setPreset(e.target.value)}
                     >
@@ -293,7 +239,7 @@ export function WorkspaceSettings({
               )}
               {needsStop && (
                 <p role="status" className="notice">
-                  Stop this worker before applying this profile. Finish active
+                  Stop this worker before changing network access. Finish active
                   work, close terminals, then select Stop worker. Changing
                   direct networking or upgrading an older proxy requires a
                   stop/start; files and history are preserved.

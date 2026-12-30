@@ -30,6 +30,7 @@ type Filter struct {
 }
 
 type Preview struct {
+	query   artifactQuery
 	Limit   int      `json:"limit,omitempty"`
 	Cursor  string   `json:"cursor,omitempty"`
 	Columns []string `json:"columns,omitempty"`
@@ -38,6 +39,7 @@ type Preview struct {
 }
 
 type dataRequest struct {
+	artifactQuery
 	Preview
 	Offset uint64 `json:"offset,omitempty"`
 	Sample bool   `json:"sample,omitempty"`
@@ -160,7 +162,7 @@ func (s *Store) serveData(w http.ResponseWriter, r *http.Request, id, kind strin
 		}
 	}
 	request := engineRequest{Format: dataset.Format, Columns: dataset.Columns,
-		Preview: &dataRequest{Preview: p, Offset: offset, Sample: sample}}
+		Preview: &dataRequest{Preview: p, Offset: offset, Sample: sample, artifactQuery: p.query}}
 	var result engineResult
 	if !s.query(w, r, root, id+"/data."+dataset.Format, request, &result) {
 		return

@@ -93,8 +93,8 @@ Register the Parquet file with `workbench-analysis register-result`. Pass its re
 | Type | Data and rendering |
 | --- | --- |
 | `table` | Optional column projection, page size, sorting, and filtering. Headers show DuckDB types. |
-| `chart` | Supports line, bar, scatter, histogram, and pie. Use quantitative Y values on axis charts. X supports temporal, quantitative, and nominal fields. Scatter and histogram use numeric X. Histograms use precomputed, equal-width bins. Set `encoding.series` to group rows. |
-| `geo` | deck.gl renders numeric XY points. Geographic coordinates use longitude and latitude in EPSG:4326 and a MapLibre basemap. Projected coordinates use planar axes in the declared EPSG CRS. Cartesian coordinates use planar axes in the dataset's units. |
+| `chart` | Supports line, bar, scatter, histogram, and pie. Use quantitative Y values on axis charts. X supports temporal, quantitative, and nominal fields. Scatter and histogram use numeric X. Histograms accept precomputed bins or raw readings with a bin count. Set `encoding.series` to group rows. |
+| `geo` | deck.gl renders points, shapes, spatial aggregations and raster bands. Geographic coordinates use longitude and latitude in EPSG:4326 and a MapLibre basemap. Projected coordinates use planar axes in the declared EPSG CRS. Cartesian coordinates use planar axes in the dataset's units. |
 
 Use a fenced block with language `harbormaster-visualization` and the artifact ID on its own line.
 
@@ -117,6 +117,59 @@ Use `visualization.style.category_colors` to set category colors on a pie or an 
 Set `style.gridlines.x` and `style.gridlines.y` to control the gridlines on axis charts. By default, the Y axis draws gridlines.
 
 For a pie, aggregate the data to one row per category with a nonnegative total. Set `chart_type` to `pie` and supply `encoding.category` and `encoding.value` as column names. The pie needs complete totals for its percentages.
+
+## Link a scatter plot and a point map
+
+Set `link` on the artifact envelope beside `data` and `visualization`. Use `{"group":"lightning","id":"flash_id","peer":"flash_map"}` on the scatter artifact. On the map, use the same group and point `peer` back at the scatter artifact ID. Register both on the same worker. The paired view appears in **Analysis**. Use stable, unique IDs across files. Preserve large identifiers as text. Each view keeps its own sample and reports absent selections. Add up to eight extra field names in the scatter plot's `encoding.tooltip` array.
+
+For adjustable bins, set `visualization` to `{"chart_type":"histogram","bins":10,"encoding":{"x":{"field":"energy","type":"quantitative","label":"Energy (J)"}}}`. Omit Y and use raw observations. The worker counts the full source, including empty intervals. A constant series produces one bin. Existing X and Y histograms keep their original intervals.
+
+## Map a raster band
+
+Prepare a continuous, north-up band as Parquet in row order. Each input row contains a zero-based column, row and numeric measurement. The upper left is (0, 0). Register the file with `workbench-analysis register-result` and use its ID in the spec.
+
+```json
+{
+  "schema_version": "1.0",
+  "artifact_id": "cloud_temperature",
+  "type": "geo",
+  "title": "Cloud temperature",
+  "data": {"source_type": "query_result", "reference": "result_REPLACE_WITH_REGISTERED_ID"},
+  "visualization": {
+    "geometry": "raster",
+    "coordinate_system": {"type": "geographic", "crs": "EPSG:4326"},
+    "view": {"mode": "map"},
+    "encoding": {"x": "col", "y": "row", "value": "temperature"},
+    "width": 5424,
+    "height": 5424,
+    "bounds": [-100, 20, -70, 45],
+    "domain": [200, 300],
+    "colors": ["#263366", "#008c8c", "#ffcc62"],
+    "unit": "K",
+    "nodata": -9999
+  }
+}
+```
+
+Replace the illustrative bounds and dimensions with those of the prepared grid. Dimensions range from 1 to 65,536. Bounds are outer edges in west, south, east, north order. Use degrees for geographic EPSG:4326 or metres for projected EPSG:3857. Stay within Web Mercator coverage and split grids at the antimeridian. Reproject satellite scan angles using the file's projection metadata before registering the band.
+
+Use two to twelve evenly spaced hex colors over an increasing numeric domain. Values outside it use the nearest endpoint color. Nulls, non-finite values, an optional numeric `nodata` sentinel and absent pixels leave gaps. The worker ignores fractional and out-of-range indices. It averages duplicate values and downsamples large windows to [at most 384 × 384 cells](../architecture/analysis-api.md#visualization-controls). Avoid category codes because averaging can change their meaning.
+
+## Add observation times and child tables
+
+For point and raster maps, set the top-level `timeline` to `{"field":"stamp","frames":["2026-01-01T00:00:00Z","2026-01-01T00:01:00Z"],"cadence_seconds":60}`. Provide up to 256 strictly increasing RFC3339 timestamps. Use matching VARCHAR text or a TIMESTAMPTZ column. Set the optional cadence to flag gaps. Use the same grid, units, and color scale across raster frames.
+
+For a point map, register filterable child tables on the same worker. Include the parent ID, child ID and coordinates in each table. Use the parent map's coordinate system and unique keys. Set the following `hierarchy` on the artifact envelope. Each of the one to four levels uses the preceding ID to filter the next table.
+
+```json
+{
+  "id": "flash_id",
+  "levels": [
+    {"label":"Groups", "artifact_id":"groups", "parent":"flash_id", "id":"group_id", "x":"lon", "y":"lat"},
+    {"label":"Events", "artifact_id":"events", "parent":"group_id", "id":"event_id", "x":"lon", "y":"lat"}
+  ]
+}
+```
 
 ## Map observation density
 

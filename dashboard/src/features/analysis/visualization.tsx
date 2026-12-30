@@ -1,15 +1,35 @@
 import { cn } from "@/lib/utils";
-import { lazy, Suspense, useRef, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { FullscreenButton } from "@/components/ui/fullscreen-button";
 import { useQuery } from "@tanstack/react-query";
 import { privateContentOptions } from "@/shared/private-content";
-import { analysisAPI, type ArtifactSpec } from "./api";
+import {
+  analysisAPI,
+  type ArtifactSpec,
+  type LinkedSelection,
+  type RasterWindow,
+} from "./api";
 import { DataTable } from "./data-table";
 import { DataError, DataNotice } from "./data-state";
 import { EditVisualizationDetails } from "./edit-visualization-details";
 import { useVisualizationDetails } from "./use-visualization-details";
 import { useVisualizationSpec } from "./use-visualization-spec";
 
+import {
+  BinControls,
+  FrameControls,
+  LinkedControls,
+} from "./observation-controls";
+
+type SharedSelection = { scope: string; ids: Set<string> };
+type Plot = Exclude<ArtifactSpec, { type: "table" }>;
 const GeoPoints = lazy(() => import("./geo-points"));
 const AnalysisChart = lazy(() =>
   import("./analysis-chart").then(({ AnalysisChart }) => ({
@@ -21,6 +41,8 @@ export function Visualization({
   project,
   worker,
   id,
+  linked,
+  setLinked,
   canEditDetails = false,
   fallbackTitle,
   actions,
@@ -29,6 +51,8 @@ export function Visualization({
   project: string;
   worker: string;
   id: string;
+  linked?: SharedSelection;
+  setLinked?: (s: SharedSelection) => void;
   canEditDetails?: boolean;
   fallbackTitle?: string;
   actions?: ReactNode;
@@ -74,9 +98,21 @@ export function Visualization({
         load={(params, signal) => api.data(id, params, signal)}
       />
     );
+  } else if (spec.link && setLinked) {
+    content = (
+      <LinkedPair
+        spec={spec}
+        title={title ?? spec.title}
+        worker={worker}
+        project={project}
+        linked={linked}
+        setLinked={setLinked}
+      />
+    );
   } else {
     content = (
       <VisualData
+        key={worker + "/" + id}
         spec={spec}
         title={title ?? spec.title}
         worker={worker}
@@ -126,17 +162,88 @@ export function Visualization({
   );
 }
 
+type PlotProps = { spec: Plot; title: string; worker: string; project: string };
+
+function LinkedPair({
+  spec,
+  title,
+  worker,
+  project,
+  linked,
+  setLinked,
+}: PlotProps & {
+  linked?: SharedSelection;
+  setLinked: (s: SharedSelection) => void;
+}) {
+  const link = spec.link!;
+  const peer = useVisualizationSpec(project, worker, link.peer);
+  const other = peer.data;
+  const scope = JSON.stringify([project, worker, link.group]);
+  const ids = linked?.scope === scope ? linked.ids : new Set<string>();
+  const select = useCallback(
+    (ids: Set<string>) => setLinked({ scope, ids }),
+    [scope, setLinked],
+  );
+  const match =
+    other &&
+    other.type !== "table" &&
+    other.type !== spec.type &&
+    other.link?.group === link.group &&
+    other.link.peer === spec.artifact_id;
+  return (
+    <div className="@container min-w-0">
+      <div className="grid min-w-0 gap-4 @4xl:grid-cols-2">
+        <section
+          className="min-w-0 space-y-2"
+          aria-label={title + " selection"}
+        >
+          <VisualData
+            spec={spec}
+            title={title}
+            worker={worker}
+            project={project}
+            link={{ field: link.id, ids, select }}
+          />
+        </section>
+        {match ? (
+          <section className="min-w-0 space-y-2" aria-label={other.title}>
+            <h4 className="font-medium">{other.title}</h4>
+            <VisualData
+              key={other.artifact_id}
+              spec={other}
+              title={other.title}
+              worker={worker}
+              project={project}
+              link={{ field: other.link!.id, ids, select }}
+            />
+          </section>
+        ) : (
+          !peer.isPending && (
+            <p role="status">
+              The linked visualization is unavailable or has a different link
+              group.
+            </p>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
 function VisualData({
   spec,
   title,
   worker,
   project,
-}: {
-  spec: Exclude<ArtifactSpec, { type: "table" }>;
-  title: string;
-  worker: string;
-  project: string;
-}) {
+  link,
+}: PlotProps & { link?: LinkedSelection }) {
+  const [frame, setFrame] = useState(0);
+  const [hist, setHist] = useState(() =>
+    spec.type === "chart" && "bins" in spec.visualization
+      ? { bins: spec.visualization.bins, log_bins: false }
+      : undefined,
+  );
+  const params = hist ?? (spec.timeline ? { frame } : {});
   const query = useQuery({
     ...privateContentOptions,
     queryKey: [
@@ -145,39 +252,94 @@ function VisualData({
       "analysis-visual-data",
       worker,
       spec.artifact_id,
+      params,
     ],
-    queryFn: ({ signal }) =>
-      analysisAPI(project, worker).data(spec.artifact_id, {}, signal),
+    queryFn: async ({ signal }) => ({
+      page: await analysisAPI(project, worker).data(
+        spec.artifact_id,
+        params,
+        signal,
+      ),
+      frame,
+    }),
+    placeholderData: (previous) => previous,
     retry: false,
   });
-  if (query.isError)
-    return <DataError error={query.error} retry={() => void query.refetch()} />;
-  if (!query.data)
-    return (
-      <p role="status" className="text-sm">
-        Loading visualization data…
-      </p>
-    );
+  const shown = query.data?.frame;
+  const loadWindow = useCallback(
+    (window: RasterWindow, signal: AbortSignal) =>
+      analysisAPI(project, worker).data(
+        spec.artifact_id,
+        { window, frame: spec.timeline ? shown : undefined },
+        signal,
+      ),
+    [worker, project, spec.artifact_id, spec.timeline, shown],
+  );
+  const data = query.data?.page;
   return (
     <>
-      <DataNotice data={query.data} />
-      <Suspense
-        fallback={
-          <p role="status" className="text-sm">
-            Loading renderer…
-          </p>
-        }
-      >
-        {spec.type === "chart" ? (
-          <AnalysisChart
-            spec={spec.visualization}
-            page={query.data}
-            title={title}
-          />
-        ) : (
-          <GeoPoints spec={spec.visualization} page={query.data} />
-        )}
-      </Suspense>
+      {spec.timeline && (
+        <FrameControls
+          timeline={spec.timeline}
+          frame={frame}
+          shown={shown}
+          busy={query.isFetching}
+          failed={query.isError}
+          change={setFrame}
+        />
+      )}
+      {hist && (
+        <BinControls
+          count={hist.bins}
+          log={hist.log_bins}
+          apply={(bins, log_bins) => setHist({ bins, log_bins })}
+        />
+      )}
+      {query.isError ? (
+        <DataError error={query.error} retry={() => void query.refetch()} />
+      ) : !data ? (
+        <p role="status" className="text-sm">
+          Loading visualization data…
+        </p>
+      ) : (
+        <>
+          <DataNotice data={data} />
+          {hist && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {query.isFetching
+                ? "Updating bins…"
+                : `${data.rows.reduce((n, row) => n + Number(row[2]), 0)} observations · ${data.excluded ?? 0} excluded`}
+            </p>
+          )}
+          {link && <LinkedControls page={data} link={link} />}
+          <Suspense
+            fallback={
+              <p role="status" className="text-sm">
+                Loading renderer…
+              </p>
+            }
+          >
+            {spec.type === "chart" ? (
+              <AnalysisChart
+                spec={spec.visualization}
+                page={data}
+                title={title}
+                link={link}
+              />
+            ) : (
+              <GeoPoints
+                spec={spec.visualization}
+                page={data}
+                link={link}
+                loadWindow={loadWindow}
+                hierarchy={spec.hierarchy}
+                project={project}
+                worker={worker}
+              />
+            )}
+          </Suspense>
+        </>
+      )}
     </>
   );
 }

@@ -4,6 +4,8 @@ import (
 	runtime "agent-workbench/internal/runtime/protocol"
 	"agent-workbench/internal/shared"
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -171,4 +173,109 @@ func TestDevelopmentProfileRequiresSelection(t *testing.T) {
 	if !r.policy.Allows("index.crates.io:443") || !r.policy.Allows("files.pythonhosted.org:443") || r.policy.Allows("example.com:443") {
 		t.Fatal("runtime did not receive the development allowlist")
 	}
+}
+
+func TestCombinedConnectionProfiles(t *testing.T) {
+	t.Parallel()
+	s, rt := setup(t)
+	r := &globalProfileRuntime{embeddedRuntime: rt}
+	s.Runtime = r
+	ctx := t.Context()
+	team := shared.ConnectionProfile{ID: "team", Name: "Team tools", Revision: 1,
+		Policy: shared.ConnectionPolicy{Mode: "allowlist", Destinations: []string{"github.com:443", "tools.example.org:443"}}}
+	if err := s.Store.SaveConnectionProfile(ctx, team, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	createBody := `{"idempotency_key":"combined","connection_profile_ids":["team","custom"]}`
+	w := doJSON[shared.Workspace](t, s, "POST", "/v1/workspaces", createBody, 201)
+	if !slices.Equal(w.ConnectionProfileIDs, []string{"custom", "team"}) || w.ConnectionProfileID != "" ||
+		w.ConnectionProfileRevisions["team"] != 1 || w.ConnectionProfileRevisions["custom"] != 1 ||
+		len(w.Connections.Destinations) != 65 || !w.Connections.Allows("tools.example.org:443") {
+		t.Fatalf("combined worker = %+v", w)
+	}
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces", `{"idempotency_key":"combined","connection_profile_ids":["custom","team"]}`), 200)
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces", `{"idempotency_key":"combined","connection_profile_id":"custom"}`), 409)
+	base := "/v1/workspaces/" + w.ID
+	for _, id := range w.ConnectionProfileIDs {
+		checkStatus(t, request(t, s, "POST", "/v1/connection-profiles/"+id+"/delete", `{"revision":1}`), 409)
+	}
+	checkStatus(t, request(t, s, "POST", base+"/start", `{"idempotency_key":"start"}`), 200)
+	if !r.policy.Allows("tools.example.org:443") || !r.policy.Allows("pypi.org:443") || r.policy.Allows("tools.example.org:80") {
+		t.Fatalf("unexpected runtime policy: %+v", r.policy)
+	}
+	team.Revision++
+	team.Policy.Destinations = []string{"new.example.org:443"}
+	if err := s.Store.SaveConnectionProfile(ctx, team, 1); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Store.Workspace(ctx, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Service.Start(ctx, &current); err != nil || r.policy.Allows("new.example.org:443") {
+		t.Fatal("background access changed the applied policy", err)
+	}
+	updated := doJSON[shared.Workspace](t, s, "POST", base+"/start", `{"idempotency_key":"refresh"}`, 200)
+	if updated.ConnectionProfileRevisions["team"] != 2 || updated.ConnectionProfileRevisions["custom"] != 1 ||
+		r.policy.Allows("tools.example.org:443") || !r.policy.Allows("new.example.org:443") {
+		t.Fatal("reopen did not refresh both profiles", updated)
+	}
+
+	team.Revision++
+	team.Policy = shared.ConnectionPolicy{Mode: "open"}
+	if err := s.Store.SaveConnectionProfile(ctx, team, 2); err != nil {
+		t.Fatal(err)
+	}
+	readiness := request(t, s, "GET", base+"/start-readiness", "")
+	checkStatus(t, readiness, 200)
+	if !strings.Contains(readiness.Body.String(), "INVALID_CONNECTION_PROFILE") {
+		t.Fatal("readiness missed incompatible profiles", readiness.Body)
+	}
+	checkStatus(t, request(t, s, "POST", base+"/start", `{"idempotency_key":"incompatible"}`), 400)
+	stored, err := s.Store.Workspace(ctx, w.ID)
+	if err != nil || stored.ConnectionProfileRevisions["team"] != 2 || !stored.Connections.Allows("new.example.org:443") || r.policy.Mode != "allowlist" {
+		t.Fatal("failed resolution changed the applied snapshot", err)
+	}
+	reduced := doJSON[shared.Workspace](t, s, "POST", base+"/settings", `{"idle_timeout_minutes":60,"connection_profile_ids":["github"]}`, 200)
+	if reduced.ConnectionProfileID != "github" || len(reduced.ConnectionProfileIDs) != 0 || len(reduced.ConnectionProfileRevisions) != 0 || r.policy.Allows("new.example.org:443") {
+		t.Fatal("removing a profile left stale references or access", reduced)
+	}
+	checkStatus(t, request(t, s, "POST", "/v1/connection-profiles/team/delete", `{"revision":3}`), 200)
+	checkStatus(t, request(t, s, "POST", base+"/settings", `{"idle_timeout_minutes":60,"connection_profile_ids":["github","custom"]}`), 200)
+	detached := doJSON[shared.Workspace](t, s, "POST", base+"/settings", `{"idle_timeout_minutes":60,"connections":{"mode":"blocked","destinations":[]}}`, 200)
+	if len(detached.SelectedConnectionProfileIDs()) != 0 || len(detached.ConnectionProfileRevisions) != 0 || r.policy.Mode != "blocked" {
+		t.Fatal("inline policy did not detach all profiles", detached)
+	}
+}
+
+func TestCombinedProfileValidation(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	worker := create(t, s, "profile-validation")
+	path := "/v1/workspaces/" + worker.ID + "/settings"
+	extra := shared.ConnectionProfile{ID: "extra", Name: "Extra", Revision: 1, Policy: shared.ConnectionPolicy{Mode: "allowlist"}}
+	for i := 0; i < 64; i++ {
+		extra.Policy.Destinations = append(extra.Policy.Destinations, fmt.Sprintf("host-%d.example.org:443", i))
+	}
+	if err := s.Store.SaveConnectionProfile(t.Context(), extra, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, fields := range []string{
+		`"connection_profile_ids":["github","missing"]`,
+		`"connection_profile_ids":["github","github"]`,
+		`"connection_profile_ids":["github",""]`,
+		`"connection_profile_ids":["github","open"]`,
+		`"connection_profile_ids":["blocked","github"]`,
+		`"connection_profile_ids":["github"],"connection_profile_id":"open"`,
+		`"connection_profile_ids":["custom","extra"]`,
+	} {
+		checkStatus(t, request(t, s, "POST", path, `{"idle_timeout_minutes":30,`+fields+`}`), 400)
+		checkStatus(t, request(t, s, "POST", "/v1/workspaces", `{"idempotency_key":"invalid",`+fields+`}`), 400)
+	}
+	checkStatus(t, request(t, s, "POST", path, `{"idle_timeout_minutes":30,"connection_profile_ids":["github"],"connections":{"mode":"open"}}`), 400)
+	checkStatus(t, request(t, s, "POST", "/v1/workspaces", `{"project_agent":true,"connection_profile_ids":["github"]}`), 400)
+	s.cfg.ProjectTokens = map[string]string{"profile-member": "default"}
+	checkStatus(t, domainRequest(t, s, "profile-member", "POST", path, `{"idle_timeout_minutes":30,"connection_profile_ids":["open"]}`), 403)
+	checkStatus(t, domainRequest(t, s, "profile-member", "POST", path, `{"idle_timeout_minutes":30,"connection_profile_ids":["github","custom"]}`), 200)
 }

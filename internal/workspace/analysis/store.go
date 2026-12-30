@@ -400,6 +400,9 @@ type engineRequest struct {
 }
 
 type engineResult struct {
+	Total     *int64            `json:"total,omitempty"`
+	Raster    json.RawMessage   `json:"raster,omitempty"`
+	Excluded  int64             `json:"excluded,omitempty"`
 	Columns   []Column          `json:"columns"`
 	Rows      []json.RawMessage `json:"rows"`
 	HasMore   bool              `json:"has_more"`
@@ -445,7 +448,9 @@ func (s *Store) query(w http.ResponseWriter, r *http.Request, root *os.Root, fil
 	defer scratch.RemoveAll(tmp)
 	request.Scratch = filepath.Join(s.dir, tmp)
 	cmd := exec.CommandContext(ctx, s.python, "-I", "-c", duckDBProgram)
-	cmd.Env = []string{"LANG=C.UTF-8", "HOME=" + request.Scratch, "TMPDIR=" + request.Scratch}
+	// DuckDB starts native threads on import. Per-thread glibc arenas can
+	// exhaust the engine's address-space cap even for a small query.
+	cmd.Env = []string{"LANG=C.UTF-8", "MALLOC_ARENA_MAX=1", "HOME=" + request.Scratch, "TMPDIR=" + request.Scratch}
 	cmd.Dir = request.Scratch
 	cmd.ExtraFiles = []*os.File{source}
 	body, _ := json.Marshal(request)

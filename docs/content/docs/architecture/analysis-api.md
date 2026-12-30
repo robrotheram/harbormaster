@@ -22,7 +22,7 @@ Project members share dataset IDs, schemas and source files. Query results, temp
 | POST | `/datasets/{dataset}/delete` | Project route only. Send `{}` to delete the shared snapshot. |
 | GET | `/artifacts` | |
 | GET | `/artifacts/{artifact}` | |
-| POST | `/artifacts/{artifact}/data` | Table page controls or an empty object for a chart or geo artifact |
+| POST | `/artifacts/{artifact}/data` | Table page controls, visualization controls, or an empty object for the default view |
 | POST | `/artifacts/{artifact}/delete` | Empty object |
 
 The project-only `/sources` route returns `items` with `id`, `name` and `kind` (`postgresql`, `elasticsearch`, `s3` or `snowflake`). Personal entries include `personal: true` and require the owning user or local operator account and current project access. Listing and managing connections do not start a worker. The list omits connection settings.
@@ -47,6 +47,19 @@ A preview request accepts `limit`, `cursor`, `columns`, `sort`, and `filters`. S
 
 The response contains `columns`, `rows`, `next_cursor`, `has_more`, `sampled`, and `truncated`. Pass the returned cursor with the same request to read another page. Changing the filters, sort order, projection, or limit starts a new query. Ordered pages use the source row position as a tie breaker. Later sorted pages can require rescanning the source.
 
+## Visualization controls
+
+Send these fields only to the artifact data route. The [visualization specification](../development/analysis.md#link-a-scatter-plot-and-a-point-map) determines which controls are available.
+
+| Control | Request and response |
+| --- | --- |
+| Raw histogram | Override `bins` with an integer from 1 to 100 and set `log_bins` to a boolean. Each row contains lower bound, upper bound, and count. Only the final bin includes its upper bound. The optional `excluded` count covers missing, non-finite, and log-incompatible values. |
+| Timeline | `frame` is a zero-based index into the registered list and defaults to zero. The worker filters before sampling or averaging. |
+| Filtered table | Send `include_total: true` with filters on a filterable table to get the full matching row count in `total`. |
+| Raster | Send `{}` for an overview or `{"window":{"x":100,"y":200,"width":64,"height":32}}` for a source window. Use a 1 × 1 window for pixel inspection. A raster with a timeline also accepts `frame`. |
+
+The window origin is the upper left in zero-based source pixels. The entire window must fit. The response has empty `columns` and `rows` and a `raster` object with `width`, `height`, and `float32_le`. Decode the base64 string as little-endian 32-bit floats in row-major order. NaN means no data. Each output dimension is the smaller of the requested dimension and 384. Each cell contains the arithmetic mean of valid values assigned to it. The worker assigns each axis by taking the floor of the position within the window times the output size divided by the window size.
+
 ## Limits
 
-A worker accepts one upload and runs one DuckDB query at a time. It queues at most three additional queries within the query deadline. Uploads have a 1 GiB file limit and a 10-minute deadline. Each project can store up to 4 GiB across 128 datasets. Workers serialize uploads to the same project. Each worker has a separate 4 GiB and 128-file limit for query results. Queries have an 8-second deadline and a 1 MiB response cap. Tables return up to 500 rows. Charts return up to 2,000 rows. Geo artifacts return up to 5,000 points. Scatter and geo use a seeded reservoir sample for larger data. Table responses can return fewer rows when the byte cap applies. Queries that exceed the DuckDB memory or spill budget return an error. Dataset metadata uses native DuckDB type names.
+A worker accepts one upload and runs one DuckDB query at a time. It queues at most three additional queries within the query deadline. Uploads have a 1 GiB file limit and a 10-minute deadline. Each project can store up to 4 GiB across 128 datasets. Workers serialize uploads to the same project. Each worker has a separate 4 GiB and 128-file limit for query results. Queries have an 8-second deadline and a 1 MiB response cap. Tables return up to 500 rows. Charts return up to 2,000 rows. Geo artifacts return up to 5,000 points. Scatter and non-raster geo layers use a seeded reservoir sample for larger data. Table responses can return fewer rows when the byte cap applies. Queries that exceed the DuckDB memory or spill budget return an error. Dataset metadata uses native DuckDB type names.

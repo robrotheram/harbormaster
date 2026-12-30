@@ -86,9 +86,14 @@ on TCP port 443. This grants access to the entire listed host, including other
 content served by a shared CDN. Use a smaller custom allowlist for projects
 that need fewer destinations.
 
-GitHub only allows `github.com:443`. Custom rules contain exact
-public hostname/IP and TCP port pairs (maximum 64); no wildcard, URL, or guest DNS
-fallback. HTTP and HTTPS use the trusted egress proxy, which resolves destinations,
+GitHub only allows `github.com:443`. Each allowlist or worker-specific policy
+accepts up to 64 exact public hostname/IP and TCP port pairs. A worker can
+combine up to 32 allowlists. The proxy permits a destination if any selected
+allowlist includes the exact pair, up to 120 distinct pairs. Blocked and Fully
+open must each stand alone. If a profile becomes incompatible, the control plane
+rejects the entire update and preserves the last applied policy.
+
+Rules have no wildcard, URL or guest DNS fallback. HTTP and HTTPS use the trusted egress proxy, which resolves destinations,
 rejects private/loopback/link-local addresses and verifies a generation-bound grant.
 HTTP redirects are returned to clients; each subsequent request is checked again.
 CONNECT checks the destination. Encrypted paths, methods, and payloads are opaque to the proxy. Private/LAN targets are excluded from custom allowlists.

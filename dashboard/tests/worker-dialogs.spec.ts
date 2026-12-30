@@ -15,9 +15,20 @@ async function fixture(page: Page) {
       runtime_type: "firecracker",
       cpu_limit: 1,
       memory_limit_bytes: 1073741824,
-      connection_profile_id: "team",
-      connection_profile_revision: 1,
-      connections: { mode: "blocked", destinations: [] },
+      ...(i === 1
+        ? {
+            connection_profile_ids: ["custom", "tools"],
+            connection_profile_revisions: { custom: 2, tools: 2 },
+            connections: {
+              mode: "allowlist",
+              destinations: ["tools.example.org:443"],
+            },
+          }
+        : {
+            connection_profile_id: "team",
+            connection_profile_revision: 1,
+            connections: { mode: "blocked", destinations: [] },
+          }),
       idle_timeout_minutes: 60,
       idle_stop_at: "2026-11-28T23:16:00Z",
       created_at: "2026-11-14T12:00:00Z",
@@ -59,6 +70,24 @@ async function fixture(page: Page) {
                     policy: { mode: "blocked", destinations: [] },
                   },
                   {
+                    id: "tools",
+                    name: "Team tools",
+                    revision: 3,
+                    policy: {
+                      mode: "allowlist",
+                      destinations: [
+                        "registry-0.example.org:443",
+                        "tools.example.org:443",
+                      ],
+                    },
+                  },
+                  {
+                    id: "open",
+                    name: "Fully open",
+                    revision: 1,
+                    policy: { mode: "open", destinations: [] },
+                  },
+                  {
                     id: "custom",
                     name: "Development allowlist",
                     revision: 2,
@@ -97,12 +126,102 @@ test("workers can inspect a large registry allowlist before saving", async ({
 }) => {
   const state = await fixture(page);
   await action(page, "Settings");
-  await page.getByLabel("Global connection profile").selectOption("custom");
+  await page
+    .getByRole("checkbox", { name: "Development allowlist" })
+    .press("Space");
+  await expect(
+    page.getByRole("checkbox", { name: "Team profile" }),
+  ).not.toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: "Fully open" }),
+  ).toBeDisabled();
   const last = page.getByText("registry-63.example.org:443");
   await expect(last).toBeHidden();
   await page.getByText("64 allowed destinations").click();
   await expect(last).toBeVisible();
   expect(state.writes).toEqual([]);
+  await page.getByRole("checkbox", { name: "Team tools" }).check();
+  await page.getByText("65 allowed destinations").click();
+  await expect(
+    page.getByText("tools.example.org:443", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("registry-0.example.org:443", { exact: true }),
+  ).toHaveCount(1);
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect
+    .poll(() => state.writes)
+    .toEqual([
+      {
+        path: "/ui-api/workspaces/ws_0/settings",
+        body: {
+          idle_timeout_minutes: 60,
+          connection_profile_ids: ["custom", "tools"],
+        },
+      },
+    ]);
+});
+
+test("worker creation combines allowlists and keeps unrestricted access exclusive", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  await page
+    .getByRole("button", { name: "Create worker", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Create worker" });
+  await dialog
+    .getByRole("textbox", { name: "Worker name" })
+    .fill("Dependencies");
+  const tools = dialog.getByRole("checkbox", { name: "Team tools" });
+  const open = dialog.getByRole("checkbox", { name: "Fully open" });
+  await tools.check();
+  await open.check();
+  await expect(tools).not.toBeChecked();
+  await tools.check();
+  await expect(open).not.toBeChecked();
+  await dialog.getByRole("checkbox", { name: "Development allowlist" }).check();
+  await expect(dialog.getByText("65 allowed destinations")).toBeVisible();
+  await dialog.getByRole("button", { name: "Create worker" }).click();
+  await expect
+    .poll(() => state.writes[0]?.body.connection_profile_ids)
+    .toEqual(["custom", "tools"]);
+  expect(state.writes[0].body).not.toHaveProperty("connection_profile_id");
+});
+
+test("linked profiles retain their revisions and carry over to a branch", async ({
+  page,
+}) => {
+  const state = await fixture(page);
+  const row = page.getByRole("row", { name: /Open worker Source worker/ });
+  await expect(row).toContainText("2 global profiles");
+  await expect(row).toContainText("Profile update pending");
+  await action(page, "Settings", "Source worker");
+  const settings = page.getByRole("region", { name: "Worker settings" });
+  await expect(
+    settings.getByRole("checkbox", { name: "Team tools" }),
+  ).toBeChecked();
+  await expect(settings.getByText("v3 · update available")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Branch worker", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Branch worker" });
+  await expect(
+    dialog.getByRole("checkbox", { name: "Team tools" }),
+  ).toBeChecked();
+  await expect(
+    dialog.getByRole("checkbox", { name: "Development allowlist" }),
+  ).toBeChecked();
+  await dialog
+    .getByRole("textbox", { name: "New local Git branch" })
+    .fill("review");
+  await dialog.getByRole("button", { name: "Create branch worker" }).click();
+  await expect
+    .poll(() => state.writes[0]?.body)
+    .toMatchObject({
+      parent_id: "ws_1",
+      connection_profile_ids: ["custom", "tools"],
+    });
 });
 
 test("worker creation guards empty names and preserves its draft during pending failure", async ({
@@ -161,14 +280,13 @@ test("worker settings distinguish failed profile lookup and retry without saving
     exact: true,
   });
   await expect(dialog.getByRole("alert")).toBeVisible();
-  const profiles = dialog.getByRole("combobox", {
-    name: "Global connection profile",
-    exact: true,
+  const profiles = dialog.getByRole("group", {
+    name: "Global connection profiles",
   });
-  await expect(profiles).toBeDisabled();
-  await expect(profiles.locator("option:checked")).toHaveText(
-    "Selected profile could not be checked",
+  await expect(profiles).toContainText(
+    "Selected profiles could not be checked.",
   );
+  await expect(profiles.getByRole("checkbox")).toHaveCount(0);
   await dialog
     .getByRole("combobox", { name: "Automatic idle shutdown", exact: true })
     .selectOption("30");
@@ -177,10 +295,9 @@ test("worker settings distinguish failed profile lookup and retry without saving
   ).toBeDisabled();
   state.profileError = false;
   await dialog.getByRole("button", { name: "Try again", exact: true }).click();
-  await expect(profiles).toBeEnabled();
-  await expect(profiles.locator("option:checked")).toHaveText(
-    "Team profile · version 1",
-  );
+  await expect(
+    profiles.getByRole("checkbox", { name: "Team profile" }),
+  ).toBeChecked();
   await expect(
     dialog.getByRole("combobox", {
       name: "Automatic idle shutdown",

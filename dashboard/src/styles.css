@@ -309,6 +309,11 @@
   }
 }
 
+@keyframes analysis-bar {
+  50% {
+    transform: scaleY(0.32);
+  }
+}
 @keyframes loading-reveal {
   from {
     visibility: hidden;
@@ -334,6 +339,9 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
+    .analysis-progress-bar {
+      animation: analysis-bar 1.6s ease-in-out infinite;
+    }
     .loading-skeleton {
       animation:
         loading-reveal 0s var(--loading-indicator-delay) backwards,

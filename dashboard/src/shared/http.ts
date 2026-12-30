@@ -370,7 +370,7 @@ const messages: Record<string, string> = {
   PROFILE_REVISION_CONFLICT:
     "This profile changed in another window. Refresh the list and reopen it before trying again.",
   INVALID_CONNECTION_PROFILE:
-    "This connection profile is unavailable. Select another profile.",
+    "Check that the selected profiles are available and can be combined.",
   STOP_WORKSPACE_FIRST:
     "The worker must stop before this action can finish. Finish active work and close terminals first, then stop the worker in Agents and try again.",
   WORKSPACE_CHANGED:

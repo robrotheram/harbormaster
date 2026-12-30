@@ -14,11 +14,20 @@ type ConnectionPolicy struct {
 	Destinations []string `json:"destinations"`
 }
 
+// Keep individual profiles and inline policies bounded independently of the
+// resolved worker policy. Even 120 maximum-length destinations fit the 32 KiB
+// controller request and grant verification response with room for identity.
+const MaxWorkerDestinations = 120
+
+func (p ConnectionPolicy) ValidProfile() bool {
+	return len(p.Destinations) <= 64 && p.Valid()
+}
+
 func (p ConnectionPolicy) Valid() bool {
 	if p.Mode != "blocked" && p.Mode != "allowlist" && p.Mode != "open" {
 		return false
 	}
-	if len(p.Destinations) > 64 || (p.Mode != "allowlist" && len(p.Destinations) != 0) {
+	if len(p.Destinations) > MaxWorkerDestinations || (p.Mode != "allowlist" && len(p.Destinations) != 0) {
 		return false
 	}
 	for _, entry := range p.Destinations {

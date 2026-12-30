@@ -4143,6 +4143,9 @@ test("worker visualizations persist across runs and can be deleted individually"
   );
   expect(request?.body.instruction).toContain("Use a dashed line.");
   expect(request?.body.workspace_id).toBeUndefined();
+  const activity = library.getByRole("button", { name: "View activity" });
+  await expect(activity).toBeVisible();
+  await expect(original.locator("[data-analysis-plot]")).toBeInViewport();
   registered.add("chart_followup");
   f.state.reply = "```harbormaster-visualization\nchart_followup\n```";
   f.finish();
@@ -4723,6 +4726,12 @@ test("exports a report with findings, a bounded table, a chart, and a map", asyn
         type: "geo",
       },
       {
+        artifact_id: "flood_depth",
+        worker_id: "ws_two",
+        title: "Flood depth",
+        type: "geo",
+      },
+      {
         artifact_id: "old_table",
         worker_id: "ws_old",
         title: "Archived table",
@@ -4767,6 +4776,41 @@ test("exports a report with findings, a bounded table, a chart, and a map", asyn
           json: { code: "ANALYSIS_ARTIFACT_UNAVAILABLE" },
         });
       expect(url.pathname).toContain("/workspaces/" + item.worker_id + "/");
+      if (id === "flood_depth") {
+        return route.fulfill({
+          json: data
+            ? {
+                columns: [],
+                rows: [],
+                raster: { width: 2, height: 1, float32_le: "AADAPwAAwH8=" },
+                sampled: false,
+                truncated: false,
+                has_more: false,
+                next_cursor: null,
+              }
+            : {
+                ...item,
+                schema_version: "1.0",
+                data: {
+                  source_type: "query_result",
+                  reference: "result_depth",
+                },
+                timeline: { field: "stamp", frames: ["2026-01-01T00:00:00Z"] },
+                visualization: {
+                  geometry: "raster",
+                  coordinate_system: { type: "projected", crs: "EPSG:3857" },
+                  encoding: { x: "x", y: "y", value: "Depth" },
+                  view: { mode: "map" },
+                  width: 2,
+                  height: 1,
+                  bounds: [-2000, -1000, 2000, 1000],
+                  domain: [0, 1.5],
+                  colors: ["#ffffff", "#0000ff"],
+                  unit: "m",
+                },
+              },
+        });
+      }
       if (data) {
         expect(route.request().postDataJSON()).toEqual(
           item.type === "table" ? { limit: 25 } : {},
@@ -4921,7 +4965,11 @@ test("exports a report with findings, a bounded table, a chart, and a map", asyn
     await expect(
       report.getByRole("img", { name: "Reading locations" }),
     ).toHaveAttribute("src", /^data:image\/png;/);
-    await expect(report.getByText("Natural Earth")).toBeVisible();
+    await expect(report.getByText("Natural Earth")).toHaveCount(2);
+    await expect(report.getByText("1.5 m")).toBeVisible();
+    await expect(
+      report.getByText(/2026-01-01T00:00:00Z · Depth · 2 × 1 · EPSG:3857/),
+    ).toBeVisible();
     await expect(
       report.getByRole("img", { name: "Reading totals" }),
     ).toHaveCount(2);
@@ -4971,7 +5019,21 @@ test("exports a report with findings, a bounded table, a chart, and a map", asyn
             images.map((image) => (image as HTMLImageElement).naturalWidth),
           ),
       )
-      .toEqual([880, 880, 880]);
+      .toEqual([880, 880, 880, 880]);
+    const flood = offline.getByRole("img", { name: "Flood depth" });
+    const painted = await flood.evaluate((img: HTMLImageElement) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(img, 0, 0);
+      // The western pixel is blue. The transparent east reveals the basemap.
+      return [260, 620].map((x) => {
+        const [red, , blue] = context.getImageData(x, 210, 1, 1).data;
+        return blue - red > 100;
+      });
+    });
+    expect(painted).toEqual([true, false]);
     await offline.close();
 
     await page.evaluate(() => {
@@ -5023,6 +5085,7 @@ test("exports a report with findings, a bounded table, a chart, and a map", asyn
 test("selecting Research / Data Science starts in the analysis workspace", async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date("2026-11-12T12:02:23Z"));
   await page.setViewportSize({ width: 1600, height: 900 });
   const f = await conversationFixture(page);
   f.item.kind = "data-science";
@@ -5077,10 +5140,15 @@ test("selecting Research / Data Science starts in the analysis workspace", async
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const datasetList = page.getByRole("region", { name: "Project datasets" });
   const tools = page.getByRole("group", { name: "Workspace tools" });
+  const workspace = page.getByRole("region", { name: "Task workspace" });
+  const timer = workspace.getByRole("timer", { name: "Elapsed time" });
+  const activity = workspace.getByRole("button", { name: "View activity" });
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     const picker = page.getByRole("button", { name: /^Thread view:/ });
     await expect(picker).toHaveText("Workspace");
+    await expect(activity).toBeInViewport();
+    await expect(timer).toHaveText("1m 23s elapsed");
     await expect(picker).toHaveCSS("height", "34px");
     await expect(page.locator(".thread-mobile-navigation")).toHaveCSS(
       "height",
@@ -5098,10 +5166,22 @@ test("selecting Research / Data Science starts in the analysis workspace", async
   await expect(
     tools.getByRole("button", { name: "Report", exact: true }),
   ).toBeVisible();
-  const workspace = page.getByRole("region", { name: "Task workspace" });
   await expect(
     workspace.getByText("Agent is working", { exact: true }),
   ).toBeVisible();
+  await page.clock.setFixedTime(new Date("2026-11-12T12:02:24Z"));
+  await expect(timer).toHaveText("1m 24s elapsed");
+  const bar = workspace.locator(".analysis-progress-bar").first();
+  await checkRegion(page, ".thread-workspace");
+  await expect(bar).toHaveCSS("animation-name", "analysis-bar");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(bar).toHaveCSS("animation-name", "none");
+  await activity.focus();
+  await activity.press("Enter");
+  await expect(workspace).toBeHidden();
+  await expect(page.locator(".conversation-live")).toBeVisible();
+  await selectThreadView(page, "Workspace");
+  await expect(timer).toHaveText("1m 24s elapsed");
   await expect(datasetList).toHaveCount(0);
   await tools.getByRole("button", { name: "Datasets", exact: true }).click();
   await expect(page).toHaveURL(/view=datasets/);
@@ -5123,6 +5203,7 @@ test("selecting Research / Data Science starts in the analysis workspace", async
   await expect(
     workspace.getByRole("heading", { name: "No visualizations yet" }),
   ).toBeVisible();
+  await expect(timer).toHaveCount(0);
   await expect(
     tools.getByRole("button", { name: "Preview", exact: true }),
   ).toHaveCount(0);
@@ -7039,3 +7120,320 @@ for (const format of ["csv", "parquet"])
       }
     },
   );
+
+test("raster zoom, pixel values and timestamp gaps work at desktop and phone widths", async ({
+  playwright,
+  baseURL,
+}, testInfo) => {
+  const browser = await playwright.chromium.launch({
+    args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  });
+  try {
+    const page = await browser.newPage({ baseURL });
+    const f = await conversationFixture(page, "awaiting_review");
+    f.state.reply = "```harbormaster-visualization\nband\n```";
+    await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+    let zoomed = false;
+    await page.route(
+      "**/workspaces/ws_one/analysis/artifacts/band**",
+      (route) => {
+        if (!new URL(route.request().url()).pathname.endsWith("/data"))
+          return route.fulfill({
+            json: {
+              schema_version: "1.0",
+              artifact_id: "band",
+              type: "geo",
+              title: "Cloud temperature",
+              data: { source_type: "query_result", reference: "result_data" },
+              timeline: {
+                field: "stamp",
+                frames: ["2026-01-01T00:00:00Z", "2026-01-01T00:03:00Z"],
+                cadence_seconds: 60,
+              },
+              visualization: {
+                geometry: "raster",
+                coordinate_system: { type: "geographic", crs: "EPSG:4326" },
+                view: { mode: "map" },
+                encoding: { x: "col", y: "row", value: "Temperature" },
+                width: 5424,
+                height: 5424,
+                bounds: [-100, 20, -70, 45],
+                domain: [200, 300],
+                colors: ["#263366", "#008c8c", "#ffcc62"],
+                unit: "K",
+              },
+            },
+          });
+        const { window, frame } = route.request().postDataJSON();
+        const pixel = window?.width === 1 && window?.height === 1;
+        if (window && !pixel && (window.width < 5424 || window.height < 5424))
+          zoomed = true;
+        const size = pixel ? 1 : 384;
+        const values = Buffer.alloc(size * size * 4);
+        for (let i = 0; i < size * size; i++)
+          values.writeFloatLE(
+            pixel
+              ? window.x === 0 && window.y === 0
+                ? NaN
+                : 254.5 + frame
+              : i % size < size / 4
+                ? NaN
+                : 200 + (100 * (i % size)) / size + frame,
+            i * 4,
+          );
+        return route.fulfill({
+          json: {
+            columns: [],
+            rows: [],
+            next_cursor: null,
+            has_more: false,
+            sampled: false,
+            truncated: false,
+            raster: {
+              width: size,
+              height: size,
+              float32_le: values.toString("base64"),
+            },
+          },
+        });
+      },
+    );
+    await page.goto("/app/projects/A/work?work=work_one");
+    const region = page.getByRole("region", { name: "Cloud temperature" });
+    const canvas = region.locator(".maplibregl-canvas");
+    const inspect = region.getByRole("button", {
+      name: "Inspect",
+      exact: true,
+    });
+    await expect(inspect).toBeEnabled();
+    await canvas.click();
+    await expect(region.locator("output")).toHaveText("254.5 K");
+    await region.getByRole("button", { name: "Zoom in" }).click();
+    await expect.poll(() => zoomed).toBe(true);
+    const node = await canvas.elementHandle();
+    await region
+      .getByRole("button", { name: "Play observations" })
+      .press("Enter");
+    await expect(region.locator("output")).toHaveText("255.5 K");
+    await expect(region.getByText(/Gap since previous/)).toBeVisible();
+    expect(await node!.evaluate((el) => el.isConnected)).toBe(true);
+    await region.screenshot({ path: testInfo.outputPath("raster.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await region.getByLabel("Column", { exact: true }).fill("0");
+    await region.getByLabel("Row", { exact: true }).fill("0");
+    await inspect.press("Enter");
+    await expect(region.locator("output")).toHaveText("No data");
+    expect(
+      await region.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await region.screenshot({ path: testInfo.outputPath("mobile.png") });
+    expect(f.errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("linked scatter and point selection, hierarchy and observation bins", async ({
+  playwright,
+  baseURL,
+}, testInfo) => {
+  const browser = await playwright.chromium.launch({
+    args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  });
+  try {
+    const page = await browser.newPage({
+      baseURL,
+      viewport: { width: 1800, height: 1000 },
+    });
+    const f = await conversationFixture(page, "awaiting_review");
+    f.item.kind = "data-science";
+    f.state.reply = "```harbormaster-visualization\nscatter\n```";
+    await page.route("https://tiles.openfreemap.org/**", (r) => r.abort());
+    const axis = (field: string) => ({ field, type: "quantitative" });
+    const link = (peer: string) => ({ peer, group: "lightning", id: "flash" });
+    const specs: Record<string, Record<string, unknown>> = {
+      scatter: {
+        title: "Flash energy",
+        type: "chart",
+        link: link("map"),
+        visualization: {
+          chart_type: "scatter",
+          encoding: { x: axis("x"), y: axis("y"), tooltip: ["flash"] },
+        },
+      },
+      map: {
+        title: "Flash locations",
+        type: "geo",
+        link: link("scatter"),
+        hierarchy: {
+          id: "flash",
+          levels: [
+            {
+              label: "Groups",
+              artifact_id: "groups",
+              parent: "flash",
+              id: "group_id",
+              x: "x",
+              y: "y",
+            },
+            {
+              label: "Events",
+              artifact_id: "events",
+              parent: "group_id",
+              id: "event_id",
+              x: "x",
+              y: "y",
+            },
+          ],
+        },
+        visualization: {
+          geometry: "point",
+          coordinate_system: { type: "geographic", crs: "EPSG:4326" },
+          view: { mode: "map" },
+          encoding: { x: "x", y: "y" },
+        },
+      },
+      energy: {
+        title: "Energy distribution",
+        type: "chart",
+        visualization: {
+          chart_type: "histogram",
+          bins: 2,
+          encoding: { x: axis("energy") },
+        },
+      },
+      groups: {
+        title: "Groups",
+        type: "table",
+        visualization: { filterable: true },
+      },
+      events: {
+        title: "Events",
+        type: "table",
+        visualization: { filterable: true },
+      },
+    };
+    await page.route(
+      "**/workspaces/ws_one/analysis/artifacts?project_id=A",
+      (r) =>
+        r.fulfill({
+          json: {
+            items: Object.entries(specs).map(
+              ([artifact_id, { title, type }]) => ({
+                artifact_id,
+                title,
+                type,
+              }),
+            ),
+          },
+        }),
+    );
+    let bins = 0;
+    await page.route("**/workspaces/ws_one/analysis/artifacts/**", (r) => {
+      const path = new URL(r.request().url()).pathname.split("/");
+      const data = path.at(-1) === "data",
+        id = path.at(data ? -2 : -1)!;
+      if (!data)
+        return r.fulfill({
+          json: {
+            ...specs[id],
+            artifact_id: id,
+            schema_version: "1.0",
+            data: { source_type: "query_result", reference: "obs" },
+          },
+        });
+      const body = r.request().postDataJSON();
+      const send = (names: string[], rows: unknown[][], excluded = 0) =>
+        r.fulfill({
+          json: {
+            columns: names.map((name) => ({ name, type: "DOUBLE" })),
+            rows,
+            total: rows.length,
+            excluded,
+            next_cursor: null,
+            has_more: false,
+            sampled: false,
+            truncated: false,
+          },
+        });
+      if (id === "energy") {
+        bins = body.bins;
+        return send(
+          ["lower", "upper", "count"],
+          Array.from({ length: bins }, (_, i) => [
+            i,
+            i + 1,
+            i ? 0 : body.log_bins ? 36 : 37,
+          ]),
+          body.log_bins ? 1 : 0,
+        );
+      }
+      if (id === "groups" || id === "events") {
+        const group = id === "groups";
+        expect(body.filters).toEqual([
+          {
+            field: group ? "flash" : "group_id",
+            op: "eq",
+            value: group ? "b" : "g1",
+          },
+        ]);
+        expect(body.include_total).toBe(true);
+        return send(
+          ["x", "y", "flash", "group_id", "event_id"],
+          [[2, 2, "b", "g1", "e1"]],
+        );
+      }
+      const rows = [
+        [1, 1, "a"],
+        [2, 2, "b"],
+        [3, 3, "c"],
+      ];
+      return send(["x", "y", "flash"], id === "map" ? rows.reverse() : rows);
+    });
+    await page.goto("/app/projects/A/work?work=work_one&view=workspace");
+    const scatter = page.getByRole("region", {
+      name: "Flash energy selection",
+    });
+    const map = page.getByRole("region", { name: "Flash locations" });
+    const canvas = map.locator(".maplibregl-canvas").first();
+    await expect(canvas).toBeVisible();
+    await scatter.getByLabel("Select flash").selectOption("b");
+    await expect(map.getByText("1 selected")).toBeVisible();
+    await expect(map.getByLabel("Select flash")).toHaveValue("b");
+    await scatter.getByRole("button", { name: "Clear selection" }).click();
+    await expect(map.getByText("0 selected")).toBeVisible();
+    await scatter.getByLabel("Select area").click();
+    const plot = scatter.locator("[data-analysis-plot]");
+    const box = (await plot.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.29, box.y + box.height * 0.22);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.8, {
+      steps: 10,
+    });
+    await page.mouse.up();
+    await expect(map.getByText(/[1-3] selected/)).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("linked.png") });
+    await map.getByLabel("Explore flash").selectOption({ label: "b" });
+    await expect(map.getByText("1 Groups")).toBeVisible();
+    await map.getByLabel("Explore group_id").selectOption({ label: "g1" });
+    await expect(map.getByText("1 Events")).toBeVisible();
+    await map
+      .getByRole("region", { name: "Events" })
+      .getByRole("button", { name: "Back" })
+      .click();
+    await expect(map.getByText("1 Groups")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Energy distribution", exact: true })
+      .click();
+    const hist = page.getByRole("region", { name: "Energy distribution" });
+    await hist.getByRole("spinbutton", { name: "Bins" }).fill("8");
+    await hist.getByRole("button", { name: "Apply" }).click();
+    await expect.poll(() => bins).toBe(8);
+    await hist.getByLabel("Log bins").click();
+    await expect(hist.getByText("36 observations · 1 excluded")).toBeVisible();
+    await expect(hist.locator("svg").first()).toBeVisible();
+    expect(f.errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});

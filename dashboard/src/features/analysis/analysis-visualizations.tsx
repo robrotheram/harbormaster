@@ -33,6 +33,7 @@ import {
 import { Visualization } from "./visualization";
 import { reportReference } from "./report-model";
 import { visualizationSpecOptions } from "./use-visualization-spec";
+import { AnalysisProgress, type AnalysisRun } from "./analysis-progress";
 
 export type AnalysisReference = VisualizationReference & {
   usedInReport?: boolean;
@@ -63,7 +64,7 @@ export function AnalysisVisualizations({
   initialArtifact?: string;
   references: AnalysisReference[];
   pinned: boolean;
-  status?: string;
+  status?: string | AnalysisRun;
   emptyMessage: string;
   canDelete: boolean;
   onAsk?: (item: VisualizationReference) => void;
@@ -76,6 +77,7 @@ export function AnalysisVisualizations({
       ? reportReference({ worker_id: worker, artifact_id: initialArtifact })
       : "",
   );
+  const [linked, setLinked] = useState<{ scope: string; ids: Set<string> }>();
   const actionMovedFocus = useRef(false);
   const actionsTrigger = useRef<HTMLButtonElement>(null);
   const resultPane = useRef<HTMLDivElement>(null);
@@ -122,6 +124,8 @@ export function AnalysisVisualizations({
   const selected =
     results.find((item) => reportReference(item) === selection) ?? results[0];
   const selectedKey = selected && reportReference(selected);
+  const run = typeof status === "object" ? status : undefined;
+  const centerProgress = run && !selected && !run.hasOutput;
   const missingLink =
     !pinned &&
     list.isSuccess &&
@@ -140,13 +144,16 @@ export function AnalysisVisualizations({
   }
 
   return (
-    <div className="min-w-0 px-4 py-5 sm:px-6">
+    <div
+      className={`min-w-0 px-4 py-5 sm:px-6 ${centerProgress ? "flex grow flex-col" : ""}`}
+    >
       {missingLink && (
         <p role="status" className="mb-3 text-sm text-muted-foreground">
           The linked visualization is unavailable on this worker.
         </p>
       )}
-      {status && (
+      {run && <AnalysisProgress run={run} compact={!centerProgress} />}
+      {typeof status === "string" && (
         <p role="status" className="mb-3 text-sm text-muted-foreground">
           {status}
         </p>
@@ -223,6 +230,8 @@ export function AnalysisVisualizations({
               id={selected.artifact_id}
               fallbackTitle={title(selected)}
               canEditDetails
+              linked={linked}
+              setLinked={setLinked}
               actions={
                 selected.type && (
                   <DropdownMenu modal={false}>

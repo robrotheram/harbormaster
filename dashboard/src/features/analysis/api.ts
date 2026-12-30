@@ -23,7 +23,24 @@ export type Dataset = {
   size_bytes: number;
   sha256: string;
 };
+export type RasterWindow = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+export type RasterData = { width: number; height: number; float32_le: string };
+export type ArtifactRequest = PreviewRequest & {
+  include_total?: boolean;
+  frame?: number;
+  window?: RasterWindow;
+  bins?: number;
+  log_bins?: boolean;
+};
 export type DataPage = {
+  raster?: RasterData;
+  excluded?: number;
+  total?: number;
   columns: Column[];
   rows: Cell[][];
   next_cursor: string | null;
@@ -41,7 +58,31 @@ export type PreviewRequest = {
   filters?: { field: string; op: FilterOp; value?: string }[];
 };
 
+export type TimeSeries = {
+  field: string;
+  frames: string[];
+  cadence_seconds?: number;
+};
+export type Hierarchy = {
+  id: string;
+  levels: {
+    label: string;
+    artifact_id: string;
+    parent: string;
+    id: string;
+    x: string;
+    y: string;
+  }[];
+};
+export type LinkedSelection = {
+  field: string;
+  ids: Set<string>;
+  select: (ids: Set<string>) => void;
+};
 type Envelope = {
+  link?: { id: string; group: string; peer: string };
+  timeline?: TimeSeries;
+  hierarchy?: Hierarchy;
   schema_version: "1.0";
   artifact_id: string;
   title: string;
@@ -62,7 +103,7 @@ export type TableSpec = {
 type ChartColors = Record<string, string>;
 type CartesianChart = {
   chart_type: "line" | "bar" | "scatter" | "histogram";
-  encoding: { x: Axis; y: Axis; series?: string };
+  encoding: { x: Axis; y: Axis; series?: string; tooltip?: string[] };
   style?: {
     category_colors?: ChartColors;
     series_colors?: ChartColors;
@@ -74,7 +115,12 @@ type PieChart = {
   encoding: { category: string; value: string };
   style?: { category_colors?: ChartColors };
 };
-export type ChartSpec = CartesianChart | PieChart;
+type Distribution = {
+  chart_type: "histogram";
+  bins: number;
+  encoding: { x: Axis };
+};
+export type ChartSpec = CartesianChart | PieChart | Distribution;
 type GeoView = {
   coordinate_system: {
     type: "geographic" | "projected" | "cartesian";
@@ -102,7 +148,22 @@ export type GeoShapeSpec = GeoView & {
   geometry: "path" | "polygon" | "geojson";
   encoding: { shape: string };
 };
-export type GeoSpec = GeoPointSpec | GeoShapeSpec;
+export type GeoRasterSpec = {
+  geometry: "raster";
+  coordinate_system:
+    | { type: "geographic"; crs: "EPSG:4326" }
+    | { type: "projected"; crs: "EPSG:3857" };
+  view: { mode: "map"; auto_fit?: boolean };
+  encoding: { x: string; y: string; value: string };
+  bounds: [number, number, number, number];
+  width: number;
+  height: number;
+  domain: [number, number];
+  colors: string[];
+  unit?: string;
+  nodata?: number;
+};
+export type GeoSpec = GeoPointSpec | GeoShapeSpec | GeoRasterSpec;
 export type ArtifactSpec = Envelope &
   (
     | { type: "table"; visualization: TableSpec }
@@ -237,7 +298,7 @@ export function analysisAPI(project: string, worker: string) {
         undefined,
         signal,
       ),
-    data: (id: string, query: PreviewRequest, signal?: AbortSignal) =>
+    data: (id: string, query: ArtifactRequest, signal?: AbortSignal) =>
       request<DataPage>(
         path(`/artifacts/${encodeURIComponent(id)}/data`),
         query,

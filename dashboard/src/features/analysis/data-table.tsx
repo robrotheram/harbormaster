@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   columnVisibilityFeature,
@@ -53,12 +53,16 @@ export function DataTable({
   spec,
   load,
   compact = false,
+  fixedFilter,
+  renderPage,
 }: {
   project: string;
   worker?: string;
   id: string;
   spec: TableSpec;
   compact?: boolean;
+  fixedFilter?: Filter;
+  renderPage?: (data: DataPage) => ReactNode;
   load: (params: PreviewRequest, signal: AbortSignal) => Promise<DataPage>;
 }) {
   const initialLimit = spec.page_size || 100;
@@ -77,7 +81,7 @@ export function DataTable({
           direction: desc ? "desc" : "asc",
         }))
       : undefined,
-    filters: filter ? [filter] : undefined,
+    filters: fixedFilter ? [fixedFilter] : filter ? [filter] : undefined,
     cursor: cursors.at(-1),
   };
   const query = useQuery({
@@ -89,6 +93,7 @@ export function DataTable({
       worker ?? null,
       id,
       params,
+      !!fixedFilter,
     ],
     queryFn: ({ signal }) => load(params, signal),
     placeholderData: (previous) => previous,
@@ -289,6 +294,7 @@ export function DataTable({
       ) : (
         <>
           <DataNotice data={data} />
+          {renderPage?.(data)}
           <Table
             containerProps={{
               className: cn(

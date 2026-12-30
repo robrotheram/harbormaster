@@ -5,7 +5,11 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { WorkerPower, WorkerPowerErrorRow } from "./worker-power";
 import { openWorkerRow } from "./row-navigation";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { isGitHubOnly } from "@/features/connection-profiles/policy";
+import {
+  isGitHubOnly,
+  profileIDs,
+  profileUpdatePending,
+} from "@/features/connection-profiles/policy";
 import { WorkspaceActivity } from "@/features/history/workspace-activity";
 import { bytes } from "@/shared/format";
 import type { Workspace, GlobalConnectionProfile } from "@/shared/types";
@@ -24,9 +28,11 @@ export function WorkerRow({
   const navigate = useNavigate();
   const console = workspace.console_enabled || workspace.agent_kind === "t3";
   const task = taskTemplate(workspace.template_id);
-  const linked = profiles.find((p) => p.id === workspace.connection_profile_id);
-  const pending =
-    linked && linked.revision > (workspace.connection_profile_revision ?? 0);
+  const ids = profileIDs(workspace);
+  const linked = profiles.filter((p) => ids.includes(p.id));
+  const pending = linked.some((p) => profileUpdatePending(workspace, p));
+  const profileNames =
+    linked.length === ids.length ? linked.map((p) => p.name).join(", ") : "";
   const open = workspace.connections?.mode === "open";
   return (
     <>
@@ -131,15 +137,21 @@ export function WorkerRow({
             )}
             <span
               className="max-w-44 truncate max-sm:max-w-none max-sm:wrap-anywhere max-sm:whitespace-normal"
-              title={connectionLabel(workspace)}
+              title={
+                profileNames
+                  ? profileNames + " · " + connectionLabel(workspace)
+                  : connectionLabel(workspace)
+              }
             >
-              {linked?.name || connectionLabel(workspace)}
+              {profileNames || connectionLabel(workspace)}
             </span>
           </div>
           <div className="mt-1.5 text-[11px] text-muted-foreground max-sm:mt-0.5 max-sm:ps-5">
-            {workspace.connection_profile_id
-              ? `Global profile · v${workspace.connection_profile_revision}`
-              : "Worker-specific"}
+            {ids.length > 1
+              ? `${ids.length} global profiles`
+              : workspace.connection_profile_id
+                ? `Global profile · v${workspace.connection_profile_revision}`
+                : "Worker-specific"}
           </div>
           {pending && (
             <div className="mt-1.5 text-[11px] text-amber-700 max-sm:mt-0.5 max-sm:ps-5 dark:text-amber-400">
