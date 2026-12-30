@@ -201,3 +201,18 @@ printf '%s' '{"SchemaVersion":2,"ArtifactType":"filesystem","Trivy":{"Version":"
 		}
 	}
 }
+
+func TestReviewDBRecoversInterruptedSharedVolumeSwap(t *testing.T) {
+	t.Parallel()
+	tools, cache := reviewDBFixture(t)
+	if err := refreshReviewDB(t.Context(), tools); err != nil {
+		t.Fatal(err)
+	}
+	initial := reviewDBDate(cache)
+	if err := os.Rename(filepath.Join(cache, "db"), filepath.Join(cache, ".retired")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshReviewDB(t.Context(), tools); err != nil || !initial.Equal(reviewDBDate(cache)) {
+		t.Fatal(err)
+	}
+}

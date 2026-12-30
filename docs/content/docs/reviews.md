@@ -44,7 +44,7 @@ Select current findings to prepare a single editable response.
 - **Create task** opens a follow-up you can save to Planned without starting an agent.
 - **Draft instructions** appends the selected fixes to the controller’s private draft. Only sending starts another run.
 
-In **AI review**, the **Security** section shows why a scan was unavailable. Select **Retry scan** there or in **View report** to check the same revision again. Trivy requires an isolated project reader. Only the Docker runtime currently provides one. On Kubernetes, retrying cannot start a scan until the runtime supports this reader.
+In **AI review**, the **Security** section shows why a scan was unavailable. Select **Retry scan** there or in **View report** to check the same revision again. Trivy requires an isolated project reader. Docker provides one for project worktrees. Kubernetes requires the operator to [enable a reader for the project](deployment.md#kubernetes-review-readers).
 
 The vulnerability database updates automatically. If the first download is still running, the report can show secret and configuration findings while dependency checks are unavailable. Use **Rescan** after the update.
 

@@ -150,6 +150,12 @@ func (k *Kubernetes) ensureWorkspaceNamespace(ctx context.Context, project strin
 	}
 	quota := object("v1", "ResourceQuota", "workspace-quota")
 	quota["spec"] = map[string]any{"hard": map[string]any{"requests.cpu": "3", "limits.cpu": "3", "requests.memory": "3Gi", "limits.memory": "3Gi", "requests.storage": "40Gi", "persistentvolumeclaims": "4", "services.loadbalancers": "0", "services.nodeports": "0"}}
+	// Opted-in projects reserve separate capacity for a Kata reader, an
+	// offline database cache and its updater. The worker priority quota
+	// continues to cap workspace Pods independently.
+	if k.cfg.ReviewProjects[project] {
+		quota["spec"] = map[string]any{"hard": map[string]any{"requests.cpu": "5", "limits.cpu": "5", "requests.memory": "5Gi", "limits.memory": "5Gi", "requests.storage": "44Gi", "persistentvolumeclaims": "5", "services.loadbalancers": "0", "services.nodeports": "0"}}
+	}
 	if err := k.ensureProjectObject(ctx, base+"/resourcequotas", quota); err != nil {
 		return err
 	}

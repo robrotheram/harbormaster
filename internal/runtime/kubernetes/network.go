@@ -15,6 +15,10 @@ import (
 // NetworkPolicy is additive: reject unknown policies rather than assuming a
 // default deny cancels an independently installed allow rule.
 func (k *Kubernetes) networkEvidence(ctx context.Context, namespace, project string) error {
+	return k.checkNetworkPolicies(ctx, namespace, project, false)
+}
+
+func (k *Kubernetes) checkNetworkPolicies(ctx context.Context, namespace, project string, reader bool) error {
 	if k.cfg.AmbientMTLS {
 		var ns workspaceNamespaceMetadata
 		if err := k.call(ctx, "GET", "/api/v1/namespaces/"+namespace, nil, &ns); err != nil {
@@ -36,9 +40,12 @@ func (k *Kubernetes) networkEvidence(ctx context.Context, namespace, project str
 		return err
 	}
 	expected := k.workspacePolicies(project)
+	if reader {
+		expected["review-reader"] = readerPolicy(k.cfg.CoreNamespace)
+	}
 	for _, item := range list.Items {
 		want, ok := expected[item.Metadata.Name]
-		if !ok && excludesWorkspacePods(item.Spec) {
+		if !ok && excludesWorkspacePods(item.Spec) && (!reader || excludesReader(item.Spec)) {
 			continue
 		}
 		if !ok || !reflect.DeepEqual(item.Spec, want) {

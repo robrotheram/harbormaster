@@ -30,6 +30,7 @@ func (k *Kubernetes) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (k *Kubernetes) registerManagement(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/projects/{id}/checkout", k.reviewCheckout)
 	mux.HandleFunc("POST /v1/projects/{id}/namespace", func(w http.ResponseWriter, r *http.Request) {
 		namespace, err := k.EnsureProjectNamespace(r.Context(), r.PathValue("id"))
 		if err != nil {

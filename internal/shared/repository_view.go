@@ -255,3 +255,11 @@ func (b ProjectBrowseRequest) Valid() bool {
 	}
 	return false
 }
+
+// ReviewReaderRequest limits the network reader to scans and the revision
+// metadata needed to verify them. It cannot return patches or file bodies.
+func (b ProjectBrowseRequest) ReviewReaderRequest() bool {
+	r := b.Query.Review
+	return b.Action == "repository" && b.Path == "" && b.Valid() && r != nil &&
+		r.Path == "" && (r.Action == "security-scan" || r.Action == "approval-preview")
+}

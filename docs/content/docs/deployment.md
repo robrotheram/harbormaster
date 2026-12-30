@@ -136,3 +136,14 @@ For Compose diagnostics, start with `docker compose ps` and `make logs`. Service
 ## PostgreSQL connections
 
 The control plane opens up to 25 PostgreSQL connections per process. Set `POSTGRES_MAX_OPEN_CONNS` to a positive integer to change the limit. The pool keeps up to five idle connections and retires connections after 30 minutes. SQLite uses one connection.
+
+### Kubernetes review readers
+
+A project with a dedicated worker namespace and a shared checkout claim can run an isolated Trivy reader. List the project IDs in `KUBERNETES_REVIEW_PROJECTS` on the runtime controller, separated by commas. Keep the list empty on installations without readers.
+
+- Deploy the full workspace image with `/usr/local/bin/service review-reader` as a non-root Kata service named `review-reader` on port 8080 in each selected worker namespace. Set `PROJECT_ID`. Supply `REVIEW_READER_TOKEN_FILE` from a per-project Secret named `review-reader` with a random token of at least 32 characters in `token`. Label the Secret with `workbench.project` and `workbench.project-claim` using the project ID and checkout PVC UID. Rotate it if replacing the claim.
+- Mount the project claim read-only at `/project` and a 96 MiB memory volume at `/tmp`. Use a read-only root filesystem, disable service account tokens and omit worker homes and grants. Use the controller's [reader policy](https://github.com/robrotheram/harbormaster/blob/main/internal/runtime/kubernetes/review_reader.go) with no egress and ingress only from the runtime controller. Allow the controller to reach that service.
+- For dependency checks, mount a dedicated Trivy cache read-only at `/opt/review/cache`. Schedule `/usr/local/bin/service refresh-review-db` in a separate Pod with write access to just that cache and outbound access to the public registries. The shared filesystem must support advisory locks and same-volume renames. Secret and configuration checks remain available during the initial download.
+- Reserve 5 CPU, 5 GiB of memory, five claims and 44 GiB of storage in the namespace quota for these projects. Keep the existing worker limits in a separate quota scoped to the workspace priority class. Allow one additional Pod for the reader and one for its updater.
+
+Verify an approval preview and scan against the same revision, confirm the report includes a database date, and confirm requests without a reader token are rejected. Use **Retry scan** to refresh a cached unavailable result.

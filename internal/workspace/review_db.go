@@ -15,7 +15,7 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-// Only local Docker volumes are used here. Readers lock the volume directory
+// Readers lock the volume directory
 // itself so exchanging its db subdirectory cannot change the lock identity.
 func reviewDBLock(ctx context.Context, f *os.File, mode int) error {
 	for {
@@ -96,11 +96,25 @@ func refreshReviewDB(ctx context.Context, tools string) error {
 		return err
 	}
 	stage := filepath.Join(cache, ".staging")
+	current := filepath.Join(cache, "db")
+	retired := filepath.Join(cache, ".retired")
+	// Recover an interrupted two-rename publication on shared storage
+	// before removing the previous staging directory.
+	if _, err := os.Lstat(retired); err == nil {
+		if _, err := os.Lstat(current); os.IsNotExist(err) {
+			if err := os.Rename(retired, current); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		} else if err := os.RemoveAll(retired); err != nil {
+			return err
+		}
+	}
 	// A killed updater may have left an incomplete download or a retired DB.
 	if err := os.RemoveAll(stage); err != nil {
 		return err
 	}
-	current := filepath.Join(cache, "db")
 	previous := reviewDBDate(cache)
 	if !previous.IsZero() {
 		now := time.Now().UTC()
@@ -141,7 +155,19 @@ func refreshReviewDB(ctx context.Context, tools string) error {
 	if _, err := os.Lstat(current); os.IsNotExist(err) {
 		return os.Rename(next, current)
 	}
-	return unix.Renameat2(unix.AT_FDCWD, next, unix.AT_FDCWD, current, unix.RENAME_EXCHANGE)
+	err = unix.Renameat2(unix.AT_FDCWD, next, unix.AT_FDCWD, current, unix.RENAME_EXCHANGE)
+	if !errors.Is(err, unix.EOPNOTSUPP) && !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOSYS) {
+		return err
+	}
+	// NFS may not implement RENAME_EXCHANGE. Keep the exclusive lock
+	// while swapping directories and restore the last copy on failure.
+	if err := os.Rename(current, retired); err != nil {
+		return err
+	}
+	if err := os.Rename(next, current); err != nil {
+		return errors.Join(err, os.Rename(retired, current))
+	}
+	return os.RemoveAll(retired)
 }
 
 func reviewDBCommand(ctx context.Context, tools, stage string, args ...string) *exec.Cmd {

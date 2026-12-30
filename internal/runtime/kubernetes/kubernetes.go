@@ -28,6 +28,7 @@ const SandboxAPIVersion = "agents.x-k8s.io/v1beta1"
 const AgentSandboxRelease = "v1.0.9"
 
 type KubernetesConfig struct {
+	ReviewProjects                                      map[string]bool
 	AmbientMTLS                                         bool
 	ProjectStorageClass                                 string
 	APIURL, APIToken, CAFile                            string

@@ -17,6 +17,15 @@ func KubernetesConfigFromEnv() (KubernetesConfig, error) {
 	if err != nil || request < 1 || request > 1000 {
 		return c, errors.New("KUBERNETES_WORKER_CPU_REQUEST_MILLIS must be between 1 and 1000")
 	}
+	if projects := os.Getenv("KUBERNETES_REVIEW_PROJECTS"); projects != "" {
+		c.ReviewProjects = map[string]bool{}
+		for project := range strings.SplitSeq(projects, ",") {
+			if workspaceNamespace(project) == "" {
+				return c, errors.New("invalid review reader project")
+			}
+			c.ReviewProjects[project] = true
+		}
+	}
 	c.ProjectStorageClass = os.Getenv("KUBERNETES_PROJECT_WORKTREE_STORAGE_CLASS")
 	c.CPURequestMillis = request
 	if raw := os.Getenv("KUBERNETES_WORKER_MEMORY_REQUEST_BYTES"); raw != "" {

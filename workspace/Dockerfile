@@ -207,7 +207,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends iproute2 && rm 
 COPY --from=firecracker-init-build /out/awb-init /sbin/awb-init
 ENTRYPOINT ["/sbin/awb-init"]
 
-# Only the Docker review reader and its one-shot database updater use Trivy.
+# Only isolated review readers and their database updaters use Trivy.
 # The upstream 0.76.2 binaries predate fixes in Go, x/net and compress.
 FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS trivy-build
 ADD --checksum=sha256:ea2670e94696508b12687e1f8ac35a6fe529893e351b7e38362c4a385ff2db9a https://codeload.github.com/aquasecurity/trivy/tar.gz/refs/tags/v0.76.2 /tmp/trivy.tar.gz
