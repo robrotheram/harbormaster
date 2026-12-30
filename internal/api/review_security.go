@@ -108,7 +108,9 @@ func (c *reviewScanCache) replacing(key reviewScanKey, version string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry := c.entries[key]
-	return entry != nil && entry.version != version
+	// An unavailable scan has no findings to protect. Requiring a successful
+	// preview from a missing reader would misreport every later revision as stale.
+	return entry != nil && entry.version != version && entry.report.Status != "unavailable"
 }
 
 // Authorize every poll before touching the cache. No worker, project or work
@@ -188,16 +190,37 @@ func (c *reviewScanCache) request(key reviewScanKey, attempt string, in shared.P
 }
 
 func (s *Server) runReviewScan(ctx context.Context, project string, in shared.ProjectBrowseRequest) shared.ReviewSecurity {
-	unavailable := shared.ReviewSecurity{Status: "unavailable", Skipped: []string{"The isolated Trivy scan could not finish. Check the project reader and retry."}}
+	unavailable := func(reason string) shared.ReviewSecurity {
+		return shared.ReviewSecurity{Status: "unavailable", Skipped: []string{reason}}
+	}
+	const noReader = "Trivy needs an isolated project reader. This runtime does not provide one. Retry when a reader is available."
 	reader, ok := s.Runtime.(reviewProjectReader)
 	if !ok {
-		return unavailable
+		return unavailable(noReader)
 	}
 	status, data, err := reader.BrowseProject(ctx, project, in)
+	// The controller client implements BrowseProject even when the runtime
+	// has no checkout route. Never forward the raw controller response.
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return unavailable("The project reader timed out. Retry shortly.")
+	case err != nil:
+		return unavailable("Could not reach the project reader. Retry shortly.")
+	case status == http.StatusNotFound:
+		var problem shared.APIError
+		if json.Unmarshal(data, &problem) == nil && problem.Code == "FILE_UNAVAILABLE" {
+			return unavailable("The project reader could not open this checkout. Refresh the review and retry.")
+		}
+		return unavailable(noReader)
+	case status == http.StatusConflict:
+		return unavailable("The project reader could not verify this revision. Refresh the review and retry.")
+	case status != http.StatusOK:
+		return unavailable("The project reader could not finish the Trivy scan. Retry shortly.")
+	}
 	var view shared.RepositoryView
-	if err != nil || status != 200 || len(data) > 2<<20 || json.Unmarshal(data, &view) != nil || view.Review == nil ||
+	if len(data) > 2<<20 || json.Unmarshal(data, &view) != nil || view.Review == nil ||
 		view.Review.Version != in.Query.Review.Version || view.Review.Security == nil {
-		return unavailable
+		return unavailable("Could not verify the scan report for this revision. Refresh the review and retry.")
 	}
 	report := view.Review.Security
 	switch report.Status {
@@ -205,7 +228,7 @@ func (s *Server) runReviewScan(ctx context.Context, project string, in shared.Pr
 		return shared.ReviewSecurity{Status: "unavailable", Skipped: report.Skipped, Scanner: report.Scanner}
 	case "complete", "partial":
 	default:
-		return unavailable
+		return unavailable("The project reader returned an unrecognized scan status. Retry the scan.")
 	}
 	if report.Status != "complete" {
 		report.Verified = nil
@@ -214,7 +237,7 @@ func (s *Server) runReviewScan(ctx context.Context, project string, in shared.Pr
 	// A direct edit or movement of Main in that interval supersedes its output.
 	item, err := s.workRepository().Work(ctx, project, in.Checkout)
 	if err != nil {
-		return unavailable
+		return unavailable("Could not reload the task to verify the scan. Refresh the review and retry.")
 	}
 	if _, err := s.currentReview(ctx, item, view.Review.Version); err != nil {
 		return shared.ReviewSecurity{Status: "unavailable", Skipped: []string{"The revision could not be verified. Refresh review and retry."}}

@@ -299,15 +299,27 @@ test("review opens on AI review and switches to the full diff with ticket and di
 }) => {
   const { threads, writes } = await openDirectory(page, [landing]);
   const patches: string[] = [];
+  const reason =
+    "Trivy needs an isolated project reader. This runtime does not provide one. Retry when a reader is available.";
+  const version = "a".repeat(64);
+  let retries = 0;
   await page.route(
     "**/ui-api/projects/shop/checkouts/work_landing/security",
     (r) => {
-      expect(r.request().postDataJSON()).toEqual({
-        version: "a".repeat(64),
+      const body = r.request().postDataJSON();
+      expect(body).toEqual({
+        version,
         attempt: landing.latest_attempt_id,
+        ...(body.refresh ? { refresh: true } : {}),
       });
+      if (body.refresh) {
+        retries++;
+        return r.fulfill({ json: { version, status: "running" } });
+      }
       return r.fulfill({
-        json: { version: "a".repeat(64), status: "unavailable" },
+        json: retries
+          ? { version, status: "complete" }
+          : { version, status: "unavailable", skipped: [reason] },
       });
     },
   );
@@ -364,6 +376,9 @@ test("review opens on AI review and switches to the full diff with ticket and di
   await expect(ai).toHaveAttribute("aria-pressed", "true");
   await expect(overview).toContainText("3 files changed");
   await expect(overview).toContainText("Scan unavailable");
+  await expect(overview).toContainText(reason);
+  const retry = overview.getByRole("button", { name: "Retry scan" });
+  await expect(retry).toBeEnabled();
   await expect(overview).toContainText("Checks incomplete");
   await expect(
     overview.getByRole("button", { name: "Ask an agent" }),
@@ -380,9 +395,26 @@ test("review opens on AI review and switches to the full diff with ticket and di
     expect(
       await overview.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
+    await retry.scrollIntoViewIfNeeded();
+    await expect(retry).toBeInViewport({ ratio: 1 });
     await capture("overview-" + width);
   }
   expect(patches).toEqual([]);
+  await overview.getByRole("button", { name: "View report" }).press("Enter");
+  const report = desk.getByRole("region", { name: "Security", exact: true });
+  await expect(report.getByText(reason)).toBeVisible();
+  await expect(
+    report.getByRole("button", { name: "Retry scan" }),
+  ).toBeEnabled();
+  await ai.press("Enter");
+  await retry.press("Enter");
+  const rescan = overview.getByRole("button", { name: "Rescan" });
+  await expect(overview).toContainText("Scanning…");
+  await expect(rescan).toBeDisabled();
+  await expect(overview).not.toContainText(reason);
+  await expect(overview).toContainText("Scan complete");
+  await expect(rescan).toBeEnabled();
+  expect(retries).toBe(1);
   await overview.getByRole("button", { name: /app.js/ }).press("Enter");
   await expect(desk.getByRole("article", { name: "app.js" })).toBeInViewport();
   await expect(

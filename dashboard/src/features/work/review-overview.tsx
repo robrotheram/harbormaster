@@ -16,7 +16,7 @@ import type { WorktreeReview } from "../project-files/api";
 import { PriorityRating, ReviewMessage } from "./review-brief";
 import type { FilePriority } from "./review-focus";
 import { AgentReviewButton } from "./review-guide";
-import { coverage } from "./review-security";
+import { coverage, ReviewScanButton } from "./review-security";
 import { findingRows, noFilters, type Finding } from "./review-security.model";
 import type { ReviewSecurity } from "./review-security-scan";
 import { RepositoryResults } from "./repository-results";
@@ -69,12 +69,11 @@ function SecuritySummary({
       title="Security"
       detail={<span>{coverage[status]}</span>}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p>
-          {scan.scanner || "Trivy"} ·{" "}
-          {status === "unavailable"
-            ? "Retry the scan to check this revision."
-            : status === "running"
+      <p role="status">
+        {scan.reason ?? (
+          <>
+            {scan.scanner || "Trivy"} ·{" "}
+            {status === "running"
               ? current.length
                 ? "Showing previous results"
                 : "Checking this revision…"
@@ -89,8 +88,12 @@ function SecuritySummary({
                   ]
                     .filter(Boolean)
                     .join(" · ")}
-        </p>
-        <Button size="sm" variant="outline" onClick={onOpen}>
+          </>
+        )}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <ReviewScanButton scan={scan} />
+        <Button size="sm" variant="ghost" onClick={onOpen}>
           View report <ChevronRight aria-hidden />
         </Button>
       </div>

@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { sessionIdentity, useUserSession } from "@/features/auth/session";
-import { request } from "@/shared/http";
+import { APIError, request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
 import {
   excerptBlock,
@@ -76,14 +76,24 @@ export function useReviewSecurity(
     () => summarizeFindings(data?.findings),
     [data?.findings],
   );
+  const status: ProjectScan["status"] =
+    active && query.isFetching ? "running" : (data?.status ?? "unavailable");
+  const skipped = data?.skipped ?? [];
+  const reason =
+    status !== "unavailable"
+      ? undefined
+      : query.error instanceof APIError
+        ? query.error.message
+        : query.isError
+          ? "Could not verify the scan report for this revision. Refresh the review and retry."
+          : skipped[0] || "Trivy returned no reason for the unavailable scan.";
   return {
     ...summary,
     version,
     scanner: data?.scanner,
-    skipped: data?.skipped ?? [],
-    status: (active && query.isFetching
-      ? "running"
-      : (data?.status ?? "unavailable")) as ProjectScan["status"],
+    skipped,
+    reason,
+    status,
     canRescan: active && !query.isFetching && data?.status !== "running",
     rescan: () => {
       // All open views observe the same cache entry. Only this request refreshes

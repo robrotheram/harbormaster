@@ -52,6 +52,20 @@ export const coverage = {
   partial: "Scan incomplete",
 };
 
+export function ReviewScanButton({ scan }: { scan: ReviewSecurity }) {
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={!scan.canRescan}
+      onClick={scan.rescan}
+    >
+      <RefreshCw aria-hidden />{" "}
+      {scan.status === "unavailable" ? "Retry scan" : "Rescan"}
+    </Button>
+  );
+}
+
 export function ReviewSecurityStatus({
   scan,
   onOpen,
@@ -61,7 +75,8 @@ export function ReviewSecurityStatus({
   onOpen?: () => void;
   active?: boolean;
 }) {
-  const { status, current, skipped, scanner } = scan;
+  const { status, current, scanner, reason } = scan;
+  const skipped = reason ? scan.skipped.slice(1) : scan.skipped;
   if (onOpen)
     return (
       <Button
@@ -91,20 +106,13 @@ export function ReviewSecurityStatus({
     <div className="sf-scan">
       <span role="status">
         {scanner || "Trivy"} · {coverage[status]}
+        {reason && <span className="block text-foreground">{reason}</span>}
         {status === "partial" && " · Counts are provisional"}
         {status === "running" &&
           !!current.length &&
           " · Showing previous results"}
       </span>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={!scan.canRescan}
-        onClick={scan.rescan}
-      >
-        <RefreshCw aria-hidden />{" "}
-        {status === "unavailable" ? "Retry scan" : "Rescan"}
-      </Button>
+      <ReviewScanButton scan={scan} />
       {!!skipped.length && (
         <details>
           <summary>Skipped checks or inputs ({skipped.length})</summary>

@@ -222,3 +222,48 @@ func TestReviewScanKeepsOnlyComparableHistory(t *testing.T) {
 		scan("v8", "base", "scanner", "complete", "Existing", false)
 	})
 }
+
+type unavailableScanRuntime struct {
+	*embeddedRuntime
+	status int
+	err    error
+}
+
+func (r unavailableScanRuntime) BrowseProject(context.Context, string, shared.ProjectBrowseRequest) (int, []byte, error) {
+	return r.status, []byte("private controller diagnostic"), r.err
+}
+
+func TestReviewScanFailureReasons(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	for _, tc := range []struct {
+		status int
+		err    error
+		want   string
+	}{
+		{404, nil, "isolated project reader"},
+		{409, nil, "verify this revision"},
+		{503, nil, "could not finish"},
+		{0, context.DeadlineExceeded, "timed out"},
+		{200, nil, "verify the scan report"},
+	} {
+		s.Runtime = unavailableScanRuntime{status: tc.status, err: tc.err}
+		got := s.runReviewScan(t.Context(), "project", shared.ProjectBrowseRequest{})
+		if got.Status != "unavailable" || len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0], tc.want) || strings.Contains(got.Skipped[0], "private") {
+			t.Fatalf("status %d: %+v", tc.status, got)
+		}
+	}
+}
+
+func TestReviewScanMissingReaderDoesNotBlockNextRevision(t *testing.T) {
+	t.Parallel()
+	key := reviewScanKey{"project", "work"}
+	entry := &reviewScan{version: "v1"}
+	cache := reviewScanCache{entries: map[reviewScanKey]*reviewScan{key: entry}}
+	for _, status := range []string{"running", "complete", "partial", "unavailable"} {
+		entry.report.Status = status
+		if cache.replacing(key, "v2") != (status != "unavailable") || cache.replacing(key, "v1") {
+			t.Fatalf("unexpected revision guard for %s", status)
+		}
+	}
+}
