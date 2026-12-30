@@ -208,7 +208,7 @@ The Markdown toolbar works the same way on wiki pages, design plans and task rep
 
 To rename a published page or the design plan, click its title in the toolbar. You can also change **Page title** while editing the Markdown. The title and the first Markdown heading stay in sync. Select **Publish page** or **Save** to update the heading and page tree. The URL and file path stay the same, so existing links still open the page.
 
-To bring a task report into the wiki, open the report, choose the version you want and select **Copy to wiki**. Review the draft and select **Publish page** to share it at the top level of the wiki. The copy is independent of the original report. Charts and tables still load from the originating worker.
+To bring a task report into the wiki, open the report, choose the version you want and select **Export → Copy to wiki**. Review the draft and select **Publish page** to share it at the top level of the wiki. The copy is independent of the original report. Charts and tables still load from the originating worker.
 
 To give a page an emoji, select **Add page icon** beside the title. Choose a preset or paste one emoji. On a published page, select the icon in the toolbar to change or remove it. The icon appears in the page tree and link picker. It leaves the title, file name and URL unchanged.
 

@@ -120,7 +120,7 @@ For a pie, aggregate the data to one row per category with a nonnegative total. 
 
 ## Link a scatter plot and a point map
 
-Set `link` on the artifact envelope beside `data` and `visualization`. Use `{"group":"lightning","id":"flash_id","peer":"flash_map"}` on the scatter artifact. On the map, use the same group and point `peer` back at the scatter artifact ID. Register both on the same worker. The paired view appears in **Analysis**. Use stable, unique IDs across files. Preserve large identifiers as text. Each view keeps its own sample and reports absent selections. Add up to eight extra field names in the scatter plot's `encoding.tooltip` array.
+Set `link` on the artifact envelope beside `data` and `visualization`. Use `{"group":"lightning","id":"flash_id","peer":"flash_map"}` on the scatter artifact. On the map, use the same group and point `peer` back at the scatter artifact ID. Register the chart and map as separate artifacts on the same worker. **Analysis** displays one artifact at a time and carries the selected IDs between them. Use stable, unique IDs across files. Preserve large identifiers as text. Each view keeps its own sample and reports absent selections. Add up to eight extra field names in the scatter plot's `encoding.tooltip` array.
 
 For adjustable bins, set `visualization` to `{"chart_type":"histogram","bins":10,"encoding":{"x":{"field":"energy","type":"quantitative","label":"Energy (J)"}}}`. Omit Y and use raw observations. The worker counts the full source, including empty intervals. A constant series produces one bin. Existing X and Y histograms keep their original intervals.
 

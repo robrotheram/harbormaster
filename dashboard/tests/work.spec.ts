@@ -4325,15 +4325,21 @@ test("groups captured revisions under a single task report", async ({
   await expect(version.locator("option:checked")).toHaveText(
     "Version 2 (latest)",
   );
-  const copy = page.getByRole("button", { name: "Copy to wiki" });
+  await expect(page.getByRole("button", { name: "Copy to wiki" })).toHaveCount(
+    0,
+  );
+  const copy = page.getByRole("menuitem", { name: "Copy to wiki" });
   const edit = page.getByRole("button", { name: "Edit report", exact: true });
   const download = page.getByRole("button", { name: "Export", exact: true });
-  await expectAlignedControls(version, copy, edit, download);
+  await expectAlignedControls(version, edit, download);
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 360, height: 780 });
   await expect(version).toBeInViewport();
-  await expectAlignedControls(copy, edit, download);
+  await expectAlignedControls(version, edit, download);
   await expect(download).toBeInViewport({ ratio: 1 });
+  await download.click();
+  await expect(copy).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
   await page.setViewportSize(desktop);
   await version.selectOption({ label: "Version 1" });
   await expect(article.getByText("First captured observations.")).toBeVisible();
@@ -4439,7 +4445,11 @@ test("groups captured revisions under a single task report", async ({
     expect(route.request().method()).toBe("GET");
     return route.fulfill({ json: { items: [] } });
   });
-  await page.getByRole("button", { name: "Copy to wiki" }).click();
+  await download.press("Enter");
+  await expect(copy).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(copy).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(page.getByLabel("Page title")).toHaveValue("First field report");
   await expect(page.getByLabel("Page Markdown")).toHaveValue(previous);
   await expect(
@@ -4450,7 +4460,8 @@ test("groups captured revisions under a single task report", async ({
   await expect(
     article.getByRole("heading", { name: "Completed field report" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Copy to wiki" }).click();
+  await download.click();
+  await copy.click();
   await expect(page.getByLabel("Page Markdown")).toHaveValue(
     /ws_one\/chart_field/,
   );
@@ -7268,7 +7279,7 @@ test("raster zoom, pixel values and timestamp gaps work at desktop and phone wid
   }
 });
 
-test("linked scatter and point selection, hierarchy and observation bins", async ({
+test("linked plots open one at a time and preserve selection across charts and maps", async ({
   playwright,
   baseURL,
 }, testInfo) => {
@@ -7363,11 +7374,13 @@ test("linked scatter and point selection, hierarchy and observation bins", async
           },
         }),
     );
+    const requested = new Set<string>();
     let bins = 0;
     await page.route("**/workspaces/ws_one/analysis/artifacts/**", (r) => {
       const path = new URL(r.request().url()).pathname.split("/");
       const data = path.at(-1) === "data",
         id = path.at(data ? -2 : -1)!;
+      requested.add(id);
       if (!data)
         return r.fulfill({
           json: {
@@ -7426,19 +7439,46 @@ test("linked scatter and point selection, hierarchy and observation bins", async
       return send(["x", "y", "flash"], id === "map" ? rows.reverse() : rows);
     });
     await page.goto("/app/projects/A/work?work=work_one&view=workspace");
-    const scatter = page.getByRole("region", {
-      name: "Flash energy selection",
+    const list = page.getByRole("list", { name: "Visualization list" });
+    const openMap = list.getByRole("button", {
+      name: "Flash locations",
+      exact: true,
     });
-    const map = page.getByRole("region", { name: "Flash locations" });
-    const canvas = map.locator(".maplibregl-canvas").first();
-    await expect(canvas).toBeVisible();
-    await scatter.getByLabel("Select flash").selectOption("b");
-    await expect(map.getByText("1 selected")).toBeVisible();
-    await expect(map.getByLabel("Select flash")).toHaveValue("b");
-    await scatter.getByRole("button", { name: "Clear selection" }).click();
-    await expect(map.getByText("0 selected")).toBeVisible();
-    await scatter.getByLabel("Select area").click();
+    const openScatter = list.getByRole("button", {
+      name: "Flash energy",
+      exact: true,
+    });
+    const scatter = page.getByRole("region", {
+      name: "Flash energy",
+      exact: true,
+    });
+    const map = page.getByRole("region", {
+      name: "Flash locations",
+      exact: true,
+    });
+    const visiblePlots = page.locator(
+      ".analysis-result [data-analysis-plot]:visible",
+    );
     const plot = scatter.locator("[data-analysis-plot]");
+    await expect(plot).toBeVisible();
+    await expect(map).toHaveCount(0);
+    await expect(scatter.getByText("0 selected")).toHaveCount(0);
+    expect(requested.has("map")).toBe(false);
+    await scatter.getByLabel("Select flash").selectOption("b");
+    await expect(scatter.getByText("1 selected")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("scatter.png") });
+    await openMap.press("Enter");
+    await expect(map.locator(".maplibregl-canvas")).toBeVisible();
+    await expect(scatter).toHaveCount(0);
+    await expect(map.getByText("1 selected")).toBeVisible();
+    await expect(map.getByRole("combobox")).toHaveCount(1);
+    await map.getByRole("button", { name: "Clear selection" }).click();
+    await expect(map.getByText(/\d+ selected/)).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("map.png") });
+    await openScatter.click();
+    await expect(scatter.getByLabel("Select flash")).toHaveValue("");
+    await scatter.getByLabel("Select area").click();
+    await plot.scrollIntoViewIfNeeded();
     const box = (await plot.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.29, box.y + box.height * 0.22);
     await page.mouse.down();
@@ -7446,17 +7486,36 @@ test("linked scatter and point selection, hierarchy and observation bins", async
       steps: 10,
     });
     await page.mouse.up();
+    await expect(scatter.getByText(/[1-3] selected/)).toBeVisible();
+    await openMap.click();
     await expect(map.getByText(/[1-3] selected/)).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("linked.png") });
     await map.getByLabel("Explore flash").selectOption({ label: "b" });
     await expect(map.getByText("1 Groups")).toBeVisible();
     await map.getByLabel("Explore group_id").selectOption({ label: "g1" });
     await expect(map.getByText("1 Events")).toBeVisible();
+    await expect(visiblePlots).toHaveCount(1);
     await map
       .getByRole("region", { name: "Events" })
       .getByRole("button", { name: "Back" })
       .click();
     await expect(map.getByText("1 Groups")).toBeVisible();
+    await expect(visiblePlots).toHaveCount(1);
+    await map.getByRole("button", { name: "Back" }).click();
+    await expect(map.getByLabel("Explore flash")).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await map.locator("[data-analysis-plot]").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("phone-map.png") });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    await openScatter.click();
+    await expect(scatter.getByLabel("Select flash")).toHaveValue("b");
+    await expect(visiblePlots).toHaveCount(1);
+    await plot.scrollIntoViewIfNeeded();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: testInfo.outputPath("phone.png") });
     await page
       .getByRole("button", { name: "Energy distribution", exact: true })
       .click();

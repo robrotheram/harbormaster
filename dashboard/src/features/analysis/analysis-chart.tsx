@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EChartsCoreOption } from "echarts/core";
 import { Checkbox } from "@/components/ui/checkbox";
+import { LinkedControls } from "./observation-controls";
 import { createChart } from "@/features/work/chart-engine";
 import {
   finite,
@@ -482,7 +483,8 @@ export function AnalysisChart({
   return (
     <>
       {spec.chart_type !== "pie" && (
-        <div className="flex flex-wrap items-center gap-4 text-sm">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          {link && <LinkedControls page={page} link={link} />}
           {!("bins" in spec) && spec.encoding.x.type === "quantitative" && (
             <label className="flex items-center gap-2">
               <Checkbox

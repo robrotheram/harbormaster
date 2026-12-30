@@ -172,10 +172,13 @@ export function BinControls({
 export function LinkedControls({
   page,
   link,
+  showPicker = true,
 }: {
   page: DataPage;
   link: LinkedSelection;
+  showPicker?: boolean;
 }) {
+  if (!showPicker && !link.ids.size) return null;
   const column = page.columns.findIndex((c) => c.name === link.field);
   const ids = new Set(
     page.rows
@@ -186,33 +189,39 @@ export function LinkedControls({
   const missing = [...link.ids].filter((id) => !ids.has(id)).length;
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <label className="flex min-w-0 items-center gap-2">
-        {link.field}
-        <NativeSelect
-          aria-label={`Select ${link.field}`}
-          value={link.ids.size === 1 && !missing ? [...link.ids][0] : ""}
-          onChange={(e) =>
-            link.select(new Set(e.target.value ? [e.target.value] : []))
-          }
-        >
-          <option value="">All</option>
-          {[...ids].map((id) => (
-            <option key={id}>{id}</option>
-          ))}
-        </NativeSelect>
-      </label>
-      <span role="status">
-        {link.ids.size} selected
-        {missing > 0 ? ` · ${missing} absent from this view` : ""}
-      </span>
+      {showPicker && (
+        <label className="flex min-w-0 items-center gap-2">
+          {link.field}
+          <NativeSelect
+            size="sm"
+            wrapperClassName="w-fit max-w-60"
+            aria-label={`Select ${link.field}`}
+            value={link.ids.size === 1 && !missing ? [...link.ids][0] : ""}
+            onChange={(e) =>
+              link.select(new Set(e.target.value ? [e.target.value] : []))
+            }
+          >
+            <option value="">All</option>
+            {[...ids].map((id) => (
+              <option key={id}>{id}</option>
+            ))}
+          </NativeSelect>
+        </label>
+      )}
       {link.ids.size > 0 && (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => link.select(new Set())}
-        >
-          Clear selection
-        </Button>
+        <>
+          <span role="status">
+            {link.ids.size} selected
+            {missing > 0 ? ` · ${missing} absent from this view` : ""}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => link.select(new Set())}
+          >
+            Clear selection
+          </Button>
+        </>
       )}
     </div>
   );

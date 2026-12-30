@@ -1,5 +1,12 @@
 import { Checkbox } from "@/components/ui/checkbox";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   COORDINATE_SYSTEM,
   Deck,
@@ -30,6 +37,7 @@ import {
   type GeoPointSpec,
 } from "./api";
 
+import { LinkedControls } from "./observation-controls";
 import { aggregateLayer, contourTooFine } from "./geo-aggregation";
 import { geoShapes, latitudeLimit, shapeLayer, type XY } from "./geo-geometry";
 
@@ -210,6 +218,7 @@ export default function GeoPoints({
   onSnapshot?: (figure: ReportFigure | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
   const [rasterMap, setRasterMap] = useState<MapLibreMap>();
   const raster = spec.geometry === "raster" ? spec : undefined;
   const { detail, status } = useRasterDetail(
@@ -289,6 +298,14 @@ export default function GeoPoints({
   useEffect(() => {
     if (error || !hasGeometry || contourLimit) onSnapshot?.(null);
   }, [error, hasGeometry, contourLimit, onSnapshot]);
+  const pick = useCallback(
+    (point: Point | null) => {
+      setPicked(point);
+      const id = point?.row[linkColumn];
+      if (link && id != null) link.select(new Set([String(id)]));
+    },
+    [link, linkColumn],
+  );
   const layers = useMemo(() => {
     const numeric = points
       .map(({ value }) => finite(value))
@@ -309,10 +326,7 @@ export default function GeoPoints({
         pickable: true,
         opacity: 0.8,
         onClick: ({ object }) => {
-          if (!object) return;
-          setPicked(object);
-          const id = object.row[linkColumn];
-          if (link && id != null) link.select(new Set([String(id)]));
+          if (object) pick(object);
         },
       });
     }
@@ -359,6 +373,7 @@ export default function GeoPoints({
     ];
   }, [
     bitmap,
+    pick,
     link,
     linkColumn,
     hiddenGroups,
@@ -642,11 +657,64 @@ export default function GeoPoints({
     details.push(`Weighted by ${pointSpec.encoding.weight}`);
   if (rowExclusions > 0)
     details.push(`${rowExclusions} rows excluded by geometry or weight limits`);
-  return (
+  const canExplore = hierarchy && worker && project && pointSpec;
+  const parent = picked?.row[idColumn];
+  const drilldown =
+    canExplore && parent != null ? (
+      <Children
+        key={String(parent)}
+        hierarchy={hierarchy}
+        parent={String(parent)}
+        project={project}
+        worker={worker}
+        spec={pointSpec}
+        back={() => {
+          setPicked(null);
+          requestAnimationFrame(() => picker.current?.focus());
+        }}
+      />
+    ) : null;
+  // Keep the map mounted so Back restores the same zoom and center.
+  const plot = (
     <div
+      hidden={!!drilldown}
       className="space-y-2 text-sm"
-      data-analysis-plot-group={onSnapshot ? undefined : true}
+      data-analysis-plot-group={onSnapshot || drilldown ? undefined : true}
     >
+      {(canExplore || link) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {canExplore && (
+            <label className="flex min-w-0 items-center gap-2">
+              {hierarchy.id}
+              <NativeSelect
+                ref={picker}
+                size="sm"
+                wrapperClassName="w-fit max-w-60"
+                aria-label={`Explore ${hierarchy.id}`}
+                value={picked ? points.indexOf(picked) : -1}
+                onChange={(e) => pick(points[Number(e.target.value)] ?? null)}
+              >
+                <option value={-1}>Choose an observation</option>
+                {points.map(
+                  (p, i) =>
+                    p.row[idColumn] != null && (
+                      <option key={i} value={i}>
+                        {String(p.row[idColumn])}
+                      </option>
+                    ),
+                )}
+              </NativeSelect>
+            </label>
+          )}
+          {link && (
+            <LinkedControls
+              page={page}
+              link={link}
+              showPicker={!canExplore || hierarchy.id !== link.field}
+            />
+          )}
+        </div>
+      )}
       {canTilt && (
         <label className="flex w-fit items-center gap-2">
           <Checkbox
@@ -718,41 +786,6 @@ export default function GeoPoints({
       {details.length > 0 && (
         <p className="text-muted-foreground">{details.join(" · ")}</p>
       )}
-      {hierarchy && worker && project && pointSpec && (
-        <>
-          <label className="flex flex-wrap items-center gap-2">
-            {hierarchy.id}
-            <NativeSelect
-              aria-label={`Explore ${hierarchy.id}`}
-              value={picked ? points.indexOf(picked) : -1}
-              onChange={(e) =>
-                setPicked(points[Number(e.target.value)] ?? null)
-              }
-            >
-              <option value={-1}>Choose an observation</option>
-              {points.map(
-                (p, i) =>
-                  p.row[idColumn] != null && (
-                    <option key={i} value={i}>
-                      {String(p.row[idColumn])}
-                    </option>
-                  ),
-              )}
-            </NativeSelect>
-          </label>
-          {picked && picked.row[idColumn] != null && (
-            <Children
-              key={String(picked.row[idColumn])}
-              hierarchy={hierarchy}
-              parent={String(picked.row[idColumn])}
-              project={project}
-              worker={worker}
-              spec={pointSpec}
-              back={() => setPicked(null)}
-            />
-          )}
-        </>
-      )}
       {picked && !hierarchy && (
         <dl
           className="grid grid-cols-[auto_1fr] gap-x-3 rounded-md border p-3"
@@ -769,6 +802,12 @@ export default function GeoPoints({
         </dl>
       )}
     </div>
+  );
+  return (
+    <>
+      {plot}
+      {drilldown}
+    </>
   );
 }
 
@@ -799,9 +838,9 @@ function Children({
     [spec, level],
   );
   return (
-    <section aria-label={level.label} className="space-y-2 border-l-2 pl-3">
+    <section aria-label={level.label} className="space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" onClick={back}>
+        <Button autoFocus size="sm" variant="outline" onClick={back}>
           Back
         </Button>
         <h4 className="font-medium [overflow-wrap:anywhere]">

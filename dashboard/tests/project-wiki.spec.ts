@@ -1037,6 +1037,9 @@ test("insert a table and project images, publish, reuse and export them", async 
   await expect(article).toContainText("External");
   for (const format of ["HTML", "PDF"]) {
     await page.getByRole("button", { name: "Export", exact: true }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Copy to wiki" }),
+    ).toHaveCount(0);
     const download = page.waitForEvent("download");
     await page.getByRole("menuitem", { name: "Download " + format }).click();
     const contents = await readFile((await (await download).path())!);

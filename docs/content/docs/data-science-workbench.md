@@ -93,7 +93,9 @@ Select **New visualization** to describe a new result to the agent. To experimen
 
 For a satellite band or flood depth, ask the agent for a [raster map](development/analysis.md#map-a-raster-band). Zoom in to load more detail. **Cell averages** shows the mean of valid values in each displayed cell. **Source pixels** shows individual values. Select a pixel on the map or enter its **Column** and **Row** and choose **Inspect**. Both start at zero in the upper left. Transparent gaps indicate missing data.
 
-Ask the agent to link a scatter plot and a point map using the same observation IDs. In **Analysis**, select a point or choose an ID to highlight it in both views. Turn on **Select area** to drag a rectangle over the scatter plot. **Clear selection** restores the full view. When child tables are available, choose an observation to explore its groups and events. **Back** closes the current level.
+Choose a chart or map from **Visualizations** to open it on its own. If a scatter plot and a map share linked observation IDs, select a point in one and switch to the other to see it highlighted. On a scatter plot, turn on **Select area** and drag a rectangle to select several points. **Clear selection** removes the highlights.
+
+On a map with child observations, choose an observation to explore its groups and events. Select **Back** to return to the previous level.
 
 For an adjustable histogram, supply individual readings. Change **Bins** and select **Apply**. **Log bins** spaces intervals by powers of ten and excludes nonpositive readings. Precomputed histogram totals retain their original intervals. On maps with a timeline, select a UTC observation time or use the playback controls. Static reports use the first frame and registered chart settings.
 
@@ -107,7 +109,7 @@ Open **Report** in a data science task. When the agent updates the same report f
 2. Set the title and write your findings. Use the formatting toolbar for headings, lists, links, and other Markdown formatting.
 3. Find a table, chart, or map under **Visualizations**, select **Copy Markdown**, and paste the snippet on a blank line where the result should appear. You can paste a result more than once.
 4. Select **Save and preview** to save the Markdown to the worker and review the report.
-5. Open **Export** and choose **Download PDF**, **Download HTML**, or **Download Markdown**.
+5. Open **Export** and choose **Download PDF**, **Download HTML**, or **Download Markdown**. Choose **Copy to wiki** to open the selected version as a private draft.
 
 Select a visualization name in the editor to open that result in **Analysis**. Results labeled **Used in report** have an **Ask agent to edit in report** action. The agent registers the revision and updates the existing report.
 

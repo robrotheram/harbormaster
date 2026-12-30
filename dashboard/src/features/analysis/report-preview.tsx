@@ -18,6 +18,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorNotice } from "@/shared/components";
@@ -169,6 +170,7 @@ export function ReportPreview({
   renderToolbar,
   renderBlock,
   downloadMarkdown,
+  onCopyToWiki,
   onEdit,
 }: {
   project: string;
@@ -180,6 +182,7 @@ export function ReportPreview({
   renderToolbar?: (exportMenu: React.ReactNode) => React.ReactNode;
   renderBlock?: RenderBlock;
   downloadMarkdown?: string;
+  onCopyToWiki?: () => void;
   onEdit?: () => void;
 }) {
   const loadingImages =
@@ -261,6 +264,17 @@ export function ReportPreview({
         >
           Download Markdown
         </DropdownMenuItem>
+        {onCopyToWiki && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={onCopyToWiki}
+              title="Open a private draft for review before publishing"
+            >
+              Copy to wiki
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -270,7 +284,7 @@ export function ReportPreview({
       {renderToolbar ? (
         renderToolbar(exportMenu)
       ) : (
-        <header className="@container flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-6">
+        <header className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-6">
           {toolbarStart}
           <div className="flex items-center gap-2">
             {onEdit && (

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { BookPlus, FileText, Plus } from "lucide-react";
+import { FileText, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { QueryErrorNotice } from "@/shared/components";
@@ -210,7 +210,7 @@ export function WorkReport({
               earlier.length > 0 && (
                 <NativeSelect
                   size="sm"
-                  wrapperClassName="@md:w-fit"
+                  wrapperClassName="mr-auto w-fit"
                   aria-label="Report version"
                   value={historical === undefined ? "latest" : version}
                   onChange={(event) =>
@@ -299,19 +299,8 @@ function WorkspaceReportPreview({
       }}
       source={source}
       preparing={preparing}
-      toolbarStart={
-        <>
-          {versionPicker}
-          <Button
-            className="mr-auto"
-            variant="outline"
-            onClick={copyToWiki}
-            title="Open a private draft for review before publishing"
-          >
-            <BookPlus /> Copy to wiki
-          </Button>
-        </>
-      }
+      toolbarStart={versionPicker}
+      onCopyToWiki={copyToWiki}
       onEdit={onEdit}
     />
   );

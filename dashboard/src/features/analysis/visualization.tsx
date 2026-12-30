@@ -3,6 +3,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -22,11 +23,7 @@ import { EditVisualizationDetails } from "./edit-visualization-details";
 import { useVisualizationDetails } from "./use-visualization-details";
 import { useVisualizationSpec } from "./use-visualization-spec";
 
-import {
-  BinControls,
-  FrameControls,
-  LinkedControls,
-} from "./observation-controls";
+import { BinControls, FrameControls } from "./observation-controls";
 
 type SharedSelection = { scope: string; ids: Set<string> };
 type Plot = Exclude<ArtifactSpec, { type: "table" }>;
@@ -66,6 +63,16 @@ export function Visualization({
     (item) => item.worker_id === worker && item.artifact_id === id,
   );
   const spec = query.data;
+  const link = useMemo<LinkedSelection | undefined>(() => {
+    if (!spec?.link || !setLinked) return;
+    const { group, peer, id: field } = spec.link;
+    const scope = JSON.stringify([project, worker, group, [id, peer].sort()]);
+    return {
+      field,
+      ids: linked?.scope === scope ? linked.ids : new Set<string>(),
+      select: (ids) => setLinked({ scope, ids }),
+    };
+  }, [spec?.link, project, worker, id, linked, setLinked]);
   const title = custom?.title ?? fallbackTitle ?? spec?.title;
   const description = custom?.description ?? spec?.description ?? "";
   let content: ReactNode;
@@ -98,22 +105,12 @@ export function Visualization({
         load={(params, signal) => api.data(id, params, signal)}
       />
     );
-  } else if (spec.link && setLinked) {
-    content = (
-      <LinkedPair
-        spec={spec}
-        title={title ?? spec.title}
-        worker={worker}
-        project={project}
-        linked={linked}
-        setLinked={setLinked}
-      />
-    );
   } else {
     content = (
       <VisualData
         key={worker + "/" + id}
         spec={spec}
+        link={link}
         title={title ?? spec.title}
         worker={worker}
         project={project}
@@ -163,72 +160,6 @@ export function Visualization({
 }
 
 type PlotProps = { spec: Plot; title: string; worker: string; project: string };
-
-function LinkedPair({
-  spec,
-  title,
-  worker,
-  project,
-  linked,
-  setLinked,
-}: PlotProps & {
-  linked?: SharedSelection;
-  setLinked: (s: SharedSelection) => void;
-}) {
-  const link = spec.link!;
-  const peer = useVisualizationSpec(project, worker, link.peer);
-  const other = peer.data;
-  const scope = JSON.stringify([project, worker, link.group]);
-  const ids = linked?.scope === scope ? linked.ids : new Set<string>();
-  const select = useCallback(
-    (ids: Set<string>) => setLinked({ scope, ids }),
-    [scope, setLinked],
-  );
-  const match =
-    other &&
-    other.type !== "table" &&
-    other.type !== spec.type &&
-    other.link?.group === link.group &&
-    other.link.peer === spec.artifact_id;
-  return (
-    <div className="@container min-w-0">
-      <div className="grid min-w-0 gap-4 @4xl:grid-cols-2">
-        <section
-          className="min-w-0 space-y-2"
-          aria-label={title + " selection"}
-        >
-          <VisualData
-            spec={spec}
-            title={title}
-            worker={worker}
-            project={project}
-            link={{ field: link.id, ids, select }}
-          />
-        </section>
-        {match ? (
-          <section className="min-w-0 space-y-2" aria-label={other.title}>
-            <h4 className="font-medium">{other.title}</h4>
-            <VisualData
-              key={other.artifact_id}
-              spec={other}
-              title={other.title}
-              worker={worker}
-              project={project}
-              link={{ field: other.link!.id, ids, select }}
-            />
-          </section>
-        ) : (
-          !peer.isPending && (
-            <p role="status">
-              The linked visualization is unavailable or has a different link
-              group.
-            </p>
-          )
-        )}
-      </div>
-    </div>
-  );
-}
 
 function VisualData({
   spec,
@@ -311,7 +242,6 @@ function VisualData({
                 : `${data.rows.reduce((n, row) => n + Number(row[2]), 0)} observations · ${data.excluded ?? 0} excluded`}
             </p>
           )}
-          {link && <LinkedControls page={data} link={link} />}
           <Suspense
             fallback={
               <p role="status" className="text-sm">
