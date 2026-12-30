@@ -22,7 +22,7 @@ Select the trash button beside a dataset or in its preview. Confirm **Delete dat
 1. Open **Datasets**. Under **Add data**, select PostgreSQL, Elasticsearch, S3 or Snowflake. If you already have connections for that service, select **Add connection**.
 2. Give the connection a name that contains no secrets. Enter read-only credentials for a public TLS endpoint. For public S3 objects, select **Public bucket (no AWS credentials)** instead.
 3. Select **Save connection**. Harbormaster encrypts the connection details and keeps credentials hidden. The first import or query checks access.
-4. Enter the data to fetch and select **Import snapshot**. For S3, you can also [query the file in place](#query-an-s3-file-in-place). To reuse a connection later, select the service under **Add data** and search by name.
+4. Enter the data to fetch and select **Import snapshot**. For public S3, you can [add the bucket](#use-a-public-s3-bucket) or [query the file in place](#query-an-s3-file-in-place). To reuse a connection later, select the service under **Add data** and search by name.
 
 You can save several connections for the same service. Use distinct names such as `Sales staging` and `Sales production`. If names match, the list shows a short connection ID beside each name.
 
@@ -30,7 +30,7 @@ You can save several connections for the same service. Use distinct names such a
 | --- | --- | --- |
 | PostgreSQL | A URL like `postgresql://user:password@db.example.org/analytics`. Percent-encode special characters. Harbormaster verifies the server certificate and hostname. | A SELECT or WITH query |
 | Elasticsearch | HTTPS endpoint and encoded API key | Index, comma-separated top-level fields and optional query JSON |
-| S3 | Bucket and region. For private objects, add access keys and an optional session token. For compatible storage, supply a custom HTTPS endpoint and choose path-style addressing if required. | CSV or Parquet object key |
+| S3 | Bucket and region. For private objects, add access keys and an optional session token. For compatible storage, supply a custom HTTPS endpoint and choose path-style addressing if required. | No key for a public bucket. For a single file, enter a CSV or Parquet object key. |
 | Snowflake | HTTPS account URL, bearer token, warehouse and optional role, database and schema | A SELECT or WITH query. Each import may consume warehouse credits. |
 
 Only your account can use the saved connection in this project. People sharing the local operator login share that account. **Everyone in the project can read imported data.** Check your query or object before importing. Keep secrets out of queries and results.
@@ -42,6 +42,16 @@ You can rename a connection without re-entering S3 keys. To change a private buc
 S3 imports preserve CSV or Parquet files up to 1 GiB. Query snapshots accept up to 10,000 rows and 16 MiB. Narrow the query if the result exceeds the limit. Import again to capture newer results. Select **File upload** to return to file uploads.
 
 Your operator may also provide [shared sources](development/analysis.md#configure-project-data-sources) that run a fixed query or import a specific object.
+
+## Use a public S3 bucket
+
+1. Open **Datasets → Add data → S3** and choose a connection saved with **Public bucket (no AWS credentials)**.
+2. Under **Use bucket**, check the address and select **Add bucket**. Everyone in the project can see the bucket name, region and any custom endpoint. The saved connection stays private.
+3. Select **Explore with AI** or choose the bucket in a research thread. Ask the workspace to discover files and inspect their native format. For example, use `noaa-goes19` in `us-east-1` and ask “List the files under `ABI-L2-ACMF/2026/003/02/` and inspect the dimensions and quality flags in the first NetCDF file.”
+
+The workspace reads live data on demand. Adding a bucket saves only its address and settings. Editing or deleting the connection leaves existing references unchanged. Delete the dataset to remove the reference. Workers start with network access blocked. The [worker’s connection profile](user-guide.md#change-a-workers-network-access) must allow HTTPS to the bucket host, such as `noaa-goes19.s3.us-east-1.amazonaws.com` for the example above. A bucket can permit reads while denying listings.
+
+Use **Copy file** or **Query in place** for a single tabular object. These options also work with credentialed connections. Only anonymous connections support whole-bucket references.
 
 ## Query an S3 file in place
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { datasetAPI } from "./api";
+import { datasetAPI, type Dataset } from "./api";
 import { DataTable } from "./data-table";
 
 export function DatasetPreview({
@@ -9,10 +9,28 @@ export function DatasetPreview({
   actions,
 }: {
   project: string;
-  dataset: string;
+  dataset: Dataset;
   id?: string;
   actions?: ReactNode;
 }) {
+  if (dataset.format === "s3")
+    return (
+      <section
+        id={id}
+        aria-label="Bucket details"
+        className="min-w-0 space-y-2 text-sm"
+      >
+        {actions}
+        <p className="font-medium [overflow-wrap:anywhere]">
+          Public S3 bucket · {dataset.s3?.region}
+          {dataset.s3?.url && " · " + dataset.s3.url}
+        </p>
+        <p className="text-muted-foreground">
+          The workspace reads live objects on demand. Ask it to list prefixes,
+          inspect a file or analyze a date range.
+        </p>
+      </section>
+    );
   const api = datasetAPI(project);
   return (
     <section
@@ -22,12 +40,14 @@ export function DatasetPreview({
     >
       {actions}
       <DataTable
-        key={dataset}
+        key={dataset.dataset_id}
         project={project}
-        id={dataset}
+        id={dataset.dataset_id}
         compact
         spec={{ sortable: true, filterable: true }}
-        load={(params, signal) => api.preview(dataset, params, signal)}
+        load={(params, signal) =>
+          api.preview(dataset.dataset_id, params, signal)
+        }
       />
     </section>
   );

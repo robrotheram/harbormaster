@@ -139,6 +139,10 @@ func (s *Store) serveData(w http.ResponseWriter, r *http.Request, id, kind strin
 		shared.Error(w, 404, "ANALYSIS_DATA_UNAVAILABLE")
 		return
 	}
+	if dataset.Format == "s3" {
+		shared.Error(w, 422, "ANALYSIS_NOT_TABULAR")
+		return
+	}
 	cursor := p.Cursor
 	p.Cursor = ""
 	scope, _ := json.Marshal([]any{id, dataset.SHA256, p})

@@ -186,7 +186,16 @@ func TestProjectDatasetImage(t *testing.T) {
 	var dataset struct {
 		ID string `json:"dataset_id"`
 	}
+	var bucketID string
 	worker("ws_first", func(run func(...string) string) {
+		bucketID = run("/opt/workbench-analysis/bin/python", "-I", "-c", `
+import json, os, urllib.request
+req = urllib.request.Request("http://127.0.0.1:8080/v1/analysis/datasets/bucket",
+    data=b'{"bucket":"noaa-goes19","region":"us-east-1"}',
+    headers={"Authorization": "Bearer " + os.environ["WORKBENCH_WORKSPACE_GRANT"]})
+with urllib.request.urlopen(req, timeout=5) as response:
+    print(json.load(response)["dataset_id"])
+`)
 		run("sh", "-ec", `printf 'x,y\n1,2\n3,4\n' > source.csv`)
 		if err := json.Unmarshal([]byte(run("workbench-analysis", "ingest", "source.csv")), &dataset); err != nil || dataset.ID == "" {
 			t.Fatal("ingest failed", err)
@@ -194,6 +203,15 @@ func TestProjectDatasetImage(t *testing.T) {
 		run("workbench-analysis", "register-result", "source.csv")
 	})
 	worker("ws_replacement", func(run func(...string) string) {
+		run("/opt/workbench-analysis/bin/python", "-I", "-c", `
+import sys, netCDF4
+from botocore import UNSIGNED
+from workbench_s3 import open_bucket
+client, bucket = open_bucket(sys.argv[1])
+assert bucket == "noaa-goes19"
+assert client.meta.region_name == "us-east-1"
+assert client.meta.config.signature_version is UNSIGNED
+`, bucketID)
 		if path := run("workbench-analysis", "path", dataset.ID); path != "/project/datasets/"+dataset.ID+"/data.csv" {
 			t.Fatal(path)
 		}

@@ -112,3 +112,57 @@ func TestEditS3Connection(t *testing.T) {
 		t.Fatal("stale link")
 	}
 }
+
+func TestPublicBucketDataset(t *testing.T) {
+	s, rt := setup(t)
+	rt.projectDir = t.TempDir()
+	s.cfg.CredentialKeys = CredentialKeys{Active: "test", Keys: map[string]string{"test": strings.Repeat("a", 32)}}
+	const alice, bob = "alice@example.com", "bob@example.com"
+	addProjectMembers(t, s, "default", alice, bob)
+	const base = "/v1/projects/default/analysis/"
+	save := func(credentials string) string {
+		res := humanRequest(t, s, alice, "POST", base+"sources", `{"name":"Private label","kind":"s3","connection":{"bucket":"noaa-goes19","region":"us-east-1",`+credentials+`}}`)
+		checkStatus(t, res, 201)
+		var row store.DataConnection
+		decodeResponse(t, res, &row)
+		return row.ID
+	}
+	public := save(`"anonymous":true`)
+	private := save(`"access_key":"id","secret_key":"secret"`)
+	const ref = `{"bucket":"noaa-goes19","region":"us-east-1","url":"","path_style":false}`
+	body := fmt.Sprintf(`{"source":%q,"bucket":%s}`, public, ref)
+	checkStatus(t, humanRequest(t, s, bob, "POST", base+"import", body), 404)
+	for _, bad := range []string{strings.Replace(body, public, private, 1), strings.Replace(body, "goes19", "goes18", 1), strings.Replace(body, `"source"`, `"target":{},"source"`, 1)} {
+		checkStatus(t, humanRequest(t, s, alice, "POST", base+"import", bad), 400)
+	}
+	if rt.starts != 0 {
+		t.Fatal("allocated worker for invalid bucket")
+	}
+	res := humanRequest(t, s, alice, "POST", base+"import", body)
+	checkStatus(t, res, 201)
+	var dataset struct {
+		ID     string          `json:"dataset_id"`
+		Format string          `json:"format"`
+		S3     json.RawMessage `json:"s3"`
+	}
+	decodeResponse(t, res, &dataset)
+	if dataset.Format != "s3" || string(dataset.S3) != ref || dataset.ID == "" {
+		t.Fatal(res.Body)
+	}
+	checkStatus(t, humanRequest(t, s, alice, "POST", base+"sources/delete", fmt.Sprintf(`{"id":%q}`, public)), 200)
+	path := base + "datasets/" + dataset.ID
+	for _, endpoint := range []string{base + "datasets", path + "/schema"} {
+		res = humanRequest(t, s, bob, "GET", endpoint, "")
+		checkStatus(t, res, 200)
+		if !strings.Contains(res.Body.String(), ref) || strings.Contains(res.Body.String(), public) || strings.Contains(res.Body.String(), "Private label") {
+			t.Fatal(res.Body)
+		}
+	}
+	res = humanRequest(t, s, bob, "POST", path+"/preview", "{}")
+	checkStatus(t, res, 422)
+	if !strings.Contains(res.Body.String(), "ANALYSIS_NOT_TABULAR") {
+		t.Fatal(res.Body)
+	}
+	checkStatus(t, humanRequest(t, s, alice, "POST", path+"/delete", "{}"), 200)
+	checkStatus(t, humanRequest(t, s, bob, "GET", path+"/schema", ""), 404)
+}

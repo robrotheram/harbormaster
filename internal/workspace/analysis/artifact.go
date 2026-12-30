@@ -276,6 +276,10 @@ func (s *Store) createArtifact(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 404, "ANALYSIS_DATA_UNAVAILABLE")
 		return
 	}
+	if source.Format == "s3" {
+		shared.Error(w, 422, "ANALYSIS_NOT_TABULAR")
+		return
+	}
 	if code := spec.validateColumns(source.Columns); code != "" {
 		shared.Error(w, 422, code)
 		return

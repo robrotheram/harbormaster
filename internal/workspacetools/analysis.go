@@ -120,7 +120,13 @@ func Analysis(ctx context.Context, args []string, out io.Writer) error {
 			Format         string `json:"format"`
 			ProjectStorage bool   `json:"project_storage"`
 		}
-		if json.Unmarshal(data, &result) != nil || result.ID != id || (result.Format != "csv" && result.Format != "parquet") {
+		if json.Unmarshal(data, &result) != nil || result.ID != id {
+			return errors.New("invalid dataset metadata")
+		}
+		if result.Format == "s3" {
+			return errors.New("S3 buckets have no local path. Use workbench_s3.open_bucket in the analysis Python environment")
+		}
+		if result.Format != "csv" && result.Format != "parquet" {
 			return errors.New("invalid dataset metadata")
 		}
 		dir := filepath.Join(shared.Env("DATA_DIR", "/data"), "analysis")

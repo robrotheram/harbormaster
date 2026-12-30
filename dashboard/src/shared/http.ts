@@ -5,6 +5,8 @@ const messages: Record<string, string> = {
     "Check the project file version, task fields and dependencies.",
   INVALID_DATA_CONNECTION:
     "Check the connection details. Use a public HTTPS endpoint or a PostgreSQL URL with a username, password and database.",
+  INVALID_PUBLIC_BUCKET:
+    "Check that the connection still points to the same public bucket. Reopen it and try again.",
   INVALID_DATA_TARGET:
     "Use a SELECT or WITH query, a valid index and fields, or a CSV or Parquet object key.",
   CONNECTION_SECRET_UNAVAILABLE:

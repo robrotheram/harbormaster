@@ -13,8 +13,17 @@ const (
 	AnalysisRequestLimit  = 32 << 10
 	AnalysisResponseLimit = 1 << 20
 	AnalysisUploadTimeout = 10 * time.Minute
+	AnalysisBucketPath    = "/v1/analysis/datasets/bucket"
 	AnalysisUploadPath    = "/v1/analysis/datasets/upload"
 )
+
+// PublicBucket is the complete, credential-free reference shared with workers.
+type PublicBucket struct {
+	Bucket    string `json:"bucket"`
+	Region    string `json:"region"`
+	URL       string `json:"url"`
+	PathStyle bool   `json:"path_style"`
+}
 
 func AnalysisFilename(name string) bool {
 	if name == "" || len(name) > 200 || name != path.Base(name) || strings.Contains(name, "\\") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
@@ -29,7 +38,7 @@ func AnalysisFilename(name string) bool {
 
 // AnalysisAgentRoute is the subset of analysis routes exposed to the controller.
 func AnalysisAgentRoute(method, route string) bool {
-	if method == http.MethodPost && route == AnalysisUploadPath {
+	if method == http.MethodPost && (route == AnalysisUploadPath || route == AnalysisBucketPath) {
 		return true
 	}
 	prefix, ok := strings.CutPrefix(route, "/v1/analysis/")

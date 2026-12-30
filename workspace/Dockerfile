@@ -52,7 +52,7 @@ FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefee
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-compile --only-binary=:all: duckdb==1.5.4 && \
+    pip install --no-compile --only-binary=:all: duckdb==1.5.4 boto3==1.40.76 netCDF4==1.7.3 && \
     mkdir -p /out/etc /out/usr/local/lib /out/usr/local/bin && \
     cp -a /usr/local/lib/python3.13 /usr/local/lib/libpython*.so* /out/usr/local/lib/ && \
     cp -a /usr/local/bin/python* /usr/local/bin/pip* /out/usr/local/bin/ && \
@@ -81,12 +81,13 @@ RUN apk add --no-cache bash ca-certificates git ripgrep libstdc++ nodejs mise \
     for tool in desktop preview analysis; do ln -s workbench-tools "/usr/local/bin/workbench-$tool"; done
 COPY --from=xwayland-build /src/build/hw/xwayland/Xwayland /usr/bin/Xwayland
 COPY --from=analysis-build /out/ /
+COPY workspace/workbench_s3.py /usr/local/lib/python3.13/site-packages/
 COPY --from=task-tools /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=task-tools /opt/workspace-tools/ /opt/workspace-tools/
 COPY --from=task-tools /opt/wland/ /opt/wland/
 COPY --from=task-tools /usr/local/bin/wlandr /usr/local/bin/wlandr
 RUN --network=none --mount=type=tmpfs,target=/root Xwayland -version && npm --version && skills --version && \
-    /opt/workbench-analysis/bin/python -I -B -c 'import duckdb, ssl, sqlite3; assert ssl.create_default_context().get_ca_certs(); assert duckdb.sql("select 42").fetchone() == (42,)'
+    /opt/workbench-analysis/bin/python -I -B -c 'import duckdb, ssl, sqlite3, netCDF4, workbench_s3; assert ssl.create_default_context().get_ca_certs(); assert duckdb.sql("select 42").fetchone() == (42,)'
 COPY workspace/package-lock.json /opt/
 COPY --from=workspace-build /out/service /out/workspace-mcp /usr/local/bin/
 # The service executable here is Harbormaster’s Go worker.
@@ -180,7 +181,8 @@ RUN --mount=type=bind,source=workspace/wland-viewer.patch,target=/tmp/wland-view
     mkdir -p /opt/wland/web && cp "$wland_dist/index.html" "$wland_dist/wland.wasm" "$wland_dist"/*.mjs /opt/wland/web/ && \
     rm /opt/wland/web/cli.mjs /opt/wland/web/headless.mjs /opt/wland/web/index.mjs
 RUN --mount=type=cache,target=/root/.cache/pip python3 -m venv /opt/workbench-analysis && \
-    /opt/workbench-analysis/bin/python -m pip install --only-binary=:all: duckdb==1.5.4
+    /opt/workbench-analysis/bin/python -m pip install --only-binary=:all: duckdb==1.5.4 boto3==1.40.76 netCDF4==1.7.3
+COPY workspace/workbench_s3.py /opt/workbench-analysis/lib/python3.13/site-packages/
 RUN ln -s service /usr/local/bin/workbench-tools && \
     for tool in desktop preview analysis; do ln -s workbench-tools "/usr/local/bin/workbench-$tool"; done
 COPY --from=mise-build /usr/local/bin/mise /usr/local/bin/mise

@@ -69,8 +69,9 @@ func (s *Server) projectDatasets(w http.ResponseWriter, r *http.Request) {
 	}
 	var runImport datasources.Import
 	var input struct {
-		Source string              `json:"source"`
-		Target *datasources.Target `json:"target"`
+		Source string               `json:"source"`
+		Bucket *shared.PublicBucket `json:"bucket"`
+		Target *datasources.Target  `json:"target"`
 	}
 	switch route {
 	case "/v1/analysis/sources", "/v1/analysis/sources/delete":
@@ -86,6 +87,26 @@ func (s *Server) projectDatasets(w http.ResponseWriter, r *http.Request) {
 		if !shared.ValidID(input.Source) {
 			shared.Error(w, 400, "INVALID_REQUEST")
 			return
+		}
+		if input.Bucket != nil {
+			owner := principalFrom(r).subscriptionOwner()
+			if owner == "" {
+				shared.Error(w, 403, "FORBIDDEN")
+				return
+			}
+			row, c, ok := s.openDataConnection(w, r, project, owner, input.Source)
+			if !ok {
+				return
+			}
+			// Pin the public destination the user agreed to share, even across edits.
+			ref := shared.PublicBucket{Bucket: c.Bucket, Region: c.Region, URL: c.URL, PathStyle: c.PathStyle}
+			if input.Target != nil || row.Kind != "s3" || !c.Anonymous || !c.Valid("s3") || ref != *input.Bucket {
+				shared.Error(w, 400, "INVALID_PUBLIC_BUCKET")
+				return
+			}
+			route = shared.AnalysisBucketPath
+			body, _ = json.Marshal(ref)
+			break
 		}
 		if input.Target != nil {
 			runImport = s.personalImport(w, r, input.Source, *input.Target)
@@ -198,7 +219,7 @@ func (s *Server) analysis(w http.ResponseWriter, r *http.Request) {
 
 // Validate before allocating an agent. Uploads remain streamed.
 func analysisRequest(w http.ResponseWriter, r *http.Request, route string) ([]byte, bool) {
-	if !shared.AnalysisAgentRoute(r.Method, route) {
+	if route == shared.AnalysisBucketPath || !shared.AnalysisAgentRoute(r.Method, route) {
 		shared.Error(w, 404, "NOT_FOUND_OR_FORBIDDEN")
 		return nil, false
 	}

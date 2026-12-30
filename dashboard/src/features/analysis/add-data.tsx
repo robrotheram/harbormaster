@@ -272,8 +272,32 @@ export function AddData({
   const [message, setMessage] = useState("");
   const request = useRef<AbortController>(null);
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState(false);
+  const [access, setAccess] = useState<
+    "Use bucket" | "Copy file" | "Query in place"
+  >();
+  const settings = useQuery({
+    ...privateContentOptions,
+    queryKey: ["project", project, "s3-settings", id],
+    enabled: !!item?.personal && kind === "s3",
+    queryFn: ({ signal }) => api.s3Settings(id!, signal),
+    retry: false,
+  });
+  const bucket =
+    item?.personal && kind === "s3" && settings.data?.anonymous
+      ? settings.data
+      : undefined;
+  const mode =
+    access === "Query in place"
+      ? access
+      : bucket && access !== "Copy file"
+        ? "Use bucket"
+        : "Copy file";
   const [objectKey, setObjectKey] = useState("");
+  const invalidKey =
+    item?.personal &&
+    kind === "s3" &&
+    objectKey &&
+    (objectKey.includes("*") || !/\.(csv|parquet)$/i.test(objectKey));
   const [saving, setSaving] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
   function select(next: Selection) {
@@ -281,7 +305,7 @@ export function AddData({
     setMessage("");
     if (next.kind !== kind) setSearch("");
     setSelection(next);
-    setQuery(false);
+    setAccess(undefined);
     setObjectKey("");
   }
   function changed(saved?: DataSource) {
@@ -290,6 +314,10 @@ export function AddData({
       (source) => source.id !== (saved?.id ?? action?.item.id ?? id),
     );
     if (saved) remaining.push(saved);
+    if (saved?.kind === "s3")
+      void client.invalidateQueries({
+        queryKey: ["project", project, "s3-settings", saved.id],
+      });
     client.setQueryData(key, { ...sources.data, items: remaining });
     setSearch("");
     select(
@@ -426,43 +454,121 @@ export function AddData({
                       aria-label="S3 access"
                       className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1"
                     >
-                      {[false, true].map((inPlace) => (
-                        <Button
-                          key={String(inPlace)}
-                          type="button"
-                          size="sm"
-                          variant={query === inPlace ? "outline" : "ghost"}
-                          aria-pressed={query === inPlace}
-                          disabled={busy}
-                          onClick={() => {
-                            setQuery(inPlace);
-                            setError(undefined);
-                            setMessage("");
-                          }}
-                        >
-                          {inPlace ? "Query in place" : "Copy file"}
-                        </Button>
-                      ))}
+                      {(["Use bucket", "Copy file", "Query in place"] as const)
+                        .filter((option) => option !== "Use bucket" || bucket)
+                        .map((option) => (
+                          <Button
+                            key={option}
+                            type="button"
+                            size="sm"
+                            variant={mode === option ? "outline" : "ghost"}
+                            aria-pressed={mode === option}
+                            disabled={busy}
+                            onClick={() => {
+                              setAccess(option);
+                              setError(undefined);
+                              setMessage("");
+                            }}
+                          >
+                            {option}
+                          </Button>
+                        ))}
                     </div>
-                    {item.personal && (
-                      <label className="grid min-w-0 gap-2 text-sm font-medium">
-                        Object key
-                        <Input
-                          required
-                          disabled={busy}
-                          value={objectKey}
-                          onChange={(event) => setObjectKey(event.target.value)}
-                          placeholder="exports/orders.parquet"
-                        />
-                      </label>
+                    {item.personal && settings.isLoading && (
+                      <p
+                        role="status"
+                        className="text-sm text-muted-foreground"
+                      >
+                        Loading bucket settings…
+                      </p>
                     )}
+                    {item.personal && settings.isError && (
+                      <DataError
+                        error={settings.error}
+                        retry={() => void settings.refetch()}
+                      />
+                    )}
+                    {item.personal &&
+                      mode !== "Use bucket" &&
+                      !settings.isLoading && (
+                        <label className="grid min-w-0 gap-2 text-sm font-medium">
+                          Object key
+                          <Input
+                            required
+                            disabled={busy}
+                            value={objectKey}
+                            onChange={(event) =>
+                              setObjectKey(event.target.value)
+                            }
+                            placeholder="exports/orders.parquet"
+                            aria-invalid={!!invalidKey}
+                          />
+                          {invalidKey && (
+                            <span
+                              role="alert"
+                              className="text-xs text-destructive"
+                            >
+                              Enter one CSV or Parquet key without wildcards.{" "}
+                              {bucket &&
+                                "Switch to “Use bucket” for other formats or multiple objects."}
+                            </span>
+                          )}
+                        </label>
+                      )}
                   </>
                 )}
-                {query && item.kind === "s3" ? (
+                {mode === "Use bucket" && bucket ? (
+                  <div className="grid min-w-0 gap-4">
+                    <div className="space-y-1 text-sm">
+                      <code className="block [overflow-wrap:anywhere]">
+                        s3://{bucket.bucket}
+                      </code>
+                      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                        {bucket.region}
+                        {bucket.url && " · " + bucket.url}
+                      </p>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Everyone in this project can see the bucket address. The
+                      workspace needs network access to list and read files on
+                      demand, including NetCDF and other non-tabular data.
+                    </p>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {busy && (
+                        <Button variant="outline" onClick={cancel}>
+                          Cancel
+                        </Button>
+                      )}
+                      <Button
+                        size="lg"
+                        disabled={busy}
+                        onClick={() =>
+                          void run((signal) =>
+                            api.addBucket(
+                              item.id,
+                              {
+                                bucket: bucket.bucket,
+                                region: bucket.region,
+                                url: bucket.url,
+                                path_style: bucket.path_style,
+                              },
+                              signal,
+                            ),
+                          )
+                        }
+                      >
+                        <Box aria-hidden="true" />
+                        {busy ? "Adding…" : "Add bucket"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : mode === "Query in place" && item.kind === "s3" ? (
                   <QueryInPlace
                     url={api.s3ReadURL}
                     source={item.id}
-                    objectKey={item.personal ? objectKey : undefined}
+                    objectKey={
+                      item.personal ? (invalidKey ? "" : objectKey) : undefined
+                    }
                     busy={busy}
                     onBusy={(value) => {
                       setBusy(value);
@@ -516,7 +622,9 @@ export function AddData({
                       <Button
                         disabled={
                           busy ||
-                          (item.personal && item.kind === "s3" && !objectKey)
+                          (item.personal &&
+                            item.kind === "s3" &&
+                            (!objectKey || !!invalidKey))
                         }
                         size="lg"
                       >
@@ -573,7 +681,7 @@ export function AddData({
               </>
             )}
             {!!error && <DataError projectDataset error={error} />}
-            {!query && (item || kind === "file") && (
+            {mode === "Copy file" && (item || kind === "file") && (
               <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
                 <Users aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 Everyone in this project can read the dataset.

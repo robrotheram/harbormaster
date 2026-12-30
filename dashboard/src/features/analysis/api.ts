@@ -2,13 +2,13 @@ import { request, uploadFile } from "@/shared/http";
 
 export type Column = { name: string; type: string };
 export type Cell = string | number | boolean | null;
-export type S3Settings = {
+export type PublicBucket = {
   bucket: string;
   region: string;
   url: string;
-  anonymous: boolean;
   path_style: boolean;
 };
+export type S3Settings = PublicBucket & { anonymous: boolean };
 export type DataSource = {
   id: string;
   name: string;
@@ -18,7 +18,8 @@ export type DataSource = {
 export type Dataset = {
   dataset_id: string;
   name: string;
-  format: "csv" | "parquet";
+  format: "csv" | "parquet" | "s3";
+  s3?: PublicBucket;
   size_bytes: number;
   sha256: string;
 };
@@ -192,6 +193,8 @@ export function datasetAPI(project: string) {
     deleteSource: (id: string) =>
       request<{ deleted: boolean }>(path("/sources/delete"), { id }),
     s3ReadURL: "/ui-api" + path("/s3-read"),
+    addBucket: (source: string, bucket: PublicBucket, signal: AbortSignal) =>
+      request<Dataset>(path("/import"), { source, bucket }, signal, 600_000),
     importSource: (source: string, signal: AbortSignal, target?: unknown) =>
       request<Dataset>(path("/import"), { source, target }, signal, 600_000),
     upload: (file: File, signal: AbortSignal) =>

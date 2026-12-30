@@ -6621,13 +6621,40 @@ for (const width of [390, 1280]) {
       personal: true,
     };
     let saved = false;
+    let added = false;
+    const bucket = {
+      bucket: "noaa-goes19",
+      region: "us-east-1",
+      url: "",
+      path_style: false,
+    };
+    const dataset = {
+      name: "s3://noaa-goes19",
+      dataset_id: "dataset_goes",
+      format: "s3",
+      s3: bucket,
+      size_bytes: 0,
+      sha256: "",
+    };
     await page.route("**/projects/A/analysis/**", (route) => {
       const req = route.request();
-      if (new URL(req.url()).pathname.endsWith("/sources")) {
+      const url = new URL(req.url());
+      if (url.searchParams.has("edit"))
+        return route.fulfill({ json: { ...bucket, anonymous: true } });
+      if (url.pathname.endsWith("/import")) {
+        expect(req.postDataJSON()).toEqual({ source: item.id, bucket });
+        added = true;
+        return route.fulfill({ status: 201, json: dataset });
+      }
+      if (url.pathname.endsWith("/datasets"))
+        return route.fulfill({ json: { items: added ? [dataset] : [] } });
+      if (url.pathname.endsWith("/preview"))
+        throw new Error("Bucket preview should not query rows");
+      if (url.pathname.endsWith("/sources")) {
         if (req.method() === "GET")
           return route.fulfill({ json: { items: saved ? [item] : [] } });
         expect(req.postDataJSON().connection).toEqual({
-          bucket: "noaa-gsod-pds",
+          bucket: "noaa-goes19",
           region: "us-east-1",
           anonymous: true,
           path_style: false,
@@ -6645,10 +6672,34 @@ for (const width of [390, 1280]) {
     await page.getByRole("checkbox", { name: /Public bucket/ }).click();
     await expect(page.getByLabel("Secret access key")).toHaveCount(0);
     await page.getByLabel("Connection name").fill("Weather");
-    await page.getByLabel("Bucket", { exact: true }).fill("noaa-gsod-pds");
+    await page.getByLabel("Bucket", { exact: true }).fill("noaa-goes19");
     await page.getByLabel("Region", { exact: true }).fill("us-east-1");
     await page.getByRole("button", { name: "Save connection" }).click();
-    await expect(page.getByLabel("Object key")).toBeVisible();
+    const useBucket = page.getByRole("button", { name: "Use bucket" });
+    await expect(useBucket).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("Object key")).toHaveCount(0);
+    const panel = page.getByRole("region", { name: "Project datasets" });
+    expect(
+      await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBeTruthy();
+    await page.getByRole("button", { name: "Query in place" }).press("Enter");
+    await page.getByLabel("Object key").fill("ABI-L2-ACMF/2026/003/02/*.nc");
+    await expect(
+      page.getByRole("button", { name: "Run query" }),
+    ).toBeDisabled();
+    await expect(page.getByRole("alert")).toContainText("without wildcards");
+    await useBucket.press("Enter");
+    await page.getByRole("button", { name: "Add bucket" }).press("Enter");
+    await expect(
+      page.getByRole("region", { name: "Bucket details" }),
+    ).toContainText("us-east-1");
+    await expect(
+      page.getByRole("heading", { name: dataset.name }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Back to datasets" }).click();
+    await expect(
+      page.getByRole("button", { name: /^s3:\/\/noaa-goes19/ }),
+    ).toContainText("Live");
   });
 
   test(`finds and adds multiple PostgreSQL connections at ${width}px`, async ({

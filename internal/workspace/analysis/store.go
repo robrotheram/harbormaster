@@ -43,12 +43,13 @@ type Column struct {
 }
 
 type Dataset struct {
-	ID      string   `json:"dataset_id"`
-	Name    string   `json:"name"`
-	Format  string   `json:"format"`
-	Size    int64    `json:"size_bytes"`
-	SHA256  string   `json:"sha256"`
-	Columns []Column `json:"columns"`
+	ID      string               `json:"dataset_id"`
+	Name    string               `json:"name"`
+	Format  string               `json:"format"`
+	Size    int64                `json:"size_bytes"`
+	SHA256  string               `json:"sha256"`
+	Columns []Column             `json:"columns"`
+	S3      *shared.PublicBucket `json:"s3,omitempty"`
 }
 
 func New(dataDir, token, python string) *Store {
@@ -70,6 +71,7 @@ func NewWithProject(dataDir, projectDir, token, python string) *Store {
 
 func (s *Store) Register(register func(string, http.HandlerFunc)) {
 	register("GET /v1/analysis/datasets", s.list)
+	register("POST "+shared.AnalysisBucketPath, s.addBucket)
 	register("POST "+shared.AnalysisUploadPath, func(w http.ResponseWriter, r *http.Request) {
 		s.upload(w, r, "dataset")
 	})
@@ -152,7 +154,9 @@ func readDataset(root *os.Root, id, kind string) (Dataset, error) {
 		return dataset, os.ErrNotExist
 	}
 	err = readNamedJSON(root, path.Join(id, "metadata.json"), maxSchema, &dataset)
-	if dataset.ID != id || dataset.Format != "csv" && dataset.Format != "parquet" {
+	table := (dataset.Format == "csv" || dataset.Format == "parquet") && dataset.S3 == nil
+	bucket := kind == "dataset" && dataset.Format == "s3" && dataset.S3 != nil
+	if dataset.ID != id || (!table && !bucket) {
 		return Dataset{}, os.ErrNotExist
 	}
 	return dataset, err
@@ -203,16 +207,17 @@ func (s *Store) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type summary struct {
-		ID     string `json:"dataset_id"`
-		Name   string `json:"name"`
-		Format string `json:"format"`
-		Size   int64  `json:"size_bytes"`
-		SHA256 string `json:"sha256"`
+		ID     string               `json:"dataset_id"`
+		Name   string               `json:"name"`
+		Format string               `json:"format"`
+		Size   int64                `json:"size_bytes"`
+		SHA256 string               `json:"sha256"`
+		S3     *shared.PublicBucket `json:"s3,omitempty"`
 	}
 	items := []summary{}
 	for _, item := range records {
 		if strings.HasPrefix(item.ID, "dataset_") {
-			items = append(items, summary{item.ID, item.Name, item.Format, item.Size, item.SHA256})
+			items = append(items, summary{item.ID, item.Name, item.Format, item.Size, item.SHA256, item.S3})
 		}
 	}
 	shared.JSON(w, 200, map[string]any{"items": items})
@@ -250,6 +255,22 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, kind string) {
 		shared.Error(w, 400, "INVALID_DATASET_UPLOAD")
 		return
 	}
+	s.save(w, r, kind, name[0], nil)
+}
+
+func (s *Store) addBucket(w http.ResponseWriter, r *http.Request) {
+	var ref shared.PublicBucket
+	if !shared.Decode(w, r, &ref, shared.AnalysisRequestLimit) {
+		return
+	}
+	if ref.Bucket == "" || ref.Region == "" || len(ref.Bucket) > 255 || len(ref.Region) > 63 || len(ref.URL) > 2048 {
+		shared.Error(w, 400, "INVALID_PUBLIC_BUCKET")
+		return
+	}
+	s.save(w, r, "dataset", "s3://"+ref.Bucket, &ref)
+}
+
+func (s *Store) save(w http.ResponseWriter, r *http.Request, kind, name string, ref *shared.PublicBucket) {
 	if !s.uploads.TryLock() {
 		shared.Error(w, 429, "ANALYSIS_UPLOAD_BUSY")
 		return
@@ -290,11 +311,6 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, kind string) {
 		shared.Error(w, 507, "ANALYSIS_STORAGE_LIMIT")
 		return
 	}
-	limit := min(available, shared.AnalysisUploadLimit)
-	if r.ContentLength > limit {
-		shared.Error(w, 413, "DATASET_TOO_LARGE")
-		return
-	}
 	id := shared.NewID(kind + "_")
 	tmp := ".upload_" + id
 	if err := root.Mkdir(tmp, 0700); err != nil {
@@ -302,49 +318,15 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, kind string) {
 		return
 	}
 	defer root.RemoveAll(tmp)
-	format := strings.ToLower(path.Ext(name[0]))[1:]
-	file := path.Join(tmp, "data."+format)
-	f, err := root.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+	dataset := Dataset{ID: id, Name: name}
+	if ref != nil {
+		dataset.Format, dataset.S3, dataset.Columns = "s3", ref, []Column{}
+	} else if !s.stageTable(w, r, root, tmp, available, &dataset) {
 		return
 	}
-	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(f, hash), io.LimitReader(r.Body, limit+1))
-	if err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if size > limit {
-		shared.Error(w, 413, "DATASET_TOO_LARGE")
-		return
-	}
-	if err != nil || closeErr != nil || r.Context().Err() != nil {
-		var bodyLimit *http.MaxBytesError
-		if errors.As(err, &bodyLimit) {
-			shared.Error(w, 413, "DATASET_TOO_LARGE")
-		} else {
-			shared.Error(w, 400, "ANALYSIS_UPLOAD_INCOMPLETE")
-		}
-		return
-	}
-	if size == 0 {
-		shared.Error(w, 422, "INVALID_DATASET")
-		return
-	}
-	dataset := Dataset{ID: id, Name: name[0], Format: format, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil))}
-	var result engineResult
-	if !s.query(w, r, root, file, engineRequest{Format: format}, &result) {
-		return
-	}
-	dataset.Columns = result.Columns
 	data, err := json.Marshal(dataset)
 	if err != nil || len(data) > maxSchema {
 		shared.Error(w, 422, "ANALYSIS_SCHEMA_TOO_WIDE")
-		return
-	}
-	if err = root.Chmod(file, 0400); err != nil {
-		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
 		return
 	}
 	if err = root.WriteFile(path.Join(tmp, "metadata.json"), data, 0400); err != nil {
@@ -359,6 +341,55 @@ func (s *Store) upload(w http.ResponseWriter, r *http.Request, kind string) {
 		return
 	}
 	shared.JSON(w, 201, dataset)
+}
+
+func (s *Store) stageTable(w http.ResponseWriter, r *http.Request, root *os.Root, tmp string, available int64, dataset *Dataset) bool {
+	limit := min(available, shared.AnalysisUploadLimit)
+	if r.ContentLength > limit {
+		shared.Error(w, 413, "DATASET_TOO_LARGE")
+		return false
+	}
+	format := strings.ToLower(path.Ext(dataset.Name))[1:]
+	file := path.Join(tmp, "data."+format)
+	f, err := root.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+		return false
+	}
+	hash := sha256.New()
+	size, err := io.Copy(io.MultiWriter(f, hash), io.LimitReader(r.Body, limit+1))
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if size > limit {
+		shared.Error(w, 413, "DATASET_TOO_LARGE")
+		return false
+	}
+	if err != nil || closeErr != nil || r.Context().Err() != nil {
+		var bodyLimit *http.MaxBytesError
+		if errors.As(err, &bodyLimit) {
+			shared.Error(w, 413, "DATASET_TOO_LARGE")
+		} else {
+			shared.Error(w, 400, "ANALYSIS_UPLOAD_INCOMPLETE")
+		}
+		return false
+	}
+	if size == 0 {
+		shared.Error(w, 422, "INVALID_DATASET")
+		return false
+	}
+	dataset.Format, dataset.Size, dataset.SHA256 = format, size, hex.EncodeToString(hash.Sum(nil))
+	var result engineResult
+	if !s.query(w, r, root, file, engineRequest{Format: format}, &result) {
+		return false
+	}
+	dataset.Columns = result.Columns
+	if err = root.Chmod(file, 0400); err != nil {
+		shared.Error(w, 503, "ANALYSIS_STORAGE_UNAVAILABLE")
+		return false
+	}
+	return true
 }
 
 type engineRequest struct {

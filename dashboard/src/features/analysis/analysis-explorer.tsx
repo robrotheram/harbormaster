@@ -22,6 +22,7 @@ export function AnalysisExplorer({
   onDraft?: (prompt?: string) => void;
 }) {
   const previewId = useId();
+  const bucket = dataset?.format === "s3";
   const [expanded, setExpanded] = useState(false);
   const items = datasets.data?.items ?? [];
 
@@ -64,8 +65,12 @@ export function AnalysisExplorer({
             <Database />{" "}
             {dataset
               ? expanded
-                ? "Hide rows"
-                : "Preview rows"
+                ? bucket
+                  ? "Hide details"
+                  : "Hide rows"
+                : bucket
+                  ? "Bucket details"
+                  : "Preview rows"
               : "Browse datasets"}
           </Button>
           {!items.length && datasets.isFetching && (
@@ -93,7 +98,9 @@ export function AnalysisExplorer({
                 onClick={() => {
                   if (dataset)
                     onDraft(
-                      `Profile dataset ${dataset.dataset_id}. Identify the unit of observation, summarize the main distributions and missingness, and flag duplicates, outliers, or coverage limits that could change the analysis.`,
+                      bucket
+                        ? `Explore public S3 dataset ${dataset.dataset_id}. List a small sample of prefixes and object metadata. Identify file formats, coverage and native dimensions before choosing how to analyze them. Avoid bulk downloads.`
+                        : `Profile dataset ${dataset.dataset_id}. Identify the unit of observation, summarize the main distributions and missingness, and flag duplicates, outliers, or coverage limits that could change the analysis.`,
                     );
                 }}
               >
@@ -116,18 +123,14 @@ export function AnalysisExplorer({
           )}
           {datasets.isSuccess && !items.length && (
             <p className="text-sm text-muted-foreground">
-              Upload a CSV or Parquet file to start exploring.
+              Add a dataset to start exploring.
             </p>
           )}
         </div>
       </div>
       {dataset && expanded && (
         <div className="min-w-0 border-t px-3 py-3">
-          <DatasetPreview
-            id={previewId}
-            project={project}
-            dataset={dataset.dataset_id}
-          />
+          <DatasetPreview id={previewId} project={project} dataset={dataset} />
         </div>
       )}
     </section>

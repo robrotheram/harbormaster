@@ -6,6 +6,7 @@ import { datasetAPI, type DataSource, type Dataset } from "./api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Box,
   Check,
   ChevronRight,
   Copy,
@@ -288,7 +289,7 @@ export function ProjectDatasets({
                   <h3 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">
                     {active?.name ?? "Dataset preview"}
                   </h3>
-                  {active && (
+                  {active && active.format !== "s3" && (
                     <span className="text-xs text-muted-foreground">
                       {active.format === "csv" ? "CSV" : "Parquet"} ·{" "}
                       {bytes(active.size_bytes)}
@@ -319,7 +320,7 @@ export function ProjectDatasets({
                 </Button>
               )}
             </div>
-            <DatasetPreview project={project} dataset={selected} />
+            {active && <DatasetPreview project={project} dataset={active} />}
           </div>
         </>
       ) : data.isPending ? (
@@ -334,7 +335,12 @@ export function ProjectDatasets({
         <ul aria-label="Shared datasets" className="dashboard-panel divide-y">
           {matches.map((file) => {
             const source = linked(file.dataset_id);
-            const Icon = file.format === "csv" ? FileSpreadsheet : Table2;
+            const Icon =
+              file.format === "s3"
+                ? Box
+                : file.format === "csv"
+                  ? FileSpreadsheet
+                  : Table2;
             return (
               <li key={file.dataset_id} className="flex items-center">
                 <Button
@@ -364,10 +370,14 @@ export function ProjectDatasets({
                     </span>
                   </span>
                   <span className="hidden w-20 text-sm font-normal text-muted-foreground @lg:block">
-                    {file.format === "csv" ? "CSV" : "Parquet"}
+                    {file.format === "s3"
+                      ? "S3 bucket"
+                      : file.format === "csv"
+                        ? "CSV"
+                        : "Parquet"}
                   </span>
                   <span className="text-right text-xs font-normal text-muted-foreground tabular-nums">
-                    {bytes(file.size_bytes)}
+                    {file.format === "s3" ? "Live" : bytes(file.size_bytes)}
                   </span>
                   <ChevronRight
                     className="text-muted-foreground"

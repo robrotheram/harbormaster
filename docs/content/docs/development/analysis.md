@@ -30,6 +30,21 @@ HARBORMASTER_DATASET_TEST_IMAGE=harbormaster-dataset-check:local go test ./cmd/w
 | `workbench-analysis artifact ID` | Registered visualization specification |
 | `workbench-analysis register-artifact SPEC.json` | Validated artifact, or an error describing the invalid field or reference |
 
+For a public S3 reference, use `workbench-analysis schema ID` to inspect the destination. In `/opt/workbench-analysis/bin/python`, open the dataset by ID and request a bounded listing. The client uses unsigned requests through the worker’s usual network policy.
+
+```python
+import sys
+from workbench_s3 import open_bucket
+
+client, bucket = open_bucket(sys.argv[1])
+page = client.list_objects_v2(Bucket=bucket, Prefix="", Delimiter="/", MaxKeys=50)
+print(page.get("CommonPrefixes", []))
+for obj in page.get("Contents", []):
+    print(obj["Key"], obj["Size"], obj["ETag"])
+```
+
+Narrow the prefix before fetching data. Check object sizes and use ranges or temporary files for selected objects. For NetCDF, open the temporary file with `netCDF4.Dataset` and slice the variables you need. Record the keys and ETags alongside any derived tables.
+
 Use `/opt/workbench-analysis/bin/python` to import `duckdb` in the worker. Write derived data to a temporary directory outside the Git checkout. For example, create histogram input from a Parquet dataset with a named DuckDB relation.
 
 ```python
