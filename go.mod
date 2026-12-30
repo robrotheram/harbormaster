@@ -9,7 +9,7 @@ require (
 	github.com/coder/websocket v1.8.16
 	github.com/creack/pty v1.1.24
 	github.com/dop251/goja v0.0.0-20261029234554-1329d889cf98
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/kanrichan/resvg-go v0.0.1
 	github.com/modelcontextprotocol/go-sdk v1.9.0
