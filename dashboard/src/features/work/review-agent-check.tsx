@@ -121,7 +121,7 @@ export function ReviewAgentCheck({
     );
 
   if (!paths.length)
-    return <p role="status">No suggested files remain in this revision.</p>;
+    return <p role="status">No text diffs remain in this revision.</p>;
 
   const pending =
     checks.pending ||
@@ -146,14 +146,14 @@ export function ReviewAgentCheck({
   return (
     <div className="review-agent-check">
       <p>
-        A separate research task uses the diffs you select to suggest where to
-        look and what to test in the app.
+        A separate research task checks the selected diffs for merge risks and
+        security concerns, then suggests what to test.
       </p>
       <fieldset className="min-w-0">
         <legend className="mb-2 font-medium">
           Select up to {maxAgentFiles} text diffs
         </legend>
-        <div className="divide-y border-y">
+        <div className="max-h-[36dvh] overflow-auto overscroll-contain divide-y border-y">
           {paths.map((path) => {
             const checked = selected.includes(path);
             return (

@@ -45,7 +45,7 @@ import "./review-security.css";
 
 export type ActionKind = "changes" | "task" | "instructions" | "discuss";
 
-const coverage = {
+export const coverage = {
   complete: "Scan complete",
   running: "Scanning…",
   unavailable: "Scan unavailable",

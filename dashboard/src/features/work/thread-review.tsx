@@ -33,6 +33,8 @@ import { FileCode, type LineReference } from "../file-viewer/file-code";
 
 import {
   ArrowLeft,
+  Bot,
+  FileDiff,
   PanelLeft,
   SquareTerminal,
   Folder,
@@ -84,6 +86,7 @@ import {
   SuggestedFiles,
   type ReviewPosition,
 } from "./review-guide";
+import { ReviewOverview } from "./review-overview";
 import { ReviewSource } from "./review-source";
 import {
   featureReviewHold,
@@ -383,6 +386,7 @@ type Props = {
   project: Project;
   item: WorkItem;
   latest?: Attempt;
+  agentReply: string;
   roster?: Roster;
   status: UseQueryResult<WorktreeReview>;
   controls: boolean;
@@ -415,6 +419,7 @@ export function ThreadReview({
   project,
   item,
   latest,
+  agentReply,
   roster,
   status,
   controls,
@@ -462,6 +467,7 @@ export function ThreadReview({
     version?: string;
     scroll?: number;
   }>();
+  const [fullDiff, setFullDiff] = useState(false);
   const [pane, setPane] = useState<
     "files" | "diff" | "discussion" | "linked" | "security"
   >(discussionRequest ? "discussion" : "diff");
@@ -574,6 +580,7 @@ export function ThreadReview({
   const focusedPath = guide?.suggestions[guide.index].path;
   const exitGuide = () => {
     if (!focusedPath) return;
+    setFullDiff(true);
     setGuide(undefined);
     reveal(focusedPath);
   };
@@ -582,6 +589,7 @@ export function ThreadReview({
     // Keep the order stable while a reviewer reads, marks files or tests the app.
     const paths = suggestions.map((s) => s.path);
     const index = Math.max(0, paths.indexOf(active));
+    setFullDiff(true);
     setGuide({ version, attempt, paths, index });
     reveal(paths[index], findingLine(suggestions[index].line));
   };
@@ -596,6 +604,7 @@ export function ThreadReview({
       const index = position.paths.indexOf(path);
       setGuide(index < 0 ? undefined : { ...position, index });
     }
+    setFullDiff(true);
     setPane(destination);
     reveal(path, line);
   };
@@ -610,6 +619,10 @@ export function ThreadReview({
       const node = Array.from(
         feed.current?.querySelectorAll<HTMLElement>("[data-file]") ?? [],
       ).find((el) => el.dataset.file === path);
+      if (showOverview && !line)
+        node
+          ?.querySelector<HTMLButtonElement>(".review-file-toggle")
+          ?.focus({ preventScroll: true });
       if (node && (!line || !node.querySelector("diffs-container")))
         node.scrollIntoView({ block: "start" });
     });
@@ -767,6 +780,19 @@ export function ThreadReview({
   const showSecurity = canScan && pane === "security";
   const linkedDiff = pane === "linked" && selection?.version === version;
   const count = files.length;
+  const hasOverview = tree && !!count && !!data && !status.isError;
+  const showOverview = hasOverview && !guide && !fullDiff && pane === "diff";
+  const openFullDiff = () => {
+    setFullDiff(true);
+    setPane("diff");
+    exitGuide();
+    setSinceVersion(undefined);
+  };
+  const openSecurity = () => {
+    setFocusId(undefined);
+    setUrgentOnly(false);
+    setPane(showSecurity ? "diff" : "security");
+  };
   const viewTotal = guide?.suggestions.length ?? count;
   const viewedCount = guide
     ? guide.suggestions.filter(({ path }) => viewedPaths.has(path)).length
@@ -928,61 +954,90 @@ export function ThreadReview({
             ? "diff"
             : pane
       }
+      data-overview={showOverview || undefined}
       data-linked={linkedDiff || undefined}
       data-tree={tree}
       data-sidebar={sidebar}
     >
       <header className="review-toolbar">
-        <div className="review-row review-state">
-          {tree && (
-            <TooltipButton
+        {hasOverview && (
+          <div
+            className="review-options review-modes"
+            role="group"
+            aria-label="Review mode"
+          >
+            <Button
               variant="ghost"
-              size="icon-sm"
-              aria-label="Toggle file tree"
-              className="review-tree-toggle"
-              aria-pressed={sidebar}
-              onClick={() => setSidebar(!sidebar)}
+              size="sm"
+              aria-pressed={showOverview}
+              onClick={() => {
+                setGuide(undefined);
+                setFullDiff(false);
+                setPane("diff");
+              }}
             >
-              <PanelLeft />
-            </TooltipButton>
-          )}
-          {tree && count ? (
-            <>
-              <h3>
-                {viewedCount} of {viewTotal}{" "}
-                <span className="review-file-kind">
-                  {guide ? "suggested " : ""}
-                  {viewTotal === 1 ? "file" : "files"}{" "}
-                </span>
-                viewed
-              </h3>
-              <progress
-                className="review-progress"
-                aria-label={guide ? "Suggested files viewed" : "Files viewed"}
-                value={viewedCount}
-                max={viewTotal}
-              />
-            </>
-          ) : (
-            <h3>{header}</h3>
-          )}
-        </div>
+              <Bot aria-hidden /> AI review
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={!showOverview && !showSecurity && !showDiscussion}
+              onClick={openFullDiff}
+            >
+              <FileDiff aria-hidden /> Full diff
+            </Button>
+          </div>
+        )}
+        {!showOverview && !showSecurity && (
+          <div className="review-row review-state">
+            {tree && (
+              <TooltipButton
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Toggle file tree"
+                className="review-tree-toggle"
+                aria-pressed={sidebar}
+                onClick={() => setSidebar(!sidebar)}
+              >
+                <PanelLeft />
+              </TooltipButton>
+            )}
+            {tree && count ? (
+              <>
+                <h3>
+                  {viewedCount} of {viewTotal}{" "}
+                  <span className="review-file-kind">
+                    {guide ? "suggested " : ""}
+                    {viewTotal === 1 ? "file" : "files"}{" "}
+                  </span>
+                  viewed
+                </h3>
+                <progress
+                  className="review-progress"
+                  aria-label={guide ? "Suggested files viewed" : "Files viewed"}
+                  value={viewedCount}
+                  max={viewTotal}
+                />
+              </>
+            ) : (
+              <h3>{header}</h3>
+            )}
+          </div>
+        )}
         <div className="review-row review-people">
           {canScan && (
             <ReviewSecurityStatus
               scan={scan}
               active={showSecurity}
-              onOpen={() => {
-                setFocusId(undefined);
-                setUrgentOnly(false);
-                setPane(showSecurity ? "diff" : "security");
-              }}
+              onOpen={openSecurity}
             />
           )}
           {guide && (
             <AgentReviewButton
               key={guide.attempt + guide.version}
-              guide={guide}
+              version={guide.version}
+              attempt={guide.attempt}
+              paths={guide.paths}
               project={project.id}
               work={work}
               running={running}
@@ -1112,36 +1167,70 @@ export function ThreadReview({
           review. {data.conflicts.join(", ")}
         </div>
       )}
-      <div className="review-mobile" role="group" aria-label="Review panels">
-        {tree && (
+      {!showOverview && (
+        <div className="review-mobile" role="group" aria-label="Review panels">
+          {tree && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={pane === "files"}
+              onClick={() => {
+                setFullDiff(true);
+                setPane("files");
+              }}
+            >
+              <Files /> {guide ? "Suggested" : "Files"}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
-            aria-pressed={pane === "files"}
-            onClick={() => setPane("files")}
+            aria-pressed={pane === "diff"}
+            onClick={() => {
+              setFullDiff(true);
+              setPane("diff");
+            }}
           >
-            <Files /> {guide ? "Suggested" : "Files"}
+            <FileCode2 />
+            {tree ? "Diff" : "Files"}
           </Button>
-        )}
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-pressed={pane === "diff"}
-          onClick={() => setPane("diff")}
-        >
-          <FileCode2 />
-          {tree ? "Diff" : "Files"}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-pressed={showDiscussion}
-          onClick={linkedDiff ? () => setPane("discussion") : toggleDiscussion}
-        >
-          <MessagesSquare />
-          Discussion {discussionCount}
-        </Button>
-      </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-pressed={showDiscussion}
+            onClick={
+              linkedDiff ? () => setPane("discussion") : toggleDiscussion
+            }
+          >
+            <MessagesSquare />
+            Discussion {discussionCount}
+          </Button>
+        </div>
+      )}
+      {showOverview && (
+        <ReviewOverview
+          key={attempt + data.version}
+          data={data}
+          project={project.id}
+          work={work}
+          attempt={attempt}
+          agentReply={agentReply}
+          refreshing={status.isFetching}
+          priorities={priorities}
+          suggestions={suggestions}
+          viewed={viewedPaths}
+          showRatings={showRatings}
+          blockers={blockers}
+          discussions={discussionCount}
+          hold={reviewable ? testProblem : undefined}
+          policyReady={features.isSuccess}
+          scan={canScan ? scan : undefined}
+          securityPaths={securityPaths}
+          onSecurity={openSecurity}
+          onFinding={securityProps.onFile}
+          onFile={jumpToSuggestion}
+        />
+      )}
       {canScan && (
         <section
           className="review-security-panel"
@@ -1157,7 +1246,7 @@ export function ThreadReview({
           />
         </section>
       )}
-      <div className="review-body" hidden={showSecurity}>
+      <div className="review-body" hidden={showSecurity || showOverview}>
         {tree && (
           <aside className="review-file-rail" aria-label="Changed files">
             {guide ? (
@@ -1411,7 +1500,7 @@ export function ThreadReview({
                       <ReviewSecurityTable
                         {...securityProps}
                         filePath={path}
-                        visible={!showSecurity}
+                        visible={!showSecurity && !showOverview}
                         focusId={
                           focusedFinding?.path === path ? focusId : undefined
                         }

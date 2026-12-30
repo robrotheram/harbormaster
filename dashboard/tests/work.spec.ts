@@ -5531,6 +5531,7 @@ test("recovers a completed task only after approving the recovered candidate", a
   await page.goto("/app/projects/A/work?work=work_one");
   await page.getByRole("button", { name: "Review", exact: true }).click();
   await expect(page).toHaveURL(/view=review/);
+  await page.getByRole("button", { name: "Full diff" }).click();
   await page.getByRole("button", { name: "report.md Added" }).click();
   await page.getByRole("button", { name: "Finish review" }).click();
   await expect(page.getByLabel("Commit message (optional)")).toHaveCount(0);
@@ -6121,6 +6122,11 @@ test("collaborative review links comments to a diff, preserves replies and track
   );
   await page.setViewportSize({ width: 1290, height: 880 });
   await page.goto("/app/projects/A/work?work=work_one&view=review");
+  const overview = page.getByRole("region", { name: "AI review" });
+  await expect(overview).toContainText("Ran cargo test.");
+  await expect(overview).not.toContainText("Unfinished draft");
+  await expect(overview.getByText("Private")).toBeVisible();
+  await page.getByRole("button", { name: "Full diff" }).click();
   const main = page.getByRole("article", { name: "src/main.rs" });
   await expect(main.getByRole("region", { name: "Git diff" })).toBeVisible();
   await expect(page.getByText("Proposed changes")).toHaveCount(0);
@@ -6210,6 +6216,7 @@ test("collaborative review links comments to a diff, preserves replies and track
   await page.getByLabel("Unviewed files only").uncheck();
   await page.getByRole("button", { name: "Conversation", exact: true }).click();
   await page.getByRole("button", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "Full diff" }).click();
   await expect(page.getByLabel("Viewed README.md")).toBeChecked();
   await page.getByPlaceholder("Filter files…").fill("kitten");
   await expect(
@@ -6252,6 +6259,10 @@ test("collaborative review links comments to a diff, preserves replies and track
     page.getByText("Added a regression test for the maximum value."),
   ).toBeVisible();
   await page.reload();
+  await expect(overview).toContainText("Resolve 1 blocking comment");
+  await overview
+    .getByRole("button", { name: /src\/main.rs Blocking comment/ })
+    .click();
   await expect(main.getByText("Can we test the upper limit here?")).toHaveCount(
     0,
   );
@@ -6432,6 +6443,7 @@ test("Review keeps the file name and range on one row across panel widths", asyn
   );
   await page.setViewportSize({ width: 1290, height: 880 });
   await page.goto("/app/projects/A/work?work=work_one&view=review");
+  await page.getByRole("button", { name: "Full diff" }).click();
   const file = page.getByRole("article", { name: path });
   const header = file.locator(".review-filename");
   const panel = page.getByRole("region", { name: "Changes", exact: true });
@@ -6517,6 +6529,7 @@ test("binary review compares both revisions and only offers the original for del
     },
   );
   await page.goto("/app/projects/A/work?work=work_one&view=review");
+  await page.getByRole("button", { name: "Full diff" }).click();
   const updated = page.getByRole("article", { name: "updated.bin" });
   await expect(updated.getByText("00 01 ff")).toBeVisible();
   await expect(updated.getByText("00 02 ff")).toBeVisible();

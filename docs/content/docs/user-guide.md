@@ -306,11 +306,13 @@ Use **Run files** to inspect changes and outputs recorded for a run. On older th
 
 ### Approve thread changes
 
-Open **Review** and select **Ticket** beside the title. [The ticket drawer](reviews.md#choose-where-to-start) shows the shared description, linked feature and any linked GitHub or GitLab CI checks. Select the file under **Review next** to jump to a suggested change. For your own run, compare **Agent reply** with **Your request**. Both stay private.
+Open **Review** to see **AI review** for a changed worktree. Check the summary, merge risk and security findings. Select a path under **Files to inspect** to jump to the code, or select **Full diff** to browse all changes.
 
-For a large diff, select **Suggested** at the bottom of the file sidebar when available. Each suggestion includes a rating and a short reason. Clear **Show priority ratings** in **Task settings** to hide the numbers. Open [Security](reviews.md#inspect-security-findings) for Trivy findings across the revision. New Critical findings and suspected secrets show warnings and leave approval available. **Viewed** tracks your progress in the current list. Choose **All files** to return to the full diff. You can approve the whole revision with any number of files marked **Viewed**, including zero.
+Select **Ticket** beside the title. [The ticket drawer](reviews.md#choose-where-to-start) shows the shared description, linked feature and any linked GitHub or GitLab CI checks. Select the file under **Review next** to jump to a suggested change. For your own run, compare **Agent reply** with **Your request**. Both stay private.
 
-In **Suggested**, use the review toolbar to [ask an agent for a second opinion](reviews.md#ask-an-agent-for-a-second-opinion) on up to three selected changes if you can start tasks. Open **Preview** and select **Web** to test the app. As the controller, use **Markup** to [send private notes to the agent](reviews.md#send-visual-feedback). Sending starts a new run and supersedes the current review.
+In **Full diff**, select **Suggested** at the bottom of the file sidebar when available. Each suggestion includes a rating and a short reason. Clear **Show priority ratings** in **Task settings** to hide the numbers. Open [Security](reviews.md#inspect-security-findings) for Trivy findings across the revision. New Critical findings and suspected secrets show warnings and leave approval available. **Viewed** tracks your progress in the current list. Choose **All files** to return to the full diff. You can approve the whole revision with any number of files marked **Viewed**, including zero.
+
+In **AI review** or **Suggested**, you can [ask an agent for a second opinion](reviews.md#ask-an-agent-for-a-second-opinion) on up to three selected changes if you can start tasks. Open **Preview** and select **Web** to test the app. As the controller, use **Markup** to [send private notes to the agent](reviews.md#send-visual-feedback). Sending starts a new run and supersedes the current review.
 
 Select the speech bubble beside a file to open its threads in **Discussion**. Select **Show all discussions** beside the file name to clear the filter. Team comments leave the agent idle. Mark a comment **Block integration** if the change must wait for a response.
 

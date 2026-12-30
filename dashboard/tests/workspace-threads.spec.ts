@@ -294,10 +294,11 @@ test("an empty project offers a first build and no archive filter", async ({
   ).toBeEnabled();
 });
 
-test("review opens on the diff with the ticket, feature and display options in drawers", async ({
+test("review opens on AI review and switches to the full diff with ticket and display options in drawers", async ({
   page,
 }) => {
   const { threads, writes } = await openDirectory(page, [landing]);
+  const patches: string[] = [];
   await page.route(
     "**/ui-api/projects/shop/checkouts/work_landing/security",
     (r) => {
@@ -315,6 +316,7 @@ test("review opens on the diff with the ticket, feature and display options in d
     (r) => {
       const input = r.request().postDataJSON().review;
       expect(input.action).toBe("approval-preview");
+      if (input.path) patches.push(input.path);
       return r.fulfill({
         json: {
           review: {
@@ -356,6 +358,42 @@ test("review opens on the diff with the ticket, feature and display options in d
   await capture("workspace");
   await review.press("Enter");
   const desk = page.getByRole("region", { name: "Worktree review" });
+  const overview = desk.getByRole("region", { name: "AI review" });
+  const ai = desk.getByRole("button", { name: "AI review" });
+  const diff = desk.getByRole("button", { name: "Full diff" });
+  await expect(ai).toHaveAttribute("aria-pressed", "true");
+  await expect(overview).toContainText("3 files changed");
+  await expect(overview).toContainText("Scan unavailable");
+  await expect(overview).toContainText("Checks incomplete");
+  await expect(
+    overview.getByRole("button", { name: "Ask an agent" }),
+  ).toBeVisible();
+  await expect(
+    desk.getByRole("region", { name: "Changes", exact: true }),
+  ).toBeHidden();
+  for (const width of [1280, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(diff).toBeInViewport({ ratio: 1 });
+    await expect(
+      desk.getByRole("button", { name: "Finish review" }),
+    ).toBeInViewport({ ratio: 1 });
+    expect(
+      await overview.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await capture("overview-" + width);
+  }
+  expect(patches).toEqual([]);
+  await overview.getByRole("button", { name: /app.js/ }).press("Enter");
+  await expect(desk.getByRole("article", { name: "app.js" })).toBeInViewport();
+  await expect(
+    desk.getByRole("button", { name: "Collapse app.js" }),
+  ).toBeFocused();
+  await expect(diff).toHaveAttribute("aria-pressed", "true");
+  await ai.press("Enter");
+  await expect(overview).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await diff.press("Enter");
+  await expect(overview).toBeHidden();
   await expect(
     desk.getByRole("heading", { name: "0 of 3 files viewed" }),
   ).toBeVisible();
@@ -521,6 +559,7 @@ async function reviewWithComments(page: Page, extraFiles = 0) {
   });
   await threads.getByRole("link", { name: /^Review Build/ }).click();
   const desk = page.getByRole("region", { name: "Worktree review" });
+  await desk.getByRole("button", { name: "Full diff" }).click();
   const file = desk.getByRole("article", { name: path });
   const count = file.getByRole("button", { name: "Open 2 threads on " + path });
   await expect(count).toBeVisible();
@@ -760,6 +799,7 @@ test("reviewers can hide priorities, follow a test and return to a changed revis
     r.fulfill({ json: { version, status: "complete" } }),
   );
   await page.reload();
+  await desk.getByRole("button", { name: "Full diff" }).click();
   const rail = desk.getByRole("complementary", { name: "Changed files" });
   const suggested = rail.getByRole("button", {
     name: "Suggested",
@@ -791,6 +831,7 @@ test("reviewers can hide priorities, follow a test and return to a changed revis
   files[1].fingerprint = "4".repeat(64);
   version = "d".repeat(64);
   await page.reload();
+  await desk.getByRole("button", { name: "Full diff" }).click();
   await expect(desk.getByLabel("Viewed src/reserve.ts")).toBeChecked();
   await expect(rail).not.toContainText("/5");
   await rail.getByLabel("Changed since your last review (1)").check();
@@ -886,6 +927,7 @@ test("Finish review can approve 100 unviewed files with failed CI and no feature
     return r.fulfill({ json: {} });
   });
   await page.reload();
+  await desk.getByRole("button", { name: "Full diff" }).click();
   const progress = desk.getByRole("progressbar", { name: "Files viewed" });
   await expect(progress).toHaveAttribute("max", "100");
   await expect(progress).toHaveAttribute("value", "0");
@@ -945,6 +987,28 @@ test("suggested mode shows one file at a time and sends only selected excerpts t
       },
     });
   });
+  await page.route("**/work-items/work_advice/attempts?*", (r) =>
+    r.fulfill({
+      json: {
+        items: [
+          {
+            id: "advice_1",
+            work_item_id: "work_advice",
+            workspace_id: "ws_agent",
+            task_id: "review_result",
+            state: "completed",
+            created_at: now,
+          },
+        ],
+      },
+    }),
+  );
+  const adviceText = "Check whether the mute setting survives a scene change.";
+  await page.route("**/tasks/review_result/result?*", (r) =>
+    r.fulfill({
+      json: { content: adviceText, next_offset: -1 },
+    }),
+  );
   const view = desk
     .getByRole("complementary", { name: "Changed files" })
     .getByRole("group", { name: "File view" });
@@ -999,6 +1063,7 @@ test("suggested mode shows one file at a time and sends only selected excerpts t
   const prompt = await dialog.locator("pre").innerText();
   expect(prompt).toContain("const sound = true;");
   expect(prompt).toContain("Can I mute a scene?");
+  expect(prompt).toContain("security concerns");
   expect(prompt).not.toMatch(
     /otherFile|Check the mute button|Build a landing page/,
   );
@@ -1047,6 +1112,13 @@ test("suggested mode shows one file at a time and sends only selected excerpts t
   await suggested.click();
   await expect(changes.getByRole("article", { name: "app.js" })).toBeVisible();
   await expect(draft).toHaveValue("Check the volume slider in Preview");
+  await desk.getByRole("button", { name: "AI review" }).click();
+  const overview = desk.getByRole("region", { name: "AI review" });
+  await expect(overview).toContainText(adviceText);
+  await capture("overview-advice");
+  await desk.getByRole("button", { name: "Full diff" }).click();
+  await expect(changes.getByRole("article")).toHaveCount(7);
+  expect(calls).toHaveLength(2);
   expect(writes).toEqual([]);
 });
 
@@ -1487,6 +1559,21 @@ test("Trivy warnings stay advisory and selected findings produce editable revisi
     });
   });
   await page.reload();
+  const overview = desk.getByRole("region", { name: "AI review" });
+  await expect(overview).toContainText("2 new · 1 existing");
+  await expect(overview).toContainText("Suspected secret");
+  await expect(overview).not.toContainText("never-display-this-match");
+  await capture("overview-security");
+  await overview.getByRole("button", { name: "app.js:1" }).press("Enter");
+  await expect(
+    desk.getByRole("table", { name: "Findings in this file" }),
+  ).toBeVisible();
+  await desk.getByRole("button", { name: "AI review" }).click();
+  await overview.getByRole("button", { name: "View report" }).click();
+  await expect(
+    desk.getByRole("region", { name: "Security", exact: true }),
+  ).toBeVisible();
+  await desk.getByRole("button", { name: "AI review" }).click();
   const warning = desk.getByRole("button", { name: /Trivy found/ });
   await expect(warning).toContainText(
     "1 new suspected secret and 1 new Critical finding",

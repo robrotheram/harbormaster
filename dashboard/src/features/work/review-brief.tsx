@@ -36,19 +36,6 @@ export function AgentUpdate({
     ...instructionOptions(item.project_id, item),
     enabled: paged && showRequest,
   });
-  const text = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const [expanded, setExpanded] = useState(false);
-  const [long, setLong] = useState(false);
-  useLayoutEffect(() => {
-    const el = text.current;
-    if (!el || expanded) return;
-    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    measure();
-    return () => observer.disconnect();
-  }, [request, answer, expanded]);
   if (!answer && !request) return null;
   return (
     <section aria-label="Private chat" className="grid min-w-0 gap-2 px-5 py-4">
@@ -62,6 +49,56 @@ export function AgentUpdate({
           Private
         </span>
       </div>
+      <ReviewMessage request={request} answer={answer} />
+      {!!answer && (!!request || paged) && (
+        <details
+          className="text-[13px]"
+          onToggle={(e) => setShowRequest(e.currentTarget.open)}
+        >
+          <summary className="cursor-pointer py-1 text-muted-foreground">
+            Your request
+          </summary>
+          {paged && saved.isError ? (
+            <p role="alert">
+              Could not load the saved request. Open Chat to read the earlier
+              messages.
+            </p>
+          ) : paged && saved.isPending ? (
+            <p role="status">Loading request…</p>
+          ) : (
+            <p className="mt-1 whitespace-pre-wrap">
+              {request ??
+                reviewMessageText(userMessage(saved.data ?? "", attempt))}
+            </p>
+          )}
+        </details>
+      )}
+    </section>
+  );
+}
+
+export function ReviewMessage({
+  answer,
+  request,
+}: {
+  answer: string;
+  request?: string;
+}) {
+  const text = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = text.current;
+    if (!el || expanded) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, [request, answer, expanded]);
+  return (
+    <>
       <div
         ref={text}
         id={id}
@@ -111,30 +148,7 @@ export function AgentUpdate({
               : "Show full request"}
         </Button>
       )}
-      {!!answer && (!!request || paged) && (
-        <details
-          className="text-[13px]"
-          onToggle={(e) => setShowRequest(e.currentTarget.open)}
-        >
-          <summary className="cursor-pointer py-1 text-muted-foreground">
-            Your request
-          </summary>
-          {paged && saved.isError ? (
-            <p role="alert">
-              Could not load the saved request. Open Chat to read the earlier
-              messages.
-            </p>
-          ) : paged && saved.isPending ? (
-            <p role="status">Loading request…</p>
-          ) : (
-            <p className="mt-1 whitespace-pre-wrap">
-              {request ??
-                reviewMessageText(userMessage(saved.data ?? "", attempt))}
-            </p>
-          )}
-        </details>
-      )}
-    </section>
+    </>
   );
 }
 

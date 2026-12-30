@@ -111,7 +111,11 @@ async function sharedTask(
       });
     if (path.endsWith("/repository"))
       return reply({
-        review: { version: "b".repeat(64), uncommitted: true, files: [] },
+        review: {
+          version: "b".repeat(64),
+          uncommitted: true,
+          files: [{ path: "orders.ts", status: "A" }],
+        },
       });
     if (path.endsWith("/continue")) {
       runs.push(r.request().postDataJSON());
@@ -188,6 +192,9 @@ test("teammates can review changed files and open team discussion", async ({
     page.getByRole("button", { name: "orders.ts, Added" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Review", exact: true }).click();
+  const overview = page.getByRole("region", { name: "AI review" });
+  await expect(overview).toContainText("Added orders.ts");
+  await expect(overview).not.toContainText("Agent reply");
   await page
     .getByRole("button", { name: /^Discussion/ })
     .first()

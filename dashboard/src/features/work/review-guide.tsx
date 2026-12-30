@@ -69,58 +69,84 @@ export function SuggestedFiles({
 }
 
 export function AgentReviewButton({
-  guide,
+  attempt,
+  version,
+  paths,
+  inline = false,
   project,
   work,
   running,
   refreshing,
 }: {
-  guide: ReviewGuide;
+  attempt: string;
+  version: string;
+  paths: string[];
+  inline?: boolean;
   project: string;
   work: string;
   running: boolean;
   refreshing: boolean;
 }) {
-  const { suggestions, version, attempt } = guide;
   const [agent, setAgent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const paths = suggestions
-    .map((s) => s.path)
-    .filter((path) => !likelyBinary(path));
+  const textPaths = paths.filter((path) => !likelyBinary(path));
   const { review } = useAgentReview(project, work, attempt, version);
   const capabilities = useQuery(capabilityOptions(project));
   const canStart =
-    paths.length > 0 &&
+    textPaths.length > 0 &&
     capabilities.isSuccess &&
     capabilities.data.can_start &&
     !running;
+  const check = (
+    <ReviewAgentCheck
+      project={project}
+      work={work}
+      attempt={attempt}
+      version={version}
+      paths={canStart ? textPaths : []}
+      onBusyChange={setBusy}
+    />
+  );
+  if (inline && review && !agent)
+    return (
+      <section className="grid gap-2 border-t pt-3" aria-label="Agent findings">
+        <h3 className="flex items-center gap-2">
+          <Bot aria-hidden /> Agent findings
+        </h3>
+        {check}
+      </section>
+    );
   if (!canStart) return null;
   const label = review ? "Agent review" : "Ask an agent";
   return (
     <>
-      <TooltipButton
-        size="icon-sm"
-        variant="ghost"
-        aria-label={label}
-        onClick={() => setAgent(true)}
-        disabled={refreshing}
-      >
-        <Bot aria-hidden />
-      </TooltipButton>
+      {inline ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={refreshing}
+          onClick={() => setAgent(true)}
+        >
+          <Bot aria-hidden /> {label}
+        </Button>
+      ) : (
+        <TooltipButton
+          size="icon-sm"
+          variant="ghost"
+          aria-label={label}
+          onClick={() => setAgent(true)}
+          disabled={refreshing}
+        >
+          <Bot aria-hidden />
+        </TooltipButton>
+      )}
       {agent && (
         <Modal
           title={label}
           closeDisabled={busy}
           onClose={() => setAgent(false)}
         >
-          <ReviewAgentCheck
-            project={project}
-            work={work}
-            attempt={attempt}
-            version={version}
-            paths={paths}
-            onBusyChange={setBusy}
-          />
+          {check}
         </Modal>
       )}
     </>

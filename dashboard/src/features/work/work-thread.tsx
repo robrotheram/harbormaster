@@ -1851,6 +1851,7 @@ export function WorkConversation({
                 status={reviewStatus}
                 roster={roster.data}
                 latest={latest}
+                agentReply={agentReply}
                 discussionRequest={discussionRequest}
                 guide={guide}
                 setGuide={setGuide}

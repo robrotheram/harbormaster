@@ -6,15 +6,21 @@ To review your own work, find the thread in **Workspaces** and select **Review**
 
 ## Choose where to start
 
+When a worktree has changes, **Review** opens on **AI review**. **Summary** lists what changed in this revision. For your own run, it also shows the agent’s private reply. Later edits can change the files after the agent replies.
+
+**Merge risk** highlights conflicts, blocking comments, required tests and other concerns. **Security** shows the scan status and up to three current findings. Select **View report** for all findings. Under **Files to inspect**, select a path to open its diff, or select **Full diff** to browse all changes.
+
+Opening the summary does not start an agent. If you [ask an agent for a second opinion](#ask-an-agent-for-a-second-opinion), its findings appear in **AI review** for that revision during this dashboard session.
+
 Select **Ticket** beside the thread title to read the shared ticket without leaving your work. On a phone, look for the ticket icon and number. If the thread has no number, select **Details**. The drawer shows the description, assignee, priority and any linked feature. Select the ticket number inside the drawer to edit the ticket on the board.
 
 If the feature has linked GitHub pull requests or GitLab merge requests, **CI checks** shows the source and target branches, check results and links to failed checks when available. Use **Refresh CI checks** to fetch current results. **Source passed** applies to the published source commit. Check whether your local revision includes more changes.
 
 CI status is informational. Failed, pending or missing checks leave local review and integration available. GitHub or GitLab decides whether a remote merge can proceed.
 
-In **Review**, the drawer suggests one file under **Review next** and explains why. Select it to jump to the diff. For your own run, **Agent reply** shows the agent’s final message. Expand **Your request** to compare it with your instructions. These messages stay private. Check the actual results in CI and Preview.
+In **Review**, the ticket drawer suggests one file under **Review next** and explains why. Select it to jump to the diff. For your own run, **Agent reply** shows the agent’s final message. Expand **Your request** to compare it with your instructions. These messages stay private. Check the actual results in CI and Preview.
 
-Select **Suggested** at the bottom of the file sidebar. On a phone, open **Files** first. The list suggests up to five files and gives a short reason for each. A higher rating means the file deserves earlier attention. For example, a new Critical finding raises a lockfile to 5/5. Merge conflicts and human blockers take precedence. Private instructions and agent replies never affect ratings.
+In **Full diff**, select **Suggested** at the bottom of the file sidebar. On a phone, open **Files** first. The list suggests up to five files and gives a short reason for each. A higher rating means the file deserves earlier attention. For example, a new Critical finding raises a lockfile to 5/5. Merge conflicts and human blockers take precedence. Private instructions and agent replies never affect ratings.
 
 To hide the numbers, open **Task settings** and clear **Show priority ratings**. The reasons, order and warnings stay visible. **Related changes** links matching tests or files named together in a shared contract. A large edit with no matching test change may warrant another look. Existing tests may still cover that code.
 
@@ -44,11 +50,11 @@ An incomplete scan lists skipped checks or inputs. An empty result covers only t
 
 ### Ask an agent for a second opinion
 
-If you can start tasks, open **Suggested** and select **Ask an agent** in the review toolbar for ideas on what to test.
+If you can start tasks, select **Ask an agent** in **AI review** or in the **Suggested** toolbar.
 
 1. Choose up to three files with text changes. Add an optional question, such as "What happens if a customer submits the form twice?"
 2. Expand **Preview what the agent will receive**. Harbormaster withholds diffs if the scan is incomplete, either side contains a suspected secret, or it cannot verify coverage. Remove flagged selections and check the remaining excerpts for sensitive data or missing context.
-3. Select **Start agent review**. A separate research task suggests lines to inspect and tests to try.
+3. Select **Start agent review**. A separate research task reviews those excerpts for merge risks and security concerns, then suggests lines to inspect and tests to try.
 4. Check the suggestions against the code and the running app. The agent's response does not approve or merge the changes.
 
 ## Review changes together
