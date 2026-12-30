@@ -8,7 +8,6 @@ import {
   MessageSquare,
   RefreshCw,
   Search,
-  Shield,
   ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -60,70 +59,14 @@ export function ReviewScanButton({ scan }: { scan: ReviewSecurity }) {
       disabled={!scan.canRescan}
       onClick={scan.rescan}
     >
-      <RefreshCw aria-hidden />{" "}
+      <RefreshCw
+        aria-hidden
+        className={
+          scan.status === "running" ? "motion-safe:animate-spin" : undefined
+        }
+      />
       {scan.status === "unavailable" ? "Retry scan" : "Rescan"}
     </Button>
-  );
-}
-
-export function ReviewSecurityStatus({
-  scan,
-  onOpen,
-  active,
-}: {
-  scan: ReviewSecurity;
-  onOpen?: () => void;
-  active?: boolean;
-}) {
-  const { status, current, scanner, reason } = scan;
-  const skipped = reason ? scan.skipped.slice(1) : scan.skipped;
-  if (onOpen)
-    return (
-      <Button
-        size="sm"
-        variant="ghost"
-        className="sf-toggle"
-        aria-pressed={!!active}
-        onClick={onOpen}
-      >
-        {status === "running" ? (
-          <RefreshCw className="motion-safe:animate-spin" aria-hidden />
-        ) : scan.urgent.length || status !== "complete" ? (
-          <ShieldAlert aria-hidden />
-        ) : (
-          <Shield aria-hidden />
-        )}
-        Security
-        {(status === "complete" || status === "partial") && (
-          <span className="review-total">{current.length}</span>
-        )}
-        {status !== "complete" && (
-          <span className="sf-coverage">{coverage[status]}</span>
-        )}
-      </Button>
-    );
-  return (
-    <div className="sf-scan">
-      <span role="status">
-        {scanner || "Trivy"} · {coverage[status]}
-        {reason && <span className="block text-foreground">{reason}</span>}
-        {status === "partial" && " · Counts are provisional"}
-        {status === "running" &&
-          !!current.length &&
-          " · Showing previous results"}
-      </span>
-      <ReviewScanButton scan={scan} />
-      {!!skipped.length && (
-        <details>
-          <summary>Skipped checks or inputs ({skipped.length})</summary>
-          <ul>
-            {skipped.map((entry, i) => (
-              <li key={i}>{entry}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
   );
 }
 
@@ -685,24 +628,17 @@ function Findings({
           ))}
         </NativeSelect>
       </div>
-      <div className="sf-stats">
-        {filtered ? (
-          <>
-            <span role="status">
-              {matches.length} of {total}{" "}
-              {urgent ? "· New urgent findings" : fixed ? "fixed" : "current"}
-            </span>
-            <Button variant="link" size="sm" onClick={() => update(noFilters)}>
-              Clear filters
-            </Button>
-          </>
-        ) : (
+      {filtered && (
+        <div className="sf-stats">
           <span role="status">
-            {scan.counts.New} new · {scan.counts.Existing} existing ·{" "}
-            {scan.counts.Unknown} unknown
+            {matches.length} of {total}{" "}
+            {urgent ? "· New urgent findings" : fixed ? "fixed" : "current"}
           </span>
-        )}
-      </div>
+          <Button variant="link" size="sm" onClick={() => update(noFilters)}>
+            Clear filters
+          </Button>
+        </div>
+      )}
       {table}
     </div>
   );

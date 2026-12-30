@@ -15,6 +15,7 @@
   cursor: pointer;
 }
 .sf-filters {
+  margin-bottom: 8px;
   display: grid;
   grid-template-columns: minmax(135px, 1fr) 138px 155px 146px;
   gap: 8px;
@@ -389,10 +390,6 @@
   }
 }
 
-.sf-toggle[aria-pressed="true"] {
-  background: var(--review-highlight);
-  color: var(--review-blue);
-}
 .sf-coverage {
   font-size: 12px;
   color: var(--muted-foreground);
@@ -417,7 +414,6 @@
 .sf-warning svg:last-child {
   margin-left: auto;
 }
-.sf-scan,
 .sf-pager,
 .sf-note {
   display: flex;
@@ -426,23 +422,6 @@
   gap: 8px;
   min-width: 0;
   font-size: 12px;
-}
-.sf-scan {
-  justify-content: space-between;
-  color: var(--muted-foreground);
-  margin-bottom: 12px;
-  overflow-wrap: anywhere;
-}
-.sf-scan details {
-  width: 100%;
-}
-.sf-scan summary {
-  width: fit-content;
-  cursor: pointer;
-}
-.sf-scan ul {
-  list-style: disc;
-  padding-left: 20px;
 }
 .sf-note p {
   max-width: 100%;

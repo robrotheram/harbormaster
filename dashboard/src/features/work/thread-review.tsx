@@ -76,7 +76,6 @@ import { reviewStorage, sinceReview } from "./review-focus-progress";
 import { useReviewSecurity } from "./review-security-scan";
 import { findingNotes, type Finding } from "./review-security.model";
 import {
-  ReviewSecurityStatus,
   ReviewSecurityWarning,
   ReviewSecurityTable,
   type ActionKind,
@@ -86,7 +85,11 @@ import {
   SuggestedFiles,
   type ReviewPosition,
 } from "./review-guide";
-import { ReviewOverview } from "./review-overview";
+import {
+  ReviewOverview,
+  SecurityCard,
+  type SecurityReport,
+} from "./review-overview";
 import { ReviewSource } from "./review-source";
 import {
   featureReviewHold,
@@ -468,10 +471,11 @@ export function ThreadReview({
     scroll?: number;
   }>();
   const [fullDiff, setFullDiff] = useState(false);
-  const [pane, setPane] = useState<
-    "files" | "diff" | "discussion" | "linked" | "security"
-  >(discussionRequest ? "discussion" : "diff");
-  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [pane, setPane] = useState<"files" | "diff" | "discussion" | "linked">(
+    discussionRequest ? "discussion" : "diff",
+  );
+  const [report, setReport] = useState<SecurityReport>("summary");
+  const security = useRef<HTMLDetailsElement>(null);
   const [focusId, setFocusId] = useState<string>();
   const [focusRequest, setFocusRequest] = useState<{ id: string }>();
   const [resolved, setResolved] = useState(false);
@@ -759,7 +763,7 @@ export function ThreadReview({
   useEffect(() => {
     setFolds({});
     setBack(undefined);
-    setUrgentOnly(false);
+    setReport("summary");
     setFocusId(undefined);
     setSinceVersion(undefined);
     setFinish(false);
@@ -777,7 +781,6 @@ export function ThreadReview({
     if (value) setPane("discussion");
   }, []);
   const showDiscussion = pane === "discussion" || pane === "linked";
-  const showSecurity = canScan && pane === "security";
   const linkedDiff = pane === "linked" && selection?.version === version;
   const count = files.length;
   const hasOverview = tree && !!count && !!data && !status.isError;
@@ -788,10 +791,10 @@ export function ThreadReview({
     exitGuide();
     setSinceVersion(undefined);
   };
-  const openSecurity = () => {
-    setFocusId(undefined);
-    setUrgentOnly(false);
-    setPane(showSecurity ? "diff" : "security");
+  const openOverview = () => {
+    setGuide(undefined);
+    setFullDiff(false);
+    setPane("diff");
   };
   const viewTotal = guide?.suggestions.length ?? count;
   const viewedCount = guide
@@ -873,12 +876,25 @@ export function ThreadReview({
   const focusedFinding = focusId
     ? scan.findings.find((row) => row.id === focusId)
     : undefined;
-  const showUrgent = () => {
+  const openSecurity = (next: SecurityReport, findingId?: string) => {
+    setReport(next);
+    setFocusId(findingId);
+    if (next === "summary") return;
     setFinish(false);
-    setFocusId(undefined);
-    setUrgentOnly(true);
-    setPane("security");
+    openOverview();
+    requestAnimationFrame(() => {
+      const card = security.current;
+      if (!card) return;
+      card.open = true;
+      if (card.contains(document.activeElement)) {
+        if (findingId) return;
+      } else {
+        card.querySelector("summary")?.focus({ preventScroll: true });
+      }
+      card.scrollIntoView({ block: "start" });
+    });
   };
+  const showUrgent = () => openSecurity("urgent");
   const securityProps = {
     scan,
     paths: securityPaths,
@@ -890,7 +906,7 @@ export function ThreadReview({
     canCreate: !!onFindingAction,
     canInstruct: !!onFindingAction && controls && !!canDraftInstructions,
     canDiscuss: !!attempt && !!version && !discussion.post.isPending,
-    onClearUrgent: () => setUrgentOnly(false),
+    onClearUrgent: () => setReport("all"),
     onThread: (thread: Thread) => {
       showAllThreads();
       setResolved(!!thread.resolved_by);
@@ -922,13 +938,27 @@ export function ThreadReview({
         compose({ question: draft, version, attempt, finding: finding.id });
     },
   };
+  const securityCard = canScan && (
+    <SecurityCard
+      {...securityProps}
+      ref={security}
+      visible={showOverview || (!hasOverview && pane === "diff")}
+      report={report}
+      focusId={focusId}
+      onReport={openSecurity}
+    />
+  );
   const removed =
     linked?.snapshot?.versions?.[work] === version && version
       ? linked?.file_delta?.removed.filter((file) => file.work_id === work)
       : undefined;
   function backLink(path: string) {
     if (focusId && focusedFinding?.path === path)
-      return { label: "Back to Security", open: () => setPane("security") };
+      return {
+        label: "Back to Security",
+        open: () =>
+          openSecurity(report === "urgent" ? "urgent" : "all", focusId),
+      };
     if (back?.to !== path || back.version !== version) return;
     return {
       label: "Back to " + back.from,
@@ -947,13 +977,7 @@ export function ThreadReview({
     <section
       aria-label="Worktree review"
       className="review-desk"
-      data-pane={
-        showDiscussion
-          ? "discussion"
-          : pane === "security" && !canScan
-            ? "diff"
-            : pane
-      }
+      data-pane={showDiscussion ? "discussion" : pane}
       data-overview={showOverview || undefined}
       data-linked={linkedDiff || undefined}
       data-tree={tree}
@@ -970,25 +994,21 @@ export function ThreadReview({
               variant="ghost"
               size="sm"
               aria-pressed={showOverview}
-              onClick={() => {
-                setGuide(undefined);
-                setFullDiff(false);
-                setPane("diff");
-              }}
+              onClick={openOverview}
             >
               <Bot aria-hidden /> AI review
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              aria-pressed={!showOverview && !showSecurity && !showDiscussion}
+              aria-pressed={!showOverview && !showDiscussion}
               onClick={openFullDiff}
             >
               <FileDiff aria-hidden /> Full diff
             </Button>
           </div>
         )}
-        {!showOverview && !showSecurity && (
+        {!showOverview && (
           <div className="review-row review-state">
             {tree && (
               <TooltipButton
@@ -1025,13 +1045,6 @@ export function ThreadReview({
           </div>
         )}
         <div className="review-row review-people">
-          {canScan && (
-            <ReviewSecurityStatus
-              scan={scan}
-              active={showSecurity}
-              onOpen={openSecurity}
-            />
-          )}
           {guide && (
             <AgentReviewButton
               key={guide.attempt + guide.version}
@@ -1069,7 +1082,9 @@ export function ThreadReview({
           )}
         </div>
       </header>
-      {canScan && <ReviewSecurityWarning scan={scan} onOpen={showUrgent} />}
+      {canScan && !showOverview && hasOverview && (
+        <ReviewSecurityWarning scan={scan} onOpen={showUrgent} />
+      )}
       {receipt && (
         <p className="review-notice" role="status">
           {memberName(roster, receipt.actor)} recorded the provider merge on{" "}
@@ -1207,8 +1222,10 @@ export function ThreadReview({
           </Button>
         </div>
       )}
-      {showOverview && (
+      {/* Keep report filters and paging while visiting a finding in the diff. */}
+      {hasOverview && (showOverview || report !== "summary") && (
         <ReviewOverview
+          visible={showOverview}
           key={attempt + data.version}
           data={data}
           project={project.id}
@@ -1225,28 +1242,11 @@ export function ThreadReview({
           hold={reviewable ? testProblem : undefined}
           policyReady={features.isSuccess}
           scan={canScan ? scan : undefined}
-          securityPaths={securityPaths}
-          onSecurity={openSecurity}
-          onFinding={securityProps.onFile}
+          securityCard={securityCard}
           onFile={jumpToSuggestion}
         />
       )}
-      {canScan && (
-        <section
-          className="review-security-panel"
-          aria-label="Security"
-          hidden={!showSecurity}
-        >
-          <ReviewSecurityStatus scan={scan} />
-          <ReviewSecurityTable
-            {...securityProps}
-            visible={showSecurity}
-            urgentOnly={urgentOnly}
-            focusId={focusId}
-          />
-        </section>
-      )}
-      <div className="review-body" hidden={showSecurity || showOverview}>
+      <div className="review-body" hidden={showOverview}>
         {tree && (
           <aside className="review-file-rail" aria-label="Changed files">
             {guide ? (
@@ -1500,7 +1500,7 @@ export function ThreadReview({
                       <ReviewSecurityTable
                         {...securityProps}
                         filePath={path}
-                        visible={!showSecurity && !showOverview}
+                        visible={!showOverview}
                         focusId={
                           focusedFinding?.path === path ? focusId : undefined
                         }
@@ -1518,6 +1518,7 @@ export function ThreadReview({
                 : "No changes waiting to commit or merge."}
             </div>
           )}
+          {!hasOverview && securityCard}
         </section>
         <ReviewDiscussion
           work={work}

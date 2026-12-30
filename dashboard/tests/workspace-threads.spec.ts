@@ -193,10 +193,21 @@ test("archived standalone and grouped threads stay accessible in the project sid
     name: /Build a landing page #1 .*Archived/,
   });
   await expect(shortcut).toBeVisible();
-  await nav.getByRole("button", { name: "Agents in New workspace" }).click();
-  await expect(
-    nav.getByRole("link", { name: /Untitled conversation #2 .*Archived/ }),
-  ).toHaveAttribute("href", /work=untitled.*view=conversation/);
+  const toggle = nav.getByRole("button", { name: "Agents in New workspace" });
+  const grouped = nav.getByRole("link", {
+    name: /Untitled conversation #2 .*Archived/,
+  });
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(grouped).toHaveAttribute(
+    "href",
+    /work=untitled.*view=conversation/,
+  );
+  await toggle.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(grouped).toBeHidden();
+  await toggle.press("Enter");
+  await expect(grouped).toBeVisible();
   await expect(shortcut).toHaveCount(1);
   if (process.env.BUILD_SCREENSHOTS)
     await page.screenshot({ path: info.outputPath("archived.png") });
@@ -375,9 +386,14 @@ test("review opens on AI review and switches to the full diff with ticket and di
   const diff = desk.getByRole("button", { name: "Full diff" });
   await expect(ai).toHaveAttribute("aria-pressed", "true");
   await expect(overview).toContainText("3 files changed");
-  await expect(overview).toContainText("Scan unavailable");
-  await expect(overview).toContainText(reason);
-  const retry = overview.getByRole("button", { name: "Retry scan" });
+  const security = overview.getByRole("region", { name: "Security" });
+  await expect(security).toContainText("Scan unavailable");
+  await expect(security.getByText(reason)).toBeVisible();
+  await expect(desk.getByRole("button", { name: /^Security/ })).toHaveCount(0);
+  await expect(desk.getByRole("button", { name: "View report" })).toHaveCount(
+    0,
+  );
+  const retry = security.getByRole("button", { name: "Retry scan" });
   await expect(retry).toBeEnabled();
   await expect(overview).toContainText("Checks incomplete");
   await expect(
@@ -400,19 +416,16 @@ test("review opens on AI review and switches to the full diff with ticket and di
     await capture("overview-" + width);
   }
   expect(patches).toEqual([]);
-  await overview.getByRole("button", { name: "View report" }).press("Enter");
-  const report = desk.getByRole("region", { name: "Security", exact: true });
-  await expect(report.getByText(reason)).toBeVisible();
-  await expect(
-    report.getByRole("button", { name: "Retry scan" }),
-  ).toBeEnabled();
-  await ai.press("Enter");
   await retry.press("Enter");
   const rescan = overview.getByRole("button", { name: "Rescan" });
   await expect(overview).toContainText("Scanning…");
   await expect(rescan).toBeDisabled();
   await expect(overview).not.toContainText(reason);
-  await expect(overview).toContainText("Scan complete");
+  await expect(security).toContainText("Scan complete");
+  await expect(security).toContainText("No findings");
+  await expect(
+    security.getByRole("button", { name: "View report" }),
+  ).toHaveCount(0);
   await expect(rescan).toBeEnabled();
   expect(retries).toBe(1);
   await overview.getByRole("button", { name: /app.js/ }).press("Enter");
@@ -1524,6 +1537,35 @@ test("the ticket drawer shows the board description, linked CI and current targe
   expect(calls).toBe(2);
 });
 
+test("the Security card lists skipped checks even without a file diff", async ({
+  page,
+}) => {
+  const { threads } = await openDirectory(page, [landing]);
+  const version = "a".repeat(64);
+  const scope = "**/ui-api/projects/shop/checkouts/work_landing/";
+  const skipped = [
+    "Dependency database unavailable",
+    "Skipped vendor/package.lock",
+  ];
+  await page.route(scope + "repository", (r) =>
+    r.fulfill({ json: { review: { version, files: [] } } }),
+  );
+  await page.route(scope + "security", (r) =>
+    r.fulfill({ json: { version, status: "partial", skipped } }),
+  );
+  await threads.getByRole("link", { name: /^Review Build/ }).click();
+  const card = page.getByRole("region", { name: "Security", exact: true });
+  await expect(card).toContainText("Scan incomplete");
+  await expect(card).toContainText("Counts are provisional");
+  await expect(card.getByRole("button", { name: "Rescan" })).toBeEnabled();
+  await expect(card.getByRole("button", { name: "View report" })).toHaveCount(
+    0,
+  );
+  await card.getByText("Skipped checks or inputs (2)").press("Enter");
+  for (const message of skipped)
+    await expect(card.getByText(message)).toBeVisible();
+});
+
 test("Trivy warnings stay advisory and selected findings produce editable revision-bound drafts", async ({
   page,
 }) => {
@@ -1601,24 +1643,41 @@ test("Trivy warnings stay advisory and selected findings produce editable revisi
     desk.getByRole("table", { name: "Findings in this file" }),
   ).toBeVisible();
   await desk.getByRole("button", { name: "AI review" }).click();
-  await overview.getByRole("button", { name: "View report" }).click();
-  await expect(
-    desk.getByRole("region", { name: "Security", exact: true }),
-  ).toBeVisible();
-  await desk.getByRole("button", { name: "AI review" }).click();
+  const security = overview.getByRole("region", { name: "Security" });
+  const table = security.getByRole("table", { name: "Security findings" });
+  const toggle = security.getByRole("button", { name: /^(View|Hide) report$/ });
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(table.getByRole("row")).toHaveCount(4);
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await table.scrollIntoViewIfNeeded();
+    expect(
+      await overview.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await capture("security-report-" + width);
+  }
+  await toggle.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(table).toBeHidden();
   const warning = desk.getByRole("button", { name: /Trivy found/ });
   await expect(warning).toContainText(
     "1 new suspected secret and 1 new Critical finding",
   );
+  await warning.press("Enter");
+  await expect(table.getByRole("row")).toHaveCount(3);
+  const heading = security.locator("summary").first();
+  await expect(heading).toBeFocused();
+  await heading.press("Space");
+  await expect(table).toBeHidden();
   await desk.getByRole("button", { name: "Finish review" }).click();
   const finish = page.getByRole("dialog", { name: "Finish review" });
   await expect(
     finish.getByRole("button", { name: "Approve", exact: true }),
   ).toBeEnabled();
   await finish.getByRole("button", { name: /Trivy found/ }).click();
-  const security = desk.getByRole("region", { name: "Security", exact: true });
-  const table = security.getByRole("table", { name: "Security findings" });
   await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(table).toBeInViewport();
   await expect(desk).not.toContainText("never-display-this-match");
   await capture("security-warning");
   await table.getByLabel("Select page").check();
@@ -1659,7 +1718,10 @@ test("Trivy warnings stay advisory and selected findings produce editable revisi
     desk.getByRole("table", { name: "Findings in this file" }),
   ).toBeVisible();
   await desk.getByRole("button", { name: "Back to Security" }).click();
-  await expect(table).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(
+    table.getByRole("button", { name: "Details for sample-router" }),
+  ).toBeFocused();
   await table
     .getByRole("button", { name: "Details for sample-router" })
     .click();
@@ -1669,7 +1731,7 @@ test("Trivy warnings stay advisory and selected findings produce editable revisi
   await expect(note).toHaveValue(/Accepted risk/);
   await expect(desk.getByLabel("Block integration")).not.toBeChecked();
   await desk.getByRole("button", { name: "Close discussion" }).click();
-  await warning.click();
+  await expect(table.getByRole("row")).toHaveCount(3);
   await table.getByLabel("Select page").check();
   await security.getByRole("button", { name: "Draft instructions" }).click();
   const draft = page.getByPlaceholder("Tell the agent what to do next…");

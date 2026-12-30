@@ -8,7 +8,7 @@ To review your own work, find the thread in **Workspaces** and select **Review**
 
 When a worktree has changes, **Review** opens on **AI review**. **Summary** lists what changed in this revision. For your own run, it also shows the agent’s private reply. Later edits can change the files after the agent replies.
 
-**Merge risk** highlights conflicts, blocking comments, required tests and other concerns. **Security** shows the scan status and up to three current findings. Select **View report** for all findings. Under **Files to inspect**, select a path to open its diff, or select **Full diff** to browse all changes.
+**Merge risk** highlights conflicts, blocking comments, required tests and other concerns. **Security** shows the scan status and up to three current findings. When there are findings, select **View report** to expand the full list in the card. Under **Files to inspect**, select a path to open its diff, or select **Full diff** to browse all changes.
 
 Opening the summary does not start an agent. If you [ask an agent for a second opinion](#ask-an-agent-for-a-second-opinion), its findings appear in **AI review** for that revision during this dashboard session.
 
@@ -32,11 +32,11 @@ To test the app, open **Preview** and select **Web**. The controller can [mark u
 
 ### Inspect security findings
 
-Open **Security** in a worktree review to see Trivy findings across the task, including unchanged files. The scan compares the proposed files with their merge base in each repository. Search for a package, rule or path, or filter by severity, type and change. **New**, **Existing** and **Unknown** count toward the total. Choose **Fixed** to see findings present only in the baseline.
+In **AI review**, the **Security** card shows Trivy findings across the task, including unchanged files. The scan compares the proposed files with their merge base in each repository. Search for a package, rule or path, or filter by severity, type and change. **New**, **Existing** and **Unknown** count toward the total. Choose **Fixed** to see findings present only in the baseline.
 
 Select a changed path to open its diff. **Security findings** under the diff shows the current findings for that file. **Back to Security** returns to your filtered list.
 
-A new suspected secret or Critical finding appears above the diff and in **Finish review**. Select the warning to see the affected rows. You can still approve under the normal review rules. A reviewer can choose **Discuss** and **Block integration** to require a human resolution. Recording a possible false positive or accepted risk leaves the finding visible.
+A new suspected secret or Critical finding appears in the card, above the diff and in **Finish review**. Select the warning to see the affected rows. You can still approve under the normal review rules. A reviewer can choose **Discuss** and **Block integration** to require a human resolution. Recording a possible false positive or accepted risk leaves the finding visible.
 
 Select current findings to prepare a single editable response.
 
@@ -44,7 +44,7 @@ Select current findings to prepare a single editable response.
 - **Create task** opens a follow-up you can save to Planned without starting an agent.
 - **Draft instructions** appends the selected fixes to the controller’s private draft. Only sending starts another run.
 
-In **AI review**, the **Security** section shows why a scan was unavailable. Select **Retry scan** there or in **View report** to check the same revision again. Trivy requires an isolated project reader. Docker provides one for project worktrees. Kubernetes requires the operator to [enable a reader for the project](deployment.md#kubernetes-review-readers).
+If a scan is unavailable, the card explains why. Select **Retry scan** to check the same revision again. Trivy requires an isolated project reader. Docker provides one for project worktrees. Kubernetes requires the operator to [enable a reader for the project](deployment.md#kubernetes-review-readers).
 
 The vulnerability database updates automatically. If the first download is still running, the report can show secret and configuration findings while dependency checks are unavailable. Use **Rescan** after the update.
 

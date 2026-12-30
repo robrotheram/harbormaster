@@ -15,6 +15,7 @@
   gap: 16px;
 }
 .review-section {
+  overflow-wrap: anywhere;
   border: 1px solid var(--review-border);
   border-radius: 11px;
   --inset: 18px;
@@ -147,10 +148,5 @@
     font-size: 12px;
     padding-inline: 4px;
     margin: 0;
-  }
-}
-@container review (width < 350px) {
-  .review-desk[data-overview] .sf-toggle {
-    display: none;
   }
 }

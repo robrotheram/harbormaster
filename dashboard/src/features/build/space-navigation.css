@@ -1,13 +1,45 @@
+.project-section-nav.is-active:not(:hover):has(
+    + .space-tree [data-current="true"]
+  ) {
+  background: transparent;
+}
 .space-tree {
-  min-width: 0;
-  margin: 0 0 5px 16px;
-  border-inline-start: 1px solid var(--border);
-  padding-inline-start: 4px;
+  margin: 4px 0 5px 17px;
+  color: var(--muted-foreground);
   font-size: 12px;
+  line-height: 16px;
+}
+.space-tree,
+.space-tree-children {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 3px;
+}
+.space-tree-children {
+  margin-inline-start: 14px;
 }
 .space-tree-heading,
-.space-tree a,
-.space-tree button,
+.space-tree > a,
+.space-tree-children > a {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 2px;
+  align-items: center;
+  min-height: 32px;
+  padding-inline-end: 6px;
+}
+.space-tree > a,
+.space-tree-children > a {
+  padding-block: 6px;
+}
+.space-tree a > :is(svg, .thread-state) {
+  justify-self: center;
+}
+.space-tree-heading button {
+  height: 100%;
+  background: transparent;
+  color: inherit;
+}
+.space-tree-heading a,
 .space-bar,
 .space-bar > a:first-child {
   display: flex;
@@ -15,30 +47,19 @@
   min-width: 0;
   gap: 6px;
 }
-.space-tree-heading {
-  gap: 0;
+.space-tree-heading a {
+  align-self: stretch;
+  font-weight: 500;
 }
-.space-tree button {
-  min-width: 24px;
-  justify-content: center;
-  min-height: 30px;
+.space-tree-heading[data-active="true"] {
+  color: var(--foreground);
 }
-.space-tree a {
-  flex: 1;
-  min-height: 32px;
-  padding: 4px 6px;
-  color: var(--muted-foreground);
-}
-.space-tree a:hover,
-.space-tree button:hover,
-.space-tree a[data-current="true"],
-.space-tree-heading[data-active="true"] a {
+.space-tree-heading:hover,
+.space-tree > a:hover,
+.space-tree-children > a:hover,
+.space-tree [data-current="true"] {
   color: var(--foreground);
   background: var(--muted);
-}
-.space-tree-heading a {
-  padding-inline-start: 2px;
-  font-weight: 500;
 }
 .space-tree-running {
   display: flex;
@@ -53,14 +74,6 @@
   height: 6px;
   border-radius: 50%;
   background: #3b82f6;
-}
-.space-tree-children {
-  margin-inline-start: 14px;
-  padding-inline-start: 6px;
-  border-inline-start: 1px solid var(--border);
-}
-.space-tree-children a {
-  gap: 8px;
 }
 .space-tree svg,
 .space-bar svg {

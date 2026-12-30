@@ -856,12 +856,6 @@
 .review-body[hidden] {
   display: none;
 }
-.review-security-panel {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 16px;
-}
 .review-priority {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -920,16 +914,5 @@
   .review-people {
     flex-wrap: wrap;
     justify-content: end;
-  }
-  .review-people .sf-toggle {
-    gap: 4px;
-    padding-inline: 4px;
-    font-size: 12px;
-  }
-  .review-people .sf-toggle .sf-coverage {
-    display: none;
-  }
-  .review-security-panel {
-    padding-inline: 10px;
   }
 }

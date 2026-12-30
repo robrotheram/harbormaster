@@ -123,6 +123,9 @@ function WorkspaceTree({
             <div
               className="space-tree-heading"
               data-active={space.id === current}
+              data-current={
+                space.id === current && (!route.work || open !== space.id)
+              }
             >
               <TooltipButton
                 variant="ghost"
@@ -268,7 +271,13 @@ function AgentLinks({
                 }
               />
             )}
-            <span className="truncate">
+            <span
+              className={
+                !menu && active === item.id
+                  ? "line-clamp-2 wrap-anywhere"
+                  : "truncate"
+              }
+            >
               {sameTitle ? "Agent #" + task : title}
             </span>
             {menu && (

@@ -7,35 +7,43 @@ import {
   Files,
   LockKeyhole,
   Shield,
+  ShieldAlert,
   TextAlignStart,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import { Button } from "@/components/ui/button";
 import type { WorktreeReview } from "../project-files/api";
 import { PriorityRating, ReviewMessage } from "./review-brief";
 import type { FilePriority } from "./review-focus";
 import { AgentReviewButton } from "./review-guide";
-import { coverage, ReviewScanButton } from "./review-security";
-import { findingRows, noFilters, type Finding } from "./review-security.model";
+import {
+  coverage,
+  ReviewScanButton,
+  ReviewSecurityTable,
+  ReviewSecurityWarning,
+} from "./review-security";
+import { findingRows, noFilters } from "./review-security.model";
 import type { ReviewSecurity } from "./review-security-scan";
 import { RepositoryResults } from "./repository-results";
 import { changeSummary, mergeRisk } from "./review-overview.model";
 import "./review-overview.css";
 
 function ReviewSection({
+  ref,
   icon: Icon,
   title,
   detail,
   children,
 }: {
+  ref?: Ref<HTMLDetailsElement>;
   icon: LucideIcon;
   title: string;
   detail?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <details className="review-section" open>
+    <details ref={ref} className="review-section" open>
       <summary>
         <ChevronDown aria-hidden />
         <Icon aria-hidden />
@@ -47,86 +55,136 @@ function ReviewSection({
   );
 }
 
-function SecuritySummary({
-  scan,
-  paths,
-  onFinding,
-  onOpen,
-}: {
-  scan: ReviewSecurity;
-  paths: ReadonlySet<string>;
-  onFinding: (finding: Finding) => void;
-  onOpen: () => void;
+function scanSummary({
+  status,
+  reason,
+  counts,
+  findings,
+  scanner,
+}: ReviewSecurity) {
+  if (reason) return reason;
+  const name = scanner || "Trivy";
+  if (status === "running")
+    return findings.length
+      ? `${name} · Showing previous results`
+      : `${name} · Checking this revision…`;
+  if (status === "complete" && !findings.length)
+    return `${name} · No findings in the checks that ran.`;
+  return [
+    name,
+    counts.New + " new",
+    counts.Existing + " existing",
+    counts.Unknown && counts.Unknown + " unknown",
+    counts.Fixed && counts.Fixed + " fixed",
+    status === "partial" && "Counts are provisional",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export type SecurityReport = "summary" | "all" | "urgent";
+
+export function SecurityCard({
+  ref,
+  report,
+  onReport,
+  ...table
+}: ComponentProps<typeof ReviewSecurityTable> & {
+  ref: Ref<HTMLDetailsElement>;
+  report: SecurityReport;
+  onReport: (report: SecurityReport) => void;
 }) {
-  const { status, counts, current } = scan;
-  const { rows } = findingRows(scan.findings, noFilters, {
-    key: "change",
-    reverse: false,
-  });
+  const { scan, paths, onFile } = table;
+  const { status, reason, findings } = scan;
+  const skipped = reason ? scan.skipped.slice(1) : scan.skipped;
+  const expanded = report !== "summary" && findings.length > 0;
+  const preview = expanded
+    ? []
+    : findingRows(findings, noFilters, {
+        key: "change",
+        reverse: false,
+      }).rows.slice(0, 3);
   return (
-    <ReviewSection
-      icon={Shield}
-      title="Security"
-      detail={<span>{coverage[status]}</span>}
-    >
-      <p role="status">
-        {scan.reason ?? (
-          <>
-            {scan.scanner || "Trivy"} ·{" "}
-            {status === "running"
-              ? current.length
-                ? "Showing previous results"
-                : "Checking this revision…"
-              : status === "complete" && !current.length && !counts.Fixed
-                ? "No findings in the checks that ran."
-                : [
-                    counts.New + " new",
-                    counts.Existing + " existing",
-                    counts.Unknown && counts.Unknown + " unknown",
-                    counts.Fixed && counts.Fixed + " fixed",
-                    status === "partial" && "Counts are provisional",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-          </>
+    <section aria-label="Security">
+      <ReviewSection
+        ref={ref}
+        icon={scan.urgent.length ? ShieldAlert : Shield}
+        title="Security"
+        detail={<span role="status">{coverage[status]}</span>}
+      >
+        <p role="status">{scanSummary(scan)}</p>
+        {!!skipped.length && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="w-fit cursor-pointer">
+              Skipped checks or inputs ({skipped.length})
+            </summary>
+            <ul className="mt-1 list-disc pl-5">
+              {skipped.map((entry, i) => (
+                <li key={i}>{entry}</li>
+              ))}
+            </ul>
+          </details>
         )}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <ReviewScanButton scan={scan} />
-        <Button size="sm" variant="ghost" onClick={onOpen}>
-          View report <ChevronRight aria-hidden />
-        </Button>
-      </div>
-      {rows.slice(0, 3).map((finding) => {
-        const { id, path, line, severity, change, name, rule } = finding;
-        const location = path && (
-          <bdi className="font-mono text-xs">
-            {path}
-            {line ? ":" + line : ""}
-          </bdi>
-        );
-        return (
-          <div key={id} className="review-finding">
-            <strong className={"sf-severity sf-" + severity}>{severity}</strong>
-            <span>
-              {name} · {rule}
-            </span>
-            <span className="text-xs text-muted-foreground">{change}</span>
-            {path && paths.has(path) ? (
-              <Button
-                variant="link"
-                size="sm"
-                onClick={() => onFinding(finding)}
-              >
-                {location}
-              </Button>
-            ) : (
-              location
-            )}
-          </div>
-        );
-      })}
-    </ReviewSection>
+        {report !== "urgent" && (
+          <ReviewSecurityWarning
+            scan={scan}
+            onOpen={() => onReport("urgent")}
+          />
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <ReviewScanButton scan={scan} />
+          {!!findings.length && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-expanded={expanded}
+              onClick={() => onReport(expanded ? "summary" : "all")}
+            >
+              {expanded ? "Hide report" : "View report"}
+              {expanded ? (
+                <ChevronDown aria-hidden />
+              ) : (
+                <ChevronRight aria-hidden />
+              )}
+            </Button>
+          )}
+        </div>
+        {expanded && (
+          <ReviewSecurityTable {...table} urgentOnly={report === "urgent"} />
+        )}
+        {preview.map((finding) => {
+          const { id, path, line, severity, change, name, rule } = finding;
+          const location = path && (
+            <bdi className="font-mono text-xs">
+              {path}
+              {line ? ":" + line : ""}
+            </bdi>
+          );
+          return (
+            <div key={id} className="review-finding">
+              <strong className={"sf-severity sf-" + severity}>
+                {severity}
+              </strong>
+              <span>
+                {name} · {rule}
+              </span>
+              <span className="text-xs text-muted-foreground">{change}</span>
+              {path && paths.has(path) ? (
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => onFile(finding)}
+                >
+                  {location}
+                </Button>
+              ) : (
+                location
+              )}
+            </div>
+          );
+        })}
+      </ReviewSection>
+    </section>
   );
 }
 
@@ -146,9 +204,8 @@ export function ReviewOverview({
   hold,
   policyReady,
   scan,
-  securityPaths,
-  onSecurity,
-  onFinding,
+  securityCard,
+  visible,
   onFile,
 }: {
   data: WorktreeReview;
@@ -166,9 +223,8 @@ export function ReviewOverview({
   hold?: string;
   policyReady: boolean;
   scan?: ReviewSecurity;
-  securityPaths: ReadonlySet<string>;
-  onSecurity: () => void;
-  onFinding: (finding: Finding) => void;
+  securityCard: ReactNode;
+  visible: boolean;
   onFile: (path: string) => void;
 }) {
   const files = data.files ?? [];
@@ -188,7 +244,11 @@ export function ReviewOverview({
     attention: candidates.find((row) => (row.rating ?? 0) >= 3),
   });
   return (
-    <section className="review-overview" aria-label="AI review">
+    <section
+      className="review-overview"
+      aria-label="AI review"
+      hidden={!visible}
+    >
       <div className="review-overview-content">
         <RepositoryResults data={data} />
         <ReviewSection
@@ -226,7 +286,7 @@ export function ReviewOverview({
               <ReviewMessage answer={agentReply} />
             </div>
           )}
-          {attempt && scan && (
+          {visible && attempt && scan && (
             <AgentReviewButton
               inline
               project={project}
@@ -251,14 +311,7 @@ export function ReviewOverview({
         >
           <p>{risk.text}</p>
         </ReviewSection>
-        {scan && (
-          <SecuritySummary
-            scan={scan}
-            paths={securityPaths}
-            onOpen={onSecurity}
-            onFinding={onFinding}
-          />
-        )}
+        {securityCard}
         <ReviewSection
           icon={Files}
           title="Files to inspect"
