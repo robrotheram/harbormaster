@@ -122,6 +122,47 @@ export function FileDirectory(props: DirectoryProps) {
   return directory((action) => action());
 }
 
+export function TreeFilter({
+  label,
+  value,
+  onChange,
+  type = "text",
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  type?: "text" | "search";
+}) {
+  const filterInput = useRef<HTMLInputElement>(null);
+  return (
+    <div className="tree-filter">
+      <Search aria-hidden="true" className="filter-icon" />
+      <Input
+        ref={filterInput}
+        type={type}
+        aria-label={label}
+        placeholder="Filter files"
+        className="h-8 pr-8 pl-8 text-xs [&::-webkit-search-cancel-button]:hidden"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {value && (
+        <TooltipButton
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Clear filter"
+          onClick={() => {
+            onChange("");
+            filterInput.current?.focus();
+          }}
+        >
+          <X aria-hidden="true" />
+        </TooltipButton>
+      )}
+    </div>
+  );
+}
+
 function useFileDirectory({
   paths,
   selected,
@@ -135,10 +176,70 @@ function useFileDirectory({
   onFolder,
 }: DirectoryProps) {
   const [filter, setFilter] = useState("");
+  const query = filter.trim().toLocaleLowerCase();
+  const { empty, renderTree } = usePathTree({
+    paths,
+    selected,
+    query,
+    uploads,
+    uploadPrefix,
+    onFolder,
+  });
+  return (open: (action: () => void) => void) => (
+    <div
+      className="explorer-directory"
+      data-upload-folder={uploadPrefix?.replace(/\/$/, "")}
+    >
+      {heading && (
+        <p className="tree-context" title={heading}>
+          {heading}
+        </p>
+      )}
+      {(!!paths?.length || !!uploads?.length) && (
+        <TreeFilter
+          label="Filter repository files"
+          value={filter}
+          onChange={setFilter}
+        />
+      )}
+      {loading && (
+        <p role="status" className="px-4 text-sm">
+          Loading files…
+        </p>
+      )}
+      {!!error && <ErrorNotice error={error} onRetry={retry} />}
+      {!loading && !error && empty && (
+        <p className="px-4 text-xs text-muted-foreground">
+          {query ? "No matching files." : "No files here yet."}
+        </p>
+      )}
+      {renderTree((path) => open(() => onFile(path)))}
+    </div>
+  );
+}
+
+export function usePathTree({
+  paths,
+  selected,
+  query,
+  uploads,
+  uploadPrefix,
+  onFolder,
+  fileInfo,
+  current = "page",
+}: Pick<
+  DirectoryProps,
+  "paths" | "selected" | "uploads" | "uploadPrefix" | "onFolder"
+> & {
+  query: string;
+  fileInfo?: (path: string) => { label: string; badge?: ReactNode };
+  current?: "page" | "true";
+}) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [foldedMatches, setFoldedMatches] = useState<Set<string>>(new Set());
 
   useEffect(() => {
+    if (query) return;
     const parts = selected.split("/");
     if (parts.length < 2) return;
     const folders: string[] = [];
@@ -147,9 +248,10 @@ function useFileDirectory({
       folders.push(parts.join("/"));
     }
     setExpanded((current) => new Set([...current, ...folders]));
-  }, [selected]);
-  const filterInput = useRef<HTMLInputElement>(null);
-  const query = filter.trim().toLocaleLowerCase();
+  }, [selected, query]);
+  useEffect(() => {
+    setFoldedMatches(new Set());
+  }, [query]);
   const tree = useMemo(() => {
     const root = new Map<string, Node>();
     function insert(path: string, uploaded: boolean) {
@@ -180,7 +282,7 @@ function useFileDirectory({
   }, [paths, uploads, query]);
   function rows(
     nodes: Map<string, Node>,
-    open: (action: () => void) => void,
+    onFile: (path: string) => void,
     depth = 0,
   ): ReactNode {
     return Array.from(nodes.values())
@@ -194,6 +296,7 @@ function useFileDirectory({
           show = query
             ? !foldedMatches.has(node.path)
             : expanded.has(node.path);
+        const info = !folder ? fileInfo?.(node.path) : undefined;
         const fullPath = (uploadPrefix ?? "") + node.path;
         const parent = fullPath.split("/").slice(0, -1).join("/");
         const Icon = folder
@@ -214,14 +317,15 @@ function useFileDirectory({
                     ? fullPath
                     : parent
               }
+              aria-label={info?.label}
               aria-current={
-                !folder && selected === node.path ? "page" : undefined
+                !folder && selected === node.path ? current : undefined
               }
               aria-expanded={folder ? show : undefined}
               title={node.path}
               onClick={() => {
                 if (!folder) {
-                  open(() => onFile(node.path));
+                  onFile(node.path);
                   return;
                 }
                 if (uploadPrefix !== undefined)
@@ -245,70 +349,26 @@ function useFileDirectory({
                 data-code={Icon === FileCode2 || Icon === Braces || undefined}
               />
               <span className="truncate">{node.name}</span>
+              {info?.badge}
               {node.uploaded && (
                 <small className="ml-auto text-xs text-muted-foreground">
                   Upload
                 </small>
               )}
             </button>
-            {folder && show && <ul>{rows(node.children, open, depth + 1)}</ul>}
+            {folder && show && (
+              <ul>{rows(node.children, onFile, depth + 1)}</ul>
+            )}
           </li>
         );
       });
   }
-  return (open: (action: () => void) => void) => (
-    <div
-      className="explorer-directory"
-      data-upload-folder={uploadPrefix?.replace(/\/$/, "")}
-    >
-      {heading && (
-        <p className="tree-context" title={heading}>
-          {heading}
-        </p>
-      )}
-      {(!!paths?.length || !!uploads?.length) && (
-        <div className="tree-filter">
-          <Search aria-hidden="true" className="filter-icon" />
-          <Input
-            ref={filterInput}
-            aria-label="Filter repository files"
-            placeholder="Filter files"
-            className="h-8 pr-8 pl-8 text-xs"
-            value={filter}
-            onChange={(e) => {
-              setFoldedMatches(new Set());
-              setFilter(e.target.value);
-            }}
-          />
-          {filter && (
-            <TooltipButton
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Clear filter"
-              onClick={() => {
-                setFilter("");
-                filterInput.current?.focus();
-              }}
-            >
-              <X aria-hidden="true" />
-            </TooltipButton>
-          )}
-        </div>
-      )}
-      {loading && (
-        <p role="status" className="px-4 text-sm">
-          Loading files…
-        </p>
-      )}
-      {!!error && <ErrorNotice error={error} onRetry={retry} />}
-      {!loading && !error && !tree.size && (
-        <p className="px-4 text-xs text-muted-foreground">
-          {query ? "No matching files." : "No files here yet."}
-        </p>
-      )}
+  return {
+    empty: !tree.size,
+    renderTree: (onFile: (path: string) => void) => (
       <ul aria-label="Folder contents" onKeyDown={navigateRows}>
-        {rows(tree, open)}
+        {rows(tree, onFile)}
       </ul>
-    </div>
-  );
+    ),
+  };
 }

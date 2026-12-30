@@ -1,7 +1,7 @@
 import "./work-files.css";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, FileText, Files } from "lucide-react";
+import { ChevronDown, Files } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,10 +9,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { ErrorNotice, QueryErrorNotice } from "@/shared/components";
 import { privateContentOptions } from "@/shared/private-content";
 import { AgentReview } from "@/features/delivery/agent-review";
+import { TreeFilter, usePathTree } from "@/features/project-files/path-tree";
 import { RecordedChanges } from "@/features/delivery/review-viewer";
 import { workApi, type Attempt, type WorkItem } from "./api";
 import { activeAttempt } from "./conversation-api";
@@ -30,11 +30,50 @@ const statusLabels: Record<string, string> = {
   T: "Type changed",
 };
 
+function FileGroupTree({
+  files,
+  selected,
+  query,
+  onFile,
+}: {
+  files: ReviewFile[];
+  selected: string;
+  query: string;
+  onFile: (path: string) => void;
+}) {
+  const paths = useMemo(() => files.map((file) => file.path), [files]);
+  const statuses = useMemo(
+    () => new Map(files.map(({ path, status }) => [path, status])),
+    [files],
+  );
+  const { renderTree } = usePathTree({
+    paths,
+    selected,
+    query,
+    current: "true",
+    fileInfo(path) {
+      const status = statuses.get(path);
+      if (!status) return { label: path };
+      const label = statusLabels[status] || "Changed";
+      return {
+        label: `${path}, ${label}`,
+        badge: (
+          <abbr className={`file-status status-${status}`} title={label}>
+            {status}
+          </abbr>
+        ),
+      };
+    },
+  });
+  return renderTree(onFile);
+}
+
 export function WorkFiles({
   project,
   item,
   attempt,
   attempts,
+  loadingAttempts,
   pinnedAttempt,
   sources,
   canReview,
@@ -46,6 +85,7 @@ export function WorkFiles({
   item: WorkItem;
   attempt?: Attempt;
   attempts: Attempt[];
+  loadingAttempts: boolean;
   pinnedAttempt?: string;
   sources: ReplyOutput[];
   canReview: boolean;
@@ -126,7 +166,7 @@ export function WorkFiles({
   const [panel, setPanel] = useState<"files" | "edits" | "agent" | "details">(
     "files",
   );
-  const term = filter.trim().toLowerCase();
+  const term = filter.trim().toLocaleLowerCase();
   const workspaceFilesTitle =
     item.file_space === "worktree" ? "Task worktree" : "Workspace files";
   const groups = useMemo(() => {
@@ -178,16 +218,23 @@ export function WorkFiles({
   );
   const matches = groups.map((group) => ({
     ...group,
-    files: group.files.filter((file) => file.path.toLowerCase().includes(term)),
+    files: group.files.filter((file) =>
+      file.path.toLocaleLowerCase().includes(term),
+    ),
   }));
   const visible = matches.flatMap((group) =>
     group.files.map((file) => ({ file, group: group.title })),
   );
+  // Wait for higher-priority groups before expanding the initial selection.
+  const pendingDefault =
+    loadingAttempts ||
+    changes.isLoading ||
+    (workspace.isLoading && !visible[0]?.file.status);
   const current =
     visible.find(
       ({ file, group }) =>
         file.path === selection?.path && group === selection.group,
-    ) ?? visible[0];
+    ) ?? (pendingDefault ? undefined : visible[0]);
   const selected = current?.file;
   const selectedAttempt = selected?.status ? diffRun : attempt;
   const ask =
@@ -211,14 +258,13 @@ export function WorkFiles({
     <section className="work-files" aria-label="Task files">
       <aside className="file-explorer" aria-label="File explorer">
         <div className="file-explorer-heading">
-          <h3>Files</h3>
-          <Input
+          <h3 className="sr-only">Files</h3>
+          <TreeFilter
             type="search"
-            aria-label="Filter files"
-            placeholder="Filter files…"
+            label="Filter files"
             value={filter}
-            onChange={(event) => {
-              setFilter(event.target.value);
+            onChange={(value) => {
+              setFilter(value);
               setPanel("files");
             }}
           />
@@ -283,49 +329,20 @@ export function WorkFiles({
                     ) : !groups[i].files.length ? (
                       <p>No workspace files to show.</p>
                     ) : null)}
-                  {!!group.files.length && (
-                    <ul>
-                      {group.files.map((file) => (
-                        <li key={file.path}>
-                          <Button
-                            variant="ghost"
-                            className="file-explorer-item h-auto justify-start whitespace-normal font-normal"
-                            type="button"
-                            aria-label={
-                              file.status
-                                ? `${file.path}, ${statusLabels[file.status] || "Changed"}`
-                                : undefined
-                            }
-                            aria-current={
-                              panel === "files" &&
-                              file === selected &&
-                              current.group === group.title
-                                ? "true"
-                                : undefined
-                            }
-                            onClick={() => {
-                              setSelection({
-                                path: file.path,
-                                group: group.title,
-                              });
-                              setPanel("files");
-                            }}
-                            title={file.path}
-                          >
-                            <FileText size={14} aria-hidden="true" />
-                            <span>{file.path}</span>
-                            {file.status && (
-                              <abbr
-                                className={`file-status status-${file.status}`}
-                                title={statusLabels[file.status] || "Changed"}
-                              >
-                                {file.status}
-                              </abbr>
-                            )}
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
+                  {!!groups[i].files.length && (
+                    <FileGroupTree
+                      files={groups[i].files}
+                      selected={
+                        panel === "files" && current?.group === group.title
+                          ? current.file.path
+                          : ""
+                      }
+                      query={term}
+                      onFile={(path) => {
+                        setSelection({ path, group: group.title });
+                        setPanel("files");
+                      }}
+                    />
                   )}
                 </section>
               ),
@@ -430,7 +447,7 @@ export function WorkFiles({
             <p>
               {term
                 ? "Clear or change the filter to find a file."
-                : changes.isLoading || workspace.isLoading
+                : pendingDefault
                   ? "Loading files…"
                   : outputsOnly
                     ? "No files have been shared for this run."

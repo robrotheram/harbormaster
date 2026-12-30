@@ -2339,6 +2339,9 @@ export function WorkConversation({
                   item={item}
                   attempt={fileAttempt}
                   attempts={attempts}
+                  loadingAttempts={
+                    attemptQuery.isPending && !!item.latest_attempt_id
+                  }
                   pinnedAttempt={route.attempt}
                   sources={fileAttempt?.id === latest?.id ? outputSources : []}
                   canReview={!sharedRevision && canReview}

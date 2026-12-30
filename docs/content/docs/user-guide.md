@@ -109,6 +109,8 @@ For a new invitation or a phone that cannot reach your dashboard, open **Connect
 
 In the workspace view, **Software** opens a web preview, **Desktop App Development** opens the worker desktop and **Research / Data Science** opens **Analysis**. In a software workspace, use **Chat** to talk to the agent, **Editor** to [edit the task's files](#edit-a-task-worktree) and **Review** to discuss or approve a revision.
 
+In **Files**, expand a folder and select a file to preview it. **Filter files** searches the full path and opens matching folders. If the same path appears in **Changed files** and **Workspace files**, choose **Changed files** for the recorded revision or **Workspace files** for the live copy.
+
 To change tools on an existing thread, open **Task settings → Workspace profile**. Choose **Web**, **Desktop** or **Research**. The switch applies to this thread and its next run. It keeps the same files, chat, review history and feature links. Other agents in the workspace keep their own profiles. Only the controller can switch profiles. Wait for the run to finish and save any open file edits first.
 
 If workspace creation fails after Harbormaster creates the thread, select **Retry creation** to reuse it. Select **Open draft** to check the thread first.

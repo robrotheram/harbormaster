@@ -22,24 +22,16 @@
 }
 
 .file-explorer {
-  background: var(--sidebar);
+  background: var(--navigation-surface);
   border-inline-end: 1px solid var(--border);
 }
 
-.file-explorer-heading,
-.file-explorer-tools {
-  padding: 10px 12px;
+.file-explorer-heading {
+  padding-block: 6px 4px;
 }
 
-.file-explorer-heading h3,
 .file-inspector h3 {
   font-weight: 600;
-}
-
-.file-explorer-heading input {
-  margin-top: 8px;
-  height: 32px;
-  font-size: 13px;
 }
 
 .file-explorer-list {
@@ -62,34 +54,13 @@
   font-size: 12px;
 }
 
-.file-explorer-list .file-explorer-item {
-  display: flex;
-  width: 100%;
-  min-height: 34px;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 8px;
-  border-radius: 5px;
-  text-align: start;
+.file-explorer-list .explorer-file {
+  min-height: 30px;
+  border-radius: 6px;
 }
 
-.file-explorer-list button > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.file-explorer-list button > svg {
-  flex: none;
-  color: var(--muted-foreground);
-}
-
-.file-explorer-list .file-explorer-item:hover,
-.file-explorer-list [aria-current="true"] {
-  background: var(--muted);
-}
-
-.file-explorer-list [aria-current="true"] {
-  box-shadow: inset 2px 0 var(--primary);
+.file-explorer-list .explorer-file[aria-current] {
+  background: color-mix(in srgb, var(--sidebar-primary) 20%, var(--background));
 }
 
 .file-status {
@@ -109,7 +80,7 @@
 }
 
 .file-explorer-tools {
-  padding-block: 4px;
+  padding: 4px 12px;
   border-top: 1px solid var(--border);
 }
 
@@ -147,7 +118,7 @@
 @media (max-width: 680px) {
   .work-files {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(9.25rem, 1fr) minmax(13rem, 2fr);
+    grid-template-rows: minmax(11rem, 1fr) minmax(13rem, 1.5fr);
     min-height: 24rem;
   }
 
@@ -156,15 +127,8 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .file-explorer-heading {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-block: 5px;
-  }
-
-  .file-explorer-heading input {
-    margin-top: 0;
+  .file-explorer-list .explorer-file {
+    min-height: 38px;
   }
 
   .file-explorer-tools {

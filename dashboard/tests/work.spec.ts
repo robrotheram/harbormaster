@@ -2692,12 +2692,100 @@ test("Files keeps recorded changes and saved outputs when the worker is private"
     await expect(
       files.getByRole("region", { name: "File contents" }),
     ).toContainText("recorded source");
-    await files.getByRole("button", { name: "outputs/report.md" }).click();
+    const saved = files.getByRole("region", { name: "Saved files" });
+    const folder = saved.getByRole("button", { name: "outputs", exact: true });
+    await expect(folder).toHaveAttribute("aria-expanded", "false");
+    await folder.click();
+    await saved.getByRole("button", { name: "outputs/report.md" }).click();
     await expect(
       files.getByRole("region", { name: "File contents" }),
     ).toContainText("All four tests passed.");
+    await folder.click();
   }
   expect(liveRequests).toBe(0);
+});
+
+test("Files browses nested workspace folders and filters full paths", async ({
+  page,
+}, testInfo) => {
+  const f = await conversationFixture(page, "awaiting_review");
+  f.item.kind = "data-science";
+  f.attempts[0].artifacts = [];
+  const paths = [
+    "outputs/visualizations/summary.json",
+    "outputs/visualizations/goes19-glm-flashes-playback-v1.json",
+    "scripts/__pycache__/inspect_s3.cpython-313.pyc",
+    "scripts/inspect_s3.py",
+    "scripts/summary.json",
+    "README.md",
+  ];
+  await page.route(
+    "**/ui-api/work-items/work_one/files?project_id=A",
+    (route) => {
+      if (route.request().method() === "GET")
+        return route.fulfill({ json: { paths } });
+      const { path } = route.request().postDataJSON();
+      return route.fulfill({
+        json: {
+          path,
+          content: Buffer.from(JSON.stringify({ source: path })).toString(
+            "base64",
+          ),
+        },
+      });
+    },
+  );
+  await page.goto("/app/projects/A/work?work=work_one&view=files");
+  const files = page.getByRole("region", { name: "Task files" });
+  const workspace = files.getByRole("region", { name: "Workspace files" });
+  const button = (name: string) =>
+    workspace.getByRole("button", { name, exact: true });
+  const first = button(paths[0]);
+  const scripts = button("scripts");
+  const contents = files.getByRole("region", { name: "File contents" });
+  const filter = files.getByRole("searchbox", { name: "Filter files" });
+  await expect(first).toHaveText("summary.json");
+  await expect(first).toHaveAttribute("title", paths[0]);
+  await expect(first).toHaveAttribute("aria-current", "true");
+  await expect(contents).toContainText(paths[0]);
+  await expect(scripts).toHaveAttribute("aria-expanded", "false");
+  await scripts.press("ArrowRight");
+  await scripts.press("ArrowRight");
+  await expect(button("__pycache__")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(scripts).toBeFocused();
+  await button(paths[4]).click();
+  await expect(contents).toContainText(paths[4]);
+  await expect(button(paths[4])).toHaveText("summary.json");
+  await expect(button(paths[4])).toHaveAttribute("aria-current", "true");
+  await expect(first).not.toHaveAttribute("aria-current", "true");
+  await page.screenshot({ path: testInfo.outputPath("files-desktop.png") });
+  await scripts.click();
+  await expect(button(paths[4])).toHaveCount(0);
+  await expect(contents).toContainText(paths[4]);
+  await filter.fill("__PYCACHE__/inspect");
+  await expect(button(paths[2])).toBeVisible();
+  await expect(button(paths[3])).toHaveCount(0);
+  await expect(button("outputs")).toHaveCount(0);
+  await filter.fill("missing.file");
+  await expect(files.getByText("No files match this filter.")).toBeVisible();
+  const clear = files.getByRole("button", { name: "Clear filter" });
+  await clear.press("Enter");
+  await expect(filter).toBeFocused();
+  await expect(contents).toContainText(paths[4]);
+  await expect(button("__pycache__")).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("outputs").click();
+  await button(paths[3]).click();
+  await expect(contents).toContainText(paths[3]);
+  await expect(
+    files.getByRole("link", { name: "Download", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath("files-phone.png") });
+  expect(f.errors).toEqual([]);
 });
 
 test("Files shows one retry when both lists fail", async ({ page }) => {
@@ -2772,6 +2860,10 @@ test("Files keeps workspace contents and the last diff after a no-op follow-up",
   await page.goto("/app/projects/A/work?work=work_one&view=files");
   const files = page.getByRole("region", { name: "Task files" });
   const workspace = files.getByRole("region", { name: "Workspace files" });
+  await expect(
+    files.getByRole("button", { name: "app/index.html, Added" }),
+  ).toBeVisible();
+  await workspace.getByRole("button", { name: "app", exact: true }).click();
   await workspace.getByRole("button", { name: "app/index.html" }).click();
   await expect(
     files.getByRole("region", { name: "File contents" }),
@@ -2803,8 +2895,10 @@ test("Files keeps workspace contents and the last diff after a no-op follow-up",
     files.getByRole("region", { name: "File contents" }),
   ).toContainText("Live application");
   await run.selectOption("");
+  const changed = files.getByRole("region", { name: "Changed files" });
+  await changed.getByRole("button", { name: "app", exact: true }).click();
   await expect(
-    files.getByRole("button", { name: "app/index.html, Added" }),
+    changed.getByRole("button", { name: "app/index.html, Added" }),
   ).toBeVisible();
   expect(new URL(page.url()).searchParams.has("attempt")).toBe(false);
   await page.reload();
