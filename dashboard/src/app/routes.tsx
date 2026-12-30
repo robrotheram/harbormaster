@@ -5,6 +5,7 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
+import { DesktopSignIn } from "@/features/auth/desktop-sign-in";
 import { ProjectShell } from "./shell";
 import type { PlatformTab } from "@/features/platform/platform-page";
 import { PageAccessibility } from "./page-accessibility";
@@ -18,6 +19,11 @@ const rootRoute = createRootRoute({
   ),
   notFoundComponent: () => <RouteRecovery missing />,
   errorComponent: () => <RouteRecovery />,
+});
+const desktopSignInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/desktop-sign-in",
+  component: DesktopSignIn,
 });
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -310,6 +316,7 @@ const helpRoute = createRoute({
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     indexRoute,
+    desktopSignInRoute,
     projectsRoute,
     todayRoute,
     platformRoute,

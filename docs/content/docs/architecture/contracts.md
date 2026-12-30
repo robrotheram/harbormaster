@@ -79,6 +79,29 @@ Open T3 mints a one-use, one-minute connection ticket after workspace start. The
 
 `POST /v1/file-handoffs` (also available through `/ui-api/file-handoffs`) takes `{source_id,source_path,destination_id,destination_path}`. The caller must own both workers in the same project. Both workers must be running, ready, and idle. The API checks ownership before reading either worker. The source file is read through confined `POST /v1/files/read`; the destination uses `POST /v1/files/write-new`. Content is base64-encoded JSON internally, bounded to 1 MiB, and never persisted by platform services. Writes stage a complete file and publish it with an exclusive hard link; existing paths return `DESTINATION_EXISTS`. Project-relative paths exclude `work-requests/`, Git metadata, and reserved credential paths. A successful handoff returns HTTP 201 `{copied:true,bytes}`. Handoffs do not have exactly-once retry semantics; a lost response requires checking the destination before retrying.
 
+### Harbor desktop sign-in
+
+Harbor uses the hosted dashboard origin with [WorkOS or OAuth2 Proxy](../authkit.md) and the dashboard human signing key. Local operator Basic authentication is unchanged. The [desktop contract fixture](../../../../internal/dashboard/testdata/desktop-auth.json) contains synthetic request and response examples. The dashboard contract test checks it against the handler.
+
+Send each desktop POST as JSON with `Content-Type: application/json`, `X-Workbench-Request: 1` and `Origin` equal to the dashboard origin, including any non-default port. Use HTTPS for hosted access. Do not send browser cookies, follow redirects with credentials, or put codes or tokens in URLs, logs or persistent storage.
+
+1. Send `POST /auth/desktop/start` with `{}`. A 200 response contains `{"device_code":"…","user_code":"ABCD-2345","expires_in":300,"interval":3}`. Times are in seconds. Keep the device code private and display the user code.
+2. Open `/auth/desktop` without parameters in the system browser. If prompted, sign in through `/auth/login` in a new tab, then return and reload. Check the account, enter the code from your own desktop and choose **Approve read-only access** or **Deny**. The browser submits a same-origin JSON POST with the application request header. The server checks the signed-in account and consumes the code once.
+3. Poll `POST /auth/desktop/token` with `{"device_code":"…"}` at the returned interval until expiry. A 202 means pending. Stop on 410 for denied, expired, unknown or already collected codes. Both responses have empty bodies. On 200, read `{"access_token":"…","expires_in":900,"user":{"name":"…","email":"…","id":"…"}}`. Only one poll can collect the token. Start again if the response is lost.
+4. Send `Authorization: Bearer <access_token>` only on the five dashboard reads below and on `POST /auth/desktop/logout` with `{}`. Logout revokes that token and returns 204. Discard it on logout, expiry or 401. There is no refresh token.
+
+| GET path | Query |
+| --- | --- |
+| `/ui-api/projects` | None |
+| `/ui-api/board` | Required `project_id`, optional `after` |
+| `/ui-api/projects/{id}/files` | Required `view=tree`, optional `after` |
+| `/ui-api/projects/{id}/file-versions/{version}/content` | None |
+| `/ui-api/projects/{id}/design-room` | None |
+
+Omit `after` on the first request. Pass the previous page's non-empty `next` value as one URL-encoded query parameter. Responses follow the normal dashboard API. The dashboard replaces the bearer with a signed claim for the approving user. The control plane checks current project access on each read. Workspace routes, previews, mutations, extra query parameters and dashboard administration are outside the grant.
+
+Use one dashboard process. A restart clears all codes and sessions. Each process holds up to 256 pending requests and 256 tokens, limits starts and browser decisions, and accepts at most 102 polls per code. Back off on 429. Dashboard logout revokes that account's outstanding approvals and desktop tokens. Desktop reads do not contact the identity provider, so an external sign-out alone can leave access active until token expiry.
+
 ## Project files
 
 Project files use an indexed folder catalog in PostgreSQL and immutable objects in RustFS. Human project members and the trusted operator can access these routes through the dashboard. Project tokens, worker credentials, and the operational snapshot credential have no access.

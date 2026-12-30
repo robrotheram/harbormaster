@@ -66,6 +66,7 @@ type operatorSession struct {
 	revoked           bool
 }
 type authHandler struct {
+	desktop                *desktopAuth
 	admins                 map[string]bool
 	next                   http.Handler
 	client                 *workos.Client
@@ -127,6 +128,7 @@ func NewAuthKitHandler(next http.Handler, cfg AuthConfig) (http.Handler, error) 
 		return nil, err
 	}
 	handler := &authHandler{admins: shared.PlatformAdminEmails(), next: next, client: client, cfg: cfg, origin: u.Scheme + "://" + u.Host, host: u.Host, secure: u.Scheme == "https", password: password, allowed: allowed, attemptCipher: attemptCipher, sessions: map[string]*operatorSession{}}
+	handler.desktop = newDesktopAuth(handler.origin, handler.host, "workos:"+cfg.ClientID)
 	for i := range handler.loginLimits {
 		handler.loginLimits[i] = rate.NewLimiter(8, 32)
 	}
@@ -146,6 +148,9 @@ const strictTransportSecurity = "max-age=31536000"
 func (a *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.secure {
 		w.Header().Set("Strict-Transport-Security", strictTransportSecurity)
+	}
+	if a.desktop.serve(a.next, w, r) {
+		return
 	}
 	if a.secure && servePublicWorker(a.next, w, r, a.host) {
 		return
@@ -226,13 +231,17 @@ func (a *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "AUTH_UNAVAILABLE")
 		return
 	}
-	if r.URL.Path == "/auth/session" {
-		if r.Method != http.MethodGet {
+	if r.URL.Path == "/auth/session" || r.URL.Path == desktopPath {
+		if r.URL.Path == "/auth/session" && r.Method != http.MethodGet {
 			writeError(w, 405, "METHOD_NOT_ALLOWED")
 			return
 		}
 		if result == nil {
 			a.cookie(w, "awb_session", "", -1)
+			if r.URL.Path == desktopPath {
+				desktopSignIn(w, r)
+				return
+			}
 			shared.JSON(w, 200, map[string]string{"status": "anonymous"})
 			return
 		}
@@ -248,7 +257,12 @@ func (a *authHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = user.Email
 		}
-		shared.JSON(w, 200, map[string]any{"status": "authenticated", "platform_admin": a.admins[strings.ToLower(user.Email)], "user": map[string]string{"id": user.ID, "name": name, "email": user.Email}})
+		profile := dashboardUser{user.ID, name, user.Email}
+		if r.URL.Path == desktopPath {
+			a.desktop.browser(w, r, profile)
+			return
+		}
+		shared.JSON(w, 200, map[string]any{"status": "authenticated", "platform_admin": a.admins[strings.ToLower(user.Email)], "user": profile})
 		return
 	}
 	if result == nil {
@@ -443,6 +457,7 @@ func (a *authHandler) authenticate(r *http.Request) (*workos.AuthenticateSession
 	}
 	defer func() {
 		if entry.revoked {
+			a.desktop.revoke(entry.userID)
 			revokeWorkerSessions(a.next, "workos:"+a.cfg.ClientID, entry.userID)
 		}
 	}()
@@ -484,6 +499,7 @@ func (a *authHandler) logout(w http.ResponseWriter, r *http.Request) {
 		// Revoke locally first, even if the browser cannot reach WorkOS afterwards.
 		entry.revoked = true
 		logoutURL = a.client.UserManagement().GetLogoutURL(&workos.UserManagementGetLogoutURLParams{SessionID: entry.sessionID, ReturnTo: &returnTo})
+		a.desktop.revoke(entry.userID)
 		revokeWorkerSessions(a.next, "workos:"+a.cfg.ClientID, entry.userID)
 		entry.mu.Unlock()
 	}

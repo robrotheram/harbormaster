@@ -1,0 +1,341 @@
+package dashboard
+
+import (
+	"context"
+	"crypto/rand"
+	"io"
+	"maps"
+	"mime"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"agent-workbench/internal/shared"
+	"golang.org/x/time/rate"
+)
+
+const (
+	desktopPath     = "/auth/desktop"
+	desktopPrefix   = "hmd_"
+	codeTTL         = 5 * time.Minute
+	pollInterval    = 3 * time.Second
+	accessTTL       = 15 * time.Minute
+	desktopLimit    = 256
+	maxDesktopPolls = int(codeTTL/pollInterval) + 2 // Allow an immediate poll and one retry.
+)
+
+type dashboardUser struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+type desktopGrant struct {
+	code    string
+	expires time.Time
+	polls   int
+	user    dashboardUser
+}
+
+// One store per hosted provider. No browser cookies or provider credentials
+// are kept here. Approval and token collection each consume a different code.
+type desktopAuth struct {
+	origin, host, issuer string
+	starts, decisions    *rate.Limiter
+	mu                   sync.Mutex
+	pending              map[string]*desktopGrant
+	sessions             map[string]*desktopGrant
+}
+
+func newDesktopAuth(origin, host, issuer string) *desktopAuth {
+	return &desktopAuth{
+		origin: origin, host: host, issuer: issuer,
+		starts: rate.NewLimiter(1, 16), decisions: rate.NewLimiter(1, 12),
+		pending: make(map[string]*desktopGrant), sessions: make(map[string]*desktopGrant),
+	}
+}
+
+func (d *desktopAuth) start() (device, code string) {
+	if !d.starts.Allow() {
+		return "", ""
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := time.Now()
+	maps.DeleteFunc(d.pending, func(_ string, g *desktopGrant) bool { return !now.Before(g.expires) })
+	if len(d.pending) >= desktopLimit {
+		return "", ""
+	}
+	code = rand.Text()[:8] // 40 bits, with a separate rate limit on approval attempts.
+	for _, g := range d.pending {
+		if g.code == code {
+			return "", ""
+		}
+	}
+	device = rand.Text()
+	d.pending[device] = &desktopGrant{code: code, expires: now.Add(codeTTL)}
+	return device, code[:4] + "-" + code[4:]
+}
+
+func (d *desktopAuth) decide(code string, user dashboardUser, approve bool) bool {
+	code = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), "-", ""))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for device, g := range d.pending {
+		if code != "" && g.code == code && time.Now().Before(g.expires) {
+			if approve {
+				g.code, g.user = "", user
+			} else {
+				delete(d.pending, device)
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func (d *desktopAuth) exchange(device string) (string, dashboardUser, int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := time.Now()
+	g := d.pending[device]
+	if g == nil || !now.Before(g.expires) || g.polls >= maxDesktopPolls {
+		delete(d.pending, device)
+		return "", dashboardUser{}, http.StatusGone
+	}
+	g.polls++
+	if g.user.ID == "" {
+		return "", dashboardUser{}, http.StatusAccepted
+	}
+	maps.DeleteFunc(d.sessions, func(_ string, s *desktopGrant) bool { return !now.Before(s.expires) })
+	if len(d.sessions) >= desktopLimit {
+		return "", dashboardUser{}, http.StatusTooManyRequests
+	}
+	delete(d.pending, device)
+	token := desktopPrefix + rand.Text()
+	g.expires = now.Add(accessTTL)
+	d.sessions[token] = g
+	return token, g.user, http.StatusOK
+}
+
+func (d *desktopAuth) revoke(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	matches := func(_ string, g *desktopGrant) bool { return g.user.ID == id }
+	maps.DeleteFunc(d.pending, matches)
+	maps.DeleteFunc(d.sessions, matches)
+}
+
+func (d *desktopAuth) lookup(token string, logout bool) (dashboardUser, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	g := d.sessions[token]
+	if g == nil || !time.Now().Before(g.expires) {
+		delete(d.sessions, token)
+		return dashboardUser{}, false
+	}
+	if logout {
+		delete(d.sessions, token)
+	}
+	return g.user, true
+}
+
+func desktopRead(r *http.Request) bool {
+	if r.Method != http.MethodGet || r.URL.EscapedPath() != r.URL.Path || r.URL.ForceQuery || r.ContentLength != 0 {
+		return false
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return false
+	}
+	for _, values := range q {
+		if len(values) != 1 {
+			return false
+		}
+	}
+	after := q.Get("after")
+	if q.Has("after") && after == "" {
+		return false
+	}
+	q.Del("after")
+	switch r.URL.Path {
+	case "/ui-api/projects":
+		return r.URL.RawQuery == ""
+	case "/ui-api/board":
+		return len(q) == 1 && shared.ValidID(q.Get("project_id")) &&
+			(after == "" || shared.ValidID(after) && strings.HasPrefix(after, "work_"))
+	}
+	path, ok := strings.CutPrefix(r.URL.Path, "/ui-api/projects/")
+	project, resource, _ := strings.Cut(path, "/")
+	if !ok || !shared.ValidID(project) {
+		return false
+	}
+	if resource == "files" {
+		return len(q) == 1 && q.Get("view") == "tree" && (after == "" || shared.ValidProjectFile(after))
+	}
+	version, ok := strings.CutPrefix(resource, "file-versions/")
+	id, content, _ := strings.Cut(version, "/")
+	return r.URL.RawQuery == "" && (resource == "design-room" || ok && shared.ValidID(id) && content == "content")
+}
+
+// Intercept desktop credentials before browser or worker authentication. A
+// browser cookie must never widen the scope of a desktop request.
+func (d *desktopAuth) serve(next http.Handler, w http.ResponseWriter, r *http.Request) bool {
+	auth := r.Header.Values("Authorization")
+	path := r.URL.Path
+	endpoint := path == desktopPath || strings.HasPrefix(path, desktopPath+"/")
+	if !endpoint && !slices.ContainsFunc(auth, func(value string) bool {
+		_, token, _ := strings.Cut(value, " ")
+		return strings.HasPrefix(strings.TrimSpace(token), desktopPrefix)
+	}) {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if !strings.EqualFold(r.Host, d.host) || len(r.Header.Values("Origin")) > 1 || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != d.origin) {
+		writeError(w, 403, "ORIGIN_REJECTED")
+		return true
+	}
+	if !endpoint {
+		d.bearer(next, w, r, false)
+		return true
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.EscapedPath() != path {
+		writeError(w, 400, "INVALID_REQUEST")
+		return true
+	}
+	if path != desktopPath+"/logout" && len(auth) != 0 {
+		writeError(w, 403, "DESKTOP_SCOPE")
+		return true
+	}
+	if path == desktopPath && r.Method == http.MethodGet {
+		return false // Resolve the browser session with the configured provider.
+	}
+	if r.Method != http.MethodPost {
+		writeError(w, 405, "METHOD_NOT_ALLOWED")
+		return true
+	}
+	// Browser approval has the same CSRF boundary as dashboard mutations.
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if r.Header.Get("Origin") != d.origin || len(r.Header.Values("X-Workbench-Request")) != 1 || r.Header.Get("X-Workbench-Request") != "1" ||
+		len(r.Header.Values("Content-Type")) != 1 || err != nil || media != "application/json" {
+		writeError(w, 403, "ORIGIN_REJECTED")
+		return true
+	}
+	switch path {
+	case desktopPath:
+		return false // Approval requires a verified browser session too.
+	case desktopPath + "/start", desktopPath + "/logout":
+		var empty *struct{}
+		if !shared.Decode(w, r, &empty, 1024) {
+			return true
+		}
+		if empty == nil {
+			writeError(w, 400, "INVALID_REQUEST")
+		} else if path == desktopPath+"/start" {
+			d.issue(w)
+		} else {
+			d.bearer(next, w, r, true)
+		}
+	case desktopPath + "/token":
+		d.poll(w, r)
+	default:
+		writeError(w, 404, "NOT_FOUND")
+	}
+	return true
+}
+
+func (d *desktopAuth) bearer(next http.Handler, w http.ResponseWriter, r *http.Request, logout bool) {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if len(r.Header.Values("Authorization")) != 1 || !strings.EqualFold(scheme, "Bearer") {
+		writeError(w, 401, "AUTH_REQUIRED")
+		return
+	}
+	user, ok := d.lookup(token, logout)
+	if !ok {
+		writeError(w, 401, "AUTH_REQUIRED")
+	} else if logout {
+		w.WriteHeader(http.StatusNoContent)
+	} else if !desktopRead(r) {
+		writeError(w, 403, "DESKTOP_SCOPE")
+	} else {
+		r = r.WithContext(context.WithValue(r.Context(), authenticatedOriginKey{}, d.origin))
+		// Only the adapter’s newly signed human claim goes upstream.
+		r.Header = make(http.Header)
+		next.ServeHTTP(w, withHumanIdentity(r, d.issuer, user.ID, user.Email))
+	}
+}
+
+func (d *desktopAuth) issue(w http.ResponseWriter) {
+	device, code := d.start()
+	if device == "" {
+		writeError(w, 429, "RATE_LIMITED")
+		return
+	}
+	shared.JSON(w, 200, map[string]any{"device_code": device, "user_code": code, "expires_in": int(codeTTL / time.Second), "interval": int(pollInterval / time.Second)})
+}
+
+func (d *desktopAuth) poll(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Device string `json:"device_code"`
+	}
+	if !shared.Decode(w, r, &input, 1024) {
+		return
+	}
+	if input.Device == "" {
+		writeError(w, 400, "INVALID_REQUEST")
+		return
+	}
+	token, user, status := d.exchange(input.Device)
+	if status != 200 {
+		w.WriteHeader(status)
+		return
+	}
+	shared.JSON(w, 200, map[string]any{"access_token": token, "expires_in": int(accessTTL / time.Second), "user": user})
+}
+
+func desktopSignIn(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, 401, "AUTH_REQUIRED")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	_, _ = io.WriteString(w, `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Harbor sign-in · Harbormaster</title><style>`+connectionCSS+`</style>
+<main><h1>Sign in to connect Harbor</h1>
+<p>Sign in to Harbormaster in a new tab. Then return here and <a href="/auth/desktop">reload this page</a> to enter the code from Harbor.</p>
+<a class="action" href="/auth/login" target="_blank" rel="noopener noreferrer">Sign in</a></main></html>`)
+}
+
+func (d *desktopAuth) browser(w http.ResponseWriter, r *http.Request, user dashboardUser) {
+	if r.Method == http.MethodGet {
+		http.Redirect(w, r, "/app/desktop-sign-in", http.StatusSeeOther)
+		return
+	}
+	var input struct {
+		Code     string `json:"user_code"`
+		Decision string `json:"decision"`
+		UserID   string `json:"user_id"`
+	}
+	if !d.decisions.Allow() {
+		writeError(w, 429, "RATE_LIMITED")
+		return
+	}
+	if !shared.Decode(w, r, &input, 1024) {
+		return
+	}
+	if input.UserID != user.ID || (input.Decision != "approve" && input.Decision != "deny") {
+		writeError(w, 403, "INVALID_REQUEST")
+		return
+	}
+	if !d.decide(input.Code, user, input.Decision == "approve") {
+		writeError(w, 410, "INVALID_CODE")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

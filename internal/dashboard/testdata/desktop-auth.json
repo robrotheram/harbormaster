@@ -1,0 +1,44 @@
+{
+  "origin": "https://dashboard.example.test",
+  "post_headers": {
+    "Origin": "https://dashboard.example.test",
+    "Content-Type": "application/json",
+    "X-Workbench-Request": "1"
+  },
+  "start": {
+    "path": "/auth/desktop/start",
+    "body": {},
+    "status": 200,
+    "response": {
+      "device_code": "EXAMPLEDEVICECODE234567ABC",
+      "user_code": "ABCD-2345",
+      "expires_in": 300,
+      "interval": 3
+    }
+  },
+  "browser_path": "/auth/desktop",
+  "token": {
+    "path": "/auth/desktop/token",
+    "body": { "device_code": "EXAMPLEDEVICECODE234567ABC" },
+    "pending": 202,
+    "gone": 410,
+    "status": 200,
+    "response": {
+      "access_token": "hmd_EXAMPLEACCESSTOKEN234567AB",
+      "expires_in": 900,
+      "user": { "name": "Test Operator", "email": "operator@example.com", "id": "user_one" }
+    }
+  },
+  "authorization": "Bearer hmd_EXAMPLEACCESSTOKEN234567AB",
+  "reads": [
+    "/ui-api/projects",
+    "/ui-api/board?project_id=prj_one",
+    "/ui-api/board?project_id=prj_one&after=work_1",
+    "/ui-api/projects/prj_one/files?view=tree",
+    "/ui-api/projects/prj_one/files?view=tree&after=docs%2Fdesign%20notes.md",
+    "/ui-api/projects/prj_one/file-versions/ver_1/content",
+    "/ui-api/projects/prj_one/design-room"
+  ],
+  "logout": { "path": "/auth/desktop/logout", "body": {}, "status": 204 },
+  "revoked": 401
+}

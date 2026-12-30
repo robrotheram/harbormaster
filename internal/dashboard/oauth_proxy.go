@@ -51,12 +51,16 @@ func NewOAuthProxyHandler(next http.Handler, cfg OAuthProxyConfig) (http.Handler
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, MaxResponseHeaderBytes: 32 << 10}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	login := cfg.PublicURL + "/oauth2/start?" + url.Values{"rd": {cfg.Origin + "/app/"}}.Encode()
 	logout := cfg.PublicURL + "/oauth2/sign_out?" + url.Values{"rd": {cfg.Origin + "/app/"}}.Encode()
+	desktop := newDesktopAuth(cfg.Origin, origin.Host, "oauth:"+cfg.PublicURL)
 	var logoutMu sync.Mutex
 	logoutTickets := map[string]time.Time{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Strict-Transport-Security", strictTransportSecurity)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		if desktop.serve(next, w, r) {
+			return
+		}
 		if r.URL.Path == "/healthz" && r.Method == http.MethodGet {
 			shared.JSON(w, 200, map[string]string{"status": "ok"})
 			return
@@ -121,7 +125,9 @@ func NewOAuthProxyHandler(next http.Handler, cfg OAuthProxyConfig) (http.Handler
 		defer response.Body.Close()
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		if response.StatusCode == 401 || response.StatusCode == 403 {
-			if r.URL.Path == "/auth/session" {
+			if r.URL.Path == desktopPath {
+				desktopSignIn(w, r)
+			} else if r.URL.Path == "/auth/session" {
 				shared.JSON(w, 200, map[string]string{"status": "anonymous"})
 			} else {
 				writeError(w, 401, "AUTH_REQUIRED")
@@ -149,7 +155,7 @@ func NewOAuthProxyHandler(next http.Handler, cfg OAuthProxyConfig) (http.Handler
 		for _, cookie := range response.Header.Values("Set-Cookie") {
 			w.Header().Add("Set-Cookie", cookie)
 		}
-		if r.URL.Path == "/auth/session" {
+		if r.URL.Path == "/auth/session" || r.URL.Path == desktopPath {
 			name := response.Header.Get("X-Auth-Request-Preferred-Username")
 			if name == "" {
 				name = email
@@ -157,10 +163,16 @@ func NewOAuthProxyHandler(next http.Handler, cfg OAuthProxyConfig) (http.Handler
 			if name == "" {
 				name = id
 			}
-			shared.JSON(w, 200, map[string]any{"status": "authenticated", "platform_admin": admins[strings.ToLower(email)], "user": map[string]string{"id": id, "name": name, "email": email}})
+			profile := dashboardUser{id, name, email}
+			if r.URL.Path == desktopPath {
+				desktop.browser(w, r, profile)
+				return
+			}
+			shared.JSON(w, 200, map[string]any{"status": "authenticated", "platform_admin": admins[strings.ToLower(email)], "user": profile})
 			return
 		}
 		if r.URL.Path == "/auth/logout" {
+			desktop.revoke(id)
 			revokeWorkerSessions(next, "oauth:"+cfg.PublicURL, id)
 			key := shared.NewID("logout_")
 			logoutMu.Lock()
