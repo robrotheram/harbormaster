@@ -5,7 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ErrorNotice, Modal } from "@/shared/components";
 import { APIError } from "@/shared/http";
 import type { DesignView } from "./room-sync";
-import { diagramImage } from "./diagram-render";
+import { diagramImage } from "@rendering/diagram-render";
 
 const starter = "flowchart LR\n  A[Start] --> B[Review]\n  B --> C[Done]";
 

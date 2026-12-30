@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ChartSpec, DataPage } from "./api";
-import { chartOptions } from "./analysis-chart";
+import { chartOptions } from "@rendering/chart-options";
 
 const data = {
   columns: [

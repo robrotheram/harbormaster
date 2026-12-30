@@ -22,6 +22,7 @@ const (
 	desktopPrefix   = "hmd_"
 	codeTTL         = 5 * time.Minute
 	pollInterval    = 3 * time.Second
+	rememberTTL     = 30 * 24 * time.Hour
 	accessTTL       = 15 * time.Minute
 	desktopLimit    = 256
 	maxDesktopPolls = int(codeTTL/pollInterval) + 2 // Allow an immediate poll and one retry.
@@ -34,10 +35,12 @@ type dashboardUser struct {
 }
 
 type desktopGrant struct {
-	code    string
-	expires time.Time
-	polls   int
-	user    dashboardUser
+	code       string
+	expires    time.Time
+	polls      int
+	user       dashboardUser
+	refresh    string
+	renewUntil time.Time
 }
 
 // One store per hosted provider. No browser cookies or provider credentials
@@ -81,6 +84,10 @@ func (d *desktopAuth) start() (device, code string) {
 }
 
 func (d *desktopAuth) decide(code string, user dashboardUser, approve bool) bool {
+	return d.decideDuration(code, user, approve, false)
+}
+
+func (d *desktopAuth) decideDuration(code string, user dashboardUser, approve, remember bool) bool {
 	code = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), "-", ""))
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -88,6 +95,9 @@ func (d *desktopAuth) decide(code string, user dashboardUser, approve bool) bool
 		if code != "" && g.code == code && time.Now().Before(g.expires) {
 			if approve {
 				g.code, g.user = "", user
+				if remember {
+					g.renewUntil = time.Now().Add(rememberTTL)
+				}
 			} else {
 				delete(d.pending, device)
 			}
@@ -110,15 +120,40 @@ func (d *desktopAuth) exchange(device string) (string, dashboardUser, int) {
 	if g.user.ID == "" {
 		return "", dashboardUser{}, http.StatusAccepted
 	}
-	maps.DeleteFunc(d.sessions, func(_ string, s *desktopGrant) bool { return !now.Before(s.expires) })
+	maps.DeleteFunc(d.sessions, func(_ string, s *desktopGrant) bool { return !now.Before(s.expires) && !now.Before(s.renewUntil) })
 	if len(d.sessions) >= desktopLimit {
 		return "", dashboardUser{}, http.StatusTooManyRequests
 	}
 	delete(d.pending, device)
+	return d.issueAccess(g, now), g.user, http.StatusOK
+}
+
+// The refresh credential can only be exchanged here. A renewal rotates both
+// credentials without extending the lifetime approved in the browser.
+func (d *desktopAuth) issueAccess(g *desktopGrant, now time.Time) string {
 	token := desktopPrefix + rand.Text()
 	g.expires = now.Add(accessTTL)
+	if !g.renewUntil.IsZero() {
+		g.refresh = "hmr_" + rand.Text()
+		if g.renewUntil.Before(g.expires) {
+			g.expires = g.renewUntil
+		}
+	}
 	d.sessions[token] = g
-	return token, g.user, http.StatusOK
+	return token
+}
+
+func (d *desktopAuth) renew(refresh string) (string, dashboardUser, int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := time.Now()
+	for token, g := range d.sessions {
+		if refresh != "" && g.refresh == refresh && now.Before(g.renewUntil) {
+			delete(d.sessions, token)
+			return d.issueAccess(g, now), g.user, 200
+		}
+	}
+	return "", dashboardUser{}, 401
 }
 
 func (d *desktopAuth) revoke(id string) {
@@ -133,8 +168,13 @@ func (d *desktopAuth) lookup(token string, logout bool) (dashboardUser, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	g := d.sessions[token]
-	if g == nil || !time.Now().Before(g.expires) {
-		delete(d.sessions, token)
+	if g == nil {
+		return dashboardUser{}, false
+	}
+	if !time.Now().Before(g.expires) {
+		if !time.Now().Before(g.renewUntil) || logout {
+			delete(d.sessions, token)
+		}
 		return dashboardUser{}, false
 	}
 	if logout {
@@ -266,7 +306,12 @@ func (d *desktopAuth) bearer(next http.Handler, w http.ResponseWriter, r *http.R
 	} else {
 		r = r.WithContext(context.WithValue(r.Context(), authenticatedOriginKey{}, d.origin))
 		// Only the adapter’s newly signed human claim goes upstream.
+		accept, tag := r.Header.Get("Accept"), r.Header.Get("If-None-Match")
 		r.Header = make(http.Header)
+		if accept == readerType {
+			r.Header.Set("Accept", readerType)
+			r.Header.Set("If-None-Match", tag)
+		}
 		next.ServeHTTP(w, withHumanIdentity(r, d.issuer, user.ID, user.Email))
 	}
 }
@@ -282,21 +327,42 @@ func (d *desktopAuth) issue(w http.ResponseWriter) {
 
 func (d *desktopAuth) poll(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Device string `json:"device_code"`
+		Device  string `json:"device_code"`
+		Refresh string `json:"refresh_token"`
 	}
 	if !shared.Decode(w, r, &input, 1024) {
 		return
 	}
-	if input.Device == "" {
+	if (input.Device == "") == (input.Refresh == "") {
 		writeError(w, 400, "INVALID_REQUEST")
 		return
 	}
-	token, user, status := d.exchange(input.Device)
+	var token string
+	var user dashboardUser
+	var status int
+	if input.Device != "" {
+		token, user, status = d.exchange(input.Device)
+	} else {
+		token, user, status = d.renew(input.Refresh)
+	}
 	if status != 200 {
 		w.WriteHeader(status)
 		return
 	}
-	shared.JSON(w, 200, map[string]any{"access_token": token, "expires_in": int(accessTTL / time.Second), "user": user})
+	d.mu.Lock()
+	session := d.sessions[token]
+	if session == nil {
+		d.mu.Unlock()
+		w.WriteHeader(401)
+		return
+	}
+	seconds := int((time.Until(session.expires) + time.Second - 1) / time.Second)
+	response := map[string]any{"access_token": token, "expires_in": seconds, "user": user}
+	if session.refresh != "" {
+		response["refresh_token"] = session.refresh
+	}
+	d.mu.Unlock()
+	shared.JSON(w, 200, response)
 }
 
 func desktopSignIn(w http.ResponseWriter, r *http.Request) {
@@ -320,6 +386,7 @@ func (d *desktopAuth) browser(w http.ResponseWriter, r *http.Request, user dashb
 	var input struct {
 		Code     string `json:"user_code"`
 		Decision string `json:"decision"`
+		Remember bool   `json:"remember"`
 		UserID   string `json:"user_id"`
 	}
 	if !d.decisions.Allow() {
@@ -333,7 +400,7 @@ func (d *desktopAuth) browser(w http.ResponseWriter, r *http.Request, user dashb
 		writeError(w, 403, "INVALID_REQUEST")
 		return
 	}
-	if !d.decide(input.Code, user, input.Decision == "approve") {
+	if !d.decideDuration(input.Code, user, input.Decision == "approve", input.Remember) {
 		writeError(w, 410, "INVALID_CODE")
 		return
 	}

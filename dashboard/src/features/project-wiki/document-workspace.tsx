@@ -12,7 +12,7 @@ import {
   reportMarkdown,
   reportTitle,
   renameReport,
-} from "@/features/analysis/report-model";
+} from "@rendering/report-model";
 import { useReportParts } from "@/features/analysis/use-report-parts";
 import { DesignReport } from "@/features/design-room/design-report";
 import { InsertDiagram } from "@/features/design-room/document-diagrams";

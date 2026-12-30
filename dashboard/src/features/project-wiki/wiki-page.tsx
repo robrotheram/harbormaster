@@ -7,7 +7,7 @@ import { DocumentWorkspace, type PageDraft } from "./document-workspace";
 import { pageName, pathError } from "./wiki-tree";
 import { Button } from "@/components/ui/button";
 import { DeleteAction } from "@/features/design-room/delete-action";
-import { reportTitle, reportMarkdown } from "@/features/analysis/report-model";
+import { reportTitle, reportMarkdown } from "@rendering/report-model";
 import { readFilePreview } from "@/shared/file-content";
 import {
   projectFileTreeOptions,

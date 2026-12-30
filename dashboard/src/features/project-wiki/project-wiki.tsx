@@ -5,7 +5,7 @@ import { useWikiLayout } from "./use-wiki-layout";
 import { QueryErrorNotice } from "@/shared/components";
 import { projectFileTreeOptions } from "@/features/project-files/api";
 import { WikiPage } from "./wiki-page";
-import { reportTitle } from "@/features/analysis/report-model";
+import { reportTitle } from "@rendering/report-model";
 import { useDocumentDiagrams } from "@/features/design-room/document-diagrams";
 import { diagramPath, parentFolder, planPath, wikiTree } from "./wiki-tree";
 import "./wiki.css";

@@ -267,3 +267,35 @@ func TestDesktopSingleUseAndBounds(t *testing.T) {
 		t.Fatal("unbounded pending requests")
 	}
 }
+
+func TestRememberedDesktopSession(t *testing.T) {
+	d := newDesktopAuth("https://example.test", "example.test", "test")
+	user := dashboardUser{ID: "one"}
+	device, code := d.start()
+	if !d.decideDuration(code, user, true, true) {
+		t.Fatal("approval")
+	}
+	old, _, _ := d.exchange(device)
+	g := d.sessions[old]
+	refresh, end := g.refresh, g.renewUntil
+	if _, ok := d.lookup(refresh, false); ok || refresh == "" {
+		t.Fatal("renewal used for read or missing")
+	}
+	g.expires = time.Now().Add(-time.Second)
+	if _, ok := d.lookup(old, false); ok {
+		t.Fatal("expired bearer accepted")
+	}
+	next, who, status := d.renew(refresh)
+	if status != 200 || next == old || who.ID != user.ID || g.refresh == refresh || g.renewUntil != end {
+		t.Fatal("bad rotation")
+	}
+	if _, _, status := d.renew(refresh); status != 401 {
+		t.Fatal("replayed refresh")
+	}
+	if _, ok := d.lookup(next, true); !ok {
+		t.Fatal("logout")
+	}
+	if _, _, status := d.renew(g.refresh); status != 401 {
+		t.Fatal("renewed after logout")
+	}
+}

@@ -7,7 +7,7 @@ ARG VITE_ENABLE_ALAN=0
 RUN node prepare-voice.mjs
 COPY dashboard/ ./
 COPY internal/designroom/design_formats.json /internal/designroom/design_formats.json
-RUN npm run build
+RUN npm run build && npm run build:reader
 
 FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS go-source
 WORKDIR /src
@@ -36,4 +36,5 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=10s CMD ["/usr/local/bin/
 
 FROM platform AS dashboard
 COPY --from=frontend-build /ui/dist /opt/workbench/ui
-ENV FRONTEND_DIR=/opt/workbench/ui
+COPY --from=frontend-build /ui/artifacts/reader/server.js /opt/workbench/reader.js
+ENV FRONTEND_DIR=/opt/workbench/ui HARBOR_READER_BUNDLE=/opt/workbench/reader.js

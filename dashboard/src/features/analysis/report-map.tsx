@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import type { DataPage, GeoSpec } from "./api";
 import GeoPoints from "./geo-points";
-import type { ReportFigure } from "./report-model";
+import type { ReportFigure } from "@rendering/report-model";
 
 export async function captureReportMap(
   spec: GeoSpec,

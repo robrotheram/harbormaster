@@ -9,14 +9,16 @@ test:
 	GORACE="$(GORACE) atexit_sleep_ms=0" go test -race ./...
 # CI and make check run deployment tests separately with pinned Kustomize.
 source-test:
+	cd dashboard/rendering && go test -race ./...
 	packages=$$(go list -f '{{if ne .Dir "$(CURDIR)/deploy/kubernetes"}}{{.ImportPath}}{{end}}' ./...) && \
 		GORACE="$(GORACE) atexit_sleep_ms=0" go test -race $$packages
 test-timings:
 	bash -o pipefail -c 'go test -race -count=1 -json ./... | python3 .github/scripts/test-timings.py'
 fmt-check:
-	@test -z "$$(gofmt -l assistant cmd internal workspace/manifest.go deploy/kubernetes)" || (gofmt -l assistant cmd internal workspace/manifest.go deploy/kubernetes; exit 1)
+	@test -z "$$(gofmt -l assistant cmd dashboard/rendering internal workspace/manifest.go deploy/kubernetes)" || (gofmt -l assistant cmd dashboard/rendering internal workspace/manifest.go deploy/kubernetes; exit 1)
 frontend-check:
-	cd dashboard && npm ci && npm run format:check && npm test && npm run build
+	cd dashboard && npm ci && npm run format:check && npm test && npm run build && npm run build:rendering && npm run build:reader
+	HARBOR_READER_BUNDLE="$(CURDIR)/dashboard/artifacts/reader/server.js" go test -count=1 ./internal/dashboard/reader
 browser-check:
 	cd dashboard && npm run test:browser
 kubernetes-check:
@@ -31,6 +33,7 @@ postgres-check:
 	go test -race -tags integration ./assistant/internal/store -count=1
 check: fmt-check build source-test frontend-check kubernetes-check
 	go vet ./...
+	cd dashboard/rendering && go vet ./...
 docs-build:
 	$(HUGO) --source docs --destination "$(CURDIR)/public" --cleanDestinationDir --panicOnWarning
 docs-serve: docs

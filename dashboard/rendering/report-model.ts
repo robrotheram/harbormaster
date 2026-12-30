@@ -3,7 +3,7 @@ import {
   type ArtifactSpec,
   type DataPage,
   type VisualizationReference,
-} from "./api";
+} from "./analysis";
 
 export type ReportDraft = {
   title: string;

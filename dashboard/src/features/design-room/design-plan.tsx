@@ -9,7 +9,7 @@ import {
 } from "@/features/project-wiki/document-workspace";
 import type { WikiNavigation } from "@/features/project-wiki/project-wiki";
 import { planPath } from "@/features/project-wiki/wiki-tree";
-import { reportDraft, reportMarkdown } from "@/features/analysis/report-model";
+import { reportDraft, reportMarkdown } from "@rendering/report-model";
 import { DeleteAction } from "./delete-action";
 import { MarkdownPreview } from "@/shared/rendered-file";
 import { ErrorNotice } from "@/shared/components";

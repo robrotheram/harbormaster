@@ -1,5 +1,8 @@
 import styles from "./report-document.css?raw";
 
+export const reportPolicy =
+  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+
 export function reportSnapshot(article: HTMLElement) {
   const copy = article.cloneNode(true) as HTMLElement;
   copy.querySelectorAll("[data-report-control]").forEach((el) => el.remove());
@@ -16,7 +19,7 @@ export function reportHTML(title: string, article: HTMLElement) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="${reportPolicy}">
 <title>${safeTitle}</title>
 <style>body{margin:0;background:#fff}${styles}</style>
 </head>

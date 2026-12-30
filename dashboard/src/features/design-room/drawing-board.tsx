@@ -10,7 +10,7 @@ import { ErrorNotice } from "@/shared/components";
 import { BoardAnnotations } from "./board-annotations";
 import { boardTargets, type DiagramSurface } from "./board-coordinates";
 import { endpoint, type Room, type BoardPresence } from "./room-sync";
-import { diagramOptions } from "./diagram-render";
+import { diagramOptions } from "@rendering/diagram-render";
 import "./drawing-board.css";
 
 export function DrawingBoard({

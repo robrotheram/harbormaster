@@ -3,7 +3,7 @@ import {
   diagramReport,
   diagramSnippet,
   missingDiagram,
-} from "./report-diagrams";
+} from "@rendering/report-diagrams";
 
 const overview = {
   id: "overview",

@@ -25,16 +25,18 @@ use([
 export const createChart = (element: HTMLElement) =>
   init(element, undefined, { renderer: "svg" });
 
-export function chartSVG(options: EChartsCoreOption) {
+export function chartImage(options: EChartsCoreOption, width = 880) {
   const chart = init(null, undefined, {
     renderer: "svg",
     ssr: true,
-    width: 880,
-    height: 360,
+    width,
+    height: Math.min(360, Math.max(220, Math.round(width * 0.65))),
   });
   try {
     chart.setOption(options);
-    return chart.renderToSVGString();
+    return (
+      "data:image/svg+xml," + encodeURIComponent(chart.renderToSVGString())
+    );
   } finally {
     chart.dispose();
   }

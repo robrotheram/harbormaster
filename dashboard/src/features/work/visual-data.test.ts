@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseVisualData } from "./visual-data";
+import { parseVisualData } from "@rendering/visual-data";
 describe("visual data", () => {
   it("reads quoted CSV cells, escaped quotes, multiline labels and negative values", () => {
     const rows = parseVisualData(

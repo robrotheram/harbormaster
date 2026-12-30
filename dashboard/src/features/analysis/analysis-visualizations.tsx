@@ -31,7 +31,7 @@ import {
   useWorkerVisualizations,
 } from "./use-worker-visualizations";
 import { Visualization } from "./visualization";
-import { reportReference } from "./report-model";
+import { reportReference } from "@rendering/report-model";
 import { visualizationSpecOptions } from "./use-visualization-spec";
 import { AnalysisProgress, type AnalysisRun } from "./analysis-progress";
 

@@ -228,6 +228,10 @@ func newInteractiveHandler(readURL, controlURL, readToken, token, localOperator 
 			if identity, ok := r.Context().Value(subscriptionIdentityKey{}).(string); ok {
 				r.Header.Set("X-Workbench-Subscription-User", identity)
 			}
+			if r.Header.Get("Accept") == readerType && desktopRead(r) {
+				serveReader(w, r, client, controlURL, requestToken)
+				return
+			}
 			path := strings.TrimPrefix(r.URL.Path, "/ui-api")
 			parts := strings.Split(strings.Trim(path, "/"), "/")
 			query := r.URL.Query()

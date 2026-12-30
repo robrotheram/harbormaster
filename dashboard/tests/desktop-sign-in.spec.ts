@@ -27,12 +27,18 @@ for (const decision of ["approve", "deny"]) {
         user_code: "ABCD-2345",
         decision,
         user_id: user.id,
+        ...(decision === "approve" && { remember: true }),
       });
       return route.fulfill({ status: ++attempts === 1 ? 410 : 204 });
     });
     await page.goto("/app/desktop-sign-in");
     await expect(page.getByText(user.email)).toBeVisible();
     const input = page.getByLabel("Code from Harbor");
+    const remember = page.getByRole("checkbox", {
+      name: /Keep Harbor signed in/,
+    });
+    await expect(remember).not.toBeChecked();
+    if (decision === "approve") await remember.check();
     await input.fill("ABCD-2345");
     await input.press("Enter");
     expect(attempts).toBe(0);

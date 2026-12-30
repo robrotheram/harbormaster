@@ -1,17 +1,7 @@
-import {
-  createContext,
-  isValidElement,
-  useContext,
-  useMemo,
-  useEffect,
-  useRef,
-  useState,
-  type ReactElement,
-} from "react";
+import { useEffect, useRef, useState } from "react";
+import { ReportContent, type RenderBlock } from "@rendering/report-content";
 import { useIsFetching } from "@tanstack/react-query";
 import { ReportImage } from "./report-image";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { ChevronDown, FileDown, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,142 +13,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ErrorNotice } from "@/shared/components";
 import { TooltipButton } from "@/shared/tooltip-button";
-import { visualizationReference } from "./api";
-import { downloadReport, reportHTML } from "./report-export";
-import {
-  reportFilename,
-  reportReference,
-  type ReportDocument,
-  type ReportPart,
-} from "./report-model";
-import "./report-document.css";
-
-function ReportVisual({ part }: { part: ReportPart }) {
-  const { table, figure, item, note } = part;
-  if (table) {
-    return (
-      <>
-        {table.rows.length ? (
-          <table>
-            <caption>{item.title}</caption>
-            <thead>
-              <tr>
-                {table.columns.map(({ name }) => (
-                  <th scope="col" key={name}>
-                    {name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {table.rows.map((row, index) => (
-                <tr key={index}>
-                  {table.columns.map(({ name }, column) => (
-                    <td key={name}>{String(row[column] ?? "Null")}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p>No rows are available.</p>
-        )}
-        {note && <p>{note}</p>}
-      </>
-    );
-  }
-  if (!figure) return <p>{note || "Visualization unavailable."}</p>;
-  return (
-    <figure>
-      <img src={figure.src} alt={item.title} />
-      {!!(
-        figure.legend?.length ||
-        figure.attribution ||
-        figure.density ||
-        note
-      ) && (
-        <figcaption>
-          {!!figure.legend?.length && (
-            <ul className="analysis-report-legend">
-              {figure.legend.map(({ label, color }) => (
-                <li key={label + color}>
-                  <span
-                    aria-hidden="true"
-                    className="analysis-report-swatch"
-                    style={{ backgroundColor: color }}
-                  />
-                  {label}
-                </li>
-              ))}
-            </ul>
-          )}
-          {figure.density && (
-            <div className="analysis-report-density">
-              Lower density <span aria-hidden="true" /> Higher density
-            </div>
-          )}
-          {figure.attribution && <div>{figure.attribution}</div>}
-          {note && <div>{note}</div>}
-        </figcaption>
-      )}
-    </figure>
-  );
-}
-
-type RenderBlock = (language: string, value: string) => React.ReactNode;
-
-const ReportEmbeds = createContext<{
-  project: string;
-  renderBlock?: RenderBlock;
-  worker: string;
-  preparing: boolean;
-  parts: Map<string, ReportPart>;
-}>({ project: "", worker: "", preparing: false, parts: new Map() });
-
-function ReportCode({ children }: { children?: React.ReactNode }) {
-  const { worker, preparing, parts, renderBlock } = useContext(ReportEmbeds);
-  const code = isValidElement(children)
-    ? (children as ReactElement<{ className?: string; children?: string }>)
-    : undefined;
-  if (renderBlock && code?.props.className?.startsWith("language-")) {
-    const block = renderBlock(
-      code.props.className.slice("language-".length),
-      String(code.props.children ?? "").trimEnd(),
-    );
-    if (block != null) return <>{block}</>;
-  }
-  if (code?.props.className !== "language-harbormaster-visualization")
-    return <pre>{children}</pre>;
-  const reference = visualizationReference(
-    String(code.props.children || ""),
-    worker,
-  );
-  const part = reference && parts.get(reportReference(reference));
-  if (part) return <ReportVisual part={part} />;
-  return (
-    <p role="status">
-      {preparing && reference
-        ? "Preparing visualization…"
-        : "Visualization unavailable."}
-    </p>
-  );
-}
-
-const markdownComponents: NonNullable<
-  Parameters<typeof Markdown>[0]["components"]
-> = {
-  img: function EmbeddedImage({ src, alt }) {
-    const { project } = useContext(ReportEmbeds);
-    return (
-      <ReportImage
-        project={project}
-        src={typeof src === "string" ? src : undefined}
-        alt={alt}
-      />
-    );
-  },
-  pre: ReportCode,
-};
+import { downloadReport, reportHTML } from "@rendering/report-export";
+import { reportFilename, type ReportDocument } from "@rendering/report-model";
+import "@rendering/report-document.css";
 
 export function ReportPreview({
   project,
@@ -191,18 +48,6 @@ export function ReportPreview({
   const [error, setError] = useState<unknown>();
   const [exporting, setExporting] = useState(false);
   const filename = reportFilename(report.title);
-  const embeds = useMemo(
-    () => ({
-      project,
-      renderBlock,
-      worker: source.worker,
-      preparing,
-      parts: new Map(
-        report.parts.map((part) => [reportReference(part.item), part]),
-      ),
-    }),
-    [project, source.worker, preparing, report.parts, renderBlock],
-  );
   useEffect(() => {
     article.current?.focus({ preventScroll: true });
   }, [source.path]);
@@ -213,7 +58,7 @@ export function ReportPreview({
     setError(undefined);
     setExporting(true);
     try {
-      const { downloadReportPDF } = await import("./report-pdf");
+      const { downloadReportPDF } = await import("@rendering/report-pdf");
       await downloadReportPDF(report.title, content, filename + ".pdf");
     } catch (cause) {
       setError(cause);
@@ -323,24 +168,16 @@ export function ReportPreview({
             ref={article}
             className="analysis-report-document border border-black/10"
           >
-            <ReportEmbeds.Provider value={embeds}>
-              <Markdown
-                skipHtml
-                remarkPlugins={[remarkGfm]}
-                components={
-                  resolveLink
-                    ? {
-                        ...markdownComponents,
-                        a: ({ href, children }) => (
-                          <a href={href && resolveLink(href)}>{children}</a>
-                        ),
-                      }
-                    : markdownComponents
-                }
-              >
-                {report.markdown}
-              </Markdown>
-            </ReportEmbeds.Provider>
+            <ReportContent
+              report={report}
+              worker={source.worker}
+              preparing={preparing}
+              renderBlock={renderBlock}
+              resolveLink={resolveLink}
+              image={(src, alt) => (
+                <ReportImage project={project} src={src} alt={alt} />
+              )}
+            />
           </article>
         </div>
       </div>

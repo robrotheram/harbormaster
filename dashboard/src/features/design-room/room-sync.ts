@@ -1,6 +1,9 @@
+import type { DesignView } from "@rendering/report-diagrams";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { APIError, request, requireProject } from "@/shared/http";
+
+export type { DesignView } from "@rendering/report-diagrams";
 
 export type Exchange = {
   new_diagrams?: string[];
@@ -80,7 +83,6 @@ export type DesignTicket = {
   description: string;
   work_id?: string;
 };
-export type DesignView = { id: string; title: string; source: string };
 export type DesignThread = {
   owner_id?: string;
   feature_id?: string;

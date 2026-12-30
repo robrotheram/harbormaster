@@ -29,6 +29,7 @@
       "user": { "name": "Test Operator", "email": "operator@example.com", "id": "user_one" }
     }
   },
+  "renew": { "path": "/auth/desktop/token", "body": { "refresh_token": "hmr_EXAMPLE" }, "expired": 401 },
   "authorization": "Bearer hmd_EXAMPLEACCESSTOKEN234567AB",
   "reads": [
     "/ui-api/projects",

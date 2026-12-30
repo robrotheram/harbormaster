@@ -233,11 +233,7 @@ function blocks(parent: HTMLElement): Content[] {
   });
 }
 
-export async function downloadReportPDF(
-  title: string,
-  article: HTMLElement,
-  filename: string,
-) {
+export async function reportPDF(title: string, article: HTMLElement) {
   const snapshot = reportSnapshot(article);
   // Convert browser-rendered diagrams and project images to PDF-compatible PNGs.
   for (const image of snapshot.querySelectorAll<HTMLImageElement>(
@@ -288,5 +284,14 @@ export async function downloadReportPDF(
       !!container.getNodesOnNextPage().length,
     content: blocks(snapshot),
   };
-  await pdfMake.createPdf(document).download(filename);
+  return pdfMake.createPdf(document);
+}
+
+export async function downloadReportPDF(
+  title: string,
+  article: HTMLElement,
+  filename: string,
+) {
+  const pdf = await reportPDF(title, article);
+  await pdf.download(filename);
 }

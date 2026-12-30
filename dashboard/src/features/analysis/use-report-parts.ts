@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { privateContentOptions } from "@/shared/private-content";
 import { prepareReportParts } from "./report-generation";
-import { reportReferences, reportReference } from "./report-model";
+import { reportReferences, reportReference } from "@rendering/report-model";
 
 export function useReportParts(
   project: string,

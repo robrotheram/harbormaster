@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { request } from "@/shared/http";
 import { privateContentOptions } from "@/shared/private-content";
-import { parseChartSpec } from "./chart-spec";
+import { parseChartSpec } from "@rendering/chart-spec";
 import { InteractiveChart } from "./interactive-chart";
 import { activeAttempt } from "./conversation-api";
 import { evidenceURL, type Attempt } from "./api";

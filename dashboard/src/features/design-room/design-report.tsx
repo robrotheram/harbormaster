@@ -1,38 +1,16 @@
-import { memo, useMemo, type ComponentProps } from "react";
+import { useMemo, type ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Pencil } from "lucide-react";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { ReportPreview } from "@/features/analysis/report-preview";
 import type { DesignView } from "./room-sync";
-import { diagramImage } from "./diagram-render";
+import { DiagramFigure } from "@rendering/diagram-figure";
 import { useDocumentDiagrams } from "./document-diagrams";
 import {
   diagramLanguage,
   diagramReport,
   missingDiagram,
-} from "./report-diagrams";
-
-const DiagramFigure = memo(function DiagramFigure({
-  title,
-  source,
-}: {
-  title: string;
-  source: string;
-}) {
-  try {
-    return (
-      <figure>
-        <img alt={title} src={diagramImage(source)} data-rasterize="" />
-      </figure>
-    );
-  } catch {
-    return (
-      <p>
-        Could not render this diagram. Edit the Mermaid source to correct it.
-      </p>
-    );
-  }
-});
+} from "@rendering/report-diagrams";
 
 function DiagramSection({ view }: { view: DesignView }) {
   const { project, edit, disabled } = useDocumentDiagrams();

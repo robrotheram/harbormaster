@@ -5,7 +5,7 @@ import {
   metricColumns,
   formatValue,
   csvData,
-} from "./chart-spec";
+} from "@rendering/chart-spec";
 const sample = {
   version: 1,
   title: "Storage",

@@ -15,6 +15,7 @@ export default defineConfig({
         "./node_modules/@duckdb/duckdb-wasm/dist/duckdb-browser-blocking.mjs",
         import.meta.url,
       ).pathname,
+      "@rendering": new URL("./rendering", import.meta.url).pathname,
       "@": new URL("./src", import.meta.url).pathname,
     },
   },

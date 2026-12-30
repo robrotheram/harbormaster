@@ -12,7 +12,7 @@ import { TooltipButton } from "@/shared/tooltip-button";
 import { Button } from "@/components/ui/button";
 import { ReportSnippets } from "@/features/analysis/report-snippets";
 import { useFullscreenPortal } from "@/shared/fullscreen";
-import { diagramSnippet } from "./report-diagrams";
+import { diagramSnippet } from "@rendering/report-diagrams";
 import { DiagramEditor } from "./diagram-editor";
 import { request } from "@/shared/http";
 import { endpoint, type DesignView, type Room } from "./room-sync";

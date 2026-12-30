@@ -7,7 +7,7 @@ import {
   rasterLegend,
   rasterValues,
 } from "./geo-raster";
-import { chartOptions } from "./analysis-chart";
+import { chartOptions } from "@rendering/chart-options";
 const spec: GeoRasterSpec = {
   geometry: "raster",
   coordinate_system: { type: "geographic", crs: "EPSG:4326" },

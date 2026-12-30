@@ -3,7 +3,7 @@ import type { ReviewArea } from "@/features/delivery/review-preview-markup";
 import type { ReviewScreenshot } from "@/features/delivery/review-screenshot-editor";
 import { sessionIdentity, useUserSession } from "@/features/auth/session";
 import type { VisualizationRevision } from "@/features/analysis/api";
-import type { ReportDraft } from "@/features/analysis/report-model";
+import type { ReportDraft } from "@rendering/report-model";
 import {
   createContext,
   useContext,

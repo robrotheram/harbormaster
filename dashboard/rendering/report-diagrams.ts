@@ -4,7 +4,8 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkStringify from "remark-stringify";
 import { visit } from "unist-util-visit";
-import type { DesignView } from "./room-sync";
+
+export type DesignView = { id: string; title: string; source: string };
 
 export const diagramLanguage = "harbormaster-diagram";
 export const missingDiagram = "This whiteboard diagram is unavailable.";

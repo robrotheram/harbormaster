@@ -83,12 +83,14 @@ Open T3 mints a one-use, one-minute connection ticket after workspace start. The
 
 Harbor uses the hosted dashboard origin with [WorkOS or OAuth2 Proxy](../authkit.md) and the dashboard human signing key. Local operator Basic authentication is unchanged. The [desktop contract fixture](../../../../internal/dashboard/testdata/desktop-auth.json) contains synthetic request and response examples. The dashboard contract test checks it against the handler.
 
-Send each desktop POST as JSON with `Content-Type: application/json`, `X-Workbench-Request: 1` and `Origin` equal to the dashboard origin, including any non-default port. Use HTTPS for hosted access. Do not send browser cookies, follow redirects with credentials, or put codes or tokens in URLs, logs or persistent storage.
+Send each desktop POST as JSON with `Content-Type: application/json`, `X-Workbench-Request: 1` and `Origin` equal to the dashboard origin, including any non-default port. Use HTTPS for hosted access. Never send browser cookies, follow redirects with credentials or put credentials in URLs or logs. Keep codes and access tokens in memory. Only a browser-approved refresh token may be saved in the operating system credential store.
 
 1. Send `POST /auth/desktop/start` with `{}`. A 200 response contains `{"device_code":"…","user_code":"ABCD-2345","expires_in":300,"interval":3}`. Times are in seconds. Keep the device code private and display the user code.
 2. Open `/auth/desktop` without parameters in the system browser. If prompted, sign in through `/auth/login` in a new tab, then return and reload. Check the account, enter the code from your own desktop and choose **Approve read-only access** or **Deny**. The browser submits a same-origin JSON POST with the application request header. The server checks the signed-in account and consumes the code once.
 3. Poll `POST /auth/desktop/token` with `{"device_code":"…"}` at the returned interval until expiry. A 202 means pending. Stop on 410 for denied, expired, unknown or already collected codes. Both responses have empty bodies. On 200, read `{"access_token":"…","expires_in":900,"user":{"name":"…","email":"…","id":"…"}}`. Only one poll can collect the token. Start again if the response is lost.
-4. Send `Authorization: Bearer <access_token>` only on the five dashboard reads below and on `POST /auth/desktop/logout` with `{}`. Logout revokes that token and returns 204. Discard it on logout, expiry or 401. There is no refresh token.
+4. Send `Authorization: Bearer <access_token>` only on the five dashboard reads below and on `POST /auth/desktop/logout` with `{}`. Logout revokes that token and returns 204. Discard it on logout, expiry or 401. A standard approval has no refresh token.
+
+The browser can opt into **Keep Harbor signed in** by including `"remember":true` on approval. The token response then includes an opaque `refresh_token`. To renew on startup or before access expires, POST `{"refresh_token":"…"}` to `/auth/desktop/token` with the same required headers and no bearer. Replace the saved refresh token on every successful exchange. Both previous credentials stop working immediately. Approval lasts up to 30 days and does not extend on renewal. A dashboard restart, sign-out, revoked grant or 401 requires a fresh approval. A refresh token cannot authorize project reads.
 
 | GET path | Query |
 | --- | --- |
@@ -101,6 +103,14 @@ Send each desktop POST as JSON with `Content-Type: application/json`, `X-Workben
 Omit `after` on the first request. Pass the previous page's non-empty `next` value as one URL-encoded query parameter. Responses follow the normal dashboard API. The dashboard replaces the bearer with a signed claim for the approving user. The control plane checks current project access on each read. Workspace routes, previews, mutations, extra query parameters and dashboard administration are outside the grant.
 
 Use one dashboard process. A restart clears all codes and sessions. Each process holds up to 256 pending requests and 256 tokens, limits starts and browser decisions, and accepts at most 102 polls per code. Back off on 429. Dashboard logout revokes that account's outstanding approvals and desktop tokens. Desktop reads do not contact the identity provider, so an external sign-out alone can leave access active until token expiry.
+
+### Harbor reader responses
+
+On the five GET routes above, send `Accept: application/vnd.harbor.reader.v1+json` for a reduced, cacheable representation. The dashboard uses the same account and project checks for local and hosted readers. Browser clients keep the existing response formats. The project and file lists retain their pagination fields. Tickets may include a `reader` document. The design room supplies a `reader` for the report and each diagram, including a saved overview. File content returns a document directly. When rendering changes text, `source` holds the original. Binary responses set `binary` and supply a bounded image preview or an unavailable message.
+
+A document has a `markdown` string and an optional `images` object mapping document-local names to base64-encoded PNGs. The dashboard renders Mermaid, saved diagram references within the project and workbench charts with the shared rendering bundle. It leaves unsupported figures as source. The reader loads only images in the document. The dashboard image sets `HARBOR_READER_BUNDLE` to the bundled script. Build it locally with `npm --prefix dashboard run build:reader`.
+
+Successful responses include `ETag` and `Cache-Control: private, no-cache`. Send the previous tag as `If-None-Match` on the same route and query. The control plane checks access before the dashboard returns 304. Changes to the document, referenced design room or renderer invalidate the tag. Harbor saves reader responses in SQLite by dashboard and account. A disconnected session can display the last saved snapshot. Reconnect and revalidate to sync changes. Clear affected data on a denial, sign-out or session expiry. Never persist credentials or responses marked `no-store`.
 
 ## Project files
 

@@ -8,10 +8,7 @@ import { SpaceBar } from "@/features/build/space-navigation";
 import { alignThreadRail } from "./thread-panel";
 import { SheetClose } from "@/components/ui/sheet";
 import type { VisualizationRevision } from "@/features/analysis/api";
-import {
-  reportReference,
-  reportReferences,
-} from "@/features/analysis/report-model";
+import { reportReference, reportReferences } from "@rendering/report-model";
 import {
   AnalysisVisualizations,
   type AnalysisReference,

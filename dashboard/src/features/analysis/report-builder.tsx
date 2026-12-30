@@ -18,7 +18,7 @@ import {
   reportMarkdown,
   reportSnippet,
   type ReportDraft,
-} from "./report-model";
+} from "@rendering/report-model";
 import { useVisualizationDetails } from "./use-visualization-details";
 import { useWorkerVisualizations } from "./use-worker-visualizations";
 

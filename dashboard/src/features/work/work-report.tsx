@@ -13,7 +13,7 @@ import {
   reportFilename,
   reportFindings,
   projectReportMarkdown,
-} from "@/features/analysis/report-model";
+} from "@rendering/report-model";
 import { ReportPreview } from "@/features/analysis/report-preview";
 import { workApi, type Attempt, type WorkItem } from "./api";
 import {

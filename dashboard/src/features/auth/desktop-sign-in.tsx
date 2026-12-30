@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useUserSession } from "./session";
 
 export function DesktopSignIn() {
   const session = useUserSession();
   const [code, setCode] = useState("");
+  const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
@@ -27,6 +29,7 @@ export function DesktopSignIn() {
           user_code: code,
           decision,
           user_id: session.user.id,
+          ...(decision === "approve" && remember && { remember: true }),
         }),
         signal: AbortSignal.timeout(15000),
       });
@@ -67,9 +70,9 @@ export function DesktopSignIn() {
       ) : (
         <>
           <p className="leading-relaxed wrap-anywhere">
-            For 15 minutes, Harbor can read the projects, boards, files and
-            design rooms available to <strong>{session.user.email}</strong>. It
-            cannot make changes or open workspaces.
+            Harbor can read the projects, boards, files and design rooms
+            available to <strong>{session.user.email}</strong>. It cannot make
+            changes or open workspaces.
           </p>
           <label>
             Code from Harbor
@@ -89,6 +92,21 @@ export function DesktopSignIn() {
             Only enter a code shown on your own desktop. Never use a code
             someone sent you.
           </p>
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id="remember-harbor"
+              className="mt-1"
+              disabled={busy}
+              checked={remember}
+              onCheckedChange={(checked) => setRemember(checked === true)}
+            />
+            <label htmlFor="remember-harbor" className="leading-6">
+              Keep Harbor signed in for up to 30 days
+              <span className="block text-sm text-muted-foreground">
+                Leave unchecked for a 15-minute session.
+              </span>
+            </label>
+          </div>
           {error && (
             <p role="alert" className="text-destructive">
               {error}

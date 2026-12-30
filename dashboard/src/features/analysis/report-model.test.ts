@@ -6,7 +6,7 @@ import {
   reportMarkdown,
   reportReferences,
   reportSnippet,
-} from "./report-model";
+} from "@rendering/report-model";
 
 test("authored reports resolve only real visualization blocks", () => {
   const markdown = [

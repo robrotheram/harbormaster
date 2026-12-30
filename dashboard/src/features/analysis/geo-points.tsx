@@ -53,7 +53,7 @@ import { Button } from "@/components/ui/button";
 import { DataTable } from "./data-table";
 import { useVisualizationSpec } from "./use-visualization-spec";
 import { installNativeHeatmaps } from "./geo-heatmap-fallback";
-import type { ReportFigure } from "./report-model";
+import type { ReportFigure } from "@rendering/report-model";
 
 setWorkerUrl(maplibreWorker);
 

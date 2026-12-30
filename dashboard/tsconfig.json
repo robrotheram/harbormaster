@@ -15,6 +15,7 @@
       "duckdb-browser-blocking": [
         "./node_modules/@duckdb/duckdb-wasm/dist/duckdb-browser-blocking.d.ts"
       ],
+      "@rendering/*": ["./rendering/*"],
       "@/*": ["./src/*"]
     },
     "noUnusedLocals": true,
@@ -22,6 +23,7 @@
   },
   "include": [
     "src",
+    "rendering",
     "vite.config.ts",
     "vite.preview.config.ts",
     "playwright.config.ts",
