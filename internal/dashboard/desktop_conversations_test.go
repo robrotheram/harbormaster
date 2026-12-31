@@ -89,6 +89,8 @@ func TestDesktopConversationGrant(t *testing.T) {
 			t.Errorf("%s %s omitted %s: got %d %s", method, path, omit, w.Code, w.Body.String())
 		}
 	}
+	upload, _ := json.Marshal(map[string]any{"project_id": "prj_one", "idempotency_key": "send", "instruction": "read", "attachments": []shared.PromptFile{{Name: "file.csv", Content: make([]byte, shared.HandoffLimit)}}, "screenshots": []shared.ReviewScreenshot{{Content: []byte("image"), Note: "shot"}}})
+	call(fixture.Conversations.Send.Path, string(upload), "", 200)
 	for _, path := range fixture.Conversations.Reads {
 		call(path, "", "", 200)
 	}

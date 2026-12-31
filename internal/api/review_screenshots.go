@@ -14,10 +14,7 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-type reviewScreenshot struct {
-	Content []byte `json:"content"`
-	Note    string `json:"note"`
-}
+type reviewScreenshot = shared.ReviewScreenshot
 
 func validReviewScreenshots(shots []reviewScreenshot) bool {
 	if len(shots) > 4 {

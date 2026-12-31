@@ -113,7 +113,7 @@ The same approval covers these existing web app routes under `/ui-api`. The cont
 | GET `/workspaces/{id}/models` | Worker model catalog. |
 | POST `/workspaces/{id}/start` | Start with an idempotency key. The dashboard issues no console ticket to a desktop bearer. |
 | POST `/work-items` | Empty software thread only, with an optional worker ID and required project and idempotency key. |
-| POST `/work-items/{id}/continue` | Text prompt, project, expected attempt and idempotency key, with optional model selection and presentation. |
+| POST `/work-items/{id}/continue` | Text prompt, project, expected attempt and idempotency key, with optional model selection, presentation, screenshots and file attachments. |
 
 Conversation POSTs require the same origin, JSON content type and application header as the desktop exchange. Do not send reader media types or store chat responses in the reader cache. Console access, pairing, arbitrary file handoffs, administrative mutations and extra query parameters remain outside desktop access.
 
@@ -351,10 +351,12 @@ Work creation, execution, and continuation require a worker owned by the caller.
 specification from a ready worker and verifies its digest. If the worker is unavailable, it can return a cached user message from the latest attempt. Without a cached message, it returns `HISTORY_WORKSPACE_STOPPED`. The response uses `Cache-Control: private, no-store`. The request does not start a worker.
 
 `POST /v1/work-items/{id}/continue` accepts `{project_id,instruction,
-expected_attempt_id,idempotency_key}`, plus optional `workspace_id`, `selection`, `screenshots`, and `presentation`. A nonempty UTF-8 instruction is limited to
+expected_attempt_id,idempotency_key}`, plus optional `workspace_id`, `selection`, `screenshots`, `attachments` and `presentation`. A nonempty UTF-8 instruction is limited to
 16,000 bytes. A draft conversation with an assigned worker uses this route for its first message. Later messages require the current attempt ID. Active work and stale attempt references return a conflict.
 The response is the new attempt (202), or the already accepted attempt (200) for
 an identical retry. Changing a keyed request returns `IDEMPOTENCY_CONFLICT`.
+
+A prompt accepts up to four files total across `screenshots` and `attachments`. Each attachment contains a base name (`name`, up to 160 UTF-8 bytes) and base64 `content` (1 byte to 1 MiB decoded). The server chooses private paths under `work-requests/` on the assigned worker. Only the name and path appear in the instruction. Retry with the same bytes and request key.
 
 Each follow-up starts a fresh native invocation. If the same controller moves to another worker, the agent can use a bounded copy of the controller's cached conversation.
 A change of controller starts a fresh conversation. The new controller keeps the project worktree and shared review data. Private messages, worker-local files, and native sessions do not transfer to another person. Attempt metadata includes optional

@@ -42,12 +42,14 @@ func desktopConversation(r *http.Request, origin string) bool {
 			return desktopBody(r, &draft) && draft.Empty && draft.Kind == "software" && shared.ValidID(draft.Project) && shared.ValidKey(draft.Key) && (draft.Worker == "" || shared.ValidID(draft.Worker))
 		case len(p) == 3 && p[0] == "work-items" && p[2] == "continue":
 			var prompt struct {
-				Project      string             `json:"project_id"`
-				Instruction  string             `json:"instruction"`
-				Expected     string             `json:"expected_attempt_id"`
-				Key          string             `json:"idempotency_key"`
-				Selection    *shared.AgentModel `json:"selection,omitempty"`
-				Presentation string             `json:"presentation,omitempty"`
+				Attachments  []shared.PromptFile       `json:"attachments,omitempty"`
+				Screenshots  []shared.ReviewScreenshot `json:"screenshots,omitempty"`
+				Project      string                    `json:"project_id"`
+				Instruction  string                    `json:"instruction"`
+				Expected     string                    `json:"expected_attempt_id"`
+				Key          string                    `json:"idempotency_key"`
+				Selection    *shared.AgentModel        `json:"selection,omitempty"`
+				Presentation string                    `json:"presentation,omitempty"`
 			}
 			return desktopBody(r, &prompt) && shared.ValidID(prompt.Project) && shared.ValidKey(prompt.Key) && strings.TrimSpace(prompt.Instruction) != "" && len(prompt.Instruction) <= 16000
 		case len(p) == 3 && p[0] == "workspaces" && p[2] == "start":
@@ -97,7 +99,11 @@ func desktopConversation(r *http.Request, origin string) bool {
 
 // Re-encode the narrow wire type so no other fields can reach the upstream API.
 func desktopBody(r *http.Request, v any) bool {
-	limit := &io.LimitedReader{R: r.Body, N: (128 << 10) + 1}
+	size := int64(128 << 10)
+	if strings.HasSuffix(r.URL.Path, "/continue") {
+		size = shared.DashboardBodyLimit(r.Method, strings.TrimPrefix(r.URL.Path, "/ui-api"))
+	}
+	limit := &io.LimitedReader{R: r.Body, N: size + 1}
 	dec := json.NewDecoder(limit)
 	dec.DisallowUnknownFields()
 	if dec.Decode(v) != nil || dec.Decode(new(any)) != io.EOF || limit.N == 0 {

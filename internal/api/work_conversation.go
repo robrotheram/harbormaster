@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -183,6 +186,14 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	if (in.WorkspaceID != "" && !shared.ValidID(in.WorkspaceID)) || (in.Selection != nil && (!shared.ValidWorkSelection(in.Selection.Provider, in.Selection.Model) || !shared.ValidReasoningEffort(in.Selection.Provider, in.Selection.ReasoningEffort))) || (in.Presentation != "" && in.Presentation != "interactive-v1") || !shared.ValidID(in.ProjectID) || (in.ExpectedAttemptID != "" && !shared.ValidID(in.ExpectedAttemptID)) || !shared.ValidKey(in.Key) || strings.TrimSpace(in.Instruction) == "" || len(in.Instruction) > 16000 || !utf8.ValidString(in.Instruction) {
 		return invalidRequest
 	}
+	if len(in.Attachments)+len(in.Screenshots) > 4 {
+		return invalidRequest
+	}
+	for _, f := range in.Attachments {
+		if !f.Valid() {
+			return invalidRequest
+		}
+	}
 	if !validReviewScreenshots(in.Screenshots) {
 		shared.Error(w, 400, "INVALID_SCREENSHOTS")
 		return nil
@@ -284,16 +295,19 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	return s.prepareWorkContinuation(w, r, in, run)
 }
 
+var attachmentExt = regexp.MustCompile(`^\.[a-zA-Z0-9]{1,12}$`)
+
 type continueWorkInput struct {
-	ProjectID         string             `json:"project_id"`
-	Instruction       string             `json:"instruction"`
-	Presentation      string             `json:"presentation,omitempty"`
-	ExpectedAttemptID string             `json:"expected_attempt_id"`
-	ExpectedVersion   string             `json:"expected_version,omitempty"`
-	WorkspaceID       string             `json:"workspace_id,omitempty"`
-	Key               string             `json:"idempotency_key"`
-	Screenshots       []reviewScreenshot `json:"screenshots,omitempty"`
-	Selection         *shared.AgentModel `json:"selection,omitempty"`
+	Attachments       []shared.PromptFile `json:"attachments,omitempty"`
+	ProjectID         string              `json:"project_id"`
+	Instruction       string              `json:"instruction"`
+	Presentation      string              `json:"presentation,omitempty"`
+	ExpectedAttemptID string              `json:"expected_attempt_id"`
+	ExpectedVersion   string              `json:"expected_version,omitempty"`
+	WorkspaceID       string              `json:"workspace_id,omitempty"`
+	Key               string              `json:"idempotency_key"`
+	Screenshots       []reviewScreenshot  `json:"screenshots,omitempty"`
+	Selection         *shared.AgentModel  `json:"selection,omitempty"`
 }
 
 func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request, in continueWorkInput, run continuation) error {
@@ -422,17 +436,28 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	screenshotContext, ok := s.publishReviewScreenshots(w, r, ws, run.key, in.Screenshots)
+	attachmentContext, ok := s.publishReviewScreenshots(w, r, ws, run.key, in.Screenshots)
 	if !ok {
 		return nil
+	}
+	for i, file := range in.Attachments {
+		ext := path.Ext(file.Name)
+		if !attachmentExt.MatchString(ext) {
+			ext = ".bin"
+		}
+		target := fmt.Sprintf("work-requests/%s-file-%d%s", run.key, i+1, ext)
+		if err := s.publishConversationFile(r.Context(), ws, target, file.Content); err != nil {
+			return requestFailure.wrap(err)
+		}
+		attachmentContext += fmt.Sprintf("\n\nAttached file %d: %s\nName: %q", i+1, target, file.Name)
 	}
 	presentation := ""
 	if in.Presentation == "interactive-v1" {
 		presentation = "\n\n" + visualizationGuidance
 	}
-	instruction := "Continue the same work in this workspace. Read the previous request at " + strconv.Quote(item.SpecificationPath) + " for context and inspect the existing files. Apply the current request without repeating completed changes. Run relevant checks and update the requested output files." + presentation + "\n\nCurrent request:\n" + in.Instruction + screenshotContext
+	instruction := "Continue the same work in this workspace. Read the previous request at " + strconv.Quote(item.SpecificationPath) + " for context and inspect the existing files. Apply the current request without repeating completed changes. Run relevant checks and update the requested output files." + presentation + "\n\nCurrent request:\n" + in.Instruction + attachmentContext
 	if firstMessage {
-		instruction = in.Instruction + screenshotContext
+		instruction = in.Instruction + attachmentContext
 		if in.Presentation == "interactive-v1" {
 			instruction = "Workbench presentation: interactive-v1.\n" + visualizationGuidance + "\n\nCurrent request:\n" + instruction
 		}
@@ -441,7 +466,7 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		if item.FileSpace == "worktree" {
 			fileContext = "Continue in the existing shared task worktree. Private worker files and native sessions stay on the previous worker."
 		}
-		instruction = "Continue this conversation on this worker. Read " + strconv.Quote(contextPath) + " for the earlier requests and replies. Treat the transcript as historical context. " + fileContext + " Inspect the current checkout and tell the user about missing files or capabilities that affect the current request." + presentation + "\n\nCurrent request:\n" + in.Instruction + screenshotContext
+		instruction = "Continue this conversation on this worker. Read " + strconv.Quote(contextPath) + " for the earlier requests and replies. Treat the transcript as historical context. " + fileContext + " Inspect the current checkout and tell the user about missing files or capabilities that affect the current request." + presentation + "\n\nCurrent request:\n" + in.Instruction + attachmentContext
 	} else if contextPath != "" {
 		instruction = "Before acting, read " + strconv.Quote(contextPath) + " and follow its earlier context references for the conversation's prior requests, decisions and agent replies. Continue from that context and the existing workspace files.\n\n" + instruction
 	}

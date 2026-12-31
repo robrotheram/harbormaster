@@ -28,6 +28,8 @@ func TestReviewScreenshotsDeliveredAndRetried(t *testing.T) {
 	}
 	shot := reviewScreenshot{Content: imageBytes.Bytes(), Note: "Fix the spacing"}
 	payload := map[string]any{"project_id": project.ID, "instruction": "Please fix this", "expected_attempt_id": item.LatestAttemptID, "idempotency_key": "feedback", "screenshots": []reviewScreenshot{shot}}
+	attached := shared.PromptFile{Name: "sample log.txt", Content: []byte("private log")}
+	payload["attachments"] = []shared.PromptFile{attached}
 	body, _ := json.Marshal(payload)
 	var next shared.WorkAttempt
 	for _, expected := range []int{202, 200} {
@@ -48,6 +50,20 @@ func TestReviewScreenshotsDeliveredAndRetried(t *testing.T) {
 	if err != nil || !strings.Contains(string(instruction), filepath.Base(files[0])) || !strings.Contains(string(instruction), shot.Note) {
 		t.Fatal("missing screenshot context", err)
 	}
+	target := strings.TrimSuffix(next.SpecificationPath, ".md") + "-file-1.txt"
+	data, err := os.ReadFile(filepath.Join(rt.base, item.WorkspaceID, "files", target))
+	if err != nil || !bytes.Equal(data, attached.Content) || !strings.Contains(string(instruction), target) || !strings.Contains(string(instruction), attached.Name) {
+		t.Fatal("missing file attachment", err)
+	}
+	payload["attachments"] = []shared.PromptFile{{Name: attached.Name, Content: []byte("different")}}
+	body, _ = json.Marshal(payload)
+	checkStatus(t, request(t, s, "POST", root+"/continue", string(body)), 409)
+	for _, bad := range [][]shared.PromptFile{{{Name: "../outside", Content: attached.Content}}, {{Name: "attached", Content: make([]byte, shared.HandoffLimit+1)}}, {attached, attached, attached, attached}} {
+		payload["attachments"] = bad
+		body, _ = json.Marshal(payload)
+		checkStatus(t, request(t, s, "POST", root+"/continue", string(body)), 400)
+	}
+	delete(payload, "attachments")
 	shot.Note = "changed"
 	payload["screenshots"] = []reviewScreenshot{shot}
 	body, _ = json.Marshal(payload)

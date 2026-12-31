@@ -3,6 +3,7 @@ package shared
 import (
 	"path"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -58,4 +59,23 @@ func ValidProjectFile(value string) bool {
 		}
 	}
 	return true
+}
+
+// PromptFile is private input to one agent invocation. The server chooses the
+// destination. A client cannot supply a worker path or overwrite project files.
+type PromptFile struct {
+	Name    string `json:"name"`
+	Content []byte `json:"content"`
+}
+
+func (f PromptFile) Valid() bool {
+	return len(f.Content) > 0 && len(f.Content) <= HandoffLimit &&
+		len(f.Name) <= 160 && utf8.ValidString(f.Name) && ValidProjectFile(f.Name) &&
+		!strings.Contains(f.Name, "/") && strings.TrimSpace(f.Name) != "" &&
+		strings.IndexFunc(f.Name, unicode.IsControl) < 0
+}
+
+type ReviewScreenshot struct {
+	Content []byte `json:"content"`
+	Note    string `json:"note"`
 }
