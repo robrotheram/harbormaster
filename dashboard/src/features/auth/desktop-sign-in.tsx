@@ -7,7 +7,7 @@ import { useUserSession } from "./session";
 export function DesktopSignIn() {
   const session = useUserSession();
   const [code, setCode] = useState("");
-  const [remember, setRemember] = useState(false);
+  const [manage, setManage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
@@ -27,9 +27,9 @@ export function DesktopSignIn() {
         },
         body: JSON.stringify({
           user_code: code,
-          decision,
+          decision: decision === "connect" && manage ? "manage" : decision,
           user_id: session.user.id,
-          ...(decision === "connect" && remember && { remember: true }),
+          ...(decision === "connect" && { remember: true }),
         }),
         signal: AbortSignal.timeout(15000),
       });
@@ -57,7 +57,7 @@ export function DesktopSignIn() {
   }
 
   return (
-    <main className="mx-auto grid max-w-md gap-5 px-6 py-16 sm:py-28">
+    <main className="mx-auto grid max-w-md gap-5 px-6 py-8 sm:py-14">
       <div className="flex items-center gap-2 font-medium">
         <img alt="" src="/app/icons/workbench.svg" width="28" height="28" />
         Harbormaster
@@ -94,19 +94,25 @@ export function DesktopSignIn() {
           </p>
           <div className="flex items-start gap-3">
             <Checkbox
-              id="remember-harbor"
+              id="manage-harbor"
               className="mt-1"
               disabled={busy}
-              checked={remember}
-              onCheckedChange={(checked) => setRemember(checked === true)}
+              checked={manage}
+              onCheckedChange={(checked) => setManage(checked === true)}
             />
-            <label htmlFor="remember-harbor" className="leading-6">
-              Keep Harbor signed in for up to 30 days
+            <label htmlFor="manage-harbor" className="leading-6">
+              Manage workspaces and datasets
               <span className="block text-sm text-muted-foreground">
-                Leave unchecked for a 15-minute session.
+                Harbor can organize conversations, create, configure and delete
+                workers, import data from saved connections, and upload, read
+                and delete shared datasets.
               </span>
             </label>
           </div>
+          <p className="text-sm text-muted-foreground">
+            Harbor stays signed in on this device for up to 30 days. Sign out in
+            Harbor to remove access to saved projects.
+          </p>
           {error && (
             <p role="alert" className="text-destructive">
               {error}

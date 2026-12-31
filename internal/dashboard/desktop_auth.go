@@ -22,7 +22,7 @@ const (
 	desktopPrefix   = "hmd_"
 	codeTTL         = 5 * time.Minute
 	pollInterval    = 3 * time.Second
-	rememberTTL     = 30 * 24 * time.Hour
+	approvalTTL     = 30 * 24 * time.Hour
 	accessTTL       = 15 * time.Minute
 	desktopLimit    = 256
 	maxDesktopPolls = int(codeTTL/pollInterval) + 2 // Allow an immediate poll and one retry.
@@ -34,13 +34,20 @@ type dashboardUser struct {
 	Email string `json:"email"`
 }
 
+type desktopAccess struct {
+	dashboardUser
+	management bool
+}
+
 type desktopGrant struct {
-	code       string
-	expires    time.Time
-	polls      int
-	user       dashboardUser
-	refresh    string
-	renewUntil time.Time
+	code        string
+	expires     time.Time
+	polls       int
+	user        dashboardUser
+	management  bool
+	refresh     string
+	sessionOnly bool
+	renewUntil  time.Time
 }
 
 // One store per hosted provider. No browser cookies or provider credentials
@@ -83,20 +90,19 @@ func (d *desktopAuth) start() (device, code string) {
 	return device, code[:4] + "-" + code[4:]
 }
 
-func (d *desktopAuth) decide(code string, user dashboardUser, approve bool) bool {
-	return d.decideDuration(code, user, approve, false)
-}
-
-func (d *desktopAuth) decideDuration(code string, user dashboardUser, approve, remember bool) bool {
+func (d *desktopAuth) decide(code string, user dashboardUser, decision string, remember *bool) bool {
 	code = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), "-", ""))
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for device, g := range d.pending {
 		if code != "" && g.code == code && time.Now().Before(g.expires) {
-			if approve {
-				g.code, g.user = "", user
-				if remember {
-					g.renewUntil = time.Now().Add(rememberTTL)
+			if decision == "connect" || decision == "manage" {
+				g.code, g.user, g.management = "", user, decision == "manage"
+				// Older approval pages omitted remember and promised a
+				// single 15-minute session. Honor that choice.
+				if remember != nil {
+					g.sessionOnly = !*remember
+					g.renewUntil = time.Now().Add(approvalTTL)
 				}
 			} else {
 				delete(d.pending, device)
@@ -164,23 +170,23 @@ func (d *desktopAuth) revoke(id string) {
 	maps.DeleteFunc(d.sessions, matches)
 }
 
-func (d *desktopAuth) lookup(token string, logout bool) (dashboardUser, bool) {
+func (d *desktopAuth) lookup(token string, logout bool) (desktopAccess, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	g := d.sessions[token]
 	if g == nil {
-		return dashboardUser{}, false
+		return desktopAccess{}, false
 	}
 	if !time.Now().Before(g.expires) {
 		if !time.Now().Before(g.renewUntil) || logout {
 			delete(d.sessions, token)
 		}
-		return dashboardUser{}, false
+		return desktopAccess{}, false
 	}
 	if logout {
 		delete(d.sessions, token)
 	}
-	return g.user, true
+	return desktopAccess{g.user, g.management}, true
 }
 
 func desktopRead(r *http.Request) bool {
@@ -301,15 +307,16 @@ func (d *desktopAuth) bearer(next http.Handler, w http.ResponseWriter, r *http.R
 		writeError(w, 401, "AUTH_REQUIRED")
 	} else if logout {
 		w.WriteHeader(http.StatusNoContent)
-	} else if !desktopRead(r) && !desktopConversation(r, d.origin) {
+	} else if !desktopRead(r) && !desktopConversation(r, d.origin, user.management) && !(user.management && desktopManagement(r, d.origin)) {
 		writeError(w, 403, "DESKTOP_SCOPE")
 	} else {
 		r = r.WithContext(context.WithValue(r.Context(), authenticatedOriginKey{}, d.origin))
 		// Only the adapter’s newly signed human claim goes upstream.
 		accept, tag := r.Header.Get("Accept"), r.Header.Get("If-None-Match")
+		contentType := r.Header.Get("Content-Type")
 		r.Header = make(http.Header)
 		if r.Method == http.MethodPost {
-			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Content-Type", contentType) // Exact JSON or validated binary upload.
 			r.Header.Set("X-Workbench-Request", "1")
 			r = r.WithContext(context.WithValue(r.Context(), desktopMutationKey{}, true))
 		} else if accept == readerType {
@@ -361,8 +368,11 @@ func (d *desktopAuth) poll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seconds := int((time.Until(session.expires) + time.Second - 1) / time.Second)
-	response := map[string]any{"access_token": token, "expires_in": seconds, "user": user, "conversations": true}
-	if session.refresh != "" {
+	response := map[string]any{"access_token": token, "expires_in": seconds, "user": user, "conversations": true, "management": session.management}
+	// Older clients persist every refresh_token they receive.
+	if session.sessionOnly {
+		response["session_refresh_token"] = session.refresh
+	} else if session.refresh != "" {
 		response["refresh_token"] = session.refresh
 	}
 	d.mu.Unlock()
@@ -390,7 +400,7 @@ func (d *desktopAuth) browser(w http.ResponseWriter, r *http.Request, user dashb
 	var input struct {
 		Code     string `json:"user_code"`
 		Decision string `json:"decision"`
-		Remember bool   `json:"remember"`
+		Remember *bool  `json:"remember"`
 		UserID   string `json:"user_id"`
 	}
 	if !d.decisions.Allow() {
@@ -402,11 +412,11 @@ func (d *desktopAuth) browser(w http.ResponseWriter, r *http.Request, user dashb
 	}
 	// A stale browser tab offering read-only access sends "approve".
 	// Only the updated page discloses that Harbor can run project agents.
-	if input.UserID != user.ID || (input.Decision != "connect" && input.Decision != "deny") {
+	if input.UserID != user.ID || (input.Decision != "connect" && input.Decision != "manage" && input.Decision != "deny") {
 		writeError(w, 403, "INVALID_REQUEST")
 		return
 	}
-	if !d.decideDuration(input.Code, user, input.Decision == "connect", input.Remember) {
+	if !d.decide(input.Code, user, input.Decision, input.Remember) {
 		writeError(w, 410, "INVALID_CODE")
 		return
 	}

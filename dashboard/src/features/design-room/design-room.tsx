@@ -40,7 +40,13 @@ import {
 } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { TooltipButton } from "@/shared/tooltip-button";
-import { Settings2, SlidersHorizontal, Sparkles } from "lucide-react";
+import {
+  Check,
+  Loader2,
+  Settings2,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
 import {
   ThreadPanelLayout,
   alignThreadRail,
@@ -441,6 +447,8 @@ function Editor({
   const conversationOpen = view === "conversation";
   const reportOpen = view === "report";
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const drafting = reportOpen && pending === "document";
+  const AssistantIcon = drafting ? Loader2 : assistantOpen ? Check : Sparkles;
   const canAssist = !conversationOpen && !(reportOpen && !!page);
   const showComposer = conversationOpen || (canAssist && assistantOpen);
   const reply = conversationOpen ? replyDraft : null;
@@ -674,8 +682,6 @@ function Editor({
     if (shared) return "Design requests require a project-isolated worker.";
     if (view === "board" && missing) return "Choose an available diagram.";
     if (dirty) return "Finish your current whiteboard edit before sending.";
-    if (reportOpen && reportEditing)
-      return "Save or cancel your plan edit first.";
     if (room.architecture || waitingForTurn)
       return "Waiting for the shared revision…";
     return "";
@@ -691,7 +697,8 @@ function Editor({
       ? "Shorten the reply to 4,000 bytes."
       : ""
     : composerStatus;
-  const ready = !busy && !blocked && !voice.listening;
+  const reviewingPlan = reportOpen && reportEditing;
+  const ready = !busy && !blocked && !voice.listening && !reviewingPlan;
   const canSend =
     !!composerText.trim() && (reply ? !pending && !replyTooLong : ready);
   const visibleIDs = new Set(
@@ -921,8 +928,9 @@ function Editor({
           <div className="thread-header-controls">
             {canAssist && !missing && (
               <Button
-                variant="ghost"
+                variant={assistantOpen ? "default" : "ghost"}
                 size="sm"
+                aria-pressed={assistantOpen}
                 aria-expanded={assistantOpen}
                 aria-controls="design-assistant"
                 onClick={() => {
@@ -933,8 +941,15 @@ function Editor({
                     );
                 }}
               >
-                <Sparkles aria-hidden="true" />{" "}
-                {reportOpen ? "Draft with AI" : "Edit with AI"}
+                <AssistantIcon
+                  className={drafting ? "loading-spinner" : undefined}
+                  aria-hidden="true"
+                />
+                {drafting
+                  ? "Drafting…"
+                  : reportOpen
+                    ? "Draft with AI"
+                    : "Edit with AI"}
               </Button>
             )}
             <Sheet>
@@ -1161,6 +1176,7 @@ function Editor({
               label={reply ? "Reply to " + reply.task.title : messageLabel}
               beforeField={
                 reportOpen &&
+                !reportEditing &&
                 !room.report &&
                 !documentRequest &&
                 (hasPlan || !!room.turns?.length) ? (
@@ -1200,11 +1216,13 @@ function Editor({
               sendLabel={
                 reply
                   ? "Send reply"
-                  : reportOpen
-                    ? "Draft design document"
-                    : conversationOpen
-                      ? "Send message"
-                      : "Update whiteboard"
+                  : reviewingPlan
+                    ? "Save or cancel the draft to send another request"
+                    : reportOpen
+                      ? "Draft design document"
+                      : conversationOpen
+                        ? "Send message"
+                        : "Update whiteboard"
               }
               sending={
                 !!pending && pending !== "diagram" && pending !== "rename"

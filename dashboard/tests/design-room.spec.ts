@@ -13,6 +13,10 @@ test("a design plan starts from the shared design brief and reopens with the sav
   let detailTitle = "Checkpoint replay";
   let report = "",
     revision = 0;
+  let finishDraft!: () => void;
+  const drafting = new Promise<void>((resolve) => {
+    finishDraft = resolve;
+  });
   await page.route("**/ui-api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/ui-api/projects")
@@ -27,6 +31,7 @@ test("a design plan starts from the shared design brief and reopens with the sav
       });
     if (path.endsWith("/draft-document")) {
       expect(route.request().postDataJSON().question).toBe("Explain recovery");
+      await drafting;
       return route.fulfill({
         json: {
           base_revision: revision,
@@ -192,11 +197,16 @@ test("a design plan starts from the shared design brief and reopens with the sav
   await expect(
     page.getByRole("heading", { name: "Retry design" }),
   ).toBeVisible();
-  await expect(toolbar.getByRole("button")).toHaveCount(1);
+  const unsaved = toolbar.getByRole("status").filter({ hasText: "Unsaved" });
+  const save = toolbar.getByRole("button", { name: "Save document" });
+  const cancel = toolbar.getByRole("button", { name: "Cancel" });
+  await expect(unsaved).toBeVisible();
+  await expect(save).toBeEnabled();
+  await expect(cancel).toBeVisible();
   const write = toolbar.getByRole("button", { name: "Write Markdown" });
   expect(await write.boundingBox()).toEqual(previewBox);
   await write.click();
-  await toolbar.getByRole("button", { name: "Save document" }).click();
+  await save.click();
   await expect(
     toolbar.getByRole("button", { name: "Edit Markdown" }),
   ).toBeVisible();
@@ -212,22 +222,53 @@ test("a design plan starts from the shared design brief and reopens with the sav
   await expect(
     page.getByText("Keep the last checkpoint.", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Draft with AI" }).click();
+  const assistant = page.getByRole("button", { name: "Draft with AI" });
+  await expect(assistant).toHaveAttribute("aria-pressed", "false");
+  await assistant.press("Enter");
+  await expect(assistant).toHaveAttribute("aria-pressed", "true");
+  await expect(assistant).toHaveAttribute("aria-expanded", "true");
+  await expect(composer).toBeFocused();
   await composer.fill("Explain recovery");
   await page.getByRole("button", { name: "Draft design document" }).click();
+  await expect(page.getByRole("button", { name: "Drafting…" })).toBeVisible();
+  finishDraft();
   await expect(
     page.getByRole("heading", { name: "Recovery design" }),
   ).toBeVisible();
   expect(report).toContain("Keep the last checkpoint.");
-  await toolbar.getByRole("button", { name: "Write Markdown" }).click();
-  await toolbar.getByRole("button", { name: "Save document" }).click();
+  await expect(unsaved).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeEnabled();
+  await expect(write).toBeVisible();
+  await composer.fill("Add another example");
+  await expect(page.locator("#room-send-blocker")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", {
+      name: "Save or cancel the draft to send another request",
+    }),
+  ).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const control of [unsaved, cancel, save, write])
+    await expect(control).toBeInViewport({ ratio: 1 });
+  await save.click();
   await expect(
     toolbar.getByRole("button", { name: "Edit Markdown" }),
   ).toBeVisible();
   expect(report).toContain("Restart from a checkpoint.");
   expect(report).not.toContain("sequenceDiagram");
-  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(unsaved).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Draft design document" }),
+  ).toBeEnabled();
+  await composer.fill("Explain recovery");
+  await page.getByRole("button", { name: "Draft design document" }).click();
+  await expect(toolbar.getByText("No changes")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await cancel.press("Enter");
+  await assistant.press("Space");
+  await expect(assistant).toHaveAttribute("aria-pressed", "false");
+  await expect(composer).toBeHidden();
   await toolbar.getByRole("button", { name: "Edit Markdown" }).click();
+  await expect(unsaved).toBeHidden();
   await expect(markdown).toBeVisible();
   await expect(format).toBeInViewport({ ratio: 1 });
   await openDiagram(page);

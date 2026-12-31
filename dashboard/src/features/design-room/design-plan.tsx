@@ -102,6 +102,7 @@ export function DesignPlan({
   // Keep the revision receipt alive if another page opens during a save.
   if (!active) return null;
   const locked = saving || receipt !== undefined;
+  const changed = draft !== null && draft.text !== saved;
   const published = !!saved || (!!room.brief && revision === 0);
   const tooLong =
     draft !== null && new TextEncoder().encode(draft.text).length > 24000;
@@ -123,15 +124,10 @@ export function DesignPlan({
       source={room.project_id}
       markdown={narrative}
       draft={draft}
+      draftChanged={changed}
       update={(changes) => draft && setDraft({ ...draft, ...changes })}
       locked={locked}
-      canSave={
-        !!draft &&
-        !conflict &&
-        !!draft.text.trim() &&
-        draft.text !== saved &&
-        !tooLong
-      }
+      canSave={changed && !conflict && !!draft.text.trim() && !tooLong}
       save={() => void save()}
       cancel={() => {
         setDraft(null);

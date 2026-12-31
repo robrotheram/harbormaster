@@ -115,7 +115,7 @@ func TestDesktopContract(t *testing.T) {
 		codes := check(start, f.Start.Response, "device_code", "user_code")
 		poll := strings.ReplaceAll(string(f.Token.Body), f.Start.Response["device_code"].(string), codes["device_code"])
 		call("POST", f.Token.Path, poll, "", nil, f.Token.Pending)
-		body := fmt.Sprintf(`{"decision":%q,"user_code":%q,"user_id":"user_one"}`, decision, codes["user_code"])
+		body := fmt.Sprintf(`{"decision":%q,"user_code":%q,"user_id":"user_one","remember":true}`, decision, codes["user_code"])
 		call("POST", f.Browser, body, "", nil, 401)
 		call("POST", f.Browser, strings.Replace(body, "user_one", "other", 1), "", cookie, 403)
 		if decision == "connect" {
@@ -128,7 +128,14 @@ func TestDesktopContract(t *testing.T) {
 			continue
 		}
 		result := call("POST", f.Token.Path, poll, "", nil, f.Token.Status)
-		values := check(result, f.Token.Response, "access_token")
+		values := check(result, f.Token.Response, "access_token", "refresh_token")
+		for range 2 {
+			renew := fmt.Sprintf(`{"refresh_token":%q}`, values["refresh_token"])
+			result = call("POST", f.Token.Path, renew, "", nil, 200)
+			call("POST", f.Token.Path, renew, "", nil, 401)
+			call("GET", f.Reads[0], "", "Bearer "+values["access_token"], nil, 401)
+			values = check(result, f.Token.Response, "access_token", "refresh_token")
+		}
 		auth := strings.ReplaceAll(f.Authorization, f.Token.Response["access_token"].(string), values["access_token"])
 		call("POST", f.Token.Path, poll, "", nil, f.Token.Gone)
 		for _, path := range f.Reads {
@@ -170,6 +177,7 @@ func TestDesktopContract(t *testing.T) {
 		}
 		call("POST", f.Logout.Path, string(f.Logout.Body), auth, nil, f.Logout.Status)
 		call("GET", f.Reads[0], "", auth, cookie, f.Revoked)
+		call("POST", f.Token.Path, fmt.Sprintf(`{"refresh_token":%q}`, values["refresh_token"]), "", nil, 401)
 	}
 }
 
@@ -208,7 +216,7 @@ func TestDesktopSingleUseAndBounds(t *testing.T) {
 	var approved, issued int
 	for range 12 {
 		wg.Go(func() {
-			if d.decide(code, user, true) {
+			if d.decide(code, user, "connect", nil) {
 				approved++
 			}
 			if _, _, status := d.exchange(device); status == 200 {
@@ -221,6 +229,9 @@ func TestDesktopSingleUseAndBounds(t *testing.T) {
 		t.Fatal("approval or token replay")
 	}
 	for token, g := range d.sessions {
+		if g.refresh != "" {
+			t.Fatal("legacy approval gained renewal access")
+		}
 		g.expires = time.Now()
 		if _, ok := d.lookup(token, false); ok {
 			t.Fatal("expired token accepted")
@@ -228,7 +239,7 @@ func TestDesktopSingleUseAndBounds(t *testing.T) {
 	}
 	device, code = d.start()
 	d.pending[device].expires = time.Now()
-	if d.decide(code, user, true) {
+	if d.decide(code, user, "connect", nil) {
 		t.Fatal("approved expired code")
 	}
 	if _, _, status := d.exchange(device); status != 410 {
@@ -238,7 +249,7 @@ func TestDesktopSingleUseAndBounds(t *testing.T) {
 	for range maxDesktopPolls + 1 {
 		d.exchange(device)
 	}
-	if d.decide(code, user, true) {
+	if d.decide(code, user, "connect", nil) {
 		t.Fatal("unbounded polling")
 	}
 	if device, _ := d.start(); device == "" {
@@ -252,7 +263,7 @@ func TestDesktopSingleUseAndBounds(t *testing.T) {
 	}
 	d = newDesktopAuth("https://example.test", "example.test", "test")
 	device, code = d.start()
-	d.decide(code, user, true)
+	d.decide(code, user, "connect", nil)
 	for i := range desktopLimit {
 		d.sessions[fmt.Sprint(i)] = &desktopGrant{expires: time.Now().Add(time.Minute)}
 	}
@@ -275,7 +286,7 @@ func TestRememberedDesktopSession(t *testing.T) {
 	d := newDesktopAuth("https://example.test", "example.test", "test")
 	user := dashboardUser{ID: "one"}
 	device, code := d.start()
-	if !d.decideDuration(code, user, true, true) {
+	if !d.decide(code, user, "connect", new(true)) {
 		t.Fatal("approval")
 	}
 	old, _, _ := d.exchange(device)

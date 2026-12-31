@@ -22,7 +22,15 @@ const readerType = "application/vnd.harbor.reader.v1+json"
 // conditional one, goes through control-plane authorization before a 304.
 func serveReader(w http.ResponseWriter, r *http.Request, client *http.Client, origin, token string) {
 	w.Header().Add("Vary", "Accept")
-	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	timeout := 12 * time.Second
+	if strings.HasSuffix(r.URL.Path, "/analysis/datasets") {
+		// Resolving the dataset inventory can start a cold Project Agent.
+		timeout = 100 * time.Second
+		long := *client
+		long.Timeout = timeout
+		client = &long
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	path := strings.TrimPrefix(r.URL.Path, "/ui-api")
 	body, status := readAuthorized(ctx, client, origin, token, path, r.URL.RawQuery, r.Header.Get("X-Workbench-Subscription-User"))
@@ -197,6 +205,18 @@ func (r *readerRoom) views() map[string]string {
 func prepareRead(ctx context.Context, path string, raw []byte, room *readerRoom) (any, error) {
 	b := reader.NewBatch(ctx)
 	switch {
+	case strings.HasSuffix(path, "/build-spaces"):
+		var list readerList[readerSpace]
+		err := json.Unmarshal(raw, &list)
+		return list, err
+	case path == "/workspaces":
+		var list readerList[readerWorkspace]
+		err := json.Unmarshal(raw, &list)
+		return list, err
+	case strings.HasSuffix(path, "/analysis/datasets"):
+		var list readerList[readerDataset]
+		err := json.Unmarshal(raw, &list)
+		return list, err
 	case path == "/projects":
 		var list readerList[readerProject]
 		err := json.Unmarshal(raw, &list)

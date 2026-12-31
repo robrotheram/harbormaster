@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-for (const decision of ["connect", "deny"]) {
-  test(`desktop sign-in requires an explicit choice to ${decision}`, async ({
+for (const decision of ["connect", "manage", "deny"]) {
+  test(`desktop sign-in handles ${decision} without a persistence prompt`, async ({
     page,
   }) => {
     await page.setViewportSize({
@@ -27,7 +27,7 @@ for (const decision of ["connect", "deny"]) {
         user_code: "ABCD-2345",
         decision,
         user_id: user.id,
-        ...(decision === "connect" && { remember: true }),
+        ...(decision !== "deny" && { remember: true }),
       });
       return route.fulfill({ status: ++attempts === 1 ? 410 : 204 });
     });
@@ -36,13 +36,18 @@ for (const decision of ["connect", "deny"]) {
     await expect(
       page.getByText(/start workers and send prompts/),
     ).toBeVisible();
-    await expect(page.getByRole("checkbox")).toHaveCount(1);
-    const input = page.getByLabel("Code from Harbor");
-    const remember = page.getByRole("checkbox", {
-      name: /Keep Harbor signed in/,
+    const management = page.getByRole("checkbox", {
+      name: /Manage workspaces and datasets/,
     });
-    await expect(remember).not.toBeChecked();
-    if (decision === "connect") await remember.check();
+    await expect(management).not.toBeChecked();
+    if (decision === "manage" || decision === "deny") {
+      await management.focus();
+      await page.keyboard.press("Space");
+      await expect(management).toBeChecked();
+    }
+    const input = page.getByLabel("Code from Harbor");
+    await expect(page.getByRole("checkbox")).toHaveCount(1);
+    await expect(page.getByText(/stays signed in/)).toBeVisible();
     await input.fill("ABCD-2345");
     await input.press("Enter");
     expect(attempts).toBe(0);
@@ -50,13 +55,13 @@ for (const decision of ["connect", "deny"]) {
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
     ).toBe(true);
     const button = page.getByRole("button", {
-      name: decision === "connect" ? "Approve access" : "Deny",
+      name: decision !== "deny" ? "Approve access" : "Deny",
     });
     await button.click();
     await expect(page.getByRole("alert")).toContainText("Check the code");
     await button.press("Enter");
     await expect(page.getByRole("status")).toContainText(
-      decision === "connect" ? "Access approved" : "Access denied",
+      decision !== "deny" ? "Access approved" : "Access denied",
     );
     await expect(input).toHaveCount(0);
     expect(page.url()).not.toContain("ABCD");

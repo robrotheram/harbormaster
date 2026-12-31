@@ -228,7 +228,7 @@ func newInteractiveHandler(readURL, controlURL, readToken, token, localOperator 
 			if identity, ok := r.Context().Value(subscriptionIdentityKey{}).(string); ok {
 				r.Header.Set("X-Workbench-Subscription-User", identity)
 			}
-			if r.Header.Get("Accept") == readerType && desktopRead(r) {
+			if r.Header.Get("Accept") == readerType && (desktopRead(r) || inventoryRead(r)) {
 				serveReader(w, r, client, controlURL, requestToken)
 				return
 			}

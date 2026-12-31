@@ -14,9 +14,15 @@ import (
 
 type desktopMutationKey struct{}
 
+func desktopPostHeaders(r *http.Request, origin, contentType string) bool {
+	return len(r.Header.Values("Origin")) == 1 && r.Header.Get("Origin") == origin &&
+		len(r.Header.Values("Content-Type")) == 1 && r.Header.Get("Content-Type") == contentType &&
+		len(r.Header.Values("X-Workbench-Request")) == 1 && r.Header.Get("X-Workbench-Request") == "1"
+}
+
 // Keep this separate from desktopRead, which also selects the cacheable reader format.
 // The control plane still checks membership, ownership and the current attempt.
-func desktopConversation(r *http.Request, origin string) bool {
+func desktopConversation(r *http.Request, origin string, management bool) bool {
 	if r.URL.EscapedPath() != r.URL.Path || r.URL.ForceQuery || !strings.HasPrefix(r.URL.Path, "/ui-api/") {
 		return false
 	}
@@ -25,13 +31,12 @@ func desktopConversation(r *http.Request, origin string) bool {
 		return false
 	}
 	if r.Method == http.MethodPost {
-		if r.URL.RawQuery != "" || r.Header.Get("Origin") != origin || len(r.Header.Values("Content-Type")) != 1 ||
-			r.Header.Get("Content-Type") != "application/json" || len(r.Header.Values("X-Workbench-Request")) != 1 || r.Header.Get("X-Workbench-Request") != "1" {
+		if r.URL.RawQuery != "" || !desktopPostHeaders(r, origin, "application/json") {
 			return false
 		}
 		switch {
 		case len(p) == 1 && p[0] == "work-items":
-			// Only a software draft, optionally with the first text turn.
+			// Plain conversation grants only create software drafts.
 			var draft struct {
 				First   *shared.FirstPrompt `json:"first_prompt,omitempty"`
 				Project string              `json:"project_id"`
@@ -40,7 +45,19 @@ func desktopConversation(r *http.Request, origin string) bool {
 				Kind    string              `json:"kind"`
 				Key     string              `json:"idempotency_key"`
 			}
-			return desktopBody(r, &draft) && (draft.First == nil || draft.First.Valid()) && draft.Empty && draft.Kind == "software" && shared.ValidID(draft.Project) && shared.ValidKey(draft.Key) && (draft.Worker == "" || shared.ValidID(draft.Worker))
+			if !desktopBody(r, &draft) || !draft.Empty || !shared.ValidID(draft.Project) || !shared.ValidKey(draft.Key) || (draft.Worker != "" && !shared.ValidID(draft.Worker)) {
+				return false
+			}
+			if draft.Kind == "software" {
+				return draft.First == nil || draft.First.Valid()
+			}
+			return management && draft.First == nil && shared.ValidWorkspaceProfile(draft.Kind)
+		case len(p) == 3 && p[0] == "work-items" && p[2] == "archive":
+			var change struct {
+				Project  string `json:"project_id"`
+				Archived *bool  `json:"archived"`
+			}
+			return desktopBody(r, &change) && shared.ValidID(change.Project) && change.Archived != nil
 		case len(p) == 3 && p[0] == "work-items" && p[2] == "continue":
 			var prompt struct {
 				Attachments  []shared.PromptFile       `json:"attachments,omitempty"`
@@ -100,9 +117,9 @@ func desktopConversation(r *http.Request, origin string) bool {
 
 // Re-encode the narrow wire type so no other fields can reach the upstream API.
 func desktopBody(r *http.Request, v any) bool {
-	size := int64(128 << 10)
-	if strings.HasSuffix(r.URL.Path, "/continue") {
-		size = shared.DashboardBodyLimit(r.Method, strings.TrimPrefix(r.URL.Path, "/ui-api"))
+	size := shared.DashboardBodyLimit(r.Method, strings.TrimPrefix(r.URL.Path, "/ui-api"))
+	if !strings.HasSuffix(r.URL.Path, "/continue") {
+		size = min(size, 128<<10)
 	}
 	limit := &io.LimitedReader{R: r.Body, N: size + 1}
 	dec := json.NewDecoder(limit)
@@ -111,7 +128,7 @@ func desktopBody(r *http.Request, v any) bool {
 		return false
 	}
 	b, err := json.Marshal(v)
-	if err != nil {
+	if err != nil || int64(len(b)) > size {
 		return false
 	}
 	r.Body.Close()

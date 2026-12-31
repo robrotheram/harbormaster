@@ -25,8 +25,10 @@
     "status": 200,
     "response": {
       "access_token": "hmd_EXAMPLEACCESSTOKEN234567AB",
+      "refresh_token": "hmr_EXAMPLE",
       "expires_in": 900,
       "conversations": true,
+      "management": false,
       "user": { "name": "Test Operator", "email": "operator@example.com", "id": "user_one" }
     }
   },
@@ -55,7 +57,37 @@
     "create": { "path": "/ui-api/work-items", "body": { "project_id": "prj_one", "workspace_id": "", "kind": "software", "empty_thread": true, "idempotency_key": "draft_one" } },
     "first": { "path": "/ui-api/work-items", "body": { "project_id": "prj_one", "workspace_id": "", "kind": "software", "empty_thread": true, "idempotency_key": "draft_one", "first_prompt": { "instruction": "Run tests", "idempotency_key": "send_one" } } },
     "send": { "path": "/ui-api/work-items/work_1/continue", "body": { "project_id": "prj_one", "instruction": "Run tests", "expected_attempt_id": "", "idempotency_key": "send_one" } },
+    "archive": { "path": "/ui-api/work-items/work_1/archive", "body": { "project_id": "prj_one", "archived": true } },
     "start": { "path": "/ui-api/workspaces/ws_1/start", "body": { "idempotency_key": "wake_one" } }
+  },
+  "management": {
+    "decision": "manage",
+    "reads": [
+      "/ui-api/workspaces?templates=1&project_id=prj_one",
+      "/ui-api/workspaces/ws_1/start-readiness",
+      "/ui-api/connection-profiles",
+      "/ui-api/projects/prj_one/build-spaces",
+      "/ui-api/projects/prj_one/analysis/datasets?project_id=prj_one",
+      "/ui-api/projects/prj_one/analysis/datasets/dataset_1/schema?project_id=prj_one",
+      "/ui-api/projects/prj_one/analysis/sources?project_id=prj_one",
+      "/ui-api/projects/prj_one/analysis/sources?project_id=prj_one&edit=source_1"
+    ],
+    "posts": [
+      { "path": "/ui-api/work-items", "body": { "project_id": "prj_one", "workspace_id": "", "empty_thread": true, "kind": "data-science", "idempotency_key": "research_one" } },
+      { "path": "/ui-api/work-items/work_1/profile", "body": { "project_id": "prj_one", "profile": "desktop", "expected_profile": "software", "expected_attempt_id": "" } },
+      { "path": "/ui-api/workspaces", "body": { "project_id": "prj_one", "name": "Worker", "agent_kind": "codex", "connection_profile_ids": ["github", "development"], "idempotency_key": "create_one" } },
+      { "path": "/ui-api/workspaces/ws_1/stop", "body": { "idempotency_key": "stop_one" } },
+      { "path": "/ui-api/workspaces/ws_1/settings", "body": { "idle_timeout_minutes": 30, "connection_profile_id": "github" } },
+      { "path": "/ui-api/workspaces/ws_1/update", "body": { "idempotency_key": "update_one" } },
+      { "path": "/ui-api/workspaces/ws_1/update-preference", "body": { "enabled": false } },
+      { "path": "/ui-api/workspaces/ws_1/delete", "body": { "confirm_id": "ws_1" } },
+      { "path": "/ui-api/projects/prj_one/build-spaces", "body": { "id": "space_a", "name": "Research", "work": "work_1" } },
+      { "path": "/ui-api/projects/prj_one/build-spaces", "body": { "id": "space_a", "name": "Climate" } },
+      { "path": "/ui-api/projects/prj_one/analysis/import?project_id=prj_one", "body": { "source": "source_1", "target": { "key": "sample.csv" } } },
+      { "path": "/ui-api/projects/prj_one/analysis/datasets/dataset_1/preview?project_id=prj_one", "body": { "limit": 50, "sort": [{ "field": "year", "direction": "asc" }], "filters": [{ "field": "city", "op": "eq", "value": "London" }] } },
+      { "path": "/ui-api/projects/prj_one/analysis/datasets/dataset_1/delete?project_id=prj_one", "body": {} }
+    ],
+    "upload": { "path": "/ui-api/projects/prj_one/analysis/datasets/upload?project_id=prj_one&name=sample.csv", "type": "application/octet-stream", "data": "year,city\n2026,London\n" }
   },
   "logout": { "path": "/auth/desktop/logout", "body": {}, "status": 204 },
   "revoked": 401

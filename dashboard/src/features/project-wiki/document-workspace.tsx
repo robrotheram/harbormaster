@@ -66,6 +66,7 @@ export function DocumentWorkspace({
   markdown,
   source,
   draft,
+  draftChanged,
   update,
   locked,
   canSave,
@@ -89,6 +90,7 @@ export function DocumentWorkspace({
   markdown: string;
   source?: string;
   draft: PageDraft | null;
+  draftChanged?: boolean;
   update: (changes: Partial<PageDraft>) => void;
   locked: boolean;
   canSave: boolean;
@@ -133,8 +135,19 @@ export function DocumentWorkspace({
         <div className="plan-toolbar-actions">
           {draft ? (
             <>
-              {writing && (
+              {(writing || plan) && (
                 <div className="plan-save-actions">
+                  {plan && !locked && (draftChanged || draft.preview) && (
+                    <span
+                      role="status"
+                      className="flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
+                    >
+                      {draftChanged && (
+                        <span className="size-1.5 rounded-full bg-sidebar-primary" />
+                      )}
+                      {draftChanged ? "Unsaved" : "No changes"}
+                    </span>
+                  )}
                   <TooltipButton
                     size="icon"
                     variant="ghost"
