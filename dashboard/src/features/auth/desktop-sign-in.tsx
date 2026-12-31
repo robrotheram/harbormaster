@@ -1,18 +1,16 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useUserSession } from "./session";
 
 export function DesktopSignIn() {
   const session = useUserSession();
   const [code, setCode] = useState("");
-  const [manage, setManage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
 
-  async function decide(decision: "connect" | "deny") {
+  async function decide(decision: "manage" | "deny") {
     if (session.status !== "authenticated" || busy) return;
     setBusy(true);
     setError("");
@@ -27,16 +25,16 @@ export function DesktopSignIn() {
         },
         body: JSON.stringify({
           user_code: code,
-          decision: decision === "connect" && manage ? "manage" : decision,
+          decision,
           user_id: session.user.id,
-          ...(decision === "connect" && { remember: true }),
+          ...(decision === "manage" && { remember: true }),
         }),
         signal: AbortSignal.timeout(15000),
       });
       if (response.status === 204) {
         setCode("");
         setResult(
-          decision === "connect"
+          decision === "manage"
             ? "Access approved. Return to Harbor."
             : "Access denied. You can close this tab.",
         );
@@ -70,9 +68,10 @@ export function DesktopSignIn() {
       ) : (
         <>
           <p className="leading-relaxed wrap-anywhere">
-            Harbor can read projects and conversations, start workers and send
-            prompts as <strong>{session.user.email}</strong>. Agents can change
-            project files and use compute.
+            Harbor uses your web app permissions as{" "}
+            <strong>{session.user.email}</strong>. You can manage conversations
+            and workspaces, run agents, and create or delete workers and shared
+            datasets. Agents can change files and use compute.
           </p>
           <label>
             Code from Harbor
@@ -92,23 +91,6 @@ export function DesktopSignIn() {
             Only enter a code shown on your own desktop. Never use a code
             someone sent you.
           </p>
-          <div className="flex items-start gap-3">
-            <Checkbox
-              id="manage-harbor"
-              className="mt-1"
-              disabled={busy}
-              checked={manage}
-              onCheckedChange={(checked) => setManage(checked === true)}
-            />
-            <label htmlFor="manage-harbor" className="leading-6">
-              Manage workspaces and datasets
-              <span className="block text-sm text-muted-foreground">
-                Harbor can organize conversations, create, configure and delete
-                workers, import data from saved connections, and upload, read
-                and delete shared datasets.
-              </span>
-            </label>
-          </div>
           <p className="text-sm text-muted-foreground">
             Harbor stays signed in on this device for up to 30 days. Sign out in
             Harbor to remove access to saved projects.
@@ -122,7 +104,7 @@ export function DesktopSignIn() {
             <Button
               className="min-h-11"
               disabled={busy || !code.trim()}
-              onClick={() => decide("connect")}
+              onClick={() => decide("manage")}
             >
               Approve access
             </Button>

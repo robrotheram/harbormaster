@@ -9,8 +9,8 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-// desktopManagement extends the conversation grant only after the browser's
-// separate opt-in. Keep credentials, consoles and arbitrary file access out.
+// desktopManagement limits the management routes included in Harbor sign-in.
+// Keep credentials, consoles and arbitrary file access out.
 func desktopManagement(r *http.Request, origin string) bool {
 	path, ok := strings.CutPrefix(r.URL.Path, "/ui-api/")
 	if !ok || r.URL.EscapedPath() != r.URL.Path || r.URL.ForceQuery {

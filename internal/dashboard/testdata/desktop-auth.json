@@ -28,7 +28,7 @@
       "refresh_token": "hmr_EXAMPLE",
       "expires_in": 900,
       "conversations": true,
-      "management": false,
+      "management": true,
       "user": { "name": "Test Operator", "email": "operator@example.com", "id": "user_one" }
     }
   },

@@ -1,13 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-for (const decision of ["connect", "manage", "deny"]) {
-  test(`desktop sign-in handles ${decision} without a persistence prompt`, async ({
+for (const [decision, width] of [
+  ["manage", 1280],
+  ["manage", 360],
+  ["deny", 360],
+] as const) {
+  test(`desktop sign-in sends ${decision} without a checkbox at ${width}px`, async ({
     page,
   }) => {
-    await page.setViewportSize({
-      width: decision === "connect" ? 1280 : 360,
-      height: 800,
-    });
+    await page.setViewportSize({ width, height: 800 });
     const user = {
       id: "user_one",
       name: "Test Operator",
@@ -34,19 +35,10 @@ for (const decision of ["connect", "manage", "deny"]) {
     await page.goto("/app/desktop-sign-in");
     await expect(page.getByText(user.email)).toBeVisible();
     await expect(
-      page.getByText(/start workers and send prompts/),
+      page.getByText(/delete workers and shared datasets/),
     ).toBeVisible();
-    const management = page.getByRole("checkbox", {
-      name: /Manage workspaces and datasets/,
-    });
-    await expect(management).not.toBeChecked();
-    if (decision === "manage" || decision === "deny") {
-      await management.focus();
-      await page.keyboard.press("Space");
-      await expect(management).toBeChecked();
-    }
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
     const input = page.getByLabel("Code from Harbor");
-    await expect(page.getByRole("checkbox")).toHaveCount(1);
     await expect(page.getByText(/stays signed in/)).toBeVisible();
     await input.fill("ABCD-2345");
     await input.press("Enter");
