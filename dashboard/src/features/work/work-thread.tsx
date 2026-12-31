@@ -211,8 +211,11 @@ export function WorkConversation({
   const [renaming, setRenaming] = useState(false);
   const [discardAttempt, setDiscardAttempt] = useState<string>();
   const key = useRequestKey();
-  // Open on the latest turn. Keep subsequent sends in view until collapsed.
-  const [visibleFrom, setVisibleFrom] = useState<{ id: string } | "all">();
+  // Direct conversation links include recent turns from other clients.
+  // Keep workspace and revision views light until the user opens history.
+  const [visibleFrom, setVisibleFrom] = useState<
+    { id: string } | "all" | "latest"
+  >();
   const [sent, setSent] = useState<{
     attempt: Attempt;
     text: string;
@@ -279,10 +282,22 @@ export function WorkConversation({
   const latest = attempts.find(
     (a) => a.id === (accepted?.attempt.id ?? item?.latest_attempt_id),
   );
+  const recentStart = Math.max(
+    0,
+    attempts.length - (route.view === "conversation" ? 4 : 1),
+  );
+  const anchored =
+    typeof visibleFrom === "object"
+      ? attempts.findIndex((a) => a.id === visibleFrom.id)
+      : -1;
   const firstVisible =
     visibleFrom === "all"
       ? 0
-      : attempts.findIndex((a) => a.id === visibleFrom?.id);
+      : visibleFrom === "latest"
+        ? Math.max(0, attempts.length - 1)
+        : anchored >= 0
+          ? anchored
+          : recentStart;
   const visibleAttempts = route.attempt
     ? attempts.filter((a) => a.id === route.attempt)
     : attempts.slice(firstVisible);
@@ -895,7 +910,11 @@ export function WorkConversation({
       const previous = item?.latest_attempt_id;
       // A poll can see the next attempt before the POST response arrives.
       if (action === "continue" && previous)
-        setVisibleFrom((first) => first ?? { id: previous });
+        setVisibleFrom((first) =>
+          first === "all" || (first && first !== "latest")
+            ? first
+            : { id: visibleAttempts[0]?.id ?? previous },
+        );
       return { submittedDraft: draftID, text: message };
     },
     onSuccess: async (_, action, { submittedDraft, text }) => {
@@ -2012,7 +2031,7 @@ export function WorkConversation({
                   size={allVisible ? "sm" : "default"}
                   onClick={() => {
                     if (!allVisible) follow.current = false;
-                    setVisibleFrom(allVisible ? undefined : "all");
+                    setVisibleFrom(allVisible ? "latest" : "all");
                   }}
                 >
                   {allVisible ? "Hide" : "Show"} earlier conversation

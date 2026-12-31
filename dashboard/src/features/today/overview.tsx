@@ -393,7 +393,8 @@ export function Overview({
     queryKey: ["today-work", identity],
     queryFn: ({ signal }) => todayApi.work(signal),
     retry: false,
-    refetchInterval: 30000,
+    refetchInterval: 5000,
+    refetchOnWindowFocus: "always",
   });
   const names = new Map(projects?.map((p) => [p.id, p.name]));
   const items = work.isError

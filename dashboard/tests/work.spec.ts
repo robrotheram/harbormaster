@@ -7638,3 +7638,34 @@ test("linked plots open one at a time and preserve selection across charts and m
     await browser.close();
   }
 });
+
+test("a desktop conversation link shows recent turns and follows another client", async ({
+  page,
+}) => {
+  const f = await conversationFixture(page, "awaiting_review");
+  Object.assign(f.item, { kind: "software", chat_access: "owner" });
+  for (let i = 2; i <= 5; i++) {
+    f.addRun("attempt_" + (i - 1), "Desktop turn " + i);
+    f.finish();
+  }
+  await page.goto("/app/projects/A/work?work=work_one&view=conversation");
+  const turn = (i: number) =>
+    page.getByText("Desktop turn " + i, { exact: true });
+  await expect(turn(2)).toBeVisible();
+  await expect(turn(5)).toBeVisible();
+  await expect(page.locator(".conversation-run")).toHaveCount(4);
+  f.addRun("attempt_5", "Desktop turn 6");
+  f.finish();
+  await expect(turn(6)).toBeVisible({ timeout: 10000 });
+  await expect(turn(2)).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page
+    .getByRole("button", { name: "Show earlier conversation" })
+    .press("Enter");
+  await expect(turn(2)).toBeVisible();
+  await page.getByRole("button", { name: "Hide earlier conversation" }).click();
+  await expect(turn(2)).toHaveCount(0);
+  await expect(turn(6)).toBeVisible();
+  expect(f.posts).toEqual([]);
+  expect(f.errors).toEqual([]);
+});

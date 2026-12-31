@@ -147,7 +147,6 @@ export function ProjectThreadList({
     drafts,
     threadFilters: filters,
     setThreadFilters: setFilters,
-    threadOrder,
     folded,
     setFolded,
   } = personal;
@@ -184,7 +183,6 @@ export function ProjectThreadList({
       ? index.data.items.filter((t) => t.id)
       : undefined);
   const generation = design?.generation ?? index.data?.main_generation;
-  const order = threadOrder.current;
   const items = useMemo(() => {
     // The two polls can straddle a handoff. Respect the more recent access
     // projection before resolving any private titles, drafts or controls.
@@ -201,12 +199,12 @@ export function ProjectThreadList({
           (!item.chat_access || item.chat_access === "owner") &&
           (!!item.workspace_id || !!item.specification_path),
       );
-    const added = mine
-      .filter((i) => !order.has(i.id))
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-    for (const item of added) order.set(item.id, order.size);
-    return mine.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
-  }, [query.data, order, cards]);
+    // Other clients can start or continue a thread while this list stays
+    // mounted. Rank by server activity before the visible page is selected.
+    return mine.sort(
+      (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
+  }, [query.data, cards]);
   const { contexts, workspaceNames } = useMemo(() => {
     const inventory = new Map((workers.data ?? []).map((w) => [w.id, w]));
     const workspaceNames = new Map<string, string>();

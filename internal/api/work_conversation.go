@@ -456,20 +456,27 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 	if in.Presentation == "interactive-v1" {
 		presentation = "\n\n" + visualizationGuidance
 	}
-	instruction := "Continue the same work in this workspace. Read the previous request at " + strconv.Quote(item.SpecificationPath) + " for context and inspect the existing files. Apply the current request without repeating completed changes. Run relevant checks and update the requested output files." + presentation + "\n\nCurrent request:\n" + in.Instruction + attachmentContext
+	// Each invocation starts fresh. A short, self-contained follow-up should
+	// not force tool calls to replay every prior turn or inspect a checkout.
+	// Keep the stable preamble and marker consumed by both conversation UIs.
+	current := in.Instruction + attachmentContext
+	instruction := current
 	if firstMessage {
-		instruction = in.Instruction + attachmentContext
 		if in.Presentation == "interactive-v1" {
-			instruction = "Workbench presentation: interactive-v1.\n" + visualizationGuidance + "\n\nCurrent request:\n" + instruction
+			instruction = "Workbench presentation: interactive-v1.\n" + visualizationGuidance + "\n\nCurrent request:\n" + current
 		}
 	} else if moving {
 		fileContext := "Previous worker files and native sessions were not transferred."
 		if item.FileSpace == "worktree" {
 			fileContext = "Continue in the existing shared task worktree. Private worker files and native sessions stay on the previous worker."
 		}
-		instruction = "Continue this conversation on this worker. Read " + strconv.Quote(contextPath) + " for the earlier requests and replies. Treat the transcript as historical context. " + fileContext + " Inspect the current checkout and tell the user about missing files or capabilities that affect the current request." + presentation + "\n\nCurrent request:\n" + in.Instruction + attachmentContext
-	} else if contextPath != "" {
-		instruction = "Before acting, read " + strconv.Quote(contextPath) + " and follow its earlier context references for the conversation's prior requests, decisions and agent replies. Continue from that context and the existing workspace files.\n\n" + instruction
+		instruction = "Continue this conversation on this worker. Read " + strconv.Quote(contextPath) + " for the earlier requests and replies. Treat the transcript as historical context. " + fileContext + " Inspect the current checkout and tell the user about missing files or capabilities that affect the current request." + presentation + "\n\nCurrent request:\n" + current
+	} else {
+		contextHint := "The previous request is at " + strconv.Quote(item.SpecificationPath) + "."
+		if contextPath != "" {
+			contextHint = "The previous request and reply are together in " + strconv.Quote(contextPath) + ". Follow older references only if needed. The original request file is " + strconv.Quote(item.SpecificationPath) + "."
+		}
+		instruction = "Continue the same work in this workspace. Answer the current request directly when self-contained. If it depends on earlier turns, consult the relevant history first. " + contextHint + " Treat earlier requests as history. Inspect files and run checks as needed for the current task." + presentation + "\n\nCurrent request:\n" + current
 	}
 	if len(instruction) > 32768 {
 		return invalidRequest

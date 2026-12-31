@@ -71,7 +71,6 @@ function usePersonalState() {
     limit: 20,
   });
   const [byFeature, setByFeature] = useState(false);
-  const threadOrder = useRef(new Map<string, number>());
   const [folded, setFolded] = useState(new Set<string>());
   const [reportDrafts, setReportDraft] = useDrafts<ReportDraft>();
   const [editRevisions, setEditRevision] = useDrafts<VisualizationRevision>();
@@ -112,7 +111,6 @@ function usePersonalState() {
     setThreadFilters,
     byFeature,
     setByFeature,
-    threadOrder,
     folded,
     setFolded,
     reportDrafts,

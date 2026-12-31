@@ -66,6 +66,12 @@ func TestWorkConversationFollowupPreservesHistoryAndDeduplicates(t *testing.T) {
 	if err != nil || !strings.Contains(string(content), original.SpecificationPath) || !strings.Contains(string(content), "Add a private comparison experiment") {
 		t.Fatal("private followup missing", err)
 	}
+	if !strings.HasPrefix(string(content), "Continue the same work in this workspace.") ||
+		!strings.Contains(string(content), "Answer the current request directly when self-contained.") ||
+		!strings.HasSuffix(string(content), "\n\nCurrent request:\nAdd a private comparison experiment") ||
+		strings.Contains(string(content), "sensitive-result-marker") {
+		t.Fatal("follow-up must preserve the message boundary without forcing context replay")
+	}
 	// The new request references a private snapshot containing both sides of
 	// the earlier turn, not just the original specification.
 	contextFiles, err := filepath.Glob(filepath.Join(rt.base, item.WorkspaceID, "files", "work-requests", "context-*.md"))
