@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-for (const decision of ["approve", "deny"]) {
+for (const decision of ["connect", "deny"]) {
   test(`desktop sign-in requires an explicit choice to ${decision}`, async ({
     page,
   }) => {
     await page.setViewportSize({
-      width: decision === "approve" ? 1280 : 360,
+      width: decision === "connect" ? 1280 : 360,
       height: 800,
     });
     const user = {
@@ -27,18 +27,22 @@ for (const decision of ["approve", "deny"]) {
         user_code: "ABCD-2345",
         decision,
         user_id: user.id,
-        ...(decision === "approve" && { remember: true }),
+        ...(decision === "connect" && { remember: true }),
       });
       return route.fulfill({ status: ++attempts === 1 ? 410 : 204 });
     });
     await page.goto("/app/desktop-sign-in");
     await expect(page.getByText(user.email)).toBeVisible();
+    await expect(
+      page.getByText(/start workers and send prompts/),
+    ).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveCount(1);
     const input = page.getByLabel("Code from Harbor");
     const remember = page.getByRole("checkbox", {
       name: /Keep Harbor signed in/,
     });
     await expect(remember).not.toBeChecked();
-    if (decision === "approve") await remember.check();
+    if (decision === "connect") await remember.check();
     await input.fill("ABCD-2345");
     await input.press("Enter");
     expect(attempts).toBe(0);
@@ -46,13 +50,13 @@ for (const decision of ["approve", "deny"]) {
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
     ).toBe(true);
     const button = page.getByRole("button", {
-      name: decision === "approve" ? "Approve read-only access" : "Deny",
+      name: decision === "connect" ? "Approve access" : "Deny",
     });
     await button.click();
     await expect(page.getByRole("alert")).toContainText("Check the code");
     await button.press("Enter");
     await expect(page.getByRole("status")).toContainText(
-      decision === "approve" ? "Access approved" : "Access denied",
+      decision === "connect" ? "Access approved" : "Access denied",
     );
     await expect(input).toHaveCount(0);
     expect(page.url()).not.toContain("ABCD");

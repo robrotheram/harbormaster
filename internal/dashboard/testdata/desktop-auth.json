@@ -26,6 +26,7 @@
     "response": {
       "access_token": "hmd_EXAMPLEACCESSTOKEN234567AB",
       "expires_in": 900,
+      "conversations": true,
       "user": { "name": "Test Operator", "email": "operator@example.com", "id": "user_one" }
     }
   },
@@ -40,6 +41,21 @@
     "/ui-api/projects/prj_one/file-versions/ver_1/content",
     "/ui-api/projects/prj_one/design-room"
   ],
+  "conversations": {
+    "reads": [
+      "/ui-api/workspaces?project_id=prj_one",
+      "/ui-api/workspaces/ws_1/models",
+      "/ui-api/work-items?project_id=prj_one",
+      "/ui-api/work-items?project_id=prj_one&after=work_1",
+      "/ui-api/work-items/work_1/attempts?project_id=prj_one",
+      "/ui-api/work-items/work_1/instruction?project_id=prj_one&revision=first",
+      "/ui-api/work-items/work_1/attempts/attempt_1/history?project_id=prj_one&after=0",
+      "/ui-api/work-items/work_1/attempts/attempt_1/history/events?project_id=prj_one&after=17"
+    ],
+    "create": { "path": "/ui-api/work-items", "body": { "project_id": "prj_one", "workspace_id": "", "kind": "software", "empty_thread": true, "idempotency_key": "draft_one" } },
+    "send": { "path": "/ui-api/work-items/work_1/continue", "body": { "project_id": "prj_one", "instruction": "Run tests", "expected_attempt_id": "", "idempotency_key": "send_one" } },
+    "start": { "path": "/ui-api/workspaces/ws_1/start", "body": { "idempotency_key": "wake_one" } }
+  },
   "logout": { "path": "/auth/desktop/logout", "body": {}, "status": 204 },
   "revoked": 401
 }

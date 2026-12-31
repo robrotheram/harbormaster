@@ -366,7 +366,8 @@ func newInteractiveHandler(readURL, controlURL, readToken, token, localOperator 
 					writeError(w, 503, "CONSOLE_UNAVAILABLE")
 					return
 				}
-				if response.StatusCode == 200 && action == "start" {
+				// Harbor can wake an agent for model discovery, but never receives a console ticket.
+				if response.StatusCode == 200 && action == "start" && r.Context().Value(desktopMutationKey{}) == nil {
 					if parts[2] == "desktop-pair" {
 						issueDesktopPair(w, r, client, controlURL, token, parts[1])
 						return

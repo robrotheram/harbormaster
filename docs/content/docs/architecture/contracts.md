@@ -86,9 +86,9 @@ Harbor uses the hosted dashboard origin with [WorkOS or OAuth2 Proxy](../authkit
 Send each desktop POST as JSON with `Content-Type: application/json`, `X-Workbench-Request: 1` and `Origin` equal to the dashboard origin, including any non-default port. Use HTTPS for hosted access. Never send browser cookies, follow redirects with credentials or put credentials in URLs or logs. Keep codes and access tokens in memory. Only a browser-approved refresh token may be saved in the operating system credential store.
 
 1. Send `POST /auth/desktop/start` with `{}`. A 200 response contains `{"device_code":"…","user_code":"ABCD-2345","expires_in":300,"interval":3}`. Times are in seconds. Keep the device code private and display the user code.
-2. Open `/auth/desktop` without parameters in the system browser. If prompted, sign in through `/auth/login` in a new tab, then return and reload. Check the account, enter the code from your own desktop and choose **Approve read-only access** or **Deny**. The browser submits a same-origin JSON POST with the application request header. The server checks the signed-in account and consumes the code once.
-3. Poll `POST /auth/desktop/token` with `{"device_code":"…"}` at the returned interval until expiry. A 202 means pending. Stop on 410 for denied, expired, unknown or already collected codes. Both responses have empty bodies. On 200, read `{"access_token":"…","expires_in":900,"user":{"name":"…","email":"…","id":"…"}}`. Only one poll can collect the token. Start again if the response is lost.
-4. Send `Authorization: Bearer <access_token>` only on the five dashboard reads below and on `POST /auth/desktop/logout` with `{}`. Logout revokes that token and returns 204. Discard it on logout, expiry or 401. A standard approval has no refresh token.
+2. Open `/auth/desktop` without parameters in the system browser. If prompted, sign in through `/auth/login` in a new tab, then return and reload. Check the account, enter the code from your own desktop and choose **Approve access** or **Deny**. Approval includes project conversations, worker starts and prompts. The browser sends `decision` as `connect` or `deny`. The dashboard rejects `approve` from older pages that offered only read access. The browser submits a same-origin JSON POST with the application request header. The server checks the signed-in account and consumes the code once.
+3. Poll `POST /auth/desktop/token` with `{"device_code":"…"}` at the returned interval until expiry. A 202 means pending. Stop on 410 for denied, expired, unknown or already collected codes. Both responses have empty bodies. On 200, read `{"access_token":"…","expires_in":900,"conversations":true,"user":{"name":"…","email":"…","id":"…"}}`. Only one poll can collect the token. Start again if the response is lost.
+4. Send `Authorization: Bearer <access_token>` only on the five dashboard reads below, the conversation routes, and on `POST /auth/desktop/logout` with `{}`. Logout revokes that token and returns 204. Discard it on logout, expiry or 401. A standard approval has no refresh token.
 
 The browser can opt into **Keep Harbor signed in** by including `"remember":true` on approval. The token response then includes an opaque `refresh_token`. To renew on startup or before access expires, POST `{"refresh_token":"…"}` to `/auth/desktop/token` with the same required headers and no bearer. Replace the saved refresh token on every successful exchange. Both previous credentials stop working immediately. Approval lasts up to 30 days and does not extend on renewal. A dashboard restart, sign-out, revoked grant or 401 requires a fresh approval. A refresh token cannot authorize project reads.
 
@@ -100,7 +100,22 @@ The browser can opt into **Keep Harbor signed in** by including `"remember":true
 | `/ui-api/projects/{id}/file-versions/{version}/content` | None |
 | `/ui-api/projects/{id}/design-room` | None |
 
-Omit `after` on the first request. Pass the previous page's non-empty `next` value as one URL-encoded query parameter. Responses follow the normal dashboard API. The dashboard replaces the bearer with a signed claim for the approving user. The control plane checks current project access on each read. Workspace routes, previews, mutations, extra query parameters and dashboard administration are outside the grant.
+Omit `after` on the first request. Pass the previous page's non-empty `next` value as one URL-encoded query parameter. Responses follow the normal dashboard API. The dashboard replaces the bearer with a signed claim for the approving user. The control plane checks current project access on each read. The token response includes `"conversations":true` on exchange and renewal.
+
+The same approval covers these existing web app routes under `/ui-api`. The control plane enforces project membership, chat ownership and controller checks. The [work conversation contract](#work-conversations) defines the request and response bodies.
+
+| Method and path | Desktop scope |
+| --- | --- |
+| GET `/workspaces`, `/work-items` | Required `project_id`. Work items also accept a work ID as `after`. |
+| GET `/work-items/{id}/instruction` | Required `project_id` and `revision=first` for a private title. |
+| GET `/work-items/{id}/attempts` | Required `project_id`. |
+| GET `/work-items/{id}/attempts/{attempt}/history` and `/history/events` on the same attempt | Required `project_id` and nonnegative `after` sequence. Resume from the last validated record. |
+| GET `/workspaces/{id}/models` | Worker model catalog. |
+| POST `/workspaces/{id}/start` | Start with an idempotency key. The dashboard issues no console ticket to a desktop bearer. |
+| POST `/work-items` | Empty software thread only, with an optional worker ID and required project and idempotency key. |
+| POST `/work-items/{id}/continue` | Text prompt, project, expected attempt and idempotency key, with optional model selection and presentation. |
+
+Conversation POSTs require the same origin, JSON content type and application header as the desktop exchange. Do not send reader media types or store chat responses in the reader cache. Console access, pairing, arbitrary file handoffs, administrative mutations and extra query parameters remain outside desktop access.
 
 Use one dashboard process. A restart clears all codes and sessions. Each process holds up to 256 pending requests and 256 tokens, limits starts and browser decisions, and accepts at most 102 polls per code. Back off on 429. Dashboard logout revokes that account's outstanding approvals and desktop tokens. Desktop reads do not contact the identity provider, so an external sign-out alone can leave access active until token expiry.
 

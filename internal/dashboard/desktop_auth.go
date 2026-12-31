@@ -301,14 +301,18 @@ func (d *desktopAuth) bearer(next http.Handler, w http.ResponseWriter, r *http.R
 		writeError(w, 401, "AUTH_REQUIRED")
 	} else if logout {
 		w.WriteHeader(http.StatusNoContent)
-	} else if !desktopRead(r) {
+	} else if !desktopRead(r) && !desktopConversation(r, d.origin) {
 		writeError(w, 403, "DESKTOP_SCOPE")
 	} else {
 		r = r.WithContext(context.WithValue(r.Context(), authenticatedOriginKey{}, d.origin))
 		// Only the adapter’s newly signed human claim goes upstream.
 		accept, tag := r.Header.Get("Accept"), r.Header.Get("If-None-Match")
 		r.Header = make(http.Header)
-		if accept == readerType {
+		if r.Method == http.MethodPost {
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("X-Workbench-Request", "1")
+			r = r.WithContext(context.WithValue(r.Context(), desktopMutationKey{}, true))
+		} else if accept == readerType {
 			r.Header.Set("Accept", readerType)
 			r.Header.Set("If-None-Match", tag)
 		}
@@ -357,7 +361,7 @@ func (d *desktopAuth) poll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seconds := int((time.Until(session.expires) + time.Second - 1) / time.Second)
-	response := map[string]any{"access_token": token, "expires_in": seconds, "user": user}
+	response := map[string]any{"access_token": token, "expires_in": seconds, "user": user, "conversations": true}
 	if session.refresh != "" {
 		response["refresh_token"] = session.refresh
 	}
@@ -396,11 +400,13 @@ func (d *desktopAuth) browser(w http.ResponseWriter, r *http.Request, user dashb
 	if !shared.Decode(w, r, &input, 1024) {
 		return
 	}
-	if input.UserID != user.ID || (input.Decision != "approve" && input.Decision != "deny") {
+	// A stale browser tab offering read-only access sends "approve".
+	// Only the updated page discloses that Harbor can run project agents.
+	if input.UserID != user.ID || (input.Decision != "connect" && input.Decision != "deny") {
 		writeError(w, 403, "INVALID_REQUEST")
 		return
 	}
-	if !d.decideDuration(input.Code, user, input.Decision == "approve", input.Remember) {
+	if !d.decideDuration(input.Code, user, input.Decision == "connect", input.Remember) {
 		writeError(w, 410, "INVALID_CODE")
 		return
 	}

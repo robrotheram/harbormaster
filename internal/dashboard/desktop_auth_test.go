@@ -110,7 +110,7 @@ func TestDesktopContract(t *testing.T) {
 	if w := call("GET", f.Browser, "", "", cookie, 303); w.Header().Get("Location") != "/app/desktop-sign-in" {
 		t.Fatal("unexpected approval destination")
 	}
-	for _, decision := range []string{"deny", "approve"} {
+	for _, decision := range []string{"deny", "connect"} {
 		start := call("POST", f.Start.Path, string(f.Start.Body), "", nil, f.Start.Status)
 		codes := check(start, f.Start.Response, "device_code", "user_code")
 		poll := strings.ReplaceAll(string(f.Token.Body), f.Start.Response["device_code"].(string), codes["device_code"])
@@ -118,6 +118,9 @@ func TestDesktopContract(t *testing.T) {
 		body := fmt.Sprintf(`{"decision":%q,"user_code":%q,"user_id":"user_one"}`, decision, codes["user_code"])
 		call("POST", f.Browser, body, "", nil, 401)
 		call("POST", f.Browser, strings.Replace(body, "user_one", "other", 1), "", cookie, 403)
+		if decision == "connect" {
+			call("POST", f.Browser, strings.Replace(body, "connect", "approve", 1), "", cookie, 403)
+		}
 		call("POST", f.Browser, body, "", cookie, 204)
 		call("POST", f.Browser, body, "", cookie, 410)
 		if decision == "deny" {

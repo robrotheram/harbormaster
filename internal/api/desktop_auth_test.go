@@ -78,7 +78,7 @@ func TestDesktopOAuthProxyMembership(t *testing.T) {
 		Code   string `json:"user_code"`
 	}
 	decodeResponse(t, call("/auth/desktop/start", "{}", "", "", 200), &codes)
-	body := fmt.Sprintf(`{"user_id":"alice","user_code":%q,"decision":"approve"}`, codes.Code)
+	body := fmt.Sprintf(`{"user_id":"alice","user_code":%q,"decision":"connect"}`, codes.Code)
 	call("/auth/desktop", body, "", "", 401)
 	call("/auth/desktop", body, "other", "", 403)
 	call("/auth/desktop", body, "alice", "", 204)
@@ -94,8 +94,18 @@ func TestDesktopOAuthProxyMembership(t *testing.T) {
 	call(board+project.ID, "", "", session.Token, 200)
 	call(board+other.ID, "", "", session.Token, 404)
 	call("/ui-api/projects/"+other.ID+"/design-room", "", "", session.Token, 404)
+	threads := "/ui-api/work-items?project_id="
+	call(threads+project.ID, "", "", session.Token, 200)
+	call(threads+other.ID, "", "", session.Token, 404)
+	draft := func(id string) string {
+		return fmt.Sprintf(`{"project_id":%q,"empty_thread":true,"kind":"software","idempotency_key":"desktop-thread"}`, id)
+	}
+	call("/ui-api/work-items", draft(other.ID), "", session.Token, 404)
+	call("/ui-api/work-items", draft(project.ID), "", session.Token, 201)
 	checkStatus(t, request(t, s, "POST", "/v1/projects/"+project.ID+"/members", `{"email":"alice@example.com","role":"member","revision":1,"action":"revoke"}`), 200)
 	call(board+project.ID, "", "", session.Token, 404)
+	call(threads+project.ID, "", "", session.Token, 404)
+	call("/ui-api/work-items", draft(project.ID), "", session.Token, 404)
 	call("/auth/logout", "{}", "alice", "", 200)
 	call("/ui-api/projects", "", "", session.Token, 401)
 	if runtime.starts != 0 {

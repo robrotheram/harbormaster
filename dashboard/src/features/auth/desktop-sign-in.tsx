@@ -12,7 +12,7 @@ export function DesktopSignIn() {
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
 
-  async function decide(decision: "approve" | "deny") {
+  async function decide(decision: "connect" | "deny") {
     if (session.status !== "authenticated" || busy) return;
     setBusy(true);
     setError("");
@@ -29,14 +29,14 @@ export function DesktopSignIn() {
           user_code: code,
           decision,
           user_id: session.user.id,
-          ...(decision === "approve" && remember && { remember: true }),
+          ...(decision === "connect" && remember && { remember: true }),
         }),
         signal: AbortSignal.timeout(15000),
       });
       if (response.status === 204) {
         setCode("");
         setResult(
-          decision === "approve"
+          decision === "connect"
             ? "Access approved. Return to Harbor."
             : "Access denied. You can close this tab.",
         );
@@ -70,9 +70,9 @@ export function DesktopSignIn() {
       ) : (
         <>
           <p className="leading-relaxed wrap-anywhere">
-            Harbor can read the projects, boards, files and design rooms
-            available to <strong>{session.user.email}</strong>. It cannot make
-            changes or open workspaces.
+            Harbor can read projects and conversations, start workers and send
+            prompts as <strong>{session.user.email}</strong>. Agents can change
+            project files and use compute.
           </p>
           <label>
             Code from Harbor
@@ -116,9 +116,9 @@ export function DesktopSignIn() {
             <Button
               className="min-h-11"
               disabled={busy || !code.trim()}
-              onClick={() => decide("approve")}
+              onClick={() => decide("connect")}
             >
-              Approve read-only access
+              Approve access
             </Button>
             <Button
               className="min-h-11"
