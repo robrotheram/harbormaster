@@ -26,6 +26,7 @@ type WorkspaceRepository interface {
 type WorkspaceLifecycle interface {
 	Refresh(context.Context, *shared.Workspace) error
 	Start(context.Context, *shared.Workspace) error
+	StartForDispatch(ctx context.Context, ws *shared.Workspace, retry bool) (bool, error)
 }
 type Agent interface {
 	Agent(context.Context, string, string, string, []byte) (int, []byte, error)
@@ -38,6 +39,8 @@ type Cursor struct {
 	after string
 }
 type Scheduler struct {
+	// AttemptChanged is a nonblocking wakeup after task assignment or finalization commits.
+	AttemptChanged   func(attemptID string)
 	ArchiveAttempt   func(context.Context, string, shared.WorkAttempt) error
 	SharedWorkspace  bool
 	CanUseWorkspace  func(shared.Workspace, string) bool

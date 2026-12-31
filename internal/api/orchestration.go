@@ -23,7 +23,7 @@ func (s *Server) registerOrchestration(mux *shared.ManagementMux) {
 }
 
 func (s *Server) scheduler(repo orchestration.Repository) orchestration.Scheduler {
-	return orchestration.Scheduler{ArchiveAttempt: s.archiveAttempt, SharedWorkspace: s.cfg.SharedWorkspaceID != "", Repository: repo, Workspaces: s.Store, Lifecycle: s.Service, Agent: s.Runtime, Now: s.now, Lock: s.operations.Lock, Cursor: &s.schedulerCursor, CanUseWorkspace: s.workspaceInProject, ProjectAvailable: func(ctx context.Context, project string) (bool, error) {
+	return orchestration.Scheduler{AttemptChanged: s.attemptEvents.changed, ArchiveAttempt: s.archiveAttempt, SharedWorkspace: s.cfg.SharedWorkspaceID != "", Repository: repo, Workspaces: s.Store, Lifecycle: s.Service, Agent: s.Runtime, Now: s.now, Lock: s.operations.Lock, Cursor: &s.schedulerCursor, CanUseWorkspace: s.workspaceInProject, ProjectAvailable: func(ctx context.Context, project string) (bool, error) {
 		_, err := s.Store.Project(ctx, project)
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil
@@ -48,6 +48,12 @@ func (s *Server) notifyWorkReady() {
 	}
 }
 
+func (s *Server) notifyAttemptReady(project string, a shared.WorkAttempt) {
+	if !s.attemptEvents.schedule(attemptTarget{project: project, work: a.WorkItemID, id: a.ID}) {
+		s.notifyWorkReady()
+	}
+}
+
 func (s *Server) runOrchestration(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -65,6 +71,11 @@ func (s *Server) runOrchestration(ctx context.Context) {
 			return
 		case <-ticker.C:
 			tick()
+		case target := <-s.attemptEvents.ready:
+			attemptCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			s.reportWrite("work_attempt", target.id, repo.TickAttempt(attemptCtx, &service, target.project, target.work, target.id))
+			cancel()
+			s.attemptEvents.handled(target)
 		case <-s.workReady:
 			dispatchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			s.reportWrite("work_dispatch", "", repo.TickWork(dispatchCtx, &service))

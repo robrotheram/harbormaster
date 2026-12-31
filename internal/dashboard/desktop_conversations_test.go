@@ -21,8 +21,8 @@ func TestDesktopConversationGrant(t *testing.T) {
 	var fixture struct {
 		Origin        string
 		Conversations struct {
-			Reads               []string
-			Create, Send, Start post
+			Reads                      []string
+			Create, First, Send, Start post
 		}
 	}
 	data, err := os.ReadFile("testdata/desktop-auth.json")
@@ -91,10 +91,13 @@ func TestDesktopConversationGrant(t *testing.T) {
 	}
 	upload, _ := json.Marshal(map[string]any{"project_id": "prj_one", "idempotency_key": "send", "instruction": "read", "attachments": []shared.PromptFile{{Name: "file.csv", Content: make([]byte, shared.HandoffLimit)}}, "screenshots": []shared.ReviewScreenshot{{Content: []byte("image"), Note: "shot"}}})
 	call(fixture.Conversations.Send.Path, string(upload), "", 200)
+	for _, bad := range []string{`{"instruction":" ","idempotency_key":"send"}`, `{"instruction":"test","idempotency_key":"send","workspace_id":"other"}`, `{"instruction":"test"}`} {
+		call("/ui-api/work-items", `{"project_id":"prj_one","kind":"software","empty_thread":true,"idempotency_key":"draft","first_prompt":`+bad+`}`, "", 403)
+	}
 	for _, path := range fixture.Conversations.Reads {
 		call(path, "", "", 200)
 	}
-	for _, step := range []post{fixture.Conversations.Create, fixture.Conversations.Send, fixture.Conversations.Start} {
+	for _, step := range []post{fixture.Conversations.Create, fixture.Conversations.First, fixture.Conversations.Send, fixture.Conversations.Start} {
 		call(step.Path, string(step.Body), "", 200)
 		for _, name := range []string{"Origin", "Content-Type", "X-Workbench-Request"} {
 			call(step.Path, string(step.Body), name, 403)

@@ -1,6 +1,21 @@
 package shared
 
-import "time"
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// FirstPrompt submits a text-only first turn with its own retry identity.
+// It never becomes part of the draft fingerprint or work metadata.
+type FirstPrompt struct {
+	Instruction string `json:"instruction"`
+	Key         string `json:"idempotency_key"`
+}
+
+func (p FirstPrompt) Valid() bool {
+	return ValidKey(p.Key) && len(p.Instruction) <= 16000 && strings.TrimSpace(p.Instruction) != "" && utf8.ValidString(p.Instruction)
+}
 
 type ControlHandoff struct {
 	From  string    `json:"from"`

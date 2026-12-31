@@ -127,9 +127,10 @@ func (s *Server) getWorkItems(w http.ResponseWriter, r *http.Request) error {
 		return storageFailure.wrap(err)
 	}
 	shared.JSON(w, 200, struct {
-		Items []shared.WorkItem `json:"items"`
-		Next  string            `json:"next,omitempty"`
-	}{items, next})
+		Items       []shared.WorkItem `json:"items"`
+		Next        string            `json:"next,omitempty"`
+		FirstPrompt bool              `json:"first_prompt"`
+	}{items, next, true})
 	return nil
 }
 
@@ -309,14 +310,27 @@ func (s *Server) postWorkItemCancel(w http.ResponseWriter, r *http.Request) erro
 }
 
 func (s *Server) postWorkItems(w http.ResponseWriter, r *http.Request) error {
-	var input workItemCreate
+	var input struct {
+		workItemCreate
+		First *shared.FirstPrompt `json:"first_prompt,omitempty"`
+	}
 	if !decodeRouteBody(w, r, &input) {
 		return nil
 	}
+	if input.First != nil && (!input.EmptyThread || input.Kind != "software" || !input.First.Valid()) {
+		return invalidRequest
+	}
 	actor := principalFrom(r)
-	item, created, err := s.createWorkItem(r.Context(), actor, input)
+	item, created, err := s.createWorkItem(r.Context(), actor, input.workItemCreate)
 	if err != nil {
 		return requestFailure.wrap(err)
+	}
+	if first := input.First; first != nil {
+		// Keep the two existing idempotency boundaries. If the second step
+		// fails, the same creation key reopens the draft for model selection.
+		return s.continueWorkItem(w, r, item.ID, continueWorkInput{
+			ProjectID: input.ProjectID, Instruction: first.Instruction, Key: first.Key,
+		})
 	}
 	shared.JSON(w, createStatus(created), workForReader(actor, item))
 	return nil

@@ -10,26 +10,33 @@ import (
 	"net/url"
 )
 
+const pendingAttempts = `SELECT project_id, work_item_id, id, workspace_id FROM work_attempts WHERE active_workspace IS NOT NULL`
+
+// TickAttempt reconciles a single durable receipt without scanning or waiting
+// for unrelated workers. Periodic recovery and targeted wakeups share locks
+// and reload state after acquiring them, so a stale wakeup is harmless.
+func (r Repository) TickAttempt(ctx context.Context, s *Scheduler, project, workID, attemptID string) error {
+	return r.tickAttempts(ctx, s, pendingAttempts+` AND project_id=$1 AND work_item_id=$2 AND id=$3`, project, workID, attemptID)
+}
+
 // TickWork participates in the existing scheduler and lifecycle locks. A lost
 // acknowledgement always retries the same native acceptance key.
 func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
-	rows, err := r.DB.QueryContext(ctx, `SELECT project_id,metadata FROM work_attempts WHERE active_workspace IS NOT NULL ORDER BY id`)
+	return r.tickAttempts(ctx, s, pendingAttempts+` ORDER BY id`)
+}
+
+func (r Repository) tickAttempts(ctx context.Context, s *Scheduler, query string, args ...any) error {
+	rows, err := r.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
 	type pending struct {
-		project string
-		a       shared.WorkAttempt
+		project, work, attempt, workspace string
 	}
 	var list []pending
 	for rows.Next() {
 		var p pending
-		var b string
-		if err = rows.Scan(&p.project, &b); err != nil {
-			rows.Close()
-			return err
-		}
-		if err = json.Unmarshal([]byte(b), &p.a); err != nil {
+		if err = rows.Scan(&p.project, &p.work, &p.attempt, &p.workspace); err != nil {
 			rows.Close()
 			return err
 		}
@@ -46,10 +53,10 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 			return ctx.Err()
 		}
 		func() {
-			unlock := s.Lock("work:"+p.a.WorkItemID, p.a.WorkspaceID)
+			unlock := s.Lock("work:"+p.work, p.workspace)
 			defer unlock()
 			// Reload after obtaining the same lock used by API transitions.
-			a, e := r.Attempt(ctx, p.project, p.a.WorkItemID, p.a.ID)
+			a, e := r.Attempt(ctx, p.project, p.work, p.attempt)
 			if errors.Is(e, sql.ErrNoRows) {
 				return
 			}
@@ -57,12 +64,21 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 				failures = errors.Join(failures, e)
 				return
 			}
-			if a.State == "failed" || a.State == "cancelled" || a.State == "awaiting_review" {
+			if a.ID != p.attempt || a.WorkItemID != p.work || a.WorkspaceID != p.workspace {
+				failures = errors.Join(failures, errors.New("inconsistent work attempt identity"))
 				return
 			}
+			if attemptFinished(a) {
+				return
+			}
+			previousTask := a.TaskID
 			save := func() {
 				a.UpdatedAt = s.Now().UTC()
-				failures = errors.Join(failures, r.saveAttempt(ctx, p.project, a))
+				if err := r.saveAttempt(ctx, p.project, a); err != nil {
+					failures = errors.Join(failures, err)
+				} else if s.AttemptChanged != nil && (a.TaskID != previousTask || attemptFinished(a)) {
+					s.AttemptChanged(a.ID)
+				}
 			}
 			available, e := s.projectAvailable(ctx, p.project)
 			if e != nil {
@@ -165,12 +181,13 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 					return
 				}
 			}
-			if e = s.Lifecycle.Refresh(ctx, &ws); e != nil || (ws.ActiveRuns > 0 && !a.DispatchStarted) || ws.State == "UNKNOWN" {
-				return
-			}
-			if e = s.Lifecycle.Start(workerCtx, &ws); e != nil {
+			ready, e := s.Lifecycle.StartForDispatch(workerCtx, &ws, a.DispatchStarted)
+			if e != nil {
 				a.ErrorCode = "WORKSPACE_UNAVAILABLE"
 				save()
+				return
+			}
+			if !ready {
 				return
 			}
 			cancelling := a.State == "cancel_requested"
@@ -236,7 +253,7 @@ func (r Repository) TickWork(ctx context.Context, s *Scheduler) error {
 				a.State = task.State
 				// A replay may return a terminal receipt. Observe it through the
 				// normal completion path before releasing the worker.
-				if ws.PersonalAgent() && !shared.Active(task.State) {
+				if !shared.Active(task.State) {
 					a.State = "running"
 				}
 				if cancelling {

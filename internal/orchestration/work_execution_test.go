@@ -19,6 +19,10 @@ type workLifecycle struct{}
 func (workLifecycle) Refresh(context.Context, *shared.Workspace) error { return nil }
 func (workLifecycle) Start(context.Context, *shared.Workspace) error   { return nil }
 
+func (workLifecycle) StartForDispatch(context.Context, *shared.Workspace, bool) (bool, error) {
+	return true, nil
+}
+
 type checkoutTargetAgent struct {
 	Profile string            `json:"work_kind"`
 	WorkID  string            `json:"work_item_id"`
@@ -76,12 +80,13 @@ func TestWorkDispatchUsesAttemptCheckoutTargets(t *testing.T) {
 }
 
 type workAgent struct {
-	expectedWorkID string
-	selections     []string
-	lost           bool
-	keys           []string
-	failArtifacts  bool
-	cancelled      bool
+	expectedWorkID    string
+	selections        []string
+	lost              bool
+	completedOnReplay bool
+	keys              []string
+	failArtifacts     bool
+	cancelled         bool
 }
 
 func (a *workAgent) Agent(_ context.Context, ws, method, path string, b []byte) (int, []byte, error) {
@@ -102,6 +107,10 @@ func (a *workAgent) Agent(_ context.Context, ws, method, path string, b []byte) 
 		if !a.lost {
 			a.lost = true
 			return 0, nil, errors.New("lost acknowledgement")
+		}
+		if a.completedOnReplay && len(a.keys) == 2 {
+			b, _ = json.Marshal(shared.Task{ID: "task_one", WorkspaceID: ws, State: "succeeded"})
+			return 200, b, nil
 		}
 		b, _ = json.Marshal(shared.Task{ID: "task_one", WorkspaceID: ws, State: "running"})
 		return 202, b, nil
@@ -164,7 +173,7 @@ func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 	if _, err = repo.Attempts(ctx, "project_b", item.ID); err != sql.ErrNoRows {
 		t.Fatal("foreign attempts exposed", err)
 	}
-	agent := &workAgent{expectedWorkID: item.ID}
+	agent := &workAgent{expectedWorkID: item.ID, completedOnReplay: true}
 	ws := &recoveringWorkspaces{workspace: shared.Workspace{ID: "ws_a", ProjectID: "project_a", ProjectWorktrees: true}}
 	scheduler := Scheduler{Cursor: &Cursor{}, Repository: repo, Workspaces: ws, Lifecycle: workLifecycle{}, Agent: agent, Now: time.Now, Lock: func(...string) func() { return func() {} }}
 	if err = scheduler.Tick(ctx); err != nil {
@@ -178,10 +187,15 @@ func TestWorkExecutionRecoveryReviewAndRetry(t *testing.T) {
 	defer db.Close()
 	repo.DB = db
 	scheduler.Repository = repo
-	for i := 0; i < 2; i++ {
-		if err = scheduler.Tick(ctx); err != nil {
-			t.Fatal(err)
-		}
+	if err = scheduler.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := repo.Attempt(ctx, item.ProjectID, item.ID, first.ID)
+	if err != nil || replayed.State != "running" || replayed.TaskID != "task_one" {
+		t.Fatal("released a replayed receipt before artifact publication", replayed, err)
+	}
+	if err = scheduler.Tick(ctx); err != nil {
+		t.Fatal(err)
 	}
 	for _, selection := range agent.selections {
 		if selection != "claude:chosen-model" {
@@ -448,5 +462,78 @@ func TestDefaultModelDispatchRemainsCompatibleWithInstalledWorkers(t *testing.T)
 	}
 	if len(agent.selections) != 1 || agent.selections[0] != ":" {
 		t.Fatal("default model changed", agent.selections)
+	}
+}
+
+func TestTickAttemptNotifiesAfterAssignmentAndDurableCompletion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo := newRepo(t, filepath.Join(t.TempDir(), "target.db"))
+	create := func(worker string) shared.WorkAttempt {
+		t.Helper()
+		item, _, err := repo.CreateWork(ctx, shared.WorkItem{
+			ProjectID: "project", WorkspaceID: worker, Kind: "software", CreatedAt: time.Now(),
+			SpecificationPath: "work.md", SpecificationDigest: strings.Repeat("a", 64),
+		}, "create-"+worker)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := repo.RunWork(ctx, item.ProjectID, item.ID, "send", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	target, other := create("ws_one"), create("ws_two")
+	agent := &workAgent{expectedWorkID: target.WorkItemID, lost: true}
+	workspace := shared.Workspace{ID: target.WorkspaceID, ProjectID: "project", ProjectAgent: true, AgentOwner: "alice", ProjectWorktrees: true}
+	locks := &shared.WorkspaceLocks{}
+	var notifications []shared.WorkAttempt
+	archiveFailure := errors.New("archive pending")
+	s := Scheduler{
+		Workspaces: &recoveringWorkspaces{workspace: workspace},
+		Agent:      agent, Lifecycle: workLifecycle{}, Now: time.Now, Lock: locks.Lock,
+		ArchiveAttempt: func(context.Context, string, shared.WorkAttempt) error { return archiveFailure },
+		AttemptChanged: func(id string) {
+			if id != target.ID {
+				t.Fatal("unrelated attempt notified", id)
+			}
+			a, err := repo.Attempt(ctx, "project", target.WorkItemID, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			notifications = append(notifications, a)
+		},
+	}
+	tick := func() error { return repo.TickAttempt(ctx, &s, "project", target.WorkItemID, target.ID) }
+	if err := repo.TickAttempt(ctx, &s, "foreign", target.WorkItemID, target.ID); err != nil || len(agent.keys) != 0 {
+		t.Fatal("foreign attempt dispatched", err)
+	}
+	if err := tick(); err != nil || len(notifications) != 1 || notifications[0].TaskID != "task_one" || notifications[0].State != "running" {
+		t.Fatalf("missing committed assignment: %+v %v", notifications, err)
+	}
+	if err := tick(); !errors.Is(err, archiveFailure) || len(notifications) != 1 {
+		t.Fatal("premature completion before archival", notifications, err)
+	}
+	archiveFailure = nil
+	if _, err := repo.DB.Exec(`CREATE TRIGGER fail_update BEFORE UPDATE ON work_attempts BEGIN SELECT RAISE(ABORT,'write failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tick(); err == nil || len(notifications) != 1 {
+		t.Fatal("notified on rollback", notifications, err)
+	}
+	if _, err := repo.DB.Exec(`DROP TRIGGER fail_update`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // A stale wakeup after finalization cannot dispatch or notify again.
+		if err := tick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(agent.keys) != 1 || len(notifications) != 2 || !notifications[1].ProjectSaved || notifications[1].State != "awaiting_review" {
+		t.Fatalf("unexpected dispatch or notifications: %q %+v", agent.keys, notifications)
+	}
+	if got, err := repo.Attempt(ctx, "project", other.WorkItemID, other.ID); err != nil || got.State != "queued" || got.DispatchStarted {
+		t.Fatal("unrelated attempt changed", got, err)
 	}
 }

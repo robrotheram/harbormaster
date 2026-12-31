@@ -65,6 +65,7 @@ type Server struct {
 	coordination    *coordination.Service
 	schedulerCursor orchestration.Cursor
 	workReady       chan struct{}
+	attemptEvents   attemptUpdates
 	eventCache      map[string]*workspaceEventCache
 	Store           *store.Store
 	*workspacesvc.Service
@@ -110,6 +111,7 @@ func New(s *store.Store, rt protocol.Runtime, c Config) *Server {
 	maps.Copy(tokens, c.ProjectTokens)
 	c.ProjectTokens = tokens
 	server := &Server{refreshCodex: subscriptions.RefreshCodex, Store: s, cfg: c, now: func() time.Time { return time.Now().UTC() }, health: map[string]map[string]any{}, workReady: make(chan struct{}, 1)}
+	server.attemptEvents.ready = make(chan attemptTarget, 64)
 	server.Service = &workspacesvc.Service{Store: s, Runtime: rt, Config: &server.cfg.Config, Now: func() time.Time { return server.now() }, Coordinator: &server.operations, BeforeStop: func(ctx context.Context, ws shared.Workspace) {
 		server.syncHistory(ctx, ws, 16, 4*time.Second)
 	}, ReviewCapacity: server.reviewCapacity}

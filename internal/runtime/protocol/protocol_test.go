@@ -13,6 +13,10 @@ func TestQueriesAreScopedToTheirWorkspaceOperation(t *testing.T) {
 	}{
 		{"GET", "/v1/tasks", "history=1&limit=20&after=0&until=10&order=desc", true},
 		{"GET", "/v1/tasks/task_one/result", "offset=3&limit=65536", true},
+		{"GET", "/v1/tasks", "history=1&episode=task_one&wait=1&partial_after=0", true},
+		{"GET", "/v1/tasks", "history=1&episode=task_one&partial_after=0", false},
+		{"GET", "/v1/tasks", "history=1&wait=1&partial_after=3", false},
+		{"GET", "/v1/tasks", "history=1&episode=task_one&wait=1&partial_after=-1", false},
 		{"GET", "/v1/tasks", "history=1&limit=20&limit=30", false},
 		{"GET", "/v1/tasks", "history=1;target=elsewhere", false},
 		{"GET", "/v1/tasks", "episode=../other", false},

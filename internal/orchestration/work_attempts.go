@@ -196,6 +196,11 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 	}
 	return a, tx.Commit()
 }
+
+func attemptFinished(a shared.WorkAttempt) bool {
+	return a.State == "failed" || a.State == "cancelled" || a.State == "awaiting_review"
+}
+
 func (r Repository) saveAttempt(ctx context.Context, project string, a shared.WorkAttempt) error {
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -212,7 +217,7 @@ func (r Repository) saveAttempt(ctx context.Context, project string, a shared.Wo
 	}
 	ab, _ := json.Marshal(a)
 	var active any = a.WorkspaceID
-	if a.State == "failed" || a.State == "cancelled" || a.State == "awaiting_review" {
+	if attemptFinished(a) {
 		active = nil
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE work_attempts SET metadata=$1,active_workspace=$2 WHERE id=$3 AND project_id=$4`, string(ab), active, a.ID, project); err != nil {

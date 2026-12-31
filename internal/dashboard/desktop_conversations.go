@@ -31,15 +31,16 @@ func desktopConversation(r *http.Request, origin string) bool {
 		}
 		switch {
 		case len(p) == 1 && p[0] == "work-items":
-			// Only create an empty agent thread, never a file-based job.
+			// Only a software draft, optionally with the first text turn.
 			var draft struct {
-				Project string `json:"project_id"`
-				Worker  string `json:"workspace_id"`
-				Empty   bool   `json:"empty_thread"`
-				Kind    string `json:"kind"`
-				Key     string `json:"idempotency_key"`
+				First   *shared.FirstPrompt `json:"first_prompt,omitempty"`
+				Project string              `json:"project_id"`
+				Worker  string              `json:"workspace_id"`
+				Empty   bool                `json:"empty_thread"`
+				Kind    string              `json:"kind"`
+				Key     string              `json:"idempotency_key"`
 			}
-			return desktopBody(r, &draft) && draft.Empty && draft.Kind == "software" && shared.ValidID(draft.Project) && shared.ValidKey(draft.Key) && (draft.Worker == "" || shared.ValidID(draft.Worker))
+			return desktopBody(r, &draft) && (draft.First == nil || draft.First.Valid()) && draft.Empty && draft.Kind == "software" && shared.ValidID(draft.Project) && shared.ValidKey(draft.Key) && (draft.Worker == "" || shared.ValidID(draft.Worker))
 		case len(p) == 3 && p[0] == "work-items" && p[2] == "continue":
 			var prompt struct {
 				Attachments  []shared.PromptFile       `json:"attachments,omitempty"`

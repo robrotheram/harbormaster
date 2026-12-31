@@ -130,6 +130,9 @@ func AgentQuery(method, path, raw string) (string, error) {
 			switch key {
 			case "history":
 				allowed = value == "1"
+			case "partial_after":
+				_, e := strconv.ParseUint(value, 10, 64)
+				allowed = e == nil && q.Get("wait") == "1"
 			case "wait":
 				allowed = value == "1" && q.Get("history") == "1" && shared.ValidID(q.Get("episode")) &&
 					!q.Has("before") && !q.Has("until") && q.Get("order") != "desc"

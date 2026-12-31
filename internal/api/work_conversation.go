@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path"
@@ -17,6 +18,7 @@ import (
 	"agent-workbench/internal/orchestration"
 	"agent-workbench/internal/projectfiles"
 	"agent-workbench/internal/shared"
+	"agent-workbench/internal/store"
 )
 
 func (s *Server) registerWorkConversation(mux *shared.ManagementMux) {
@@ -177,10 +179,16 @@ func (s *Server) cachedInstruction(ctx context.Context, attempt shared.WorkAttem
 }
 
 func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) error {
-	repo := s.workRepository()
-
 	var in continueWorkInput
-	if !decodeRouteBody(w, r, &in) || !s.AuthorizeProject(w, r, in.ProjectID) {
+	if !decodeRouteBody(w, r, &in) {
+		return nil
+	}
+	return s.continueWorkItem(w, r, r.PathValue("id"), in)
+}
+
+func (s *Server) continueWorkItem(w http.ResponseWriter, r *http.Request, id string, in continueWorkInput) error {
+	repo := s.workRepository()
+	if !s.AuthorizeProject(w, r, in.ProjectID) {
 		return nil
 	}
 	if (in.WorkspaceID != "" && !shared.ValidID(in.WorkspaceID)) || (in.Selection != nil && (!shared.ValidWorkSelection(in.Selection.Provider, in.Selection.Model) || !shared.ValidReasoningEffort(in.Selection.Provider, in.Selection.ReasoningEffort))) || (in.Presentation != "" && in.Presentation != "interactive-v1") || !shared.ValidID(in.ProjectID) || (in.ExpectedAttemptID != "" && !shared.ValidID(in.ExpectedAttemptID)) || !shared.ValidKey(in.Key) || strings.TrimSpace(in.Instruction) == "" || len(in.Instruction) > 16000 || !utf8.ValidString(in.Instruction) {
@@ -199,7 +207,6 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 		return nil
 	}
 	ctx := r.Context()
-	id := r.PathValue("id")
 	// The work lock and both worker locks follow the scheduler's stable order.
 	initial, err := repo.Work(ctx, in.ProjectID, id)
 	if err != nil {
@@ -237,12 +244,12 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	}
 	unlock := s.operations.Lock(lockIDs...)
 	defer unlock()
-	if !s.authorizeWorkController(w, r, in.ProjectID, id, repo) {
-		return nil
-	}
 	item, err := repo.Work(ctx, in.ProjectID, id)
 	if err != nil {
 		return workFailure.wrap(err)
+	}
+	if !s.checkWorkController(w, r, item) {
+		return nil
 	}
 	if !workChatOwner(principalFrom(r), item) {
 		return notFound
@@ -260,25 +267,18 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 		}
 		return nil
 	}
-	attempts, err := repo.Attempts(r.Context(), in.ProjectID, item.ID)
-	if err != nil {
+	// The ordinary send path reads at most one prior turn, even for long
+	// conversations. A retry must resolve before checking the expected parent.
+	receipt, err := repo.AttemptByDeliveryKey(ctx, in.ProjectID, item.ID, key)
+	if err == nil {
+		if !ownsAttempt(principalFrom(r), item, receipt) || receipt.SpecificationPath != path {
+			return notFound
+		}
+		shared.JSON(w, 200, attemptForReader(principalFrom(r), item, receipt))
+		return nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
 		return workFailure.wrap(err)
-	}
-	// Handoffs share task outputs, never the previous controller's messages.
-	// An agent moving between the same person's workers may use that person's turns.
-	privateAttempts := attempts[:0]
-	for _, a := range attempts {
-		if ownsAttempt(principalFrom(r), item, a) {
-			privateAttempts = append(privateAttempts, a)
-		}
-	}
-	attempts = privateAttempts
-	// Resolve an accepted retry before inspecting activity or publishing files.
-	for _, a := range attempts {
-		if a.SpecificationPath == path {
-			shared.JSON(w, 200, attemptForReader(principalFrom(r), item, a))
-			return nil
-		}
 	}
 	if item.LatestAttemptID != in.ExpectedAttemptID || item.WorkspaceID != initial.WorkspaceID {
 		shared.Error(w, 409, "WORK_STATE_CONFLICT")
@@ -291,7 +291,7 @@ func (s *Server) postWorkItemContinue(w http.ResponseWriter, r *http.Request) er
 	}
 	in.WorkspaceID = target
 	item.AutomaticWorker = initial.AutomaticWorker
-	run := continuation{item: item, attempts: attempts, key: key, path: path}
+	run := continuation{item: item, key: key, path: path}
 	return s.prepareWorkContinuation(w, r, in, run)
 }
 
@@ -367,7 +367,7 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 		if source, err := s.Store.Workspace(ctx, item.WorkspaceID); err == nil && s.workspaceInProject(source, in.ProjectID) && s.Service.Refresh(ctx, &source) == nil && source.Ready {
 			s.syncHistory(ctx, source, 16, 4*time.Second)
 		}
-		handoff, err = s.workHandoffContext(ctx, run.attempts, in.ExpectedAttemptID, in.ProjectID)
+		handoff, err = s.continuationHistory(r, item, in.ExpectedAttemptID)
 		if err != nil {
 			return requestFailure.wrap(err)
 		}
@@ -410,11 +410,12 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		if err := s.publishConversationFile(r.Context(), ws, contextPath, handoff); err != nil {
 			return requestFailure.wrap(err)
 		}
-	} else if !firstMessage {
-		for _, previous := range run.attempts {
-			if previous.ID != in.ExpectedAttemptID || previous.TaskID == "" {
-				continue
-			}
+	} else if !firstMessage && in.ExpectedAttemptID != "" {
+		previous, err := s.workRepository().Attempt(r.Context(), in.ProjectID, item.ID, in.ExpectedAttemptID)
+		if err != nil {
+			return workFailure.wrap(err)
+		}
+		if previous.TaskID != "" && ownsAttempt(principalFrom(r), item, previous) {
 			status, raw, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/tasks/"+previous.TaskID+"/context", []byte(`{}`))
 			var snapshot struct {
 				TaskID string `json:"task_id"`
@@ -423,7 +424,7 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 			if err != nil || status != 200 || json.Unmarshal(raw, &snapshot) != nil || snapshot.TaskID != previous.TaskID || !shared.ValidProjectFile(snapshot.Path) {
 				if previous.ProjectSaved && ws.PersonalAgent() {
 					// A replacement runtime can have the same logical ID and an empty private disk.
-					transcript, err := s.workHandoffContext(r.Context(), run.attempts, previous.ID, in.ProjectID)
+					transcript, err := s.continuationHistory(r, item, previous.ID)
 					if err != nil {
 						return requestFailure.wrap(err)
 					}
@@ -483,13 +484,28 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 	if err != nil {
 		return workFailure.wrap(err)
 	}
-	s.notifyWorkReady()
+	s.notifyAttemptReady(in.ProjectID, a)
 	shared.JSON(w, 202, attemptForReader(principalFrom(r), item, a))
 	return nil
 }
 
 type continuation struct {
 	item      shared.WorkItem
-	attempts  []shared.WorkAttempt
 	key, path string
+}
+
+// Only handoffs and replacement workers need to rebuild a conversation.
+// Never include a previous controller's private turns.
+func (s *Server) continuationHistory(r *http.Request, item shared.WorkItem, expected string) ([]byte, error) {
+	attempts, err := s.workRepository().Attempts(r.Context(), item.ProjectID, item.ID)
+	if err != nil {
+		return nil, err
+	}
+	owned := attempts[:0]
+	for _, a := range attempts {
+		if ownsAttempt(principalFrom(r), item, a) {
+			owned = append(owned, a)
+		}
+	}
+	return s.workHandoffContext(r.Context(), owned, expected, item.ProjectID)
 }

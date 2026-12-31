@@ -53,6 +53,7 @@
       "/ui-api/work-items/work_1/attempts/attempt_1/history/events?project_id=prj_one&after=17"
     ],
     "create": { "path": "/ui-api/work-items", "body": { "project_id": "prj_one", "workspace_id": "", "kind": "software", "empty_thread": true, "idempotency_key": "draft_one" } },
+    "first": { "path": "/ui-api/work-items", "body": { "project_id": "prj_one", "workspace_id": "", "kind": "software", "empty_thread": true, "idempotency_key": "draft_one", "first_prompt": { "instruction": "Run tests", "idempotency_key": "send_one" } } },
     "send": { "path": "/ui-api/work-items/work_1/continue", "body": { "project_id": "prj_one", "instruction": "Run tests", "expected_attempt_id": "", "idempotency_key": "send_one" } },
     "start": { "path": "/ui-api/workspaces/ws_1/start", "body": { "idempotency_key": "wake_one" } }
   },

@@ -195,21 +195,22 @@ func (m *Manager) history(v shared.HistoryRecord) {
 	}
 	if tx.Commit() == nil && n > 0 {
 		m.historyNotifyMu.Lock()
-		if m.historyChanged != nil {
-			close(m.historyChanged)
-			m.historyChanged = nil
-		}
+		m.signalHistoryLocked()
 		m.historyNotifyMu.Unlock()
 	}
 }
 
 // Subscribe before checking the cursor so a commit between the check and wait
 // cannot be missed. The wait never holds a SQLite connection or worker lock.
-func (m *Manager) waitForHistory(ctx context.Context, episode string, after int64) error {
+func (m *Manager) waitForHistory(ctx context.Context, episode string, after int64, partialAfter *uint64) error {
 	wait, cancel := context.WithTimeout(ctx, shared.HistoryWait)
 	defer cancel()
 	for {
 		m.historyNotifyMu.Lock()
+		if partialAfter != nil && m.historyPartial.EpisodeID == episode && m.historyPartial.Revision > *partialAfter {
+			m.historyNotifyMu.Unlock()
+			return nil
+		}
 		if m.historyChanged == nil {
 			m.historyChanged = make(chan struct{})
 		}
@@ -254,12 +255,22 @@ func (m *Manager) historyPage(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
-	if wait := r.URL.Query().Get("wait"); wait != "" {
+	wait := r.URL.Query().Get("wait")
+	var partialAfter *uint64
+	if raw, ok := r.URL.Query()["partial_after"]; ok {
+		revision, err := strconv.ParseUint(raw[0], 10, 64)
+		if wait != "1" || len(raw) != 1 || err != nil {
+			shared.Error(w, 400, "INVALID_REQUEST")
+			return
+		}
+		partialAfter = &revision
+	}
+	if wait != "" {
 		if wait != "1" || episode == "" || values["before"] != 0 || values["until"] != 0 || r.URL.Query().Get("order") == "desc" {
 			shared.Error(w, 400, "INVALID_REQUEST")
 			return
 		}
-		if err := m.waitForHistory(r.Context(), episode, values["after"]); err != nil {
+		if err := m.waitForHistory(r.Context(), episode, values["after"], partialAfter); err != nil {
 			if r.Context().Err() == nil {
 				shared.Error(w, 503, "STORAGE_UNAVAILABLE")
 			}
@@ -323,6 +334,15 @@ func (m *Manager) historyPage(w http.ResponseWriter, r *http.Request) {
 			out.NextBefore = last
 		}
 	}
+	out.PartialSupported = wait == "1"
+	if partialAfter != nil && out.NextAfter == 0 {
+		m.historyNotifyMu.Lock()
+		snapshot := m.historyPartial
+		m.historyNotifyMu.Unlock()
+		if snapshot.EpisodeID == episode && snapshot.Revision > *partialAfter {
+			out.Partial = &snapshot
+		}
+	}
 	shared.JSON(w, 200, out)
 }
 func stableHistoryID(episode, kind, key string) string {
@@ -330,14 +350,8 @@ func stableHistoryID(episode, kind, key string) string {
 	return "hist_" + hex.EncodeToString(h[:16])
 }
 
-// The worker records the final reply and terminal event before central sync.
-func (m *Manager) historyTaskResult(_ context.Context, id, provider, result, code, state string, elapsed time.Duration) {
-	if provider == "" {
-		provider = "workspace"
-	}
-	if result != "" {
-		m.history(shared.HistoryRecord{ID: stableHistoryID(id, "assistant.message", "final"), EpisodeID: id, Source: provider, Kind: "assistant.message", Role: "assistant", Content: result})
-	}
+// Only a finished task can emit the terminal event that wakes reconciliation.
+func (m *Manager) historyTaskResult(id, provider, state string, elapsed time.Duration) {
 	kind := "run.completed"
 	if state == "failed" {
 		kind = "run.failed"

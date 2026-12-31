@@ -87,10 +87,15 @@ func (m *Manager) runNativeTask(ctx context.Context, provider, instruction, task
 	if desktops > 0 || workKind == shared.WorkKindDesktop {
 		cfg.DesktopEnv = workspacetools.DesktopEnvironment()
 	}
+	if provider == "codex" {
+		var closeStream func()
+		cfg.InferenceURL, closeStream = m.codexStream(ctx, taskID)
+		defer closeStream()
+	}
 	before := readOOMKills()
 	memoryMax, _ := os.ReadFile("/sys/fs/cgroup/memory.max")
 	instruction = buildGuidance(string(memoryMax)) + workInstruction(instruction, workKind, true)
-	result, code = nativeagent.Run(ctx, cfg, provider, instruction, &nativeEvents{m: m, source: provider, task: taskID}, &nativeEvents{m: m, source: provider, task: taskID})
+	result, code = nativeagent.Run(ctx, cfg, provider, instruction, &nativeEvents{m: m, source: provider, task: taskID}, nil)
 	if code == "AGENT_KILLED" && readOOMKills().increasedSince(before) {
 		code = "WORKER_OUT_OF_MEMORY"
 	}

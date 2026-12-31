@@ -77,44 +77,89 @@ func (s *Service) report(stage string, w shared.Workspace, err error) {
 func (s *Service) Start(ctx context.Context, w *shared.Workspace) error {
 	return s.start(ctx, w, true, false)
 }
-func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, updateImage bool) error {
+
+// StartForDispatch checks availability and prepares the worker under the
+// caller's workspace lock. A lost receipt can be retried on a busy worker
+// because dispatch reuses its acceptance key. Unknown activity must wait.
+func (s *Service) StartForDispatch(ctx context.Context, w *shared.Workspace, retry bool) (bool, error) {
+	observation, err := s.Runtime.Inspect(ctx, w.ID)
+	if err != nil {
+		// The scheduler will inspect again on its next pass.
+		return false, nil
+	}
+	now := s.Now()
+	lifecycle.ApplyObservation(w, observation, now, s.Config.IdleTimeout)
+	if w.State == "UNKNOWN" || w.ActiveRuns > 0 && !retry {
+		return false, nil
+	}
+	if !w.Ready {
+		// A cold start still resolves profiles and verifies quota and capabilities.
+		err = s.Start(ctx, w)
+		return err == nil, err
+	}
+	if err := s.validateStart(w); err != nil {
+		return false, err
+	}
+	// Recompute the idle deadline using this opening time and the same live
+	// observation. No cached readiness or network policy is trusted here.
+	w.LastOpenedAt = &now
+	lifecycle.ApplyObservation(w, observation, now, s.Config.IdleTimeout)
+	err = s.prepareReady(ctx, w)
+	return err == nil, err
+}
+
+func (s *Service) validateStart(w *shared.Workspace) error {
 	if s.Config.SharedWorkspaceID != "" && w.ID != s.Config.SharedWorkspaceID {
 		return shared.CodedError{Status: shared.StatusConflict, Code: "SHARED_WORKSPACE_ONLY"}
 	}
 	if w.AgentKind != "" && !shared.ValidAgentKind(w.AgentKind) {
 		return shared.CodedError{Status: shared.StatusConflict, Code: "UNSUPPORTED_AGENT_KIND"}
 	}
-	if len(w.SelectedConnectionProfileIDs()) != 0 {
-		if err := s.Refresh(ctx, w); err != nil {
-			return err
-		}
-		if w.State == "STOPPED" {
-			if err := s.ResolveConnectionProfiles(ctx, w); err != nil {
-				return err
-			}
-		}
+	return nil
+}
+
+func (s *Service) prepareReady(ctx context.Context, w *shared.Workspace) error {
+	if err := lifecycle.CheckConnections(*w); err != nil {
+		return err
+	}
+	if err := s.Runtime.Reconcile(ctx, w.ID); err != nil {
+		return err
+	}
+	if err := s.ConfigureConnections(ctx, *w); err != nil {
+		return err
+	}
+	if err := s.RestoreConsole(ctx, *w); err != nil {
+		return err
+	}
+	return s.Store.Save(ctx, *w)
+}
+
+func (s *Service) start(ctx context.Context, w *shared.Workspace, opened, updateImage bool) error {
+	if err := s.validateStart(w); err != nil {
+		return err
 	}
 	if opened {
 		now := s.Now()
 		w.LastOpenedAt = &now
 	}
-	if e := s.Refresh(ctx, w); e != nil {
-		return e
+	if err := s.Refresh(ctx, w); err != nil {
+		return err
+	}
+	// Only a stopped worker can adopt a changed profile. Recheck state
+	// after that lookup, but avoid a second inspect for a running worker.
+	if w.State == "STOPPED" && len(w.SelectedConnectionProfileIDs()) != 0 {
+		if err := s.ResolveConnectionProfiles(ctx, w); err != nil {
+			return err
+		}
+		if err := s.Refresh(ctx, w); err != nil {
+			return err
+		}
+	}
+	if w.Ready {
+		return s.prepareReady(ctx, w)
 	}
 	if err := lifecycle.CheckConnections(*w); err != nil {
 		return err
-	}
-	if w.Ready {
-		if err := s.Runtime.Reconcile(ctx, w.ID); err != nil {
-			return err
-		}
-		if err := s.ConfigureConnections(ctx, *w); err != nil {
-			return err
-		}
-		if err := s.RestoreConsole(ctx, *w); err != nil {
-			return err
-		}
-		return s.Store.Save(ctx, *w)
 	}
 	c, err := s.Runtime.Capabilities(ctx)
 	if err != nil {

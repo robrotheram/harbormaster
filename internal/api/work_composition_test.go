@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -286,4 +287,43 @@ func TestInlineWorkQuotaIsObservableAndRetryable(t *testing.T) {
 	checkStatus(t, got, 201)
 	got = request(t, s, "POST", "/v1/work-items", body)
 	checkStatus(t, got, 200)
+}
+
+func TestFirstPromptReusesDraftAndAttempt(t *testing.T) {
+	t.Parallel()
+	s, _ := setup(t)
+	project := domainProject(t, s, "first-prompt")
+	base := fmt.Sprintf(`{"project_id":%q,"kind":"software","empty_thread":true,"idempotency_key":"draft"`, project.ID)
+	send := func(text string) *httptest.ResponseRecorder {
+		return request(t, s, "POST", "/v1/work-items", base+fmt.Sprintf(`,"first_prompt":{"instruction":%q,"idempotency_key":"first"}}`, text))
+	}
+	checkStatus(t, send("  "), 400)
+	if all, err := s.Store.Workspaces(t.Context()); err != nil || len(all) != 0 {
+		t.Fatalf("invalid message allocated a workspace %v %v", all, err)
+	}
+	var first shared.WorkAttempt
+	for _, status := range []int{202, 200} {
+		got := send("Hello")
+		checkStatus(t, got, status)
+		var a shared.WorkAttempt
+		decodeResponse(t, got, &a)
+		if a.ChatAccess != "owner" || a.ID == "" || a.WorkItemID == "" || a.ParentAttemptID != "" || status == 200 && a.ID != first.ID {
+			t.Fatal(a)
+		}
+		first = a
+	}
+	checkStatus(t, send("Changed"), 409)
+	draft := request(t, s, "POST", "/v1/work-items", base+"}")
+	checkStatus(t, draft, 200)
+	var item shared.WorkItem
+	decodeResponse(t, draft, &item)
+	if item.ID != first.WorkItemID || item.LatestAttemptID != first.ID {
+		t.Fatal(item)
+	}
+	retry := request(t, s, "POST", "/v1/work-items/"+item.ID+"/continue", fmt.Sprintf(`{"project_id":%q,"instruction":"Hello","idempotency_key":"first"}`, project.ID))
+	checkStatus(t, retry, 200)
+	attempts, err := s.workRepository().Attempts(t.Context(), project.ID, item.ID)
+	if err != nil || len(attempts) != 1 || attempts[0].ID != first.ID {
+		t.Fatal(attempts, err)
+	}
 }

@@ -47,6 +47,7 @@ func (m *Manager) captureHistoryLine(source, task string, b []byte) {
 	switch v.Type {
 	case "agent_message":
 		if source == "codex" && frame.Type == "item.completed" && validT3HistoryID.MatchString(v.ID) && strings.TrimSpace(v.Text) != "" {
+			m.clearPartial(task)
 			m.history(shared.HistoryRecord{ID: stableHistoryID(task, "assistant.progress", v.ID), EpisodeID: task, Source: source, Kind: "assistant.progress", Role: "assistant", Content: v.Text})
 		}
 		return

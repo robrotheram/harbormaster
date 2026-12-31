@@ -112,7 +112,7 @@ The same approval covers these existing web app routes under `/ui-api`. The cont
 | GET `/work-items/{id}/attempts/{attempt}/history` and `/history/events` on the same attempt | Required `project_id` and nonnegative `after` sequence. Resume from the last validated record. |
 | GET `/workspaces/{id}/models` | Worker model catalog. |
 | POST `/workspaces/{id}/start` | Start with an idempotency key. The dashboard issues no console ticket to a desktop bearer. |
-| POST `/work-items` | Empty software thread only, with an optional worker ID and required project and idempotency key. |
+| POST `/work-items` | Software draft with a required project and idempotency key, optional worker ID and optional text-only `first_prompt`. |
 | POST `/work-items/{id}/continue` | Text prompt, project, expected attempt and idempotency key, with optional model selection, presentation, screenshots and file attachments. |
 
 Conversation POSTs require the same origin, JSON content type and application header as the desktop exchange. Do not send reader media types or store chat responses in the reader cache. Console access, pairing, arbitrary file handoffs, administrative mutations and extra query parameters remain outside desktop access.
@@ -347,6 +347,8 @@ Work creation, execution, and continuation require a worker owned by the caller.
 
 `POST /v1/work-items` with `empty_thread: true` and no worker creates a draft bound to the same Project Agent without starting compute. The worker carries `project_agent: true` in workspace listings. In shared-worker mode the local operator uses the existing shared workspace. Standalone API jobs retain their per-request allocation behaviour.
 
+When `GET /v1/work-items` advertises `first_prompt: true`, a software draft request can include `first_prompt: {instruction, idempotency_key}`. The server creates or reopens the private draft and submits the text with the same checks and attempt response as `/continue`. The outer key identifies the draft and the nested key identifies the prompt. Reuse both after a lost response. If the prompt fails, the draft can still exist. Reuse the outer key to open it for model selection. Use separate creation and continuation requests for uploads and explicit model selection.
+
 `GET /v1/work-items/{id}/instruction?project_id=...` reads the private saved
 specification from a ready worker and verifies its digest. If the worker is unavailable, it can return a cached user message from the latest attempt. Without a cached message, it returns `HISTORY_WORKSPACE_STOPPED`. The response uses `Cache-Control: private, no-store`. The request does not start a worker.
 
@@ -362,6 +364,24 @@ Each follow-up starts a fresh native invocation. If the same controller moves to
 A change of controller starts a fresh conversation. The new controller keeps the project worktree and shared review data. Private messages, worker-local files, and native sessions do not transfer to another person. Attempt metadata includes optional
 `specification_path`, `specification_digest`, `parent_attempt_id`, and `review_state`.
 Prior outputs and acceptance remain associated with their attempt. See [history caching](../workspace-history.md) for the recorded content the control plane retains.
+
+`GET /v1/work-items/{id}/attempts/{attempt}/history/events?project_id=ID&after=0`
+opens a private event stream as soon as the server accepts the attempt. A queued
+attempt can connect before the worker assigns a task. The stream uses the
+following named events.
+
+| Event | Client behaviour |
+| --- | --- |
+| `attempt` | Bind the owner-visible attempt's `task_id` before reading history. Check the work, attempt and workspace IDs on every connection. |
+| `history` | Validate the project, workspace and episode before advancing `after` to the last record sequence, including tool events. A page may also carry a transient `partial` with `episode_id`, `revision` and `content`. Replace the previous preview with the new text. Previews never advance the cursor. |
+| `done` | Read the final attempt after the server drains history. A failed or cancelled dispatch can finish without a task. Older servers send an empty object, in which case read the attempts list to confirm completion. |
+| `reconnect` | Reopen the stream with the last validated cursor so the dashboard can check the session again. |
+| `unavailable` | Fall back to the attempt's `/history` pages and check its current state. |
+
+Codex workers can preview tagged `final_answer` text from the main assistant response. Tool output and reasoning are excluded. Keep previews in memory only. Replace them with completed agent messages.
+The worker's `run.completed`, `run.failed` and `run.cancelled` records prompt the
+scheduler to reconcile that attempt. Wait for the committed terminal state
+before starting another run.
 
 `GET /v1/workspaces/{id}/history` requires worker ownership and accepts an optional validated `episode` task ID,
 in addition to existing pagination cursors. Clients verify project, worker and

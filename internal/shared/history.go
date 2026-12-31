@@ -43,12 +43,23 @@ type HistoryRecord struct {
 	Truncated     bool      `json:"truncated,omitempty"`
 	SchemaVersion int       `json:"schema_version"`
 }
+
+// HistoryPartial is the latest replaceable, per-episode text preview. It
+// never enters the durable history sequence, cache or export.
+type HistoryPartial struct {
+	EpisodeID string `json:"episode_id"`
+	Revision  uint64 `json:"revision"`
+	Content   string `json:"content"`
+}
+
 type HistoryPage struct {
-	Records        []HistoryRecord `json:"records"`
-	HighWatermark  int64           `json:"high_watermark"`
-	NextAfter      int64           `json:"next_after"`
-	NextBefore     int64           `json:"next_before"`
-	BytesUsed      int64           `json:"bytes_used"`
-	CaptureLimited bool            `json:"capture_limited"`
-	SchemaVersion  int             `json:"schema_version"`
+	PartialSupported bool            `json:"partial_supported,omitempty"`
+	Partial          *HistoryPartial `json:"partial,omitempty"`
+	Records          []HistoryRecord `json:"records"`
+	HighWatermark    int64           `json:"high_watermark"`
+	NextAfter        int64           `json:"next_after"`
+	NextBefore       int64           `json:"next_before"`
+	BytesUsed        int64           `json:"bytes_used"`
+	CaptureLimited   bool            `json:"capture_limited"`
+	SchemaVersion    int             `json:"schema_version"`
 }

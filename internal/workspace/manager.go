@@ -53,6 +53,7 @@ type Manager struct {
 	historyCollectMu sync.Mutex
 	historyNotifyMu  sync.Mutex
 	historyChanged   chan struct{}
+	historyPartial   shared.HistoryPartial // guarded by historyNotifyMu
 	historyStop      chan struct{}
 	serviceCreated   chan struct{}
 	historyT3Seen    map[string]string
@@ -378,6 +379,12 @@ func (m *Manager) execute(ctx context.Context, id, instruction, provider, model,
 			result, code = m.runNativeTask(ctx, provider, instruction, id, model, effort, workKind)
 		}
 	}
+	// Publish visible output before collecting the Git diff. The task
+	// remains active until both the snapshot and durable receipt are ready.
+	m.clearPartial(id)
+	if result != "" {
+		m.history(shared.HistoryRecord{ID: stableHistoryID(id, "assistant.message", "final"), EpisodeID: id, Source: source, Kind: "assistant.message", Role: "assistant", Content: result})
+	}
 	var changes *shared.TaskChanges
 	if before != "" {
 		var err error
@@ -402,7 +409,7 @@ func (m *Manager) execute(ctx context.Context, id, instruction, provider, model,
 		cancel()
 		delete(m.cancels, id)
 	}
-	m.historyTaskResult(ctx, id, provider, result, code, state, time.Since(started))
+	m.historyTaskResult(id, source, state, time.Since(started))
 	m.event("workspace", "task."+state, id, "", "")
 	m.lastActivity = time.Now().UTC()
 }
