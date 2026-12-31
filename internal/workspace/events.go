@@ -50,6 +50,7 @@ type nativeEvents struct {
 	mu           sync.Mutex
 	m            *Manager
 	source, task string
+	threadID     string
 	buf          []byte
 	dropping     bool
 }
@@ -81,8 +82,9 @@ func (w *nativeEvents) Write(p []byte) (int, error) {
 func (w *nativeEvents) line(b []byte) {
 	w.m.captureHistoryLine(w.source, w.task, b)
 	var v struct {
-		Type string `json:"type"`
-		Item struct {
+		ThreadID string `json:"thread_id"`
+		Type     string `json:"type"`
+		Item     struct {
 			Type string `json:"type"`
 		} `json:"item"`
 		Message struct {
@@ -94,6 +96,9 @@ func (w *nativeEvents) line(b []byte) {
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return
+	}
+	if w.source == "codex" && v.Type == "thread.started" {
+		w.threadID = v.ThreadID
 	}
 	if w.source == "codex" && (v.Type == "item.started" || v.Type == "item.completed") {
 		switch v.Item.Type {

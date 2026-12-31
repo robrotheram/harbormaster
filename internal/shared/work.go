@@ -118,6 +118,7 @@ type WorkAttempt struct {
 	SelectionRecorded   bool               `json:"selection_recorded,omitempty"`
 	SpecificationPath   string             `json:"specification_path,omitempty"`
 	SpecificationDigest string             `json:"specification_digest,omitempty"`
+	ResumeTaskID        string             `json:"resume_task_id,omitempty"`
 	ParentAttemptID     string             `json:"parent_attempt_id,omitempty"`
 	ReviewState         string             `json:"review_state,omitempty"`
 	DispatchStarted     bool               `json:"dispatch_started,omitempty"`

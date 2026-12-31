@@ -17,6 +17,7 @@ import (
 
 func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		ResumeTaskID    string            `json:"resume_task_id,omitempty"`
 		Targets         map[string]string `json:"checkout_targets,omitempty"`
 		WorkItemID      string            `json:"work_item_id,omitempty"`
 		WorkKind        string            `json:"work_kind,omitempty"`
@@ -28,6 +29,10 @@ func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 		Key             string            `json:"idempotency_key"`
 	}
 	if !shared.Decode(w, r, &input, 8192) {
+		return
+	}
+	if input.ResumeTaskID != "" && (!shared.ValidID(input.ResumeTaskID) || !strings.HasPrefix(input.ResumeTaskID, "task_") || !strings.HasPrefix(input.Key, "work:attempt_") || input.Digest == "") {
+		shared.Error(w, 400, "INVALID_REQUEST")
 		return
 	}
 	if input.WorkKind != "" && !shared.ValidWorkKind(input.WorkKind) || !shared.ValidReasoningEffort(input.Provider, input.ReasoningEffort) || (input.Model != "" && !shared.ValidWorkSelection(input.Provider, input.Model)) || !shared.ValidProjectFile(input.Path) || !shared.ValidKey(input.Key) || (input.Provider != "" && input.Provider != "codex" && input.Provider != "claude") {
@@ -57,6 +62,9 @@ func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 	if len(input.Targets) > 0 {
 		b, _ := json.Marshal(input.Targets)
 		receiptPath += "\x00" + string(b)
+	}
+	if input.ResumeTaskID != "" {
+		receiptPath += "\x00resume:" + input.ResumeTaskID
 	}
 	task, err := m.tasks.FileAcceptance(r.Context(), input.Key, receiptPath, input.Provider, input.Digest, input.Model, input.ReasoningEffort)
 	if errors.Is(err, taskstore.ErrConflict) {
@@ -103,7 +111,7 @@ func (m *Manager) submitFile(w http.ResponseWriter, r *http.Request) {
 		shared.Error(w, 409, "SPECIFICATION_DIGEST_MISMATCH")
 		return
 	}
-	task, status, err := m.submitLocked(submit{Targets: input.Targets, WorkItemID: input.WorkItemID, WorkKind: input.WorkKind, Instruction: string(b), Key: input.Key, Provider: input.Provider, Model: input.Model, ReasoningEffort: input.ReasoningEffort, SourcePath: receiptPath, SpecificationDigest: input.Digest})
+	task, status, err := m.submitLocked(submit{ResumeTaskID: input.ResumeTaskID, Targets: input.Targets, WorkItemID: input.WorkItemID, WorkKind: input.WorkKind, Instruction: string(b), Key: input.Key, Provider: input.Provider, Model: input.Model, ReasoningEffort: input.ReasoningEffort, SourcePath: receiptPath, SpecificationDigest: input.Digest})
 	if err != nil {
 		shared.WriteHTTPError(w, err, shared.CodedError{Status: status, Code: err.Error()})
 		return

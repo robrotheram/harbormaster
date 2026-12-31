@@ -51,7 +51,7 @@ fi
 	t.Setenv("VAULT_TOKEN", "must-not-inherit")
 	m := newTestManager(t, Config{ID: "ws_native", HomeID: "home_test", Token: "workspace-only-grant", Grants: shared.WorkerGrants{Inference: "inference-only-grant"}, DataDir: t.TempDir(), InferenceURL: "http://inference-gateway:8080", CodexModel: "approved-codex", ClaudeModel: "approved-claude"})
 	for _, provider := range []string{"codex", "claude"} {
-		result, code := m.runNativeTask(context.Background(), provider, "implement sample", "", "selected-model", "high", "")
+		result, code := m.runNativeTask(context.Background(), "", "implement sample", submit{Provider: provider, Model: "selected-model", ReasoningEffort: "high"})
 		if code != "" || result != provider+" result" {
 			t.Fatalf("%s runner: %s %q", provider, code, result)
 		}
@@ -100,7 +100,7 @@ func TestNativeCancellationKillsProcess(t *testing.T) {
 	m := newTestManager(t, Config{ID: "ws_cancel_native", HomeID: "home_test", Token: "grant", DataDir: t.TempDir(), ClaudeModel: "model"})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, code := m.runNativeTask(ctx, "claude", "wait", "", "", "", ""); code != "EXECUTION_INTERRUPTED" {
+	if _, code := m.runNativeTask(ctx, "", "wait", submit{Provider: "claude"}); code != "EXECUTION_INTERRUPTED" {
 		t.Fatal("native cancellation failed")
 	}
 }

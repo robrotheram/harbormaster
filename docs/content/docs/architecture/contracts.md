@@ -360,7 +360,10 @@ an identical retry. Changing a keyed request returns `IDEMPOTENCY_CONFLICT`.
 
 A prompt accepts up to four files total across `screenshots` and `attachments`. Each attachment contains a base name (`name`, up to 160 UTF-8 bytes) and base64 `content` (1 byte to 1 MiB decoded). The server chooses private paths under `work-requests/` on the assigned worker. Only the name and path appear in the instruction. Retry with the same bytes and request key.
 
-Each follow-up starts a fresh native invocation. If the same controller moves to another worker, the agent can use a bounded copy of the controller's cached conversation.
+On a compatible worker, a Codex follow-up resumes the previous successful turn for the same conversation, controller, worker, checkout, profile and model. The worker starts a new CLI process with the current inference grant. It keeps the native thread ID in its private home across restarts. Codex can compact long conversations. The saved requests and replies remain available separately.
+
+Each session can advance once. An identical retry returns the existing task receipt. If the session is missing before the turn starts, the worker uses the saved history references in a fresh session. It never retries an uncertain native execution automatically. Older workers and other providers continue to use saved history. If the same controller moves to another worker, the agent can use a bounded copy of the controller's cached conversation.
+
 A change of controller starts a fresh conversation. The new controller keeps the project worktree and shared review data. Private messages, worker-local files, and native sessions do not transfer to another person. Attempt metadata includes optional
 `specification_path`, `specification_digest`, `parent_attempt_id`, and `review_state`.
 Prior outputs and acceptance remain associated with their attempt. See [history caching](../workspace-history.md) for the recorded content the control plane retains.

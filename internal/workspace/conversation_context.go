@@ -67,5 +67,9 @@ func (m *Manager) conversationContext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.lastActivity = time.Now().UTC()
-	shared.JSON(w, 200, map[string]string{"task_id": id, "path": path})
+	receipt := map[string]any{"task_id": id, "path": path}
+	if state == "succeeded" && m.tasks.HasCodexSession(r.Context(), id) {
+		receipt["resume_codex"] = true
+	}
+	shared.JSON(w, 200, receipt)
 }

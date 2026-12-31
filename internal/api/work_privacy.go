@@ -81,6 +81,7 @@ func attemptForReader(p principal, item shared.WorkItem, a shared.WorkAttempt) s
 		a.SpecificationPath, a.SpecificationDigest = "", ""
 	}
 	a.ChatOwnerID = ""
+	a.ResumeTaskID = ""
 	return a
 }
 

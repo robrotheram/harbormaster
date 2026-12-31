@@ -84,6 +84,7 @@ type Manager struct {
 	console          *console
 }
 type submit struct {
+	ResumeTaskID        string            `json:"-"`
 	Targets             map[string]string `json:"-"`
 	WorkItemID          string            `json:"-"`
 	WorkKind            string            `json:"-"`
@@ -316,10 +317,11 @@ func (m *Manager) submitLocked(s submit) (shared.Task, int, error) {
 	}
 	m.history(shared.HistoryRecord{ID: stableHistoryID(id, "user.message", "prompt"), EpisodeID: id, Source: source, Kind: "user.message", Role: "user", Content: s.Instruction})
 	m.event("workspace", "task.queued", id, "", "")
-	go m.execute(ctx, id, s.Instruction, s.Provider, s.Model, s.ReasoningEffort, s.WorkKind, s.WorkItemID, s.Targets)
+	go m.execute(ctx, id, s)
 	return accepted.Task, 202, nil
 }
-func (m *Manager) execute(ctx context.Context, id, instruction, provider, model, effort, workKind, workID string, targets map[string]string) {
+func (m *Manager) execute(ctx context.Context, id string, s submit) {
+	instruction, provider, workID := s.Instruction, s.Provider, s.WorkItemID
 	defer m.wg.Done()
 	m.serial.Lock()
 	defer m.serial.Unlock()
@@ -336,7 +338,7 @@ func (m *Manager) execute(ctx context.Context, id, instruction, provider, model,
 	var result, code string
 	if workID != "" {
 		treeCtx, cancel := context.WithTimeout(ctx, gitSnapshotTimeout)
-		root, err := m.checkoutWithTargets(treeCtx, workID, true, targets)
+		root, err := m.checkoutWithTargets(treeCtx, workID, true, s.Targets)
 		cancel()
 		if err != nil {
 			code = "WORKTREE_UNAVAILABLE"
@@ -373,10 +375,10 @@ func (m *Manager) execute(ctx context.Context, id, instruction, provider, model,
 	}
 	if code == "" {
 		if provider == "" {
-			instruction = workInstruction(instruction, workKind, false)
+			instruction = workInstruction(instruction, s.WorkKind, false)
 			result, code = m.run(ctx, id, instruction)
 		} else {
-			result, code = m.runNativeTask(ctx, provider, instruction, id, model, effort, workKind)
+			result, code = m.runNativeTask(ctx, id, instruction, s)
 		}
 	}
 	// Publish visible output before collecting the Git diff. The task

@@ -45,6 +45,7 @@ func (r Repository) RunWorkWithSelection(ctx context.Context, project, id, key, 
 
 // WorkRevision contains private file references, never conversational content.
 type WorkRevision struct {
+	ResumeCodex                     bool
 	ChatOwnerID                     string
 	AutomaticWorker                 bool
 	ExpectedAttemptID, Path, Digest string
@@ -128,12 +129,18 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 		}
 		item.WorkspaceID = target
 	}
+	var resumeTaskID string
 	if revision != nil && !firstMessage {
 		// Older attempts predate specification snapshots. Retain their original
 		// references before advancing the parent to its next instruction.
 		prior, err := jsonmetadata.Get[shared.WorkAttempt](ctx, tx, `SELECT metadata FROM work_attempts WHERE id=$1 AND work_item_id=$2 AND project_id=$3`, item.LatestAttemptID, id, project)
 		if err != nil {
 			return a, err
+		}
+		// Only the authorized snapshot for this exact parent can opt in.
+		// A handoff retains the worktree but never inherits a native thread.
+		if revision.ResumeCodex && prior.State == "awaiting_review" && prior.WorkspaceID == revision.WorkspaceID && prior.ChatOwnerID == revision.ChatOwnerID {
+			resumeTaskID = prior.TaskID
 		}
 		if prior.SpecificationPath == "" {
 			prior.SpecificationPath, prior.SpecificationDigest = item.SpecificationPath, item.SpecificationDigest
@@ -178,6 +185,9 @@ func (r Repository) runWork(ctx context.Context, project, id, key, target string
 	}
 	if revision != nil {
 		a.ParentAttemptID = revision.ExpectedAttemptID
+		if a.Provider == "codex" || a.Provider == "" {
+			a.ResumeTaskID = resumeTaskID
+		}
 	}
 	ab, _ := json.Marshal(a)
 	if _, err = tx.ExecContext(ctx, `INSERT INTO work_attempts(id,work_item_id,project_id,workspace_id,delivery_key,active_workspace,metadata) VALUES($1,$2,$3,$4,$5,$4,$6)`, a.ID, id, project, item.WorkspaceID, key, string(ab)); err != nil {

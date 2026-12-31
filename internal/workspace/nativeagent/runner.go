@@ -22,6 +22,9 @@ import (
 const OutputLimit = 1 << 20
 
 type Config struct {
+	PersistCodex        bool
+	ResumeThreadID      string
+	ResumeInstruction   string
 	InferenceGrant      string
 	DesktopEnv          []string
 	ReasoningEffort     string
@@ -43,6 +46,17 @@ var errRunTimeout = errors.New("native agent time limit reached")
 func Run(ctx context.Context, cfg Config, provider, instruction string, stdoutEvents, stderrEvents io.Writer) (string, string) {
 	ctx, cancel := context.WithTimeoutCause(ctx, 10*time.Minute, errRunTimeout)
 	defer cancel()
+	if provider == "codex" && cfg.PersistCodex && ValidThreadID(cfg.ResumeThreadID) {
+		result, code := runOnce(ctx, cfg, provider, cfg.ResumeInstruction, stdoutEvents, stderrEvents)
+		if code != "CODEX_SESSION_MISSING" {
+			return result, code
+		}
+		cfg.ResumeThreadID = ""
+	}
+	return runOnce(ctx, cfg, provider, instruction, stdoutEvents, stderrEvents)
+}
+
+func runOnce(ctx context.Context, cfg Config, provider, instruction string, stdoutEvents, stderrEvents io.Writer) (string, string) {
 	plan, code := prepare(cfg, provider)
 	if code != "" {
 		return "", code
@@ -81,6 +95,12 @@ func Run(ctx context.Context, cfg Config, provider, instruction string, stdoutEv
 	err := cmd.Wait()
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	if ctx.Err() != nil || err != nil {
+		// The pinned CLI reports a missing rollout before thread.started.
+		// Never retry an ambiguous failure or an invocation that emitted events.
+		if provider == "codex" && cfg.ResumeThreadID != "" && ctx.Err() == nil && len(stdout.Data) == 0 &&
+			strings.HasSuffix(strings.TrimSpace(string(stderr.Data)), "Error: thread/resume: thread/resume failed: no rollout found for thread id "+cfg.ResumeThreadID+" (code -32600)") {
+			return "", "CODEX_SESSION_MISSING"
+		}
 		return "", exitCode(ctx, err, stdout.Data, stderr.Data)
 	}
 	if provider == "codex" {

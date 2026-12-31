@@ -7,6 +7,7 @@ import (
 	"agent-workbench/internal/workspacetools"
 	"context"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -63,7 +64,8 @@ func workInstruction(instruction, kind string, native bool) string {
 	}
 }
 
-func (m *Manager) runNativeTask(ctx context.Context, provider, instruction, taskID, model, effort, workKind string) (result string, code string) {
+func (m *Manager) runNativeTask(ctx context.Context, taskID, instruction string, s submit) (result string, code string) {
+	provider, model, effort, workKind := s.Provider, s.Model, s.ReasoningEffort, s.WorkKind
 	m.event(provider, "agent.started", taskID, "", "")
 	defer func() {
 		kind := "agent.completed"
@@ -88,6 +90,15 @@ func (m *Manager) runNativeTask(ctx context.Context, provider, instruction, task
 		cfg.DesktopEnv = workspacetools.DesktopEnvironment()
 	}
 	if provider == "codex" {
+		// Only orchestrated work conversations persist. Direct tasks and
+		// schedules retain their existing ephemeral lifecycle.
+		cfg.PersistCodex = s.SourcePath != "" && strings.HasPrefix(s.Key, "work:attempt_")
+		if cfg.PersistCodex && s.ResumeTaskID != "" {
+			cfg.ResumeThreadID = m.tasks.TakeCodexSession(ctx, s.ResumeTaskID, tree.id, cfg.CodexModel, workKind)
+			// Prior workspace guidance is already in the thread. Keep this
+			// turn's attachments, presentation instructions and history links.
+			cfg.ResumeInstruction = s.Instruction
+		}
 		var closeStream func()
 		cfg.InferenceURL, closeStream = m.codexStream(ctx, taskID)
 		defer closeStream()
@@ -95,7 +106,12 @@ func (m *Manager) runNativeTask(ctx context.Context, provider, instruction, task
 	before := readOOMKills()
 	memoryMax, _ := os.ReadFile("/sys/fs/cgroup/memory.max")
 	instruction = buildGuidance(string(memoryMax)) + workInstruction(instruction, workKind, true)
-	result, code = nativeagent.Run(ctx, cfg, provider, instruction, &nativeEvents{m: m, source: provider, task: taskID}, nil)
+	events := &nativeEvents{m: m, source: provider, task: taskID}
+	result, code = nativeagent.Run(ctx, cfg, provider, instruction, events, nil)
+	if code == "" && cfg.PersistCodex && nativeagent.ValidThreadID(events.threadID) {
+		// A cache write failure must not fail or replay completed work.
+		_ = m.tasks.SaveCodexSession(ctx, taskID, events.threadID, tree.id, cfg.CodexModel, workKind)
+	}
 	if code == "AGENT_KILLED" && readOOMKills().increasedSince(before) {
 		code = "WORKER_OUT_OF_MEMORY"
 	}

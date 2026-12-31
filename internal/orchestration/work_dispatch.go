@@ -225,6 +225,9 @@ func (r Repository) tickAttempts(ctx context.Context, s *Scheduler, query string
 				provider, model, effort = a.Provider, a.Model, a.ReasoningEffort
 			}
 			payload := map[string]any{"instruction_path": path, "specification_digest": digest, "provider": provider, "idempotency_key": "work:" + a.ID}
+			if a.ResumeTaskID != "" {
+				payload["resume_task_id"] = a.ResumeTaskID
+			}
 			if a.FileSpace == "worktree" {
 				payload["work_item_id"] = item.ID
 				if len(a.CheckoutTargets) > 0 {

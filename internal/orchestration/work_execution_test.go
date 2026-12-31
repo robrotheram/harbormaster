@@ -80,6 +80,7 @@ func TestWorkDispatchUsesAttemptCheckoutTargets(t *testing.T) {
 }
 
 type workAgent struct {
+	resumeTaskID      string
 	expectedWorkID    string
 	selections        []string
 	lost              bool
@@ -93,6 +94,7 @@ func (a *workAgent) Agent(_ context.Context, ws, method, path string, b []byte) 
 	if path == "/v1/tasks/from-file" {
 		var in map[string]string
 		json.Unmarshal(b, &in)
+		a.resumeTaskID = in["resume_task_id"]
 		if in["work_item_id"] != a.expectedWorkID {
 			return 400, nil, nil
 		}
@@ -535,5 +537,49 @@ func TestTickAttemptNotifiesAfterAssignmentAndDurableCompletion(t *testing.T) {
 	}
 	if got, err := repo.Attempt(ctx, "project", other.WorkItemID, other.ID); err != nil || got.State != "queued" || got.DispatchStarted {
 		t.Fatal("unrelated attempt changed", got, err)
+	}
+}
+
+func TestResumeOnlyAuthorizedCodexParent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, owner, worker, provider string
+		capable                       bool
+		want                          string
+	}{
+		{"continuation", "alice", "ws_a", "codex", true, "task_one"},
+		{"older worker", "alice", "ws_a", "codex", false, ""},
+		{"handoff", "bob", "ws_a", "codex", true, ""},
+		{"moved", "alice", "ws_b", "codex", true, ""},
+		{"provider change", "alice", "ws_a", "claude", true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			repo := newRepo(t, filepath.Join(t.TempDir(), "work.db"))
+			item, _, err := repo.CreateWork(ctx, shared.WorkItem{Provider: "codex", Model: "model", ChatOwnerID: "alice", ProjectID: "project_a", WorkspaceID: "ws_a", SpecificationPath: "work.md", SpecificationDigest: strings.Repeat("a", 64), Kind: "research", CreatedAt: time.Now()}, "create")
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, err := repo.RunWork(ctx, item.ProjectID, item.ID, "run", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			agent := &workAgent{lost: true}
+			ws := &recoveringWorkspaces{workspace: shared.Workspace{ID: "ws_a", ProjectID: item.ProjectID}}
+			scheduler := Scheduler{Repository: repo, Workspaces: ws, Lifecycle: workLifecycle{}, Agent: agent, Now: time.Now, Lock: func(...string) func() { return func() {} }}
+			for range 2 {
+				if err := repo.TickWork(ctx, &scheduler); err != nil {
+					t.Fatal(err)
+				}
+			}
+			next, err := repo.ContinueWork(ctx, item.ProjectID, item.ID, "continue", WorkRevision{ResumeCodex: tc.capable, ChatOwnerID: tc.owner, WorkspaceID: tc.worker, ExpectedAttemptID: first.ID, Path: "next.md", Digest: item.SpecificationDigest, Selection: &shared.AgentModel{Provider: tc.provider, Model: "model"}}, time.Now())
+			if err != nil || next.ResumeTaskID != tc.want {
+				t.Fatal("wrong parent", next, err)
+			}
+			ws.workspace.ID = tc.worker
+			if err := repo.TickWork(ctx, &scheduler); err != nil || len(agent.keys) != 2 || agent.resumeTaskID != tc.want {
+				t.Fatal("wrong parent dispatched", agent, err)
+			}
+		})
 	}
 }

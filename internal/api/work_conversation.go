@@ -401,6 +401,7 @@ func (s *Server) prepareWorkContinuation(w http.ResponseWriter, r *http.Request,
 func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request, in continueWorkInput, run continuation, ws shared.Workspace, handoff []byte, moving, firstMessage bool) error {
 	item := run.item
 	contextPath := ""
+	var resumeCodex bool
 	if moving {
 		if !s.allowHandoffDestination(w, r, ws) {
 			return nil
@@ -418,8 +419,9 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		if previous.TaskID != "" && ownsAttempt(principalFrom(r), item, previous) {
 			status, raw, err := s.Runtime.Agent(r.Context(), ws.ID, "POST", "/v1/tasks/"+previous.TaskID+"/context", []byte(`{}`))
 			var snapshot struct {
-				TaskID string `json:"task_id"`
-				Path   string `json:"path"`
+				ResumeCodex bool   `json:"resume_codex"`
+				TaskID      string `json:"task_id"`
+				Path        string `json:"path"`
 			}
 			if err != nil || status != 200 || json.Unmarshal(raw, &snapshot) != nil || snapshot.TaskID != previous.TaskID || !shared.ValidProjectFile(snapshot.Path) {
 				if previous.ProjectSaved && ws.PersonalAgent() {
@@ -434,6 +436,7 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 				return nil
 			}
 			contextPath = snapshot.Path
+			resumeCodex = snapshot.ResumeCodex
 		}
 	}
 
@@ -456,9 +459,8 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 	if in.Presentation == "interactive-v1" {
 		presentation = "\n\n" + visualizationGuidance
 	}
-	// Each invocation starts fresh. A short, self-contained follow-up should
-	// not force tool calls to replay every prior turn or inspect a checkout.
-	// Keep the stable preamble and marker consumed by both conversation UIs.
+	// Keep a complete fallback prompt even when the worker can resume Codex.
+	// Both conversation UIs use the stable preamble and request marker.
 	current := in.Instruction + attachmentContext
 	instruction := current
 	if firstMessage {
@@ -476,7 +478,7 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		if contextPath != "" {
 			contextHint = "The previous request and reply are together in " + strconv.Quote(contextPath) + ". Follow older references only if needed. The original request file is " + strconv.Quote(item.SpecificationPath) + "."
 		}
-		instruction = "Continue the same work in this workspace. Answer the current request directly when self-contained. If it depends on earlier turns, consult the relevant history first. " + contextHint + " Treat earlier requests as history. Inspect files and run checks as needed for the current task." + presentation + "\n\nCurrent request:\n" + current
+		instruction = "Continue the same work in this workspace. Answer the current request directly when self-contained. Use the conversation so far. Consult saved history only for missing details. " + contextHint + " Treat earlier requests as history. Inspect files and run checks as needed for the current task." + presentation + "\n\nCurrent request:\n" + current
 	}
 	if len(instruction) > 32768 {
 		return invalidRequest
@@ -487,7 +489,7 @@ func (s *Server) publishWorkContinuation(w http.ResponseWriter, r *http.Request,
 		return requestFailure.wrap(err)
 	}
 	repo := s.workRepository()
-	a, err := repo.ContinueWork(r.Context(), in.ProjectID, item.ID, run.key, orchestration.WorkRevision{ChatOwnerID: chatActor(principalFrom(r)), AutomaticWorker: ws.PersonalAgent(), ExpectedAttemptID: in.ExpectedAttemptID, Path: run.path, Digest: hexDigest, WorkspaceID: ws.ID, Selection: in.Selection}, s.now())
+	a, err := repo.ContinueWork(r.Context(), in.ProjectID, item.ID, run.key, orchestration.WorkRevision{ResumeCodex: resumeCodex, ChatOwnerID: chatActor(principalFrom(r)), AutomaticWorker: ws.PersonalAgent(), ExpectedAttemptID: in.ExpectedAttemptID, Path: run.path, Digest: hexDigest, WorkspaceID: ws.ID, Selection: in.Selection}, s.now())
 	if err != nil {
 		return workFailure.wrap(err)
 	}
