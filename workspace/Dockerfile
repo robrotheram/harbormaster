@@ -1,4 +1,4 @@
-FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS go-source
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-source
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -209,7 +209,7 @@ ENTRYPOINT ["/sbin/awb-init"]
 
 # Only isolated review readers and their database updaters use Trivy.
 # The upstream 0.76.2 binaries predate fixes in Go, x/net and compress.
-FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS trivy-build
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS trivy-build
 ADD --checksum=sha256:ea2670e94696508b12687e1f8ac35a6fe529893e351b7e38362c4a385ff2db9a https://codeload.github.com/aquasecurity/trivy/tar.gz/refs/tags/v0.76.2 /tmp/trivy.tar.gz
 WORKDIR /src
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
