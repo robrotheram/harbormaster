@@ -87,7 +87,7 @@ COPY --from=task-tools /opt/workspace-tools/ /opt/workspace-tools/
 COPY --from=task-tools /opt/wland/ /opt/wland/
 COPY --from=task-tools /usr/local/bin/wlandr /usr/local/bin/wlandr
 RUN --network=none --mount=type=tmpfs,target=/root Xwayland -version && npm --version && skills --version && \
-    /opt/workbench-analysis/bin/python -I -B -c 'import duckdb, ssl, sqlite3, netCDF4, workbench_s3; assert ssl.create_default_context().get_ca_certs(); assert duckdb.sql("select 42").fetchone() == (42,)'
+    /opt/workbench-analysis/bin/python -I -B -c 'import duckdb, ssl, sqlite3, netCDF4, workbench_s3; assert ssl.create_default_context().get_ca_certs(); assert duckdb.sql("select 42").fetchall() == [(42,)]'
 COPY workspace/package-lock.json /opt/
 COPY --from=workspace-build /out/service /out/workspace-mcp /usr/local/bin/
 # The service executable here is Harbormaster’s Go worker.
