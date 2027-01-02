@@ -30,7 +30,7 @@ export function reportHTML(title: string, article: HTMLElement) {
 
 export function downloadReport(
   filename: string,
-  contents: string,
+  contents: BlobPart,
   type: string,
 ) {
   const url = URL.createObjectURL(new Blob([contents], { type }));

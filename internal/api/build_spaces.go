@@ -41,7 +41,14 @@ func (s *Server) buildSpaces(w http.ResponseWriter, r *http.Request) error {
 		(in.Work != "" && (!strings.HasPrefix(in.Work, "work_") || !shared.ValidID(in.Work))) {
 		return invalidRequest
 	}
+	if in.Work != "" {
+		unlock := s.operations.Lock("work:" + in.Work)
+		defer unlock()
+	}
 	space, err := s.Store.SaveBuildSpace(r.Context(), project, actor, in.ID, name, in.Work, owns)
+	if errors.Is(err, store.ErrBuildSpaceWorker) {
+		return buildSpaceWorkerConflict
+	}
 	if errors.Is(err, store.ErrBuildSpaceConflict) {
 		return shared.CodedError{Status: http.StatusConflict, Code: "BUILD_SPACE_CONFLICT"}
 	}
@@ -51,3 +58,5 @@ func (s *Server) buildSpaces(w http.ResponseWriter, r *http.Request) error {
 	shared.JSON(w, 200, space)
 	return nil
 }
+
+var buildSpaceWorkerConflict = shared.CodedError{Status: http.StatusConflict, Code: "BUILD_SPACE_WORKER_CONFLICT"}

@@ -116,6 +116,20 @@ func TestPostgresMetadataContract(t *testing.T) {
 	if err = s.CreateProject(ctx, project, "create-project"); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("project file identity", func(t *testing.T) {
+		first := ProjectFile{Path: "docs/Recovery.md", Name: "Recovery.md", Version: "pf_original"}
+		if err := s.SaveProjectFile(ctx, project.ID, "alice", "original", "digest", "", "", "", &first); err != nil {
+			t.Fatal(err)
+		}
+		second := ProjectFile{Path: first.Path, Name: first.Name, Version: "pf_updated"}
+		if err := s.SaveProjectFile(ctx, project.ID, "bob", "update", "digest2", first.Version, "", "", &second); err != nil {
+			t.Fatal(err)
+		}
+		files, err := s.ProjectFileTree(ctx, project.ID, "", 10)
+		if err != nil || len(files) != 1 || files[0].FileID == "" || files[0].FileID != first.FileID || files[0].Version != second.Version {
+			t.Fatal(files, err)
+		}
+	})
 	t.Run("shared design revision", func(t *testing.T) {
 		if changed, err := s.SaveDesignRoom(ctx, project.ID, 0, []byte("[]")); err != nil || !changed {
 			t.Fatal(changed, err)

@@ -41,8 +41,10 @@ import { SidebarTooltip } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { useLayoutPreference } from "@/features/work/personal-work";
 import { useMediaQuery } from "@/shared/use-media-query";
+import type { NoteInfo } from "./note-index";
 import { PageIcon } from "./page-icon";
 import { TreeMenu } from "./tree-menu";
+import { ExportDocumentation } from "./export-documentation";
 import { FolderForm } from "./folder-form";
 import { OrganizeDialog, type Dialog } from "./organize-dialog";
 import {
@@ -79,6 +81,7 @@ export function WikiNavigator({
   visible,
   ref,
   tree,
+  notes,
   layoutState,
   fileError,
   children,
@@ -88,8 +91,12 @@ export function WikiNavigator({
   diagram?: string;
   folder: string;
   visible: boolean;
-  ref: React.Ref<{ focusFolder: (path: string) => void }>;
+  ref: React.Ref<{
+    focusFolder: (path: string) => void;
+    search: (query: string) => void;
+  }>;
   tree: Tree;
+  notes: Map<string, NoteInfo>;
   layoutState: ReturnType<typeof useWikiLayout>;
   fileError: boolean;
   children: ReactNode;
@@ -133,7 +140,8 @@ export function WikiNavigator({
   const query = filter?.trim().toLocaleLowerCase() ?? "";
   const { createPage, disabled: diagramDisabled } = useDocumentDiagrams();
   const root = query
-    ? wikiTree(tree.pages, query, layout, tree.planTitle, tree.diagrams).root
+    ? wikiTree(tree.pages, query, layout, tree.planTitle, tree.diagrams, notes)
+        .root
     : tree.root;
   // A closed parent can still have expanded descendants in memory.
   const foldersOpen = [...tree.root.children.values()].some((folder) =>
@@ -184,7 +192,19 @@ export function WikiNavigator({
     return () => cancelAnimationFrame(frame);
   }, [focusTarget, tree, expanded]);
 
-  useImperativeHandle(ref, () => ({ focusFolder }));
+  useImperativeHandle(ref, () => ({
+    focusFolder,
+    search(query) {
+      showSidebar();
+      setInline(undefined);
+      setFilter(query);
+      requestAnimationFrame(() =>
+        nav.current
+          ?.querySelector<HTMLInputElement>('input[type="search"]')
+          ?.focus(),
+      );
+    },
+  }));
   useEffect(() => {
     reveal(folder);
     setFilter(null);
@@ -619,6 +639,14 @@ export function WikiNavigator({
               <ChevronsUpDown aria-hidden="true" />
             )}
           </TooltipButton>
+          <ExportDocumentation
+            project={project}
+            current={tree.items.find(
+              (item) =>
+                item.path ===
+                (diagram ? diagramPath(diagram) : (page ?? planPath)),
+            )}
+          />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <TooltipButton

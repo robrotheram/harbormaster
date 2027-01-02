@@ -102,6 +102,7 @@ export function wikiTree(
   layout = emptyLayout,
   planTitle?: string,
   diagrams: readonly { id: string; title: string }[] = [],
+  metadata?: Map<string, { aliases: string[]; tags: string[]; title?: string }>,
 ) {
   const root: WikiFolder = {
     path: "docs",
@@ -142,7 +143,16 @@ export function wikiTree(
   function include(page: PageItem) {
     const folder = locations.get(page.path) ?? parentFolder(page.path);
     locations.set(page.path, folder);
-    if (!matches(folder + "/" + page.title)) return false;
+    const info = metadata?.get(page.path);
+    if (
+      !matches(folder + "/" + page.title) &&
+      ![
+        info?.title,
+        ...(info?.aliases ?? []),
+        ...(info?.tags ?? []).map((tag) => "#" + tag),
+      ].some((name) => name?.toLocaleLowerCase().includes(query))
+    )
+      return false;
     items.push(page);
     ensure(folder).pages.push(page);
     for (let at = folder; at; at = at === "docs" ? "" : parentFolder(at))
@@ -264,18 +274,21 @@ export function pageLink(folder: string, target: PageItem) {
   if (target.diagram)
     return `[${label}](?diagram=${encodeURIComponent(target.diagram)})`;
   if (target.path === planPath) return `[${label}](?view=report)`;
-  const from = folder.split("/");
-  const to = target.path.split("/");
+  return `[${label}](${relativeLink(folder.split("/"), target.path)})`;
+}
+
+export function relativeLink(from: string[], path: string) {
+  const to = path.split("/");
   while (from.length && to.length > 1 && from[0] === to[0]) {
     from.shift();
     to.shift();
   }
-  const href =
+  return (
     "../".repeat(from.length) +
     to
       .map(encodeURIComponent)
       .join("/")
       .replaceAll("(", "%28")
-      .replaceAll(")", "%29");
-  return `[${label}](${href})`;
+      .replaceAll(")", "%29")
+  );
 }

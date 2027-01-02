@@ -243,6 +243,13 @@ export function reviewPriorities({
         reason: added + deleted + " lines changed, no matching test changed",
       });
     for (const rule of rules ?? []) {
+      if (rule.repo === "" && rule.path === ".") {
+        evidence.push({
+          rating: rule.priority,
+          reason: "Project minimum rating",
+        });
+        continue;
+      }
       if (rule.repo !== (repo ?? "")) continue;
       if (
         rule.path.endsWith("/")

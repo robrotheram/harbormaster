@@ -6,7 +6,7 @@ export function imagePath(project: string, version: string) {
   return `/ui-api/projects/${encodeURIComponent(project)}/file-versions/${version}/content`;
 }
 
-async function imageData(file: File) {
+export async function imageData(file: File) {
   const content = await encodeFile(file);
   const header = atob(content.slice(0, 16));
   const type = header.startsWith("\x89PNG\r\n\x1a\n")
@@ -53,10 +53,14 @@ export function ReportImage({
   project,
   src,
   alt,
+  width,
+  height,
 }: {
   project: string;
   src?: string;
   alt?: string;
+  width?: string | number;
+  height?: string | number;
 }) {
   const match = src?.match(/\/(pf_[a-zA-Z0-9_-]+)\/content$/);
   const version =
@@ -75,6 +79,13 @@ export function ReportImage({
     <img
       src={image.data.src}
       alt={alt ?? ""}
+      width={width}
+      height={height}
+      style={
+        width
+          ? { width: Number(width), height: height ? Number(height) : "auto" }
+          : undefined
+      }
       className="report-image"
       data-rasterize=""
     />

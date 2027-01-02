@@ -176,6 +176,16 @@ func TestProjectReviewPriorities(t *testing.T) {
 		t.Fatal(saved, err)
 	}
 	checkStatus(t, request(t, s, "POST", url, `{"previous":[{"repo":"","path":"src/auth/","priority":4}],"rules":[]}`), 200)
+	root := `{"repo":"","path":".","priority":4}`
+	for _, repos := range [][]shared.ProjectRepository{nil, {{Name: "web"}}, {{Name: "web"}, {Name: "api"}}} {
+		p.Repositories = repos
+		if err := s.Store.SaveProjectMetadata(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+		checkStatus(t, request(t, s, "POST", url, `{"previous":[],"rules":[`+root+","+root+`]}`), 400)
+		checkStatus(t, request(t, s, "POST", url, `{"previous":[],"rules":[`+root+`]}`), 200)
+		checkStatus(t, request(t, s, "POST", url, `{"previous":[`+root+`],"rules":[]}`), 200)
+	}
 }
 
 func TestReviewScanKeepsOnlyComparableHistory(t *testing.T) {

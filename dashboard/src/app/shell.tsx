@@ -14,8 +14,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type LucideIcon,
   BotMessageSquare,
-  LayoutDashboard,
-  Plus,
+  House,
   Server,
   Cable,
   BookOpen,
@@ -23,8 +22,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ChevronRight,
-  ChevronDown,
-  Check,
   Sun,
   Moon,
   FolderGit2,
@@ -38,14 +35,7 @@ import {
   MessagesSquare,
   X,
 } from "lucide-react";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
+import { ProjectSwitcher } from "@/features/projects/project-switcher";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { SidebarTooltip } from "@/components/ui/tooltip";
@@ -260,7 +250,7 @@ export function ProjectShell({
               : section),
   );
   const heading = today
-    ? "Today"
+    ? "Home"
     : platform
       ? "Platform"
       : repositories
@@ -294,13 +284,13 @@ export function ProjectShell({
       localStorage.setItem("workbench.last-project", navigationProject.id);
     } catch {}
   }, [navigationProject?.id]);
-  const sidebarTooltips = collapsed && !mobile;
+  const compactSidebar = collapsed && !mobile;
   const sidebarAction = collapsed ? "Expand sidebar" : "Collapse sidebar";
   function navLink(
     { label, icon: Icon }: { label: string; icon: LucideIcon },
     active: boolean,
     route:
-      | { to: "/projects" | "/today" | "/connections" | "/platform" }
+      | { to: "/projects" | "/" | "/connections" | "/platform" }
       | {
           to: "/projects/$projectId/$section";
           params: { projectId: string; section: Section };
@@ -312,7 +302,7 @@ export function ProjectShell({
       <SidebarTooltip
         key={projectLink ? route.params.section : route.to}
         label={label}
-        enabled={sidebarTooltips}
+        enabled={compactSidebar}
       >
         <Link
           {...route}
@@ -337,9 +327,6 @@ export function ProjectShell({
       aria-label="Harbormaster navigation"
       className="shrink-0 px-2.5 pt-3 space-y-1"
     >
-      {navLink({ label: "Today", icon: LayoutDashboard }, today, {
-        to: "/today",
-      })}
       {navLink(
         { label: "Projects", icon: FolderGit2 },
         !projectID && !globalPage,
@@ -357,18 +344,22 @@ export function ProjectShell({
   const navigation = (
     <div className="factory-rail">
       <div className="factory-brand-row">
-        <Link
-          to="/"
-          className="factory-brand"
-          aria-label="Harbormaster"
-          title="Harbormaster"
-          onClick={() => setMobile(false)}
-        >
-          <span className="brand-symbol">
-            <FactoryIcon size={18} />
-          </span>
-          <span className="rail-label">Harbormaster</span>
-        </Link>
+        {!compactSidebar && (
+          <Link
+            to="/"
+            className="factory-brand"
+            aria-label="Harbormaster home"
+            aria-current={today ? "page" : undefined}
+            activeOptions={{ exact: true }}
+            title="Home"
+            onClick={() => setMobile(false)}
+          >
+            <span className="brand-symbol">
+              <FactoryIcon size={18} />
+            </span>
+            <span className="rail-label">Harbormaster</span>
+          </Link>
+        )}
         {!mobile && (
           <SidebarTooltip label={sidebarAction}>
             <Button
@@ -385,59 +376,21 @@ export function ProjectShell({
           </SidebarTooltip>
         )}
       </div>
+      {compactSidebar && (
+        <nav aria-label="Personal overview" className="shrink-0 px-2.5 pt-3">
+          {navLink({ label: "Home", icon: House }, today, { to: "/" })}
+        </nav>
+      )}
       {navigationProject ? (
         <>
-          <div className="project-switcher">
-            <DropdownMenu>
-              <SidebarTooltip
-                label={`Switch project: ${navigationProject.name}`}
-                enabled={sidebarTooltips}
-              >
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    className="project-switcher-button"
-                    aria-label={`Switch project: ${navigationProject.name}`}
-                  >
-                    <span className="project-glyph" aria-hidden="true">
-                      <FolderGit2 size={14} />
-                    </span>
-                    <span className="rail-label truncate">
-                      {navigationProject.name}
-                    </span>
-                    <ChevronDown className="rail-label ml-auto size-4 shrink-0" />
-                  </Button>
-                </DropdownMenuTrigger>
-              </SidebarTooltip>
-              <DropdownMenuContent align="start" className="w-64">
-                <DropdownMenuLabel>Projects</DropdownMenuLabel>
-                {projects.data?.map((p) => (
-                  <DropdownMenuItem key={p.id} asChild>
-                    <Link
-                      to="/projects/$projectId/$section"
-                      params={{
-                        projectId: p.id,
-                        section: inProject ? selected?.id || "team" : "team",
-                      }}
-                      onClick={() => setMobile(false)}
-                    >
-                      <span className="flex-1 truncate">{p.name}</span>
-                      {p.id === navigationProject.id && <Check size={14} />}
-                    </Link>
-                  </DropdownMenuItem>
-                ))}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => {
-                    setCreate(true);
-                    setMobile(false);
-                  }}
-                >
-                  <Plus size={16} /> New project
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          <ProjectSwitcher
+            current={navigationProject}
+            projects={projects.data ?? []}
+            section={inProject ? (selected?.id ?? "team") : "team"}
+            collapsed={compactSidebar}
+            onNavigate={() => setMobile(false)}
+            onCreate={() => setCreate(true)}
+          />
           <nav aria-label="Project navigation" className="project-section-list">
             {sections.map((item) =>
               item.id === "build" ? (
@@ -449,7 +402,7 @@ export function ProjectShell({
                       section: item.id,
                     },
                   })}
-                  {inProject && !sidebarTooltips && (
+                  {inProject && !compactSidebar && (
                     <SpaceNavigation
                       project={navigationProject.id}
                       active={selected?.id === item.id}
@@ -473,7 +426,7 @@ export function ProjectShell({
       ) : null}
       <div className="rail-bottom">
         <div className="project-global-links">{factoryNavigation}</div>
-        <UserProfileMenu sidebarTooltip={sidebarTooltips} />
+        <UserProfileMenu sidebarTooltip={compactSidebar} />
       </div>
     </div>
   );

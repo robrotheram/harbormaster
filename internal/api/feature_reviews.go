@@ -27,7 +27,7 @@ func (s *Server) setReviewPolicy(w http.ResponseWriter, r *http.Request) error {
 	if !decodeRouteBody(w, r, &in) {
 		return nil
 	}
-	if in.Policy == nil || in.Previous == nil || !slices.Contains([]string{"", "provider"}, *in.Policy) {
+	if in.Policy == nil || in.Previous == nil || !slices.Contains([]string{"", "require_ci", "provider"}, *in.Policy) {
 		return invalidRequest
 	}
 	unlock := s.operations.Lock("feature:" + id)
@@ -60,7 +60,7 @@ func (s *Server) configureReviews(ctx context.Context, f *store.Feature, in feat
 		return notFound
 	}
 	moved := !maps.Equal(f.Targets, in.Targets)
-	if !admin && moved {
+	if !admin && (moved || meta.ReviewPolicy == "require_ci" && f.ReviewLinksConfirmed) {
 		return shared.CodedError{Status: 403, Code: "PROJECT_ADMIN_REQUIRED"}
 	}
 	known := func(name string) bool {
@@ -147,21 +147,55 @@ func reviewMatch(f store.Feature, name string, review forge.Review) string {
 		if repo.Name != name {
 			continue
 		}
-		if repo.Branch == "" || review.Target.Commit == "" {
-			return "unavailable"
-		}
-		if repo.Branch != review.Target.Name || repo.Target != review.Target.Commit {
-			return "target_changed"
-		}
-		if repo.SourceHead == "" {
-			return "unpublished"
-		}
-		if repo.SourceHead != review.Source.Commit {
-			return "source_changed"
-		}
-		return "matched"
+		return compareReview(repo, review)
 	}
 	return "no_candidate"
+}
+
+func compareReview(repo shared.FeatureTree, review forge.Review) string {
+	if repo.Branch == "" || review.Target.Commit == "" {
+		return "unavailable"
+	}
+	if repo.Branch != review.Target.Name || repo.Target != review.Target.Commit {
+		return "target_changed"
+	}
+	if repo.SourceHead == "" {
+		return "unpublished"
+	}
+	if repo.SourceHead != review.Source.Commit {
+		return "source_changed"
+	}
+	return "matched"
+}
+
+// Re-read the provider on both decisions. A green run on another commit
+// or a different destination cannot cover this revision.
+func (s *Server) checkLinkedCI(ctx context.Context, f store.Feature, trees []shared.FeatureTree) error {
+	changed := make(map[string]shared.FeatureTree)
+	for _, tree := range trees {
+		if _, linked := f.Reviews[tree.Name]; linked && tree.Changed {
+			changed[tree.Name] = tree
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	if !f.ReviewLinksConfirmed {
+		return featureError("REVIEW_LINKS_UNCONFIRMED")
+	}
+	for _, row := range s.readReviews(ctx, f) {
+		tree, required := changed[row.Name]
+		if !required {
+			continue
+		}
+		if row.Review == nil || row.Review.CI != "passed" {
+			return featureError("REVIEW_CI_REQUIRED")
+		}
+		if row.Review.State != "open" || compareReview(tree, *row.Review) != "matched" {
+			return featureError("REVIEW_CI_MISMATCH")
+		}
+	}
+	return nil
 }
 
 // Keep slow provider calls off the feature list's polling path. A failed

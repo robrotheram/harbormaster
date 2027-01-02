@@ -368,7 +368,7 @@ func (d *desktopAuth) poll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seconds := int((time.Until(session.expires) + time.Second - 1) / time.Second)
-	response := map[string]any{"access_token": token, "expires_in": seconds, "user": user, "conversations": true, "management": session.management}
+	response := map[string]any{"access_token": token, "expires_in": seconds, "user": user, "conversations": true, "management": session.management, "review_outputs": session.management}
 	// Older clients persist every refresh_token they receive.
 	if session.sessionOnly {
 		response["session_refresh_token"] = session.refresh

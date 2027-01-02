@@ -1,3 +1,7 @@
+import {
+  exportNote,
+  properties,
+} from "@/features/project-wiki/note-properties";
 import { useMemo, type ComponentProps } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Pencil } from "lucide-react";
@@ -58,22 +62,47 @@ function DiagramSection({ view }: { view: DesignView }) {
 
 export function DesignReport({
   report,
+  frontmatter = "",
+  identity,
   ...preview
 }: Omit<
   ComponentProps<typeof ReportPreview>,
   "renderBlock" | "downloadMarkdown"
->) {
+> & {
+  frontmatter?: string;
+  identity?: { id: string; version: string | number };
+}) {
   const { diagrams } = useDocumentDiagrams();
-  const download = useMemo(
-    () => diagramReport(report.markdown, diagrams),
-    [report.markdown, diagrams],
-  );
+  const download = useMemo(() => {
+    const text = frontmatter + diagramReport(report.markdown, diagrams);
+    if (!identity || properties(text).invalid) return text;
+    return exportNote(text, report.title, [], identity.id, identity.version);
+  }, [
+    frontmatter,
+    report.markdown,
+    report.title,
+    diagrams,
+    identity?.id,
+    identity?.version,
+  ]);
   return (
     <ReportPreview
       {...preview}
       report={report}
       downloadMarkdown={download}
       renderBlock={(language, reference) => {
+        if (language === "mermaid")
+          return (
+            <DiagramFigure
+              title="Mermaid diagram"
+              source={reference}
+              fallback={
+                <pre>
+                  <code>{reference}</code>
+                </pre>
+              }
+            />
+          );
         if (language !== diagramLanguage) return;
         const view = diagrams.get(reference.trim());
         return view ? (

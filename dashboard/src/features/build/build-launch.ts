@@ -4,6 +4,10 @@ import type { WorkProfile } from "@/features/work/profiles";
 import { APIError, request } from "@/shared/http";
 import { attachWork } from "./api";
 
+export function buildScope(project: string, space?: string, feature?: string) {
+  return "build:" + [project, space, feature].join(":");
+}
+
 export function workspaceName(prompt: string) {
   const first = prompt
     .trim()

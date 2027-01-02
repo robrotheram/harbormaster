@@ -87,7 +87,7 @@ Except for binary dataset uploads, send each desktop POST as JSON with `Content-
 
 1. Send `POST /auth/desktop/start` with `{}`. A 200 response contains `{"device_code":"…","user_code":"ABCD-2345","expires_in":300,"interval":3}`. Times are in seconds. Keep the device code private and display the user code.
 2. Open `/auth/desktop` without parameters in the system browser. If prompted, sign in through `/auth/login` in a new tab, then return and reload. Check the account, enter the code from your own desktop and choose **Approve access** or **Deny**. Approval includes conversations, workspaces, workers and shared datasets using the signed-in account’s project permissions. The browser sends `decision` as `manage` or `deny`. The dashboard rejects `approve` from older pages that offered only read access. The browser submits a same-origin JSON POST with the application request header. The server checks the signed-in account and consumes the code once.
-3. Poll `POST /auth/desktop/token` with `{"device_code":"…"}` at the returned interval until expiry. A 202 means pending. Stop on 410 for denied, expired, unknown or already collected codes. Both responses have empty bodies. On 200, read `{"access_token":"…","refresh_token":"…","expires_in":900,"conversations":true,"management":true,"user":{"name":"…","email":"…","id":"…"}}`. Only one poll can collect the token. Start again if the response is lost.
+3. Poll `POST /auth/desktop/token` with `{"device_code":"…"}` at the returned interval until expiry. A 202 means pending. Stop on 410 for denied, expired, unknown or already collected codes. Both responses have empty bodies. On 200, read `{"access_token":"…","refresh_token":"…","expires_in":900,"conversations":true,"management":true,"review_outputs":true,"user":{"name":"…","email":"…","id":"…"}}`. Only one poll can collect the token. Start again if the response is lost.
 4. Send `Authorization: Bearer <access_token>` only on the approved dashboard routes below and on `POST /auth/desktop/logout` with `{}`. Logout revokes that token and returns 204. Discard it on logout, expiry or 401. Closing the app preserves the sign-in.
 
 The approval page sends `"remember":true` with `manage`. Harbor resumes the session automatically at launch. If the dashboard is unreachable, Harbor can show the saved account’s cached tickets and documents read-only. An authentication rejection clears local access. For compatibility with older pages, an explicit `false` returns a memory-only `session_refresh_token` and omitting `remember` grants only 15 minutes of access without renewal.
@@ -130,6 +130,14 @@ Standard approval returns `"management":true` on exchange and renewal. Older pag
 | POST `/workspaces/{id}/settings`, `/workspaces/{id}/update-preference`, `/workspaces/{id}/delete` | Change idle timeout and networking, toggle updates, or delete with a matching `confirm_id`. |
 | POST `/work-items`, `/work-items/{id}/profile` | Create empty desktop or data-science drafts, or change the profile with the expected profile and attempt ID. |
 | GET and POST `/projects/{id}/build-spaces` | List, name or attach owned conversations to private workspaces. |
+| GET `/work-items/{id}/attempts/{attempt}/changes` | Read retained changes with `project_id`. |
+| GET `/work-items/{id}/artifacts/{artifact}/content` | Read a saved output with `project_id`. |
+| GET and POST `/work-items/{id}/files` | List checkout paths or inspect one file with `{"path":"report.md"}`. Requires `project_id`. |
+| GET `/workspaces/{id}/analysis/artifacts` and `/workspaces/{id}/analysis/artifacts/{visual}` | List visualizations or inspect a specification with `project_id`. |
+| POST `/workspaces/{id}/analysis/artifacts/{visual}/data` | Read a visualization overview with `{}` or a table with `{"limit":50}`. Requires `project_id`. |
+| POST `/projects/{id}/checkouts/{work}/repository` | Read the approval preview or one patch for a specific revision. |
+
+Exchange and renewal advertise `"review_outputs":true` for management sessions with the review, file and visualization routes. Treat a missing field as false. To read a checkout summary send `{"review":{"action":"approval-preview"}}`. To read a patch include both `version` from the summary and `path` in the same review object. Refresh the summary if the revision changes. Editing, interactive previews and review decisions stay in the browser. Keep private outputs and patches out of the reader cache.
 
 Dataset requests use `/ui-api/projects/{id}/analysis` with `project_id` matching the path. Reading datasets can start a Project Agent. Use GET on `/datasets`, `/datasets/{dataset}/schema` and `/sources`. The optional `edit` source ID returns non-secret S3 settings. POST to `/import` to use an existing connection, `/datasets/{dataset}/preview` to page through rows or `/datasets/{dataset}/delete` to delete shared data. The desktop grant cannot create or change connections.
 
@@ -155,6 +163,8 @@ Project files use an indexed folder catalog in PostgreSQL and immutable objects 
 | `POST /v1/projects/{id}/files` | Accept `path`, `idempotency_key`, and either base64 `content` or `worker_id` plus `source_path`. Reads from a running, idle worker without starting it. Omit `base_version` to create a file. Set `base_version` to replace that exact version. A stale version or path collision returns 409. |
 | `GET /v1/projects/{id}/file-versions/{version}/content` | Verify length and digest, then return the immutable version as an attachment. Reads use project storage and require no worker. |
 | `POST /v1/projects/{id}/files/delete` | Accept `path` and `base_version`. Remove the current file entry if its version matches. A stale or missing entry returns 409. Existing immutable versions remain readable by version ID. |
+
+File records include a server-assigned `file_id` in addition to the immutable `version`. The ID stays the same across replacements and idempotent retries. Creating a new file at a previously deleted path starts a new identity. Folder records omit `file_id`. Continue to use the current `version` as `base_version` for replacements and deletions.
 
 The limit is 1 MiB per file, 10,000 retained versions per project, and 1 GiB of retained file contents per project. Project files remain human-only. The existing direct file and conversation handoffs reject internet-open destinations. These checks do not establish a project-wide data-flow policy across agents, scheduling, and connectors.
 
@@ -343,6 +353,8 @@ POST to the same path to update a group. The response contains the updated group
 | `{id, work}` | Attach a thread to an existing group. Repeating the same attachment succeeds. A different group for that thread returns HTTP 409 with `BUILD_SPACE_CONFLICT`. |
 | `{id, name}` | Rename an existing group. The trimmed name must contain 1 to 100 Unicode characters and no control characters. |
 
+The first attached thread determines the worker for subsequent threads. Adding a thread from another worker or explicitly moving a grouped conversation to another worker returns HTTP 409 with `BUILD_SPACE_WORKER_CONFLICT`. The Project Agent can still be replaced. Older groups that span workers keep their existing threads and use the earliest created thread still controlled by the caller for new agents.
+
 The server checks current thread ownership on reads and writes. After a handoff, the thread disappears from the former controller's list. The new controller does not inherit the group name.
 
 **Start building** creates a thread with `empty_thread: true` and the selected profile, then attaches it to the group. For a standalone workspace, **Create workspace** defaults the name to **New workspace** and opens the empty chat. This step requires no model selection and creates no run. The first message goes to `/v1/work-items/{id}/continue` when the user sends it.
@@ -441,7 +453,7 @@ These endpoints require project access and a human identity or local operator. P
 
 | Request | Contract |
 | --- | --- |
-| `POST /v1/projects/{id}/review-policy` | Project administrators send the stored value in `previous` and set `policy` to `""` for local review or `provider` for upstream review. A stale `previous` returns HTTP 409. The legacy value `ci` behaves as local review and is valid only as a stored value or in `previous`. Sending `policy: "ci"` returns HTTP 400. |
+| `POST /v1/projects/{id}/review-policy` | Project administrators send the stored value in `previous` and set `policy` to `""` for local review, `require_ci` for local review with passing linked builds or `provider` for upstream review. A stale `previous` returns HTTP 409. The legacy value `ci` behaves as local review and is valid only as a stored value or in `previous`. Sending `policy: "ci"` returns HTTP 400. |
 | `GET /v1/projects/{id}/features` | Returns `review_policy` and `items` with current briefs, linked task IDs, service scope, candidate manifests, observations, history and candidate checks. |
 | `POST /v1/projects/{id}/features` | Send `action: "create"` with a brief and an idempotency key. Further actions send the feature `id` and current `revision`. A stale revision or conflicting work link returns HTTP 409. |
 | `GET /v1/projects/{id}/features/{feature}/reviews` | Returns the feature `revision` and `items` with request details, source checks, and a comparison with the saved candidate. A failed provider lookup reports `unavailable`. |
@@ -449,7 +461,7 @@ These endpoints require project access and a human identity or local operator. P
 | `GET /v1/projects/{id}/features/{feature}/build?candidate={number}` | Returns the recorded build after checking the expiry and current candidate in testing or accepted. |
 | `GET /v1/projects/{id}/features/{feature}/source/{candidate}` | Rebuild and compare the current manifest before returning the combined ZIP. The candidate is the numeric snapshot number. |
 
-For `action: "review_settings"`, send both complete maps keyed by project repository name. Use the empty key for the project root. The `targets` map contains local branch names. Missing entries follow the shared checkout. The `reviews` map contains a project-granted `connection_id` and a positive request `number` per linked repository. The owner can save links to display CI status. Only administrators can change targets or confirm links for provider integration. A target change returns linked work to the building stage. Each new work attempt stores its starting targets.
+For `action: "review_settings"`, send both complete maps keyed by project repository name. Use the empty key for the project root. The `targets` map contains local branch names. Missing entries follow the shared checkout. The `reviews` map contains a project-granted `connection_id` and a positive request `number` per linked repository. The owner can save links to display CI status. Only administrators can change targets or confirm links for required CI or provider integration. With `require_ci`, only administrators can edit confirmed links. A target change returns linked work to the building stage. Each new work attempt stores its starting targets.
 
 A build's `services` array must match every candidate repository exactly once. Each entry has a `name`, Git `tree`, `digest` with the prefix `sha256:` and 64 lowercase hexadecimal digits, and optional `url`. App and service URLs must use HTTPS without credentials, query strings, or fragments. The server records the administrator and time. It does not contact the deployment. An expired record prevents acceptance.
 
@@ -471,7 +483,7 @@ After local task integrations, the owner records `integrated`, `release` and `ve
 
 ## Review priorities and Trivy scans
 
-Project administrators post `{previous, rules}` to `/v1/projects/{id}/review-priorities`. Both fields are arrays of `{repo, path, priority}`. Supply the stored `review_priorities` as `previous`, or an empty array if absent. A concurrent edit returns HTTP 409. Use a configured repository name or the empty string for a separate project root. A trailing slash selects a directory. Each of the 32 allowed paths sets a minimum priority from 3 to 5. An empty list removes the rules.
+Project administrators post `{previous, rules}` to `/v1/projects/{id}/review-priorities`. Both fields are arrays of `{repo, path, priority}`. Supply the stored `review_priorities` as `previous`, or an empty array if absent. A concurrent edit returns HTTP 409. Use `{"repo":"","path":".","priority":4}` to set a project-wide minimum across all repositories. Priorities range from 3 to 5. Up to 32 additional path rules can name a configured repository or use the empty string for a separate project root. A trailing slash selects a directory. The highest applicable minimum wins. An empty list removes the rules.
 
 Post `{attempt, version}` to `/v1/projects/{id}/checkouts/{work_id}/security` using the latest attempt and the full approval preview version. Poll the same request while `status` is `running`. Pass `refresh: true` once to request a fresh check. The control plane shares outstanding scans and caches sanitized results in memory for ten minutes. Restarting it can require a rescan. Only the isolated project reader can scan project files with Trivy. It runs offline and mounts the shared vulnerability database read-only. A fresh scan uses the current local database and never initiates a download. The public repository endpoint rejects the internal scan action.
 
@@ -496,7 +508,9 @@ Only the task controller can use `create`, `edit`, or `delete` on the latest att
 
 For `edit` and `delete`, set `version` to the lowercase hexadecimal SHA-256 digest of the original file bytes. A stale file digest or an existing `create` destination returns HTTP 409. On success, `review.version` identifies the bytes written or deleted. The task loses its approval and returns to `awaiting_review` on the same attempt without starting another run.
 
-The control plane resolves review targets from the feature. Clients cannot override them on a checkout request. In `provider` mode, local worktree approval and integration are disabled. Neither mode imports branch protection settings or required checks. The linked review endpoint reads up to 100 check runs and 100 commit statuses on GitHub or the head pipeline on GitLab. Missing, incomplete or failed checks do not block a local commit, approval or integration. The remote enforces its own push and merge rules.
+The control plane resolves review targets from the feature. Clients cannot override them on a checkout request. In `provider` mode, local worktree approval and integration are disabled. Harbormaster does not import branch protection settings or required checks. The linked review endpoint reads up to 100 check runs and 100 commit statuses on GitHub or the head pipeline on GitLab. Local commits remain available regardless of CI status. The remote enforces its own push and merge rules.
+
+With `require_ci`, local approval and integration each recheck every changed repository with a linked request. Direct review uses the current task and tested features use the current combined candidate. The links need administrator confirmation. Each request must be open with passing source checks and matching source commit, target branch and target commit. HTTP 409 reports `REVIEW_LINKS_UNCONFIRMED`, `REVIEW_CI_REQUIRED` or `REVIEW_CI_MISMATCH` if those conditions fail. Unlinked changes retain local review behaviour.
 
 The current work item's `approval` includes the reviewer, time, attempt, version and repository details. Successful integration adds `integrated_at` and `integrated_by`. The attempt retains previous decisions in `approvals`. The reviewer and controller can be different people.
 

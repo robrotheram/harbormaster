@@ -86,7 +86,7 @@ require the local administrator, not project-scoped agent credentials.
 
 Grant the project access to the connected repository before linking a [feature review](issue-board.md#choose-where-to-review-and-merge). The provider account needs read access to the request and its target branch. For GitHub checks, allow read access to check runs and commit statuses. For GitLab, allow access to the merge request's head pipeline.
 
-Harbormaster reads CI status for display. It does not import the repository's required checks or branch protection settings. Failed or unavailable checks leave local approval and integration available. GitHub or GitLab enforces its own rules when you push or merge.
+CI results are informational unless a project administrator selects **Wait for CI builds to pass**. Harbormaster reads source checks without importing branch protection settings. GitHub or GitLab enforces its own rules when you push or merge.
 
 The review connection makes read-only requests. To [publish a task branch](reviews.md#publish-a-task-branch) from the terminal, configure Git credentials on the worker separately.
 

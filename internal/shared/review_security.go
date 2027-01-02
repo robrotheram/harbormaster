@@ -1,6 +1,7 @@
 package shared
 
 // ReviewPriority sets the minimum attention level for a repository path.
+// An empty Repo and Path "." cover the whole project, including nested repositories.
 type ReviewPriority struct {
 	Repo     string `json:"repo"`
 	Path     string `json:"path"`

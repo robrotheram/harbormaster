@@ -1,3 +1,4 @@
+import { AgentHandoff } from "./agent-handoff";
 import { AddThread } from "./add-thread";
 import { isPersonalBuild, useBuildSpaces } from "./use-build-spaces";
 import { useState } from "react";
@@ -7,6 +8,7 @@ import {
   Archive,
   ArrowLeft,
   ArrowUpRight,
+  Forward,
   ChevronRight,
   Files,
   FilePenLine,
@@ -23,9 +25,13 @@ import { QueryErrorNotice } from "@/shared/components";
 import type { Project } from "@/shared/types";
 import { date } from "@/shared/format";
 import { useFeatures, type Feature } from "@/features/delivery/feature-api";
-import { PromoteWorkspace } from "@/features/delivery/feature-detail";
+import { WorkspaceFeatureLink } from "@/features/delivery/feature-detail";
 import { updatedAgo } from "@/features/delivery/feature-queue";
-import { workOptions, type WorkItem } from "@/features/work/api";
+import {
+  canContinueWork,
+  workOptions,
+  type WorkItem,
+} from "@/features/work/api";
 import { memberOptions } from "@/features/work/responsibility";
 import {
   isEmptyThread,
@@ -38,7 +44,7 @@ import { workspaceOptions } from "@/features/workspaces/api";
 import type { BuildSpace } from "./api";
 import { RenameWorkspace } from "./rename-workspace";
 import { profileName, workspaceProfile } from "@/features/work/profiles";
-import { spaceItems, threadState } from "./space-navigation";
+import { compareThreads, spaceItems, threadState } from "./space-navigation";
 import { StartBuild } from "./start-build";
 import "./build-page.css";
 
@@ -58,11 +64,11 @@ function ListSearch({
       <Search
         aria-hidden
         size={14}
-        className="absolute left-2 top-2.5 text-muted-foreground"
+        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
       />
       <Input
         type="search"
-        className="h-8 pl-7"
+        className="pl-8"
         aria-label={label}
         placeholder={label}
         value={term}
@@ -77,9 +83,11 @@ function ThreadList({
   tasks,
   features,
   addThread,
+  spaceId,
   spaces,
 }: {
   addThread?: React.ReactNode;
+  spaceId?: string;
   spaces?: BuildSpace[];
   project: string;
   tasks: WorkItem[];
@@ -87,7 +95,7 @@ function ThreadList({
 }) {
   const { board, cards } = useThreadBoard(project);
   const workers = useQuery(workspaceOptions(project));
-  const [archiveFilter, setArchiveFilter] = useState<boolean>();
+  const [filter, setFilter] = useState<"all" | "active" | "archived">("all");
   const [term, setTerm] = useState("");
   const [limit, setLimit] = useState(pageSize);
   const needle = term.trim().toLocaleLowerCase();
@@ -105,13 +113,26 @@ function ThreadList({
           isPersonalBuild(item, !landing || byTask.has(item.id)) &&
           !outputsOnlyFor(cards.get(item.id)?.work),
       );
+  const [handoff, setHandoff] = useState<string>();
+  const source =
+    board.isSuccess &&
+    owned.find(
+      (item) =>
+        item.id === handoff &&
+        item.specification_path &&
+        item.latest_attempt_id,
+    );
   const archivedCount = owned.filter((item) => item.archived).length;
-  const archived =
-    archivedCount > 0 &&
-    (archiveFilter ?? (landing && archivedCount === owned.length));
-  const eligible = needle
-    ? owned
-    : owned.filter((item) => !!item.archived === archived);
+  const selected = archivedCount ? filter : "all";
+  const filters = [
+    { value: "all", label: "All" },
+    { value: "active", label: "Active" },
+    { value: "archived", label: `Archived (${archivedCount})` },
+  ] as const;
+  const eligible =
+    selected === "all"
+      ? owned
+      : owned.filter((item) => !!item.archived === (selected === "archived"));
   // A search needs titles beyond the first page. Otherwise leave private
   // instructions untouched until the user reveals those rows.
   const candidates = (needle ? eligible : eligible.slice(0, limit)).map(
@@ -177,7 +198,7 @@ function ThreadList({
     groups.set(row.space, rows);
   }
   // Keep empty workspaces reachable even before the first agent has run.
-  if (spaces && !archived) {
+  if (spaces && selected !== "archived") {
     const occupied = new Set(owned.map((item) => byTask.get(item.id)));
     for (const space of spaces) {
       if (
@@ -211,32 +232,73 @@ function ThreadList({
           }}
         >
           <span className="build-space-title">{title}</span>
+          <span className="build-reference">{context.task}</span>
+          {item.archived && (
+            <span className="build-archived">
+              <Archive size={13} aria-hidden />
+              Archived
+            </span>
+          )}
           <span className="build-meta">
-            {context.task} · {context.workspace} · {context.agent}
+            {landing && <span>{context.workspace}</span>}
+            <span>{context.agent}</span>
             <span>{profileName(item)}</span>
-            {item.archived && (
-              <span className="build-archived">
-                <Archive size={13} aria-hidden />
-                Archived
-              </span>
-            )}
-            {landing && item.updated_at && (
-              <time dateTime={item.updated_at} title={date(item.updated_at)}>
-                {updatedAgo(item.updated_at)}
-              </time>
-            )}
           </span>
         </Link>
-        <span className="build-status">
-          <span
-            className="thread-state"
-            data-stage={
-              item.state === "in_progress" ? "queued" : workStage(item.state)
-            }
-          />
-          {threadState(item)}
-        </span>
+        <div className="build-activity">
+          <span className="build-status">
+            {!item.archived && (
+              <span
+                className="thread-state"
+                data-stage={
+                  item.state === "in_progress"
+                    ? "queued"
+                    : workStage(item.state)
+                }
+              />
+            )}
+            {threadState(item)}
+          </span>
+          {landing && item.updated_at && (
+            <time dateTime={item.updated_at} title={date(item.updated_at)}>
+              {updatedAgo(item.updated_at)}
+            </time>
+          )}
+        </div>
         <div className="build-agent-links">
+          {spaceId &&
+            board.isSuccess &&
+            item.latest_attempt_id &&
+            item.specification_path && (
+              <TooltipButton
+                variant="ghost"
+                size="sm"
+                aria-label={`Hand off context from ${context.task}`}
+                onClick={() => setHandoff(item.id)}
+              >
+                <Forward aria-hidden /> Hand off
+              </TooltipButton>
+            )}
+          {item.state === "awaiting_review" && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="build-review"
+            >
+              <Link
+                aria-label={`Review ${title} · ${context.task}`}
+                to="/projects/$projectId/$section"
+                params={params}
+                search={{
+                  work: item.id,
+                  view: item.file_space === "worktree" ? "review" : "files",
+                }}
+              >
+                Review
+              </Link>
+            </Button>
+          )}
           {feature && (
             <TooltipButton
               asChild
@@ -283,49 +345,60 @@ function ThreadList({
               </Link>
             </TooltipButton>
           )}
-          {item.state === "awaiting_review" && (
-            <Button asChild variant="outline" size="sm">
-              <Link
-                aria-label={`Review ${title} · ${context.task}`}
-                to="/projects/$projectId/$section"
-                params={params}
-                search={{
-                  work: item.id,
-                  view: item.file_space === "worktree" ? "review" : "files",
-                }}
-              >
-                Review
-              </Link>
-            </Button>
-          )}
         </div>
       </div>
     );
   }
-  const threads = (
+  return (
     <section
-      className="build-list"
+      className={landing ? "build-list build-directory" : "build-list"}
       aria-label={landing ? "Threads" : "Workspace agents"}
     >
       <header>
-        <h2 className="mr-auto">{landing ? "Threads" : "Agents"}</h2>
-        {!landing && (owned.length > 5 || term) && search}
+        {!landing && <h2 className="mr-auto">Agents</h2>}
+        {(landing || owned.length > 5 || term) && search}
         {addThread}
-        {!needle && archivedCount > 0 && (
-          <Button
-            size="sm"
-            variant={archived ? "secondary" : "ghost"}
-            aria-pressed={archived}
-            onClick={() => {
-              setArchiveFilter(!archived);
-              setLimit(pageSize);
-            }}
+        {archivedCount > 0 && (
+          <div
+            role="group"
+            aria-label="Filter threads"
+            className="build-filters"
           >
-            <Archive aria-hidden />
-            Archived ({archivedCount})
-          </Button>
+            {filters.map(({ value, label }) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={selected === value ? "secondary" : "ghost"}
+                aria-pressed={selected === value}
+                onClick={() => {
+                  setFilter(value);
+                  setLimit(pageSize);
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
         )}
       </header>
+      {spaceId && source && (
+        <AgentHandoff
+          key={source.id + ":" + source.latest_attempt_id}
+          source={source}
+          reference={
+            threadContext(source, undefined, cards.get(source.id)?.number).task
+          }
+          space={spaceId}
+          targets={owned.filter(
+            (t) =>
+              t.id !== source.id &&
+              !t.archived &&
+              (isEmptyThread(t) || canContinueWork(t)),
+          )}
+          cards={cards}
+          close={() => setHandoff(undefined)}
+        />
+      )}
       <QueryErrorNotice query={board} />
       {titles.failed > 0 && (
         <Button
@@ -363,10 +436,10 @@ function ThreadList({
       )}
       {Array.from(groups, ([space, rows]) => (
         <div
-          className={space ? "build-space-group" : undefined}
+          className={landing ? "build-space-group" : undefined}
           key={space?.id ?? ""}
         >
-          {space && (
+          {space ? (
             <Link
               className="build-space-link"
               to="/projects/$projectId/$section"
@@ -377,6 +450,12 @@ function ThreadList({
               <span className="build-space-title">{space.name}</span>
               <ChevronRight size={15} aria-hidden />
             </Link>
+          ) : (
+            landing && (
+              <span className="build-standalone">
+                <MessagesSquare size={16} aria-hidden /> Standalone chats
+              </span>
+            )
           )}
           {rows.map(renderThread)}
         </div>
@@ -392,13 +471,6 @@ function ThreadList({
         </Button>
       )}
     </section>
-  );
-  if (!landing) return threads;
-  return (
-    <div className="build-directory">
-      {search}
-      {threads}
-    </div>
   );
 }
 
@@ -513,11 +585,21 @@ export default function BuildPage({ project }: { project: Project }) {
         {space && !route.feature && (
           <RenameWorkspace key={space.id} project={id} space={space} />
         )}
-        {space && !route.feature && (
-          <div className="build-promotion">
-            <PromoteWorkspace project={project} workIds={space.work_ids} />
-          </div>
-        )}
+        {space &&
+          !route.feature &&
+          spaceItems(space, map).some(
+            (item) =>
+              item.kind === "software" &&
+              item.latest_attempt_id &&
+              item.file_space !== "worker" &&
+              !features.data?.items.some((f) => f.work_ids.includes(item.id)),
+          ) && (
+            <WorkspaceFeatureLink
+              key={"link-" + space.id}
+              project={project}
+              workIds={space.work_ids}
+            />
+          )}
       </div>
       <QueryErrorNotice query={spaces} />
       <QueryErrorNotice query={work} />
@@ -534,57 +616,37 @@ export default function BuildPage({ project }: { project: Project }) {
           Only the feature owner or an administrator can add work to an open
           feature with room for another task.
         </p>
+      ) : feature ? (
+        <FeatureTarget
+          key={feature.id}
+          project={project}
+          feature={feature}
+          spaces={spaces.data ?? []}
+        />
       ) : (
-        !!spaces.data && (
+        spaces.data && (
           <>
-            {space && !feature && (
-              <>
-                {work.isPending ? (
-                  <p role="status">Loading agents…</p>
-                ) : (
-                  <ThreadList
-                    key={space.id}
-                    project={id}
-                    tasks={spaceItems(space, map)}
-                    addThread={addThread}
-                    features={features.data?.items || []}
-                  />
-                )}
-                <p className="build-add-agent">
-                  New agents get a separate checkout.
-                </p>
-              </>
-            )}
-            {feature ? (
-              <FeatureTarget
-                key={feature.id}
-                project={project}
-                feature={feature}
-                spaces={spaces.data ?? []}
-              />
-            ) : (
-              <StartBuild
-                key={space?.id || "new"}
-                project={project}
-                space={space}
-              />
-            )}
-            {!detail && work.isPending && (
+            {!space && <StartBuild project={project} />}
+            {work.isPending ? (
               <p role="status" className="mt-4 text-sm text-muted-foreground">
-                Loading threads…
+                {space ? "Loading agents…" : "Loading threads…"}
               </p>
+            ) : (
+              work.data && (
+                <ThreadList
+                  key={space ? `space:${space.id}` : `project:${id}`}
+                  project={id}
+                  spaceId={space?.id}
+                  spaces={space ? undefined : spaces.data}
+                  tasks={(space ? spaceItems(space, map) : work.data).toSorted(
+                    compareThreads,
+                  )}
+                  addThread={space && addThread}
+                  features={features.data?.items || []}
+                />
+              )
             )}
-            {!detail && work.data && (
-              <ThreadList
-                key={id}
-                project={id}
-                tasks={work.data.toSorted((a, b) =>
-                  b.updated_at.localeCompare(a.updated_at),
-                )}
-                features={features.data?.items || []}
-                spaces={spaces.data}
-              />
-            )}
+            {space && <StartBuild project={project} space={space} />}
           </>
         )
       )}

@@ -103,6 +103,9 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 	save("reports/a.txt/child", "key-three", "", 409)
 	save("reports", "key-four", "", 409)
 	second := save("reports/a.txt", "key-five", first.Version, 201)
+	if first.FileID == "" || first.FileID != second.FileID || save("reports/a.txt", "key-five", first.Version, 200).FileID != first.FileID {
+		t.Fatal("file identity changed on publish or retry")
+	}
 	if second.Version == first.Version {
 		t.Fatal("version ID reused")
 	}
@@ -116,7 +119,7 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 	save("summaries/b.txt", "key-seven", "", 201)
 	w := request(t, s, "GET", endpoint+"?view=tree", "")
 	var tree struct{ Items []store.ProjectFile }
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &tree) != nil || len(tree.Items) != 2 || tree.Items[0].Version != second.Version || tree.Items[1].Path != "summaries/b.txt" {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &tree) != nil || len(tree.Items) != 2 || tree.Items[0].FileID != first.FileID || tree.Items[0].Version != second.Version || tree.Items[1].Path != "summaries/b.txt" {
 		t.Fatalf("current file tree: %d %s", w.Code, w.Body)
 	}
 	w = request(t, s, "GET", endpoint+"?view=tree&after=reports%2Fa.txt", "")
@@ -140,7 +143,9 @@ func TestProjectFilesCreateAndReplace(t *testing.T) {
 	if w := request(t, s, "GET", "/v1/projects/default/file-versions/"+second.Version+"/content", ""); w.Code != 200 || w.Body.String() != "hello" {
 		t.Fatalf("deleted page's immutable version: %d %s", w.Code, w.Body)
 	}
-	save(first.Path, "recreate-page", "", 201)
+	if recreated := save(first.Path, "recreate-page", "", 201); recreated.FileID == "" || recreated.FileID == first.FileID {
+		t.Fatal("recreated file reused deleted identity")
+	}
 	remove(second.Version, 409)
 }
 

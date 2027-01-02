@@ -7,12 +7,57 @@ import {
 } from "lucide-react";
 import { date, label } from "@/shared/format";
 import { TooltipButton } from "@/shared/tooltip-button";
+import type { WorktreeReview } from "../project-files/api";
 import type { Feature } from "../delivery/feature-api";
 import {
   ProviderLink,
   useLinkedReviews,
   type LinkedReviewItem,
 } from "../delivery/linked-reviews";
+
+// Poll only while a local decision is open. The API rechecks the exact
+// revision and the provider results on both approval and integration.
+export function useCIHold(feature?: Feature, data?: WorktreeReview) {
+  const required =
+    feature?.review_policy === "require_ci"
+      ? Object.keys(feature.reviews ?? {}).filter((name) =>
+          feature.stage === "accepted"
+            ? feature.snapshot?.repositories.some(
+                (r) => r.name === name && r.changed,
+              )
+            : !data?.repositories ||
+              data.repositories.some((r) => r.name === name && r.pending),
+        )
+      : [];
+  const { items, query } = useLinkedReviews(
+    required.length && feature?.review_links_confirmed ? feature : undefined,
+    true,
+  );
+  if (!required.length) return;
+  if (!feature?.review_links_confirmed)
+    return "A project administrator must confirm the review links in CI & targets.";
+  if (query.isPending) return "Checking CI builds…";
+  for (const name of required) {
+    const row = items?.find((item) => item.name === name);
+    if (!row?.review || row.review.ci === "unavailable")
+      return "CI results are unavailable. Check the linked request and repository access.";
+    if (row.review.ci === "failed")
+      return "A CI build failed. Check the linked feature for results.";
+    if (row.review.ci !== "passed")
+      return "Waiting for linked CI builds to pass.";
+    const repo = data?.repositories?.find((r) => r.name === name);
+    if (
+      row.review.state !== "open" ||
+      (feature.stage === "accepted" && row.match !== "matched") ||
+      (feature.stage === "building" &&
+        repo &&
+        (repo.head !== row.review.source.commit ||
+          repo.branch !== row.review.target.name ||
+          repo.target !== row.review.target.commit))
+    )
+      return "Check that the linked request is open and matches the current revision.";
+  }
+}
 
 // A provider result describes the request's source, not an approval of this task.
 function comparison(item: LinkedReviewItem, feature: Feature) {

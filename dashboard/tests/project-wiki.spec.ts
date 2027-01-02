@@ -1,3 +1,4 @@
+import { unzipSync, strFromU8 } from "fflate";
 import { readFile } from "node:fs/promises";
 import { test, expect, type BrowserContext } from "@playwright/test";
 import { checkAccessibility } from "./accessibility";
@@ -8,7 +9,10 @@ async function setupWiki(
   context: BrowserContext,
   initialReport = "# System architecture",
 ) {
-  const entries = new Map<string, { version: string; body: string }>();
+  const entries = new Map<
+    string,
+    { version: string; body: string; file_id: string }
+  >();
   const contents = new Map<string, string | Buffer>();
   let boardRevision = 1;
   const diagrams: { id: string; title: string; source: string }[] = [];
@@ -16,13 +20,15 @@ async function setupWiki(
     revision = 1;
   function publish(path: string, body: string) {
     const version = "pf_" + (contents.size + 1);
-    entries.set(path, { version, body });
+    const file_id = entries.get(path)?.file_id ?? "file_" + version;
+    entries.set(path, { version, body, file_id });
     contents.set(version, body);
     return {
       name: path.split("/").at(-1),
       path,
       version,
       kind: "file",
+      file_id,
       size: Buffer.byteLength(body),
     };
   }
@@ -101,6 +107,7 @@ async function setupWiki(
             name: path.split("/").at(-1),
             kind: "file",
             version: data.version,
+            file_id: data.file_id,
             size: data.body.length,
           })),
           next: "",
@@ -1255,4 +1262,306 @@ test("documents and diagrams share one tree, including folder creation, keyboard
   await expect(
     pages.getByRole("link", { name: "Request guide" }),
   ).toHaveAttribute("aria-current", "page");
+});
+
+test("export documentation downloads a portable published vault and a single page", async ({
+  context,
+  page,
+}) => {
+  const { publish } = await setupWiki(
+    context,
+    "# System architecture\n\n[Restore](ops/Recovery.md#steps)",
+  );
+  publish("docs/.obsidian/settings.md", "private settings");
+  publish(
+    "docs/Results.md",
+    "```harbormaster-visualization\nws_one/breakdown\n```",
+  );
+  await context.route("**/artifacts/breakdown**", (route) =>
+    route.fulfill({
+      json:
+        route.request().method() === "POST"
+          ? {
+              columns: [
+                { name: "Region", type: "string" },
+                { name: "Count", type: "number" },
+              ],
+              rows: [
+                ["North", 1],
+                ["South", 2],
+              ],
+              has_more: false,
+              truncated: false,
+              sampled: false,
+            }
+          : {
+              schema_version: "1.0",
+              artifact_id: "breakdown",
+              type: "chart",
+              title: "Regions",
+              visualization: {
+                chart_type: "pie",
+                encoding: { category: "Region", value: "Count" },
+              },
+            },
+    }),
+  );
+  publish(
+    "docs/Guide.markdown",
+    [
+      "# Guide",
+      "[Plan](?view=report)",
+      "[Board](?diagram=overview)",
+      "```harbormaster-diagram\nproject_one/overview\n```",
+      "![sample](/ui-api/projects/project_one/file-versions/pf_300/content)",
+    ].join("\n\n"),
+  );
+  publish(
+    "docs/.harbormaster-wiki.json",
+    JSON.stringify({
+      format: 1,
+      folders: ["docs/Support", "docs/Empty"],
+      order: { "docs/Support": ["docs/ops/Recovery.md"] },
+    }),
+  );
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await context.route("**/file-versions/pf_300/content", (route) =>
+    route.fulfill({ body: png }),
+  );
+  await page.goto(root + "?page=docs%2FGuide.markdown");
+  await page.getByRole("button", { name: "Edit page" }).click();
+  await page.getByLabel("Page Markdown").fill("private unsaved text");
+  const button = page.getByRole("button", { name: "Export documentation" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Export documentation" });
+  await expect(dialog).toBeVisible();
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download ZIP" }).click();
+  const archive = unzipSync(await readFile(await (await download).path()));
+  expect(
+    Object.keys(archive)
+      .filter((path) => path.endsWith(".md"))
+      .sort(),
+  ).toEqual([
+    "Guide.md",
+    "Home.md",
+    "Overview.md",
+    "Results.md",
+    "Support/Recovery.md",
+    "System architecture.md",
+  ]);
+  expect(archive["Empty/"]).toBeDefined();
+  expect(strFromU8(archive["Results.md"])).toContain(
+    "![Regions](Attachments/figure-1.svg)",
+  );
+  expect(strFromU8(archive["Attachments/figure-1.svg"])).toContain("<svg");
+  expect(strFromU8(archive["System architecture.md"])).toContain(
+    "[Restore](Support/Recovery.md#steps)",
+  );
+  const guide = strFromU8(archive["Guide.md"]);
+  expect(guide).toContain("[Plan](System%20architecture.md)");
+  expect(guide).toContain("[Board](Overview.md)");
+  expect(guide).toContain("```mermaid\nflowchart LR");
+  expect(guide).toContain("![sample](Attachments/image-1.png)");
+  expect(guide).not.toContain("private");
+  expect(Buffer.from(archive["Attachments/image-1.png"])).toEqual(png);
+  expect(
+    JSON.parse(strFromU8(archive[".harbormaster/manifest.json"])).notes,
+  ).toHaveLength(5);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button.click();
+  await dialog
+    .getByRole("combobox", { name: "Include" })
+    .selectOption("docs/Guide.markdown");
+  await dialog.getByRole("button", { name: "Download ZIP" }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Linked page not included",
+  );
+  const single = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download anyway" }).click();
+  const note = unzipSync(await readFile(await (await single).path()));
+  expect(Object.keys(note).sort()).toEqual([
+    ".harbormaster/manifest.json",
+    "Attachments/image-1.png",
+    "Guide.md",
+  ]);
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(
+    "private unsaved text",
+  );
+});
+
+test("an export checks for newer pages, retries and keeps colliding notes distinct", async ({
+  context,
+  page,
+}) => {
+  const { publish } = await setupWiki(context);
+  publish("docs/CON.md", "[one](Overview.md) and [two](overview.markdown)");
+  publish("docs/Overview.md", "# First");
+  publish("docs/overview.markdown", "# Second");
+  await page.goto(root);
+  await page.getByRole("button", { name: "Export documentation" }).click();
+  // Change a published file between the initial listing and the download.
+  await context.route(
+    "**/file-versions/pf_1/content",
+    async (route) => {
+      publish("docs/ops/Recovery.md", "# Updated during export");
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const dialog = page.getByRole("dialog", { name: "Export documentation" });
+  await dialog.getByRole("button", { name: "Download ZIP" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("wiki changed");
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Retry" }).click();
+  const archive = unzipSync(await readFile(await (await download).path()));
+  expect(strFromU8(archive["ops/Recovery.md"])).toContain(
+    "# Updated during export",
+  );
+  const targets = Array.from(
+    strFromU8(archive["_CON.md"]).matchAll(/\]\((.*?)\)/g),
+    (match) => decodeURIComponent(match[1]),
+  );
+  expect(
+    targets.map((path) => strFromU8(archive[path]).split("---\n").at(-1)),
+  ).toEqual(["# First", "# Second"]);
+  const paths = Object.keys(archive).map((name) => name.toLowerCase());
+  expect(new Set(paths).size).toBe(paths.length);
+});
+
+test("wiki properties, aliases, embeds, backlinks and stable IDs survive vault exports", async ({
+  context,
+  page,
+}) => {
+  const { publish } = await setupWiki(context);
+  const image = publish("docs/images/Small.png", "placeholder");
+  await context.route(
+    "**/file-versions/" + image.version + "/content",
+    (route) =>
+      route.fulfill({
+        body: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      }),
+  );
+  const header =
+    "---\naliases: [Runbook, Emergency]\ntags: [ops/production]\nowner: Alice\n---\n";
+  publish(
+    "docs/ops/Recovery.md",
+    header +
+      "# Recovery\n\n## Restore service\n\nRestart the service.\n\n## Verify\n\nCheck health.",
+  );
+  publish(
+    "docs/Start.md",
+    [
+      "# Start",
+      "> [!warning] Before you begin\n> Check backups.",
+      "[[Runbook#Restore service|Start recovery]]",
+      "![[Emergency#Restore service]]",
+      "#ops/setup",
+      "![[Small.png|64x32]]",
+      "[[#Example]]",
+      "## Example",
+      "`[[Unlinked]]`",
+      "```mermaid\nflowchart LR\nA --> B\n```",
+    ].join("\n\n"),
+  );
+  publish(
+    "docs/.harbormaster-wiki.json",
+    JSON.stringify({
+      format: 1,
+      folders: ["docs/Support"],
+      order: { "docs/Support": ["docs/ops/Recovery.md", "docs/Start.md"] },
+      icons: { "docs/ops/Recovery.md": "🛟" },
+    }),
+  );
+  await page.goto(root + "?page=docs%2FStart.md");
+  const article = page.getByRole("article");
+  await expect(article.locator(".wiki-callout strong")).toHaveText(
+    "Before you begin",
+  );
+  await expect(article.locator(".wiki-embed")).toContainText(
+    "Restart the service.",
+  );
+  await expect(article.locator(".wiki-embed")).not.toContainText(
+    "Check health.",
+  );
+  await expect(
+    article.getByRole("img", { name: "Mermaid diagram" }),
+  ).toBeVisible();
+  await expect(
+    article.getByRole("link", { name: "Example", exact: true }),
+  ).toHaveAttribute("href", "#wiki-example");
+  await expect(article.locator("#wiki-example")).toHaveText("Example");
+  await expect(article.locator("code")).toContainText("[[Unlinked]]");
+  await expect(article.getByRole("img", { name: "Small.png" })).toHaveCSS(
+    "width",
+    "64px",
+  );
+  const downloadVault = async () => {
+    await page.getByRole("button", { name: "Export documentation" }).click();
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download ZIP" }).click();
+    return unzipSync(await readFile(await (await download).path()));
+  };
+  const archive = await downloadVault();
+  const home = strFromU8(archive["Home.md"]);
+  expect(home).toContain("🛟 [Recovery](Support/Recovery.md)");
+  expect(home.indexOf("Recovery.md")).toBeLessThan(home.indexOf("Start.md"));
+  expect(strFromU8(archive["Support/Start.md"])).toContain(
+    "![[Attachments/image-1.png|64x32]]",
+  );
+  const original = strFromU8(archive["Support/Recovery.md"]);
+  expect(original).toContain("owner: Alice");
+  expect(original).toContain("harbormaster_id: project_one/file_");
+  expect(strFromU8(archive["Support/Start.md"])).toContain(
+    "[[Support/Recovery#Restore service|Start recovery]]",
+  );
+  await article.getByRole("link", { name: "Start recovery" }).click();
+  await expect(article.locator("#wiki-restore-service")).toHaveText(
+    "Restore service",
+  );
+  await expect(page).toHaveURL(/#wiki-restore-service$/);
+  await expect(article).not.toContainText("owner: Alice");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const plain = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Download Markdown" }).click();
+  const md = await readFile(await (await plain).path(), "utf8");
+  expect(md).toContain("owner: Alice");
+  expect(md.match(/harbormaster_id: .*/)?.[0]).toBe(
+    original.match(/harbormaster_id: .*/)?.[0],
+  );
+  const details = page.getByRole("complementary", { name: "Page details" });
+  await expect(details.getByRole("link", { name: "Start" })).toHaveCount(1);
+  await expect(details).toContainText("#ops/production");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await details.scrollIntoViewIfNeeded();
+  await details.getByRole("button", { name: "#ops/production" }).click();
+  await expect(page.getByLabel("Find pages")).toHaveValue("#ops/production");
+  await page.getByLabel("Find pages").fill("#ops/setup");
+  const nav = page.getByRole("navigation", { name: "Documentation pages" });
+  await expect(nav.getByRole("link", { name: "Start" })).toHaveCount(1);
+  await expect(nav.getByRole("link", { name: "Recovery" })).toHaveCount(0);
+  await page.getByLabel("Find pages").press("Escape");
+  await page.getByRole("button", { name: "Edit page" }).click();
+  await page.getByLabel("Page title").fill("New recovery");
+  await expect(page.getByLabel("Page Markdown")).toHaveValue(
+    header +
+      "# New recovery\n\n## Restore service\n\nRestart the service.\n\n## Verify\n\nCheck health.",
+  );
+  await page.getByRole("button", { name: "Publish page" }).click();
+  await expect(page.getByRole("button", { name: "Edit page" })).toBeVisible();
+  const updated = strFromU8((await downloadVault())["Support/Recovery.md"]);
+  expect(updated.match(/harbormaster_id: .*/)?.[0]).toBe(
+    original.match(/harbormaster_id: .*/)?.[0],
+  );
+  expect(updated.match(/harbormaster_version: .*/)?.[0]).not.toBe(
+    original.match(/harbormaster_version: .*/)?.[0],
+  );
+  expect(updated).toContain("New recovery");
 });

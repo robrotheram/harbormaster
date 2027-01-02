@@ -99,7 +99,7 @@ function ConfirmChat({
           <p className="text-muted-foreground">
             Only confirm if this is your Matrix ID. This chat with{" "}
             <strong>{preview.data?.bot}</strong> will have access to your task
-            boards and Today list.
+            boards and the Needs attention list on Home.
           </p>
         </>
       )}
@@ -402,7 +402,8 @@ function Setup({ owner }: { owner: string }) {
         >
           {!configured && (
             <p className="form-note">
-              Connect a shared bot for private questions about tasks and Today.
+              Connect a shared bot for private questions about tasks and what
+              needs your attention.
             </p>
           )}
           <div className="grid min-w-0 gap-4 md:grid-cols-2">

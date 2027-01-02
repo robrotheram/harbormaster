@@ -297,3 +297,22 @@ it("pairs tests in both directions, but ignores ambiguous hints, deleted tests, 
     )?.rating,
   ).toBeUndefined();
 });
+
+it("applies the project minimum across repositories without lowering stronger signals", () => {
+  const priorities = reviewPriorities({
+    ...defaults,
+    multiple: true,
+    files: [
+      file("README.md"),
+      { ...file("web/app.ts"), repo: "web" },
+      { ...file("api/login.go"), repo: "api" },
+    ],
+    rules: [
+      { repo: "", path: ".", priority: 4 },
+      { repo: "api", path: "login.go", priority: 5 },
+    ],
+  });
+  expect(priorities.get("README.md")?.rating).toBe(4);
+  expect(priorities.get("web/app.ts")?.rating).toBe(4);
+  expect(priorities.get("api/login.go")?.rating).toBe(5);
+});

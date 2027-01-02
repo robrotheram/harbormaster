@@ -284,6 +284,15 @@ func (s *Server) continueWorkItem(w http.ResponseWriter, r *http.Request, id str
 		shared.Error(w, 409, "WORK_STATE_CONFLICT")
 		return nil
 	}
+	if in.WorkspaceID != "" && in.WorkspaceID != item.WorkspaceID {
+		grouped, err := s.Store.InBuildSpace(ctx, item.ProjectID, chatActor(principalFrom(r)), id)
+		if err != nil {
+			return storageFailure.wrap(err)
+		}
+		if grouped {
+			return buildSpaceWorkerConflict
+		}
+	}
 	if in.ExpectedVersion != "" {
 		if _, err := s.currentReview(ctx, item, in.ExpectedVersion); err != nil {
 			return err

@@ -208,7 +208,7 @@ async function factory(page: Page) {
         workspace_id: body.workspace_id || agent.id,
         chat_access: "owner",
         controller_id: "maya",
-        automatic_worker: !body.workspace_id,
+        automatic_worker: !body.workspace_id || body.workspace_id === agent.id,
         provider: body.provider,
         model: body.model,
         reasoning_effort: body.reasoning_effort,
@@ -512,7 +512,7 @@ for (const kind of ["desktop", "data-science"] as const) {
   });
 }
 
-test("build from a conversation, add a parallel agent and switch checkouts", async ({
+test("build from a conversation, reuse the worker and switch agent views", async ({
   page,
 }, info) => {
   const f = await factory(page);
@@ -599,8 +599,15 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
   await requestBox(page).fill("Cover timeouts in Billing");
   await expect(addAgent(page)).toBeDisabled();
   await capture(page, info, "busy");
-  await page.getByRole("button", { name: "Create parallel worker" }).click();
-  await expect(addAgent(page)).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Create parallel worker" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Advanced options" }),
+  ).toHaveCount(0);
+  await expect(page.getByText(/when the current run finishes/)).toBeVisible();
+  f.workers[0].active_runs = 0;
+  await expect(addAgent(page)).toBeEnabled({ timeout: 12500 });
   await requestBox(page).press("Control+Enter");
   await openWorkspaceDetails(page);
   await expect(bar(page)).toContainText("Checkout");
@@ -613,7 +620,11 @@ test("build from a conversation, add a parallel agent and switch checkouts", asy
       work_ids: ["work_1", "work_2"],
     },
   ]);
-  expect(f.work.map((w) => w.workspace_id)).toEqual(["ws_one", "ws_two"]);
+  expect(f.work.map((w) => w.workspace_id)).toEqual(["ws_one", "ws_one"]);
+  expect(f.posts.filter((p) => p.path === "/workspaces")).toHaveLength(0);
+  expect(
+    f.posts.filter((p) => p.path === "/work-items")[1].body.workspace_id,
+  ).toBe("ws_one");
   await expect(composer).toHaveValue("");
   await views.getByRole("button", { name: "Editor" }).click();
   await expect(page).toHaveURL(/work=work_2.*view=files/);
@@ -708,8 +719,12 @@ test("retry dispatch in place and share only selected outputs before building fr
   await addAgent(page).click();
   await openWorkspaceDetails(page);
   await bar(page).getByRole("link", { name: "Add agent" }).click();
+  await expect(
+    page.getByRole("button", { name: /Create feature/ }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Link to feature" }).press("Enter");
   await page
-    .getByRole("button", { name: "Create feature from workspace" })
+    .getByRole("button", { name: "Create a feature from tasks" })
     .click();
   const dialog = page.getByRole("dialog");
   await expect(
@@ -762,6 +777,9 @@ test("retry dispatch in place and share only selected outputs before building fr
   await build(page).click();
   await expect(page).toHaveURL(/work=work_3/);
   expect(f.spaces[0].work_ids).toContain("work_3");
+  expect(
+    f.posts.filter((p) => p.path === "/work-items").at(-1)?.body.workspace_id,
+  ).toBe("ws_one");
   expect(f.posts.slice(-2).map((p) => p.path)).toEqual([
     "/projects/A/features",
     "/work-items/work_3/continue",
@@ -1253,5 +1271,214 @@ test("switches the workspace profile in Task settings and preserves the thread",
   await expect(requestBox(page)).toHaveValue("");
   await settings.click();
   await expect(choice).toBeDisabled();
+  expect(f.errors).toEqual([]);
+});
+
+test("hand off an edited exchange to a new model or another draft on the same worker", async ({
+  page,
+}, info) => {
+  const f = await factory(page);
+  const worker = {
+    ...f.workers[0],
+    id: "ws_billing",
+    name: "Billing",
+    project_agent: false,
+  };
+  f.workers.push(worker);
+  const existing = {
+    project_id: "A",
+    kind: "software",
+    file_space: "worktree",
+    state: "awaiting_review",
+    chat_access: "owner",
+    controller_id: "maya",
+    workspace_id: worker.id,
+    provider: "codex",
+    model: "first",
+    created_at: now,
+    updated_at: now,
+    specification_path: "work-requests/earlier.md",
+  };
+  f.work.push(
+    { ...existing, id: "work_1", latest_attempt_id: "attempt_1" },
+    { ...existing, id: "work_2", latest_attempt_id: "attempt_2" },
+    {
+      ...existing,
+      id: "work_3",
+      latest_attempt_id: "attempt_3",
+      chat_access: "outputs",
+    },
+    {
+      ...existing,
+      id: "work_4",
+      latest_attempt_id: "attempt_4",
+      workspace_id: "ws_one",
+    },
+  );
+  f.spaces.push({
+    id: "orders",
+    name: "Orders",
+    work_ids: ["work_1", "work_2", "work_3"],
+  });
+  f.instructions.set("work_1", "Inspect the orders dataset");
+  f.instructions.set("work_2", "Check refunds");
+  const selection = { provider: "claude", model: "second" };
+  await page.route("**/ui-api/workspaces/ws_billing/models*", (r) =>
+    r.fulfill({ json: { workspace_id: worker.id, items: [selection] } }),
+  );
+  await page.route("**/ui-api/work-items/work_1/attempts?*", (r) =>
+    r.fulfill({
+      json: {
+        items: [
+          {
+            id: "attempt_1",
+            workspace_id: worker.id,
+            work_item_id: "work_1",
+            chat_access: "owner",
+            task_id: "task_1",
+          },
+        ],
+      },
+    }),
+  );
+  let historyReads = 0;
+  await page.route(
+    "**/ui-api/work-items/work_1/attempts/attempt_1/history?*",
+    (r) => {
+      historyReads++;
+      const older = new URL(r.request().url()).searchParams.has("before");
+      return r.fulfill({
+        json: {
+          project_id: "A",
+          workspace_id: worker.id,
+          page: {
+            schema_version: 1,
+            next_before: older ? 0 : 3,
+            records: [
+              { seq: 4, kind: "assistant.message", content: "Use net sales." },
+              { seq: 3, kind: "tool.result", content: "private tool log" },
+              {
+                seq: 2,
+                kind: "user.message",
+                content:
+                  "Workbench presentation: interactive-v1.\nHidden preamble\n\nCurrent request:\nWhich column?",
+              },
+              {
+                seq: 1,
+                kind: "assistant.message",
+                content: "redacted reply",
+                redacted: true,
+              },
+            ]
+              .filter((r) => (older ? r.seq < 3 : r.seq >= 3))
+              .map((r) => ({ ...r, episode_id: "task_1" })),
+          },
+        },
+      });
+    },
+  );
+  await page.goto("/app/projects/A/build?space=orders");
+  const handoff = page.getByRole("button", {
+    name: "Hand off context from #41",
+  });
+  await expect(handoff).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add existing chat" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Hand off context from #43" }),
+  ).toHaveCount(0);
+  expect(historyReads).toBe(0);
+  await requestBox(page).fill("Plot the trend");
+  await handoff.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("option")).toHaveCount(2);
+  await expect(
+    dialog.getByRole("textbox", { name: "Context", exact: true }),
+  ).toHaveValue("Request\nWhich column?\n\nReply\nUse net sales.");
+  await dialog
+    .getByRole("textbox", { name: "Context", exact: true })
+    .fill("Use net sales only.");
+  await capture(page, info, "handoff");
+  await dialog.getByRole("button", { name: "Add to draft" }).click();
+  await expect(requestBox(page)).toBeFocused();
+  await expect(requestBox(page)).toHaveValue(
+    /^Plot the trend\n\nContext from #41.*\nUse net sales only\.$/,
+  );
+  await handoff.click();
+  await dialog.getByRole("combobox").selectOption("work_2");
+  await dialog.getByRole("button", { name: "Add to draft" }).click();
+  await expect(page).toHaveURL(/work=work_2.*view=conversation/);
+  await expect(requestBox(page)).toHaveValue(
+    /Which column\?\n\nReply\nUse net sales\.$/,
+  );
+  expect(f.posts).toEqual([]);
+  await page.goBack();
+  await expect(requestBox(page)).toHaveValue(/only\.$/);
+  await profile(page).selectOption("data-science");
+  await page.getByRole("button", { name: /Choose model:/ }).click();
+  await page
+    .getByRole("combobox", { name: "Model", exact: true })
+    .selectOption({ index: 1 });
+  await page.keyboard.press("Escape");
+  await addAgent(page).click();
+  await expect(page).toHaveURL(/work=work_5/);
+  expect(f.posts.map((p) => p.path)).toEqual([
+    "/work-items",
+    "/projects/A/build-spaces",
+    "/work-items/work_5/continue",
+  ]);
+  expect(f.posts[0].body).toMatchObject({
+    ...selection,
+    kind: "data-science",
+    workspace_id: worker.id,
+  });
+  expect(f.instructions.get("work_5")).toContain("Use net sales only.");
+  expect(f.instructions.get("work_5")).not.toContain("Which column");
+  expect(f.errors).toEqual([]);
+});
+
+test("link an existing feature only on request and keep the private prompt out of the link", async ({
+  page,
+}) => {
+  const f = await factory(page);
+  f.state.feature = {
+    id: "feature_existing",
+    project_id: "A",
+    owner: "maya",
+    brief: 1,
+    revision: 4,
+    title: "Protect checkout",
+    example: "Decline invalid orders",
+    stage: "draft",
+    work_ids: [],
+    services: [],
+    test_services: [],
+    contracts: [],
+    history: [],
+    risk: "local",
+    updated_at: now,
+  };
+  await page.goto("/app/projects/A/build");
+  await createWorkspace(page).click();
+  await sendFirst(page);
+  await openWorkspaceDetails(page);
+  await bar(page).getByRole("link", { name: "Add agent" }).click();
+  expect(f.posts.filter((p) => p.path.endsWith("/features"))).toEqual([]);
+  await page.getByRole("button", { name: "Link to feature" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("combobox", { name: "Feature", exact: true })
+    .selectOption("feature_existing");
+  await dialog.getByRole("button", { name: "Link task" }).click();
+  await expect(
+    page.getByRole("link", { name: "Feature Protect checkout" }),
+  ).toBeVisible();
+  expect(f.posts.at(-1)?.body).toEqual({
+    action: "link",
+    id: "feature_existing",
+    revision: 4,
+    work: "work_1",
+  });
   expect(f.errors).toEqual([]);
 });

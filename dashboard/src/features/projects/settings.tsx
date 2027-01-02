@@ -1,6 +1,6 @@
 import { ExportProject } from "@/features/project-plans/controls";
 import { ReviewPriorities } from "./review-priorities";
-import { useUserSession } from "@/features/auth/session";
+import { usePlatformAdmin, useUserSession } from "@/features/auth/session";
 import { memberOptions } from "@/features/work/responsibility";
 import { ProjectAudit } from "@/features/history/project-audit";
 import { WorkerLimitSetting } from "@/features/workspaces/worker-limit";
@@ -8,14 +8,21 @@ import { featureKey } from "@/features/delivery/feature-api";
 import { ProjectMembers } from "./members";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { Tabs } from "radix-ui";
-import { Check, ClipboardList, Copy, Settings2 } from "lucide-react";
+import {
+  Check,
+  ClipboardList,
+  Copy,
+  Settings2,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { projectsApi } from "./api";
 import { keys } from "@/shared/query-keys";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { TooltipButton } from "@/shared/tooltip-button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useState } from "react";
 import { ErrorNotice, Modal, Form } from "@/shared/components";
 import { APIError, request } from "@/shared/http";
@@ -71,13 +78,17 @@ export function ProjectSettings({ project }: { project: Project }) {
         <ProjectIdentifier key={project.id} id={project.id} />
       </div>
       <Tabs.Root
-        value={canAudit && search.tab === "audit" ? "audit" : "general"}
+        value={
+          search.tab === "audit" && !canAudit
+            ? "general"
+            : (search.tab ?? "general")
+        }
         onValueChange={(tab) =>
           void navigate({
             to: "/projects/$projectId/$section",
             params: { projectId: project.id, section: "settings" },
             search: {
-              tab: tab === "audit" ? tab : undefined,
+              tab: tab === "members" || tab === "audit" ? tab : undefined,
             },
           })
         }
@@ -86,6 +97,10 @@ export function ProjectSettings({ project }: { project: Project }) {
           <Tabs.Trigger value="general">
             <Settings2 aria-hidden="true" className="size-4 shrink-0" />
             General
+          </Tabs.Trigger>
+          <Tabs.Trigger value="members">
+            <Users aria-hidden />
+            Members
           </Tabs.Trigger>
           {canAudit && (
             <Tabs.Trigger value="audit">
@@ -100,6 +115,12 @@ export function ProjectSettings({ project }: { project: Project }) {
         >
           <GeneralSettings key={project.id} project={project} />
         </Tabs.Content>
+        <Tabs.Content
+          value="members"
+          className="pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ProjectMembers key={project.id} project={project.id} />
+        </Tabs.Content>
         {canAudit && (
           <Tabs.Content
             value="audit"
@@ -112,22 +133,32 @@ export function ProjectSettings({ project }: { project: Project }) {
     </div>
   );
 }
-const reviewRules = {
-  "": "Approve and integrate locally in Harbormaster. Linked CI checks are informational. GitHub or GitLab enforces its own merge rules.",
-  provider:
-    "Approve and merge in GitHub or GitLab under the repository’s rules. Harbormaster shows CI status and disables local approval and integration.",
-};
 
 function ReviewPolicySetting({ project }: { project: Project }) {
   const client = useQueryClient();
   // Older projects may still return "ci". Keep the stored value for the
   // concurrency check while displaying the corresponding local choice.
   const previous = project.review_policy ?? "";
-  const current = previous === "provider" ? "provider" : "";
-  type Change = { policy: keyof typeof reviewRules; previous: typeof previous };
-  const [draft, setDraft] = useState<Change>();
+  const current = previous === "ci" ? "" : previous;
+  type Change = { policy: typeof current; previous: typeof previous };
+  const [draft, setDraft] = useState<{
+    previous: typeof previous;
+    provider: boolean;
+    waitForCI: boolean;
+  }>();
   const stale = draft && draft.previous !== previous;
-  const value = draft && !stale ? draft.policy : current;
+  const { provider, waitForCI } =
+    draft && !stale
+      ? draft
+      : {
+          provider: current === "provider",
+          waitForCI: current === "require_ci",
+        };
+  const value = provider ? "provider" : waitForCI ? "require_ci" : "";
+  function select(next: { provider?: boolean; waitForCI?: boolean }) {
+    setDraft({ provider, waitForCI, previous, ...next });
+    save.reset();
+  }
   const refresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: keys.projects }),
@@ -160,45 +191,55 @@ function ReviewPolicySetting({ project }: { project: Project }) {
   });
   return (
     <section className="settings-panel" aria-labelledby="project-review-policy">
-      <form
-        className="project-name-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (draft && value !== current && !save.isPending) save.mutate(draft);
-        }}
-      >
-        <label className="min-w-0">
-          <span id="project-review-policy">Project review policy</span>
-          <NativeSelect
-            aria-describedby="review-policy-help"
-            value={value}
-            disabled={save.isPending}
-            onChange={(event) => {
-              setDraft({
-                policy: event.target.value === "provider" ? "provider" : "",
-                previous,
-              });
-              save.reset();
-            }}
-          >
-            <option value="">Local review</option>
-            <option value="provider">GitHub or GitLab review</option>
-          </NativeSelect>
-        </label>
-        <Button disabled={save.isPending || value === current}>
+      <h3 id="project-review-policy" className="settings-panel-title">
+        Review policy
+      </h3>
+      <div className="grid justify-items-start gap-3">
+        <div>
+          <label className="min-h-8">
+            <Checkbox
+              aria-describedby="review-ci-help"
+              checked={!provider && waitForCI}
+              disabled={save.isPending || provider}
+              onCheckedChange={(checked) =>
+                select({ waitForCI: checked === true })
+              }
+            />
+            Wait for CI builds to pass
+          </label>
+          <p className="form-note pl-6" id="review-ci-help">
+            {provider
+              ? "GitHub or GitLab controls required checks."
+              : "Require passing checks on linked changes before local approval and integration."}
+          </p>
+        </div>
+        <div>
+          <label className="min-h-8">
+            <Checkbox
+              aria-describedby="review-provider-help"
+              checked={provider}
+              disabled={save.isPending}
+              onCheckedChange={(checked) =>
+                select({ provider: checked === true })
+              }
+            />
+            Review and merge on GitHub or GitLab
+          </label>
+          <p className="form-note pl-6" id="review-provider-help">
+            Disables local approval and integration for every task in this
+            project.
+          </p>
+        </div>
+        <Button
+          size="lg"
+          disabled={save.isPending || value === current}
+          onClick={() => save.mutate({ policy: value, previous })}
+        >
           {save.isPending ? "Saving…" : "Save policy"}
         </Button>
-        <p
-          id="review-policy-help"
-          className="form-note max-w-prose"
-          aria-live="polite"
-        >
-          Applies to every worktree in this project. {reviewRules[value]}
-        </p>
         {stale && (
           <p role="alert">
-            The project policy changed. Review the current selection before
-            choosing another policy.
+            The review policy changed. Check the current settings before saving.
           </p>
         )}
         {save.isError && (
@@ -209,8 +250,54 @@ function ReviewPolicySetting({ project }: { project: Project }) {
         {save.isSuccess && current === save.variables.policy && (
           <p role="status">Review policy saved.</p>
         )}
-      </form>
+      </div>
     </section>
+  );
+}
+
+function AppDeployments({ project }: { project: Project }) {
+  const queryClient = useQueryClient();
+  const canRetry = usePlatformAdmin();
+  const setup = useMutation({
+    mutationFn: () =>
+      request(`/projects/${encodeURIComponent(project.id)}/namespace`, {}),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.projects }),
+  });
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <details className="open:space-y-2">
+        <summary className="w-fit text-sm leading-6 font-medium">
+          App deployments
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
+            {project.namespace_ready ? "Setup complete" : "Setup incomplete"}
+          </span>
+        </summary>
+        <p className="max-w-prose text-sm text-muted-foreground">
+          Kubernetes groups this project’s apps in a separate space called a
+          namespace. Use this name to find them in the cluster.
+        </p>
+        <code className="select-all wrap-anywhere">
+          {project.deployment_namespace}
+        </code>
+      </details>
+      {!project.namespace_ready &&
+        (canRetry ? (
+          <Button
+            variant="outline"
+            onClick={() => setup.mutate()}
+            disabled={setup.isPending}
+          >
+            {setup.isPending
+              ? "Preparing deployments…"
+              : "Retry deployment setup"}
+          </Button>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Ask a platform administrator to finish setup before deploying apps.
+          </p>
+        ))}
+      {setup.isError && <ErrorNotice error={setup.error} />}
+    </div>
   );
 }
 
@@ -241,11 +328,8 @@ function GeneralSettings({ project }: { project: Project }) {
   });
   const [confirming, setConfirming] = useState(false);
   const [confirmation, setConfirmation] = useState("");
-  const namespace = useMutation({
-    mutationFn: () =>
-      request(`/projects/${encodeURIComponent(project.id)}/namespace`, {}),
-    onSuccess: () => queryClient.invalidateQueries(),
-  });
+  const retainedApps =
+    "Any shared agent, deployed apps and their Kubernetes namespace stay in place.";
   const deletion = useMutation({
     mutationFn: () =>
       request(`/projects/${encodeURIComponent(project.id)}/delete`, {
@@ -303,6 +387,7 @@ function GeneralSettings({ project }: { project: Project }) {
             />
           </label>
           <Button
+            size="lg"
             disabled={
               !canManage ||
               !validName ||
@@ -323,51 +408,27 @@ function GeneralSettings({ project }: { project: Project }) {
           {rename.isError && <ErrorNotice error={rename.error} />}
           {saved && <p role="status">Project renamed.</p>}
         </form>
-        {project.deployment_namespace && (
-          <dl className="project-setting-facts">
-            <dt className="text-muted-foreground">Application namespace</dt>
-            <dd className="min-w-0 space-y-2">
-              <p className="identifier">{project.deployment_namespace}</p>
-              <p className="text-sm text-muted-foreground">
-                {project.namespace_ready
-                  ? "Ready for application deployments. The agent workspace is shared."
-                  : "Namespace setup is incomplete."}
-              </p>
-              {!project.namespace_ready && (
-                <Button
-                  onClick={() => namespace.mutate()}
-                  disabled={namespace.isPending}
-                >
-                  {namespace.isPending
-                    ? "Preparing namespace…"
-                    : "Retry namespace setup"}
-                </Button>
-              )}
-              {namespace.isError && <ErrorNotice error={namespace.error} />}
-            </dd>
-          </dl>
-        )}
+        {project.deployment_namespace && <AppDeployments project={project} />}
       </section>
-      <ExportProject project={project} />
       {canManage && <ReviewPolicySetting project={project} />}
-      {canManage && <ReviewPriorities key={project.id} project={project} />}
+      {canManage && <ReviewPriorities project={project} />}
       {canManage && <WorkerLimitSetting project={project.id} />}
-      <ProjectMembers project={project.id} />
-      <section aria-labelledby="delete-project" className="settings-panel">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 id="delete-project" className="sr-only">
-              Delete project
-            </h2>
-            <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+      <section aria-label="Project actions" className="settings-panel">
+        <ExportProject project={project} />
+        <div className="project-action-row border-t pt-4">
+          <div className="max-w-prose space-y-1">
+            <p className="font-medium">
+              Remove this project from Harbormaster.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Project workers and active runs stop.{" "}
               {project.deployment_namespace
-                ? "Remove this project from Harbormaster. The shared agent, deployment namespace and deployed applications are retained."
-                : "Remove this project and stop all its workers, including any active runs. Private disks and saved evidence remain on the host."}
+                ? retainedApps
+                : "Private disks and saved evidence remain on the host."}
             </p>
           </div>
           <Button
-            className="text-destructive"
-            variant="outline"
+            variant="destructive"
             disabled={!canManage || deletion.isPending}
             onClick={() => {
               setConfirmation("");
@@ -375,6 +436,7 @@ function GeneralSettings({ project }: { project: Project }) {
               setConfirming(true);
             }}
           >
+            <Trash2 aria-hidden="true" data-icon="inline-start" />
             {deletion.isPending ? "Deleting project…" : "Delete project"}
           </Button>
         </div>
@@ -389,10 +451,9 @@ function GeneralSettings({ project }: { project: Project }) {
           closeDisabled={deletion.isPending}
         >
           <p className="break-words text-sm">
-            Remove <strong>{project.name}</strong> from Harbormaster.
-            {project.deployment_namespace
-              ? " The shared agent, deployment namespace and deployed applications are retained."
-              : " All its workers will stop, including any active runs."}
+            Remove <strong>{project.name}</strong> from Harbormaster. All its
+            workers will stop, including any active runs.{" "}
+            {project.deployment_namespace && retainedApps}
           </p>
           <p className="text-sm text-muted-foreground">
             Private disks and saved evidence remain on the host. You cannot
@@ -408,7 +469,7 @@ function GeneralSettings({ project }: { project: Project }) {
                 deletion.mutate();
             }}
           >
-            <label className="block space-y-2 text-sm">
+            <label>
               <span>Type the project name to confirm</span>
               <Input
                 value={confirmation}
@@ -436,6 +497,7 @@ function GeneralSettings({ project }: { project: Project }) {
                   confirmation !== project.name
                 }
               >
+                <Trash2 aria-hidden="true" data-icon="inline-start" />
                 {deletion.isPending ? "Deleting project…" : "Delete project"}
               </Button>
             </div>

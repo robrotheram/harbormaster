@@ -32,7 +32,7 @@ type Destination = {
 
 function needsConfirmation(f: Feature) {
   return (
-    f.review_policy === "provider" &&
+    (f.review_policy === "provider" || f.review_policy === "require_ci") &&
     !!Object.keys(f.reviews ?? {}).length &&
     !f.review_links_confirmed
   );
@@ -211,8 +211,11 @@ export function ReviewSettings(props: Props) {
   const { feature: f, admin, canEdit } = props;
   const [editing, toggle] = useState(false);
   const provider = f.review_policy === "provider";
+  const requireCI = f.review_policy === "require_ci";
+  const editable =
+    canEdit && (admin || !requireCI || !f.review_links_confirmed);
   const targets = Object.entries(f.targets ?? {});
-  if (!canEdit && !targets.length && !provider) return null;
+  if (!canEdit && !targets.length && !provider && !requireCI) return null;
   return (
     <section className="feature-section" aria-label="Integration">
       <div className="feature-actions">
@@ -221,7 +224,7 @@ export function ReviewSettings(props: Props) {
             ? "Review and merge on GitHub or GitLab"
             : "Local integration"}
         </h3>
-        {canEdit && !editing && (
+        {editable && !editing && (
           <Button variant="outline" size="sm" onClick={() => toggle(true)}>
             <GitBranch />
             {admin ? "CI & targets" : "Link review"}
@@ -231,6 +234,12 @@ export function ReviewSettings(props: Props) {
       {provider && (
         <p className="feature-hint">
           The repository controls approval, required checks and merging.
+        </p>
+      )}
+      {requireCI && (
+        <p className="feature-hint">
+          Linked changes need passing CI builds before local approval and
+          integration.
         </p>
       )}
       {canEdit && needsConfirmation(f) && (
@@ -246,7 +255,7 @@ export function ReviewSettings(props: Props) {
             <code>{branch}</code>
           </div>
         ))}
-      {editing && canEdit && (
+      {editing && editable && (
         <ReviewEditor {...props} close={() => toggle(false)} />
       )}
     </section>

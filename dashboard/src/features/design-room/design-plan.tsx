@@ -1,3 +1,4 @@
+import { properties } from "@/features/project-wiki/note-properties";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -115,10 +116,12 @@ export function DesignPlan({
     draft?.title ??
     (!published && !draft
       ? "Design plan"
-      : reportDraft(narrative, "System design.md").title);
+      : properties(narrative).title ||
+        reportDraft(narrative, "System design.md").title);
   return (
     <DocumentWorkspace
       navigation={navigation}
+      identity={{ id: project + "/plan", version: revision }}
       path={planPath}
       title={title}
       source={room.project_id}

@@ -29,6 +29,7 @@
       "expires_in": 900,
       "conversations": true,
       "management": true,
+      "review_outputs": true,
       "user": { "name": "Test Operator", "email": "operator@example.com", "id": "user_one" }
     }
   },
@@ -67,12 +68,22 @@
       "/ui-api/workspaces/ws_1/start-readiness",
       "/ui-api/connection-profiles",
       "/ui-api/projects/prj_one/build-spaces",
+      "/ui-api/work-items/work_1/attempts/attempt_1/changes?project_id=prj_one",
+      "/ui-api/work-items/work_1/artifacts/artifact_1/content?project_id=prj_one",
+      "/ui-api/work-items/work_1/files?project_id=prj_one",
+      "/ui-api/workspaces/ws_1/analysis/artifacts?project_id=prj_one",
+      "/ui-api/workspaces/ws_1/analysis/artifacts/band?project_id=prj_one",
       "/ui-api/projects/prj_one/analysis/datasets?project_id=prj_one",
       "/ui-api/projects/prj_one/analysis/datasets/dataset_1/schema?project_id=prj_one",
       "/ui-api/projects/prj_one/analysis/sources?project_id=prj_one",
       "/ui-api/projects/prj_one/analysis/sources?project_id=prj_one&edit=source_1"
     ],
     "posts": [
+      { "path": "/ui-api/projects/prj_one/checkouts/work_1/repository", "body": { "review": { "action": "approval-preview" } } },
+      { "path": "/ui-api/work-items/work_1/files?project_id=prj_one", "body": { "path": "report.md" } },
+      { "path": "/ui-api/workspaces/ws_1/analysis/artifacts/band/data?project_id=prj_one", "body": {} },
+      { "path": "/ui-api/workspaces/ws_1/analysis/artifacts/results/data?project_id=prj_one", "body": { "limit": 50 } },
+      { "path": "/ui-api/projects/prj_one/checkouts/work_1/repository", "body": { "review": { "action": "approval-preview", "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "path": "main.go" } } },
       { "path": "/ui-api/work-items", "body": { "project_id": "prj_one", "workspace_id": "", "empty_thread": true, "kind": "data-science", "idempotency_key": "research_one" } },
       { "path": "/ui-api/work-items/work_1/profile", "body": { "project_id": "prj_one", "profile": "desktop", "expected_profile": "software", "expected_attempt_id": "" } },
       { "path": "/ui-api/workspaces", "body": { "project_id": "prj_one", "name": "Worker", "agent_kind": "codex", "connection_profile_ids": ["github", "development"], "idempotency_key": "create_one" } },

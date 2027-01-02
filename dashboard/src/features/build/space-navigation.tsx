@@ -51,6 +51,12 @@ export function threadState(item: Pick<WorkItem, "state">) {
   return label(workStatus(item.state));
 }
 
+// Keep the sidebar and overview in the same order, with archived threads last.
+export function compareThreads(a: WorkItem, b: WorkItem) {
+  if (!!a.archived !== !!b.archived) return a.archived ? 1 : -1;
+  return b.updated_at.localeCompare(a.updated_at);
+}
+
 export function spaceItems(
   space: BuildSpace,
   work: ReadonlyMap<string, WorkItem>,
@@ -67,7 +73,7 @@ export function recentSpaces(
 ) {
   return spaces
     .map((space) => {
-      const tasks = spaceItems(space, work);
+      const tasks = spaceItems(space, work).sort(compareThreads);
       const updated = tasks.reduce(
         (last, t) => (t.updated_at > last ? t.updated_at : last),
         "",
@@ -110,10 +116,9 @@ function WorkspaceTree({
   const items = new Map(work.data?.map((item) => [item.id, item]));
   const rows = recentSpaces(spaces, items);
   const grouped = new Set(spaces.flatMap((s) => s.work_ids));
-  // Archiving changes the thread list filter, not the sidebar shortcut.
   const standalone = [...items.values()]
     .filter((item) => isPersonalBuild(item) && !grouped.has(item.id))
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    .sort(compareThreads);
   if (!rows.length && !standalone.length) return null;
   return (
     <div className="space-tree">
@@ -127,24 +132,32 @@ function WorkspaceTree({
                 space.id === current && (!route.work || open !== space.id)
               }
             >
-              <TooltipButton
-                variant="ghost"
-                size="icon-sm"
-                aria-expanded={open === space.id}
-                aria-label={"Agents in " + space.name}
-                onClick={() =>
-                  setExpanded({
-                    at: current,
-                    id: open === space.id ? "" : space.id,
-                  })
-                }
-              >
-                {open === space.id ? (
-                  <ChevronDown size={13} />
-                ) : (
-                  <ChevronRight size={13} />
-                )}
-              </TooltipButton>
+              {tasks.length > 0 ? (
+                <TooltipButton
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-expanded={open === space.id}
+                  aria-label={"Agents in " + space.name}
+                  onClick={() =>
+                    setExpanded({
+                      at: current,
+                      id: open === space.id ? "" : space.id,
+                    })
+                  }
+                >
+                  {open === space.id ? (
+                    <ChevronDown size={13} />
+                  ) : (
+                    <ChevronRight size={13} />
+                  )}
+                </TooltipButton>
+              ) : (
+                <PanelsTopLeft
+                  aria-hidden
+                  size={13}
+                  className="justify-self-center"
+                />
+              )}
               <Link
                 to="/projects/$projectId/$section"
                 params={{ projectId: project, section: "build" }}
@@ -166,7 +179,7 @@ function WorkspaceTree({
                 )}
               </Link>
             </div>
-            {open === space.id && (
+            {tasks.length > 0 && open === space.id && (
               <div className="space-tree-children">
                 <AgentLinks
                   project={project}
@@ -175,17 +188,6 @@ function WorkspaceTree({
                   spaceName={space.name}
                   close={close}
                 />
-                <Link
-                  to="/projects/$projectId/$section"
-                  params={{ projectId: project, section: "build" }}
-                  search={{ space: space.id }}
-                  hash="add-agent"
-                  onClick={close}
-                  aria-label={"Add agent to " + space.name}
-                >
-                  <Plus size={13} />
-                  Add agent
-                </Link>
               </div>
             )}
           </div>

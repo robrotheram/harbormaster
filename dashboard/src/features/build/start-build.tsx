@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   useIsMutating,
+  useQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -21,7 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { boardKey } from "@/features/delivery/board-api";
 import { featureKey, type Feature } from "@/features/delivery/feature-api";
 import { AgentModelPicker } from "@/features/work/agent-selection";
-import { workKeys } from "@/features/work/api";
+import { workKeys, workOptions } from "@/features/work/api";
 import { usePersonalWork } from "@/features/work/personal-work";
 import {
   agentMessagePlaceholder,
@@ -43,14 +44,23 @@ import {
 import { APIError } from "@/shared/http";
 import type { Project } from "@/shared/types";
 import { buildSpacesKey, type BuildSpace } from "./api";
-import { launchBuild, workspaceName, type BuildReceipt } from "./build-launch";
+import {
+  buildScope,
+  launchBuild,
+  workspaceName,
+  type BuildReceipt,
+} from "./build-launch";
+import { spaceWorker } from "./use-build-spaces";
 import "./start-build.css";
 
 type StartProps = { project: Project; space?: BuildSpace; feature?: Feature };
 
 export function StartBuild(props: StartProps) {
-  const scope =
-    "build:" + [props.project.id, props.space?.id, props.feature?.id].join(":");
+  const scope = buildScope(
+    props.project.id,
+    props.space?.id,
+    props.feature?.id,
+  );
   return <BuildForm {...props} scope={scope} key={scope} />;
 }
 
@@ -98,18 +108,24 @@ function BuildForm({
   const placeholder = useMessagePlaceholder(agentMessagePlaceholder(kind));
   const save = (receipt: BuildReceipt) =>
     drafts.set(receiptKey, JSON.stringify(receipt));
+  const bound = !!space?.work_ids.length;
+  const tasks = useQuery({ ...workOptions(project.id), enabled: bound });
+  const assigned = bound
+    ? spaceWorker(space, new Map(tasks.data?.map((item) => [item.id, item])))
+    : "";
   // A visit to the workspace list must not wake the Project Agent.
   const target = useAgentTarget(
     project.id,
-    previous?.work ? previous.workspace : "",
+    previous?.work ? previous.workspace : assigned,
     false,
     false,
   );
   const { worker, capabilities, workers, prepare, models, requireModel } =
     target;
+  const workspace = bound ? (worker?.id ?? target.workspace) : target.workspace;
   const busy = projectAgentStatus(worker) === "Working";
   const availableWorker =
-    busy && !worker?.shared
+    !bound && busy && !worker?.shared
       ? target.eligible.find(
           (w) =>
             !w.shared &&
@@ -164,13 +180,13 @@ function BuildForm({
         previous &&
         (previous.work ||
           (previous.kind === kind &&
-            previous.workspace === target.workspace &&
+            previous.workspace === workspace &&
             JSON.stringify(previous.selection) === JSON.stringify(model)))
           ? previous
           : {
               createKey: crypto.randomUUID(),
               spaceId: space?.id ?? crypto.randomUUID(),
-              workspace: target.workspace,
+              workspace,
               kind,
               selection: model,
             };
@@ -237,6 +253,7 @@ function BuildForm({
   const replay = previous?.sendKey && previous.instruction === instruction;
   const canBuild =
     !locked &&
+    assigned !== undefined &&
     !tooLong &&
     !full &&
     capabilities.isSuccess &&
@@ -244,7 +261,7 @@ function BuildForm({
     (createOnly
       ? target.available
       : !!prompt.trim() &&
-        (!(busy && worker?.project_agent) || !!replay) &&
+        (!(busy && (bound || worker?.project_agent)) || !!replay) &&
         (!!previous?.work || target.canSubmit));
   function submit() {
     if (!canBuild) return;
@@ -262,7 +279,8 @@ function BuildForm({
       },
     });
   }
-  const createWorker = !previous?.work &&
+  const createWorker = !bound &&
+    !previous?.work &&
     !worker?.shared &&
     workers.isSuccess &&
     capabilities.data?.can_start && (
@@ -295,6 +313,7 @@ function BuildForm({
       variant="outline"
       disabled={
         locked ||
+        assigned === undefined ||
         !capabilities.data?.can_start ||
         !workers.isSuccess ||
         (!!target.workspace && !worker)
@@ -374,8 +393,10 @@ function BuildForm({
               ))}
             </NativeSelect>
           )}
-          {!previous?.work && (worker?.ready || requireModel) && modelPicker}
-          {(!previous?.work || (!space && !previous.attached)) && (
+          {!previous?.work &&
+            (bound || worker?.ready || requireModel) &&
+            modelPicker}
+          {!bound && (!previous?.work || (!space && !previous.attached)) && (
             <>
               <TooltipButton
                 aria-label="Advanced options"
@@ -481,7 +502,10 @@ function BuildForm({
       {busy && !previous?.work && (
         <div className="build-busy">
           <span>
-            {workerName} is busy. Choose another worker to run in parallel.
+            {workerName} is busy.{" "}
+            {bound
+              ? "You can send this request when the current run finishes."
+              : "Choose another worker to run in parallel."}
           </span>
           {availableWorker && (
             <Button
@@ -503,6 +527,11 @@ function BuildForm({
           )}
           {createWorker}
         </div>
+      )}
+      {bound && assigned === undefined && !tasks.isPending && (
+        <p role="alert">
+          Refresh this workspace to check its worker before adding an agent.
+        </p>
       )}
       {denied && <p role="alert">{capabilities.data?.start_reason}</p>}
       {target.workspace && workers.isSuccess && !worker && (

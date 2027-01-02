@@ -142,6 +142,16 @@ test("large project portfolios remain searchable and keyboard reachable", async 
   });
   await switcher.focus();
   await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu", { name: "Switch project" });
+  const currentProject = menu.getByRole("menuitem").first();
+  await expect(currentProject).toHaveAccessibleName("Customer operations 120");
+  await expect(currentProject).toHaveAttribute("aria-current", /true|page/);
+  await expect(
+    menu.getByRole("menuitem", { name: "All projects" }),
+  ).toBeInViewport();
+  await expect(
+    menu.getByRole("menuitem", { name: "New project" }),
+  ).toBeInViewport();
   await page.keyboard.press("End");
   await expect(
     page.getByRole("menuitem", { name: "New project", exact: true }),
@@ -167,6 +177,9 @@ test("phone navigation and project dialogs keep keyboard focus contained and res
     exact: true,
   });
   await expect(navigation).toBeVisible();
+  await expect(
+    navigation.getByRole("link", { name: "Settings", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
   for (let i = 0; i < 18; i++) {
     await page.keyboard.press("Tab");
     expect(

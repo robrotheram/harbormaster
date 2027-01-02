@@ -120,9 +120,9 @@ func TestBuildLaunch(t *testing.T) {
 	}
 }
 
-// Keep the first request active while the same developer starts three more.
-// The worker identity and checkout must follow the task, never the group.
-func TestParallelWorkspaceLaunch(t *testing.T) {
+// The selected worker is shared across profiles. The tasks keep their own
+// checkouts and take turns on that worker.
+func TestWorkspaceAgentLaunch(t *testing.T) {
 	t.Parallel()
 	const alice = "alice@example.com"
 	s, _, project := capacityProject(t, alice)
@@ -132,20 +132,18 @@ func TestParallelWorkspaceLaunch(t *testing.T) {
 		checkStatus(t, response, status)
 		decodeResponse(t, response, result)
 	}
-	workers := map[string]bool{}
+	var worker, other shared.Workspace
+	for i, target := range []*shared.Workspace{&worker, &other} {
+		post("workspaces", fmt.Sprintf(`{"project_id":%q,"name":"Build worker %d","template_id":"development-v1","agent_kind":"codex","idempotency_key":"worker-%d"}`, project, i, i), 201, target)
+	}
 	var ids []string
 	var group store.BuildSpace
-	for i := range 4 {
-		var worker shared.Workspace
-		if i > 0 {
-			post("workspaces", fmt.Sprintf(`{"project_id":%q,"name":"Build worker %d","template_id":"development-v1","agent_kind":"codex","idempotency_key":"worker-%d"}`, project, i, i), 201, &worker)
-		}
+	for i, kind := range []string{"software", "desktop", "data-science"} {
 		var draft shared.WorkItem
-		post("work-items", fmt.Sprintf(`{"project_id":%q,"workspace_id":%q,"kind":"software","empty_thread":true,"presentation":"interactive-v1","idempotency_key":"task-%d"}`, project, worker.ID, i), 201, &draft)
-		if workers[draft.WorkspaceID] || draft.WorkspaceID == "" || (worker.ID != "" && draft.WorkspaceID != worker.ID) {
-			t.Fatal("agent did not get a separate worker", draft)
+		post("work-items", fmt.Sprintf(`{"project_id":%q,"workspace_id":%q,"kind":%q,"empty_thread":true,"presentation":"interactive-v1","idempotency_key":"task-%d"}`, project, worker.ID, kind, i), 201, &draft)
+		if draft.WorkspaceID != worker.ID || draft.Kind != kind {
+			t.Fatal("unexpected workspace agent", draft)
 		}
-		workers[draft.WorkspaceID] = true
 		name := ""
 		if i == 0 {
 			name = `,"name":"Checkout"`
@@ -154,19 +152,33 @@ func TestParallelWorkspaceLaunch(t *testing.T) {
 		ids = append(ids, draft.ID)
 		var attempt shared.WorkAttempt
 		post("work-items/"+draft.ID+"/continue", fmt.Sprintf(`{"project_id":%q,"instruction":"Test checkout %d","presentation":"interactive-v1","expected_attempt_id":"","idempotency_key":"send-%d"}`, project, i, i), 202, &attempt)
-		if attempt.WorkspaceID != draft.WorkspaceID || attempt.WorkItemID != draft.ID {
-			t.Fatal("attempt changed targets", attempt)
+		item := waitWorkReview(t, s, project, draft.ID)
+		if attempt.WorkspaceID != worker.ID || item.WorkspaceID != worker.ID || item.FileSpace != "worktree" {
+			t.Fatal("attempt changed targets", attempt, item)
 		}
 	}
 	slices.Sort(ids)
 	if group.Name != "Checkout" || !slices.Equal(group.WorkIDs, ids) {
 		t.Fatal("workspace lost a thread", group)
 	}
-	for _, id := range ids {
-		item := waitWorkReview(t, s, project, id)
-		if item.ID != id || item.FileSpace != "worktree" || !workers[item.WorkspaceID] {
-			t.Fatal("unexpected checkout", item)
-		}
-		delete(workers, item.WorkspaceID)
+	var foreign shared.WorkItem
+	post("work-items", fmt.Sprintf(`{"project_id":%q,"workspace_id":%q,"kind":"software","empty_thread":true,"idempotency_key":"foreign"}`, project, other.ID), 201, &foreign)
+	var failure struct{ Code string }
+	post("projects/"+project+"/build-spaces", fmt.Sprintf(`{"id":"checkout","work":%q}`, foreign.ID), 409, &failure)
+	if failure.Code != "BUILD_SPACE_WORKER_CONFLICT" {
+		t.Fatal("wrong conflict", failure)
+	}
+	post("projects/"+project+"/build-spaces", fmt.Sprintf(`{"id":"checkout","work":%q}`, ids[0]), 200, &group)
+	if !slices.Equal(group.WorkIDs, ids) {
+		t.Fatal("conflict changed workspace", group)
+	}
+	item, err := s.workRepository().Work(t.Context(), project, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure.Code = ""
+	post("work-items/"+item.ID+"/continue", fmt.Sprintf(`{"project_id":%q,"workspace_id":%q,"instruction":"Move","expected_attempt_id":%q,"idempotency_key":"move"}`, project, other.ID, item.LatestAttemptID), 409, &failure)
+	if failure.Code != "BUILD_SPACE_WORKER_CONFLICT" {
+		t.Fatal("grouped thread could move to another worker", failure)
 	}
 }

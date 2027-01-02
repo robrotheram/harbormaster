@@ -16,7 +16,7 @@ Select **Ticket** beside the thread title to read the shared ticket without leav
 
 If the feature has linked GitHub pull requests or GitLab merge requests, **CI checks** shows the source and target branches, check results and links to failed checks when available. Use **Refresh CI checks** to fetch current results. **Source passed** applies to the published source commit. Check whether your local revision includes more changes.
 
-CI status is informational. Failed, pending or missing checks leave local review and integration available. GitHub or GitLab decides whether a remote merge can proceed.
+By default, CI status is informational. If the project requires [passing CI builds](issue-board.md#choose-where-to-review-and-merge), **Finish review** waits for checks on linked changes before local approval and integration. You can still inspect files, request changes and publish fixes. GitHub or GitLab decides whether a remote merge can proceed.
 
 In **Review**, the ticket drawer suggests one file under **Review next** and explains why. Select it to jump to the diff. For your own run, **Agent reply** shows the agent’s final message. Expand **Your request** to compare it with your instructions. These messages stay private. Check the actual results in CI and Preview.
 
@@ -24,7 +24,7 @@ In **Full diff**, select **Suggested** at the bottom of the file sidebar. On a p
 
 To hide the numbers, open **Task settings** and clear **Show priority ratings**. The reasons, order and warnings stay visible. **Related changes** links matching tests or files named together in a shared contract. A large edit with no matching test change may warrant another look. Existing tests may still cover that code.
 
-Project administrators can set a minimum of 3, 4 or 5 under **Project settings → Review priorities**. Choose a repository if prompted. Enter an exact file such as `src/auth.ts` or end a directory with a slash, as in `src/payments/`. A project priority affects suggestions only.
+Under **Project settings → General → Review priorities**, project administrators can set a **Minimum rating** of 3, 4 or 5 and select **Save rating**. The minimum applies to suggestions across the project root and all repositories. Choose **Automatic** to clear it. Existing file and directory priorities stay in effect until you remove them. Ratings never change approval rules.
 
 Choose which files to inspect. **Viewed** is an optional bookmark for your own progress. In **Suggested**, the count covers only the suggested files. Select **All files** to see the full diff and your overall progress. You can finish a review even if you have marked no files **Viewed**.
 
@@ -158,7 +158,7 @@ Open **Task settings** to see who directs the agent and who reviews the work. A 
 
 For large changes, you can base your decision on the running app, test results and a few important files. **Finish review** shows the scope of approval. When available, **Show suggested files** takes you straight to a shortlist. Approving covers the entire revision, including files you skipped. It leaves your **Viewed** marks untouched.
 
-Check the [project review policy](issue-board.md#choose-where-to-review-and-merge). For **GitHub or GitLab review**, use the linked request to approve and merge, then [record the result](issue-board.md#integrate-and-verify).
+Check the [project review policy](issue-board.md#choose-where-to-review-and-merge). For **Review and merge on GitHub or GitLab**, use the linked request to approve and merge, then [record the result](issue-board.md#integrate-and-verify).
 
 With **Local review**, go straight to approval for a task on its own or a **Local and reversible** feature in **Building** with no named tester. If the feature has an active test, a named tester, or shared or critical risk, open the linked feature and [check that the tester accepted the current candidate](issue-board.md#try-the-combined-result) before approving.
 

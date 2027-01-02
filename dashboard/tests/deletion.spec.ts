@@ -31,11 +31,16 @@ test("deletes the default project only after the operator confirms", async ({
   await expect(
     page.getByRole("heading", { name: "Project settings", exact: true }),
   ).toBeVisible();
-  const open = page.getByRole("button", {
+  const actions = page.getByRole("region", { name: "Project actions" });
+  await expect(
+    actions.getByRole("button", { name: "Export project" }),
+  ).toBeVisible();
+  const open = actions.getByRole("button", {
     name: "Delete project",
     exact: true,
   });
-  await open.click();
+  await expect(open.locator("svg[aria-hidden=true]")).toBeVisible();
+  await open.press("Enter");
   const dialog = page.getByRole("dialog", {
     name: "Delete project?",
     exact: true,

@@ -8,7 +8,7 @@ Use the dashboard to give an agent work and check what comes back. Start here if
 ## Open a project
 
 1. Open the dashboard link from your operator or project administrator.
-2. Sign in with the account they approved. The dashboard opens on **Today**. If you received a project invitation, select **Accept invitation**.
+2. Sign in with the account they approved. The dashboard opens on **Home**. If you received a project invitation, select **Accept invitation**.
 3. Choose a project in **My projects** or open **Projects** for the full list. If you have permission, choose **New project** and select **Blank project** or **Import project**.
 
 ![The Projects page with Add sample project and New project.](../../static/screenshots/projects.png)
@@ -33,7 +33,7 @@ The JSON file can contain up to 200 tasks and must be 1 MB or smaller. If a task
 
 ## Find your way around
 
-Everything you do with an agent belongs to a project. The project name in the sidebar tells you which project is open.
+Select **Harbormaster** at the top of the sidebar to return to **Home**. Select the project name below it to switch projects. In the collapsed sidebar, use the house icon for **Home** and the folder icon to switch projects. Switching keeps you in the same section of the new project. From a global page, it opens the project’s **Overview**.
 
 ![The sample project's Overview with planned tasks.](../../static/screenshots/overview.png)
 
@@ -48,9 +48,9 @@ Everything you do with an agent belongs to a project. The project name in the si
 | **Agents** | Start a thread with the Project Agent or manage execution environments. |
 | **Settings** | Change project settings. Project administrators can manage members and audit conversations. |
 
-The bottom of the sidebar has **Today**, **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
+The bottom of the sidebar has **Projects** and **Connections**. Platform operators also see **Platform**, which opens the cross-project **Workers** tab. Use **Services** for diagnostics and **Network profiles** for worker network policies. Everyone can see the platform health summary in the upper-right corner.
 
-## Pick up your work on Today
+## Pick up your work on Home
 
 When you belong to several projects, choose one from **All projects** to focus the dashboard on it. **Start building** opens that project directly. To see everything again, select **All projects**.
 
@@ -60,11 +60,11 @@ Drag the handle to reorder an action, select the handle to reveal move buttons, 
 
 **Conversations** brings your agent chats and Design threads together across projects. Select a conversation to continue it, or use **New chat** to choose a project and start an agent chat or a design discussion. Pin a thread to keep it at the top. Pins also appear in the project’s conversation list.
 
-Use the search icon to see more conversations and filter by **Agent chats**, **Design** or **Pinned**. Today shows saved titles, workspaces and task references when you sign in. Opening search also loads titles from the first message of your untitled agent chats. Archived threads stay in the project’s **Conversations** view.
+Use the search icon to see more conversations and filter by **Agent chats**, **Design** or **Pinned**. Home shows saved titles, workspaces and task references when you sign in. Opening search also loads titles from the first message of your untitled agent chats. Archived threads stay in the project’s **Conversations** view.
 
-**My work** shows your active work, assigned tasks and pending reviews, most recently updated first. Select a row to resume work or switch to **Done** to revisit finished items. Archived items stay off Today.
+**My work** shows your active work, assigned tasks and pending reviews, most recently updated first. Select a row to resume work or switch to **Done** to revisit finished items. Archived items stay off Home.
 
-**My workspaces** groups your agents by workspace and shows how many are running. Select a workspace to see its agents. Use the pencil to give a workspace a private name. Until you name it, Today uses the work profile and a recent task reference to help you identify it.
+**My workspaces** groups your agents by workspace and shows how many are running. Select a workspace to see its agents. Use the pencil to give a workspace a private name. Until you name it, Home uses the work profile and a recent task reference to help you identify it.
 
 **My projects** shows how many open items you have in each project. Select a project to open its overview or **Browse** to see the full project list.
 
@@ -81,7 +81,7 @@ In an encrypted, invite-only chat with just the bot, ask **What tasks do we need
 - **What’s blocked?** or **What’s ready for review in Book Nook?** filters by work status. You can also ask about running, planned, failed or completed tasks.
 - **Tell me about #3** shows the ticket description and work status when available.
 - **Is it actually running?** checks the latest work record after a single result. The bot remembers the ticket for ten minutes. If several tasks match, include the number and project.
-- **What needs my attention?** reads your Today actions in the order you set.
+- **What needs my attention?** reads the items in **Needs attention** in the order you set.
 
 To plan work, ask **Create a ticket for a data science report on a squirrel dataset**. If you have several projects, name the project in the request, for example **Create a ticket in Demo: Analyse squirrel sightings**. Review the project, title, type and description. Use Matrix’s **Reply** on the draft and send **yes** to create the planned task or **no** to discard it. Only the latest draft is valid for ten minutes. Creating a ticket does not start a worker.
 
@@ -94,12 +94,14 @@ For a new invitation or a phone that cannot reach your dashboard, open **Connect
 | Feature | A customer outcome, acceptance example, owner and test history shared by one or more software tasks. |
 | Candidate | The proposed combination of task worktrees and project Main commits prepared for testing. |
 | Project Agent | The default agent for new threads, unassigned tasks and design requests. |
-| Workspace | A private place to work with one or more agents on the same goal. Each agent has its own chat and checkout. |
-| Worker | The environment where an agent runs. Different threads in a workspace can use different workers. The runtime API calls a worker a workspace. |
+| Workspace | A private group of agent threads on one worker. Each agent has its own chat and checkout. |
+| Worker | The environment where agents run. The runtime API calls a worker a workspace. |
 | Thread | A conversation that keeps your instructions, the agent’s replies, and revisions together. |
 | Task | A unit of work you can plan, assign, and review on the project board. |
 
 ## Start building
+
+You can start without a feature or ticket.
 
 1. In **Overview** or **Conversations**, select **Start building**. You can also open **Workspaces** in the sidebar.
 2. Open the **Software** dropdown beside the agent name to choose a work profile. Tasks launched from a feature always use **Software**.
@@ -117,19 +119,23 @@ If workspace creation fails after Harbormaster creates the thread, select **Retr
 
 ### Work with several agents
 
-Choose a work profile and select **Add agent** to start a separate checkout in the same workspace. Each agent can use a different profile. If the first worker is busy, choose another worker or select **Create parallel worker** when available. To continue the same checkout, send the original agent a follow-up instead.
+Open the workspace and select **Add agent** to start another thread on the same worker. Choose a model and work profile for each agent. Agents can use the same project datasets. Each thread keeps a separate checkout, so switch the model or workspace profile in the original thread to continue with its uncommitted edits. If the worker is busy, you can draft a request while the current run finishes.
 
-The expanded sidebar lists your named workspaces and standalone software threads across project pages. An archive icon marks archived threads. Opening one keeps it archived. Expand a workspace to switch agents. In a thread, select the ticket button beside the title to open **Task details**. Use the agent count in the drawer to switch agents. Save changes in **Editor** before switching to another task's files. Each chat keeps its own unsent draft in this tab. Select the workspace name or **Workspace overview** to see all its agents or [create a shared feature](issue-board.md#create-a-feature-from-a-workspace).
+To pass context to another agent, open the workspace overview and select **Hand off context** on the source thread. Choose a new agent or an existing conversation. Edit the text and select **Add to draft**. This appends the note to any unsent message. Review the draft and send it when you’re ready.
 
-Under **Workspaces**, each workspace name links to its overview. Its threads appear directly underneath, with their profiles, status and actions. Standalone threads appear in the same list. Use **Find a workspace or thread** to search by name, task number, profile, agent, feature or service. Search includes archived threads. To browse only archived threads, clear the search and select **Archived**. In **Threads**, select **Chat** to continue a conversation. For a task that awaits review, select **Review** to inspect the changes.
+The expanded sidebar lists your named workspaces and standalone software threads across project pages. An archive icon marks archived threads. Opening one keeps it archived. Expand a workspace to switch agents. In a thread, select the ticket button beside the title to open **Task details**. Use the agent count in the drawer to switch agents. Save changes in **Editor** before switching to another task's files. Each chat keeps its own unsent draft in this tab. Select the workspace name or **Workspace overview** to see all its agents or [link a task to a feature](issue-board.md#link-a-workspace-task-to-a-feature).
 
-To group an active chat with a project checkout, select **Add existing chat** in **Workspaces**. Choose a chat and a new or existing workspace. The chat keeps its checkout. Adding it to a workspace does not start a run. Chats that use a worker's own files stay separate.
+**Workspaces** groups threads by workspace and lists standalone chats separately. Select a workspace name to open its overview. On each thread, select **Chat** to continue the conversation or **Review** to inspect changes awaiting review.
+
+The list shows active and archived threads together by default. Archived threads appear last in each group. Select **Active** or **Archived** to narrow the list, or **All** to see both. Use **Find a workspace or thread** to search within the selected filter by name, task number, profile, agent, feature or service.
+
+To group an active chat with a project checkout, select **Add existing chat** in **Workspaces**. Choose a chat and a new workspace or an existing one on the same worker. The chat keeps its checkout. Adding it to a workspace does not start a run. Chats that use a worker's own files stay separate.
 
 Your workspace name and chats stay private. The team can review task outputs. Project administrators can audit recorded messages.
 
 ## Find a conversation
 
-Start with **Conversations** on **Today** to find your chats across projects. Open **Conversations** in the project sidebar for archives, unsent drafts and grouping by feature. Opening a software conversation takes you to **Chat** with that agent in **Workspaces**. Select **New agent** to choose a work profile and retained files, or **New design** to discuss a design.
+Start with **Conversations** on **Home** to find your chats across projects. Open **Conversations** in the project sidebar for archives, unsent drafts and grouping by feature. Opening a software conversation takes you to **Chat** with that agent in **Workspaces**. Select **New agent** to choose a work profile and retained files, or **New design** to discuss a design.
 
 **Activity** starts with **Needs your attention** when you have a decision or a problem to investigate. Select **Review changes** to inspect a revision or **Test the example** to open the feature for testing. A review assigned to you can appear here even when a teammate controls the task. The link opens their shared outputs.
 
@@ -222,12 +228,56 @@ To remove a wiki page, open it and select the **Delete page** trash icon in the 
 
 The wiki shows Markdown files under `docs/` in **Project files**. For example, publishing **Recovery** in **Operations / Runbooks** creates `docs/Operations/Runbooks/Recovery.md`. Use **Link page** to link to a document or diagram. To display a diagram inside the document, use **Insert diagram**.
 
+### Link and embed wiki notes
+
+Type `[[Recovery]]` to link to a published page by filename, title, or alias. Use a folder path such as `[[Operations/Recovery]]` when several pages have the same name. The reader leaves ambiguous links as text. Existing Markdown links still work.
+
+| Markdown | Reader behavior |
+| --- | --- |
+| `[[Recovery#Restore service\|Restart]]` | Open the **Restore service** heading under the label **Restart**. |
+| `[[#Checklist]]` | Jump to a heading in the same note. |
+| `![[Recovery]]` | Show the published note inline. |
+| `![[Recovery#Restore service]]` | Show only that section. |
+| `![[images/map.png\|320]]` | Display a project image under `docs/images/` at 320 pixels wide. |
+
+At the bottom of a note, **Linked pages** lists other published notes that point to it. Select a tag to find matching pages. **Search pages** matches aliases and nested tags such as `#ops/production`.
+
+Put YAML properties at the very start of a note. The editor keeps the properties when you rename the page. This example also includes a warning callout.
+
+```markdown
+---
+aliases: [Runbook, DR]
+tags: [ops/production]
+---
+# Recovery
+
+> [!warning] Before you begin
+> Check the latest backup.
+```
+
+Use a fenced `mermaid` block to draw a diagram inside a note. If the reader cannot render the diagram, it displays the source. Use **Insert diagram** to reference a shared drawing.
+
+### Download documentation for Obsidian
+
+1. In **Documentation**, select **Export documentation** beside **New** in the **Pages** toolbar.
+2. Choose **Entire wiki** or **Current page**. Select **Download ZIP**.
+3. If Harbormaster lists missing content or reports a change during export, review the warnings. Choose **Retry** to refresh the export or **Download anyway** to keep this copy.
+4. Extract the ZIP and open the extracted folder as a vault in Obsidian.
+
+Start with `Home.md` in a full vault. It lists the pages in sidebar order with their folders and icons. If a page already uses that name, the export gives that page a numbered filename and updates its links.
+
+Each exported note has a stable `harbormaster_id` and a separate `harbormaster_version` in its YAML properties. Publishing changes the version. Renaming the page or moving it in the sidebar keeps its ID. Deleting a Markdown page and creating a new one at the same path gives the new page a different ID.
+
+The ZIP contains published content. Save any edits you want to include before exporting. **Entire wiki** follows the sidebar folders and includes the published design plan and diagrams. **Current page** includes embedded content and leaves other linked pages out. The export skips hidden files and folders.
+
+Images keep the version you inserted. Diagrams use Mermaid. Charts and maps become static images, and tables contain the displayed rows. Open the ZIP only on a device where you can store these project results. Exports can contain up to 128 MiB before compression. Changes you make in Obsidian stay local.
+
 ## Design together before implementation
 
 1. In **Documentation**, open **New** and select **New diagram**. To create it in a folder, select **New diagram** from the folder’s **…** menu instead. Enter a name and select **Create diagram**. Each diagram has its own URL you can share with teammates.
 2. Select **Edit source** beside **Notes** to write Mermaid. Review the preview and select **Publish diagram**. Independent line edits merge into open drafts. If edits overlap, compare the shared source before publishing yours.
 3. To ask your Project Agent for a change, select **Edit with AI**. Select a component to focus the request. Describe the change and select **Update whiteboard**. You can name a format, such as a sequence diagram or a C4 component diagram. Your agent starts as needed and reuses your model choice when available.
-4. To discuss the design privately, open **Conversations** from **Today** or the project sidebar. Open **Documentation** from a Design conversation to use that thread's brief when drafting the plan.
+4. To discuss the design privately, open **Conversations** from **Home** or the project sidebar. Open **Documentation** from a Design conversation to use that thread's brief when drafting the plan.
 
 Select **New design** in **Conversations** to start a separate design brief. The first message supplies its title. Use the pencil beside the title to rename it. To branch at an exchange, select **Fork from here** beside the message. The fork inherits your messages through that exchange. Look for **Fork of** in the thread list.
 
@@ -396,7 +446,7 @@ If a [connection profile](architecture/security.md#workspace-connection-profiles
 
 ## Invite someone to your project
 
-If you can manage membership, open **Settings**, then **General**. Under **Project members**, select **Invite member**. Enter the person’s sign-in email and choose **Member** or **Administrator**. Select **Invite member** to save the invitation. Select **Copy project link** to share the project address. Ask them to sign in with that email and select **Accept invitation** on the project link or in **Projects**. The link gives no access by itself.
+If you can manage membership, open **Settings → Members** and select **Invite member**. Enter the person’s sign-in email and choose **Member** or **Administrator**. Select **Invite member** to save the invitation. Select **Copy project link** to share the project address. Ask them to sign in with that email and select **Accept invitation** on the project link or in **Projects**. The link gives no access by itself.
 
 ## Choose your next task
 

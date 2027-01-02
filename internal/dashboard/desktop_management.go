@@ -29,8 +29,32 @@ func desktopManagement(r *http.Request, origin string) bool {
 	if len(p) > 1 && !shared.ValidID(p[1]) {
 		return false
 	}
+	// These reads use the same project and owner checks as the browser.
+	// The two POSTs inspect one path or request a bounded data preview.
+	if len(q) == 1 && shared.ValidID(q.Get("project_id")) {
+		get := r.Method == http.MethodGet && r.ContentLength == 0
+		post := r.Method == http.MethodPost && desktopPostHeaders(r, origin, "application/json")
+		if len(p) == 3 && p[0] == "work-items" && strings.HasPrefix(p[1], "work_") && p[2] == "files" {
+			var file struct {
+				Path string `json:"path"`
+			}
+			return get || post && desktopBody(r, &file) && shared.ValidProjectFile(file.Path) && !strings.Contains("/"+file.Path+"/", "/work-requests/")
+		}
+		if len(p) >= 4 && p[0] == "workspaces" && p[2] == "analysis" && p[3] == "artifacts" {
+			if get {
+				return len(p) == 4 || len(p) == 5 && shared.ValidID(p[4])
+			}
+			var data *struct {
+				Limit int `json:"limit,omitempty"`
+			}
+			return post && len(p) == 6 && shared.ValidID(p[4]) && p[5] == "data" && desktopBody(r, &data) && data != nil && data.Limit >= 0 && data.Limit <= 50
+		}
+	}
 	if r.Method == http.MethodGet && r.ContentLength == 0 {
 		switch {
+		case len(p) == 5 && p[0] == "work-items" && shared.ValidID(p[3]):
+			return len(q) == 1 && shared.ValidID(q.Get("project_id")) &&
+				(p[2] == "attempts" && p[4] == "changes" || p[2] == "artifacts" && p[4] == "content")
 		case path == "workspaces":
 			return len(q) == 2 && q.Get("templates") == "1" && shared.ValidID(q.Get("project_id"))
 		case path == "connection-profiles",
@@ -50,6 +74,21 @@ func desktopManagement(r *http.Request, origin string) bool {
 		}
 		if r.URL.RawQuery == "" {
 			switch {
+			case len(p) == 5 && p[0] == "projects" && p[2] == "checkouts" && p[4] == "repository":
+				// The repository endpoint multiplexes reads, edits and decisions.
+				// Permit only the overview and a patch pinned to that revision.
+				var query struct {
+					Review struct {
+						Action  string `json:"action"`
+						Version string `json:"version,omitempty"`
+						Path    string `json:"path,omitempty"`
+					} `json:"review"`
+				}
+				if !shared.ValidID(p[3]) || !strings.HasPrefix(p[3], "work_") || !desktopBody(r, &query) {
+					return false
+				}
+				v := query.Review
+				return v.Action == "approval-preview" && (shared.WorktreeReviewRequest{Action: v.Action, Version: v.Version, Path: v.Path}).Valid()
 			case len(p) == 3 && p[0] == "work-items" && p[2] == "profile":
 				var change struct {
 					Project  string `json:"project_id"`

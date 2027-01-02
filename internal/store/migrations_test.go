@@ -71,3 +71,30 @@ func TestPreReleaseMetadataRequiresFreshDatabase(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectFileIDMigration(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `CREATE TABLE project_file_versions(project_id TEXT, version TEXT,base_version TEXT);
+ INSERT INTO project_file_versions VALUES('p','v1',''),('p','v3','v2'),('p','v2','v1'),('p','v4',''),('other','v2','')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = migrateProjectFileIDs(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM project_file_versions WHERE file_id=CASE WHEN project_id='other' THEN 'file_v2' WHEN version='v4' THEN 'file_v4' ELSE 'file_v1' END`).Scan(&count)
+	if err != nil || count != 5 {
+		t.Fatal(count, err)
+	}
+}

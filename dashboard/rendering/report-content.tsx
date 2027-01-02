@@ -1,3 +1,4 @@
+import type { Root } from "mdast";
 import {
   createContext,
   isValidElement,
@@ -128,10 +129,10 @@ function ReportCode({ children }: { children?: React.ReactNode }) {
 const markdownComponents: NonNullable<
   Parameters<typeof Markdown>[0]["components"]
 > = {
-  img: function EmbeddedImage({ src, alt }) {
+  img: function EmbeddedImage({ src, alt, width, height }) {
     const { image } = useContext(ReportEmbeds);
     return image ? (
-      image(typeof src === "string" ? src : undefined, alt)
+      image(typeof src === "string" ? src : undefined, alt, width, height)
     ) : alt ? (
       <span>{alt}</span>
     ) : null;
@@ -139,13 +140,19 @@ const markdownComponents: NonNullable<
   pre: ReportCode,
 };
 
-type ImageRenderer = (src?: string, alt?: string) => React.ReactNode;
+type ImageRenderer = (
+  src?: string,
+  alt?: string,
+  width?: string | number,
+  height?: string | number,
+) => React.ReactNode;
 export function ReportContent({
   report,
   worker = "",
   preparing = false,
   renderBlock,
   resolveLink,
+  transform,
   image,
 }: {
   report: ReportDocument;
@@ -153,6 +160,7 @@ export function ReportContent({
   preparing?: boolean;
   renderBlock?: RenderBlock;
   resolveLink?: (href: string) => string;
+  transform?: (root: Root) => void;
   image?: ImageRenderer;
 }) {
   const embeds = useMemo(
@@ -171,7 +179,7 @@ export function ReportContent({
     <ReportEmbeds.Provider value={embeds}>
       <Markdown
         skipHtml
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={transform ? [remarkGfm, () => transform] : [remarkGfm]}
         components={
           resolveLink
             ? {

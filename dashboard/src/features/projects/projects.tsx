@@ -1,4 +1,5 @@
 import { ProjectActions } from "@/features/project-plans/controls";
+import { projectInitials } from "./project-initials";
 import { ProjectInvitations } from "./members";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -143,8 +144,8 @@ function ProjectRow({ project }: { project: Project }) {
       className="project-inventory-row"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span className="project-tile">
-          {project.name.slice(0, 2).toUpperCase()}
+        <span className="project-tile" aria-hidden>
+          {projectInitials(project.name)}
         </span>
         <div className="min-w-0">
           <h2 className="truncate font-medium" title={project.name}>

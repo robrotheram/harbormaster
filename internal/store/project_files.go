@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+
+	"agent-workbench/internal/shared"
 )
 
 var (
@@ -13,6 +15,7 @@ var (
 )
 
 type ProjectFile struct {
+	FileID  string `json:"file_id,omitempty"`
 	Path    string `json:"path"`
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
@@ -44,8 +47,24 @@ func migrateProjectFiles(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// An upload starts a new identity even when a deleted file used the same path.
+// Reconstruct legacy chains once so reads never have to walk version history.
+func migrateProjectFileIDs(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "ALTER TABLE project_file_versions ADD COLUMN file_id TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `WITH RECURSIVE lineage(project_id, version, id) AS (
+   SELECT project_id, version, 'file_' || version FROM project_file_versions WHERE base_version=''
+   UNION ALL
+   SELECT v.project_id,v.version,l.id FROM project_file_versions v
+   JOIN lineage l ON l.project_id=v.project_id AND l.version=v.base_version
+ ) UPDATE project_file_versions AS f SET file_id=l.id FROM lineage AS l
+ WHERE l.project_id=f.project_id AND l.version=f.version`)
+	return err
+}
+
 func (s *Store) ProjectFiles(ctx context.Context, project, folder, after string, limit int) ([]ProjectFile, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT e.name,e.kind,COALESCE(e.version,''),COALESCE(v.size,0)
+	rows, err := s.DB.QueryContext(ctx, `SELECT e.name,e.kind,COALESCE(e.version,''),COALESCE(v.size,0),COALESCE(v.file_id,'')
 		FROM project_file_entries e LEFT JOIN project_file_versions v ON v.project_id=e.project_id AND v.version=e.version
 		WHERE e.project_id=$1 AND e.parent=$2 AND e.name>$3 ORDER BY e.name LIMIT $4`, project, folder, after, limit)
 	if err != nil {
@@ -55,7 +74,7 @@ func (s *Store) ProjectFiles(ctx context.Context, project, folder, after string,
 	files := []ProjectFile{}
 	for rows.Next() {
 		var f ProjectFile
-		if err := rows.Scan(&f.Name, &f.Kind, &f.Version, &f.Size); err != nil {
+		if err := rows.Scan(&f.Name, &f.Kind, &f.Version, &f.Size, &f.FileID); err != nil {
 			return nil, err
 		}
 		f.Path = f.Name
@@ -69,7 +88,7 @@ func (s *Store) ProjectFiles(ctx context.Context, project, folder, after string,
 
 // ProjectFileTree lists the current version of each uploaded file in path order.
 func (s *Store) ProjectFileTree(ctx context.Context, project, after string, limit int) ([]ProjectFile, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT v.path,e.name,e.version,v.size FROM project_file_entries e
+	rows, err := s.DB.QueryContext(ctx, `SELECT v.path,e.name,e.version,v.size,v.file_id FROM project_file_entries e
 		JOIN project_file_versions v ON v.project_id=e.project_id AND v.version=e.version
 		WHERE e.project_id=$1 AND v.path>$2 ORDER BY v.path LIMIT $3`, project, after, limit)
 	if err != nil {
@@ -79,7 +98,7 @@ func (s *Store) ProjectFileTree(ctx context.Context, project, after string, limi
 	files := []ProjectFile{}
 	for rows.Next() {
 		f := ProjectFile{Kind: "file"}
-		if err := rows.Scan(&f.Path, &f.Name, &f.Version, &f.Size); err != nil {
+		if err := rows.Scan(&f.Path, &f.Name, &f.Version, &f.Size, &f.FileID); err != nil {
 			return nil, err
 		}
 		files = append(files, f)
@@ -90,7 +109,7 @@ func (s *Store) ProjectFileTree(ctx context.Context, project, after string, limi
 func (s *Store) ProjectFileVersion(ctx context.Context, project, version string) (ProjectFile, error) {
 	var f ProjectFile
 	f.Kind = "file"
-	err := s.DB.QueryRowContext(ctx, `SELECT path,version,size,sha256 FROM project_file_versions WHERE project_id=$1 AND version=$2`, project, version).Scan(&f.Path, &f.Version, &f.Size, &f.Digest)
+	err := s.DB.QueryRowContext(ctx, `SELECT path,version,size,sha256,file_id FROM project_file_versions WHERE project_id=$1 AND version=$2`, project, version).Scan(&f.Path, &f.Version, &f.Size, &f.Digest, &f.FileID)
 	_, f.Name = splitProjectFile(f.Path)
 	return f, err
 }
@@ -99,7 +118,7 @@ func (s *Store) ProjectFileReceipt(ctx context.Context, project, actor, key, fin
 	var f ProjectFile
 	var stored string
 	f.Kind = "file"
-	err := s.DB.QueryRowContext(ctx, `SELECT path,version,size,sha256,fingerprint FROM project_file_versions WHERE project_id=$1 AND actor=$2 AND request_key=$3`, project, actor, key).Scan(&f.Path, &f.Version, &f.Size, &f.Digest, &stored)
+	err := s.DB.QueryRowContext(ctx, `SELECT path,version,size,sha256,file_id,fingerprint FROM project_file_versions WHERE project_id=$1 AND actor=$2 AND request_key=$3`, project, actor, key).Scan(&f.Path, &f.Version, &f.Size, &f.Digest, &f.FileID, &stored)
 	if err == nil && stored != fingerprint {
 		return ProjectFile{}, ErrProjectFileConflict
 	}
@@ -114,7 +133,7 @@ func splitProjectFile(path string) (string, string) {
 	return "", path
 }
 
-func (s *Store) SaveProjectFile(ctx context.Context, project, actor, key, fingerprint, base, sourceWorker, sourcePath string, f ProjectFile) error {
+func (s *Store) SaveProjectFile(ctx context.Context, project, actor, key, fingerprint, base, sourceWorker, sourcePath string, f *ProjectFile) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -150,7 +169,18 @@ func (s *Store) SaveProjectFile(ctx context.Context, project, actor, key, finger
 		}
 		parent += name
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO project_file_versions(project_id,version,path,size,sha256,actor,request_key,fingerprint,base_version,source_worker,source_path) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, project, f.Version, f.Path, f.Size, f.Digest, actor, key, fingerprint, base, sourceWorker, sourcePath); err != nil {
+	if base == "" {
+		f.FileID = shared.NewID("file_")
+	} else {
+		err = tx.QueryRowContext(ctx, `SELECT file_id FROM project_file_versions WHERE project_id=$1 AND version=$2 AND path=$3`, project, base, f.Path).Scan(&f.FileID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrProjectFileConflict
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO project_file_versions(project_id,version,path,size,sha256,actor,request_key,fingerprint,base_version,source_worker,source_path,file_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, project, f.Version, f.Path, f.Size, f.Digest, actor, key, fingerprint, base, sourceWorker, sourcePath, f.FileID); err != nil {
 		return err
 	}
 	var result sql.Result

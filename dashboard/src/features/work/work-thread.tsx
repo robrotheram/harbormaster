@@ -632,7 +632,8 @@ export function WorkConversation({
   const [subscriptionSettings, setSubscriptionSettings] = useState(false);
   const [chosenModel, setSelection] = useState<AgentModel>();
   const [move, setMove] = useState<{ work: string; worker: string }>();
-  const destination = !revision && move?.work === id ? move.worker : undefined;
+  const destination =
+    !build?.space && !revision && move?.work === id ? move.worker : undefined;
   const alternateWorkers =
     workers.data?.filter(
       (candidate) =>
@@ -1024,6 +1025,7 @@ export function WorkConversation({
     );
   const canContinue = (emptyThread && controlsAgent) || canContinueWork(item);
   const showWorkerPicker =
+    !build?.space &&
     controlsAgent &&
     canContinue &&
     !emptyThread &&

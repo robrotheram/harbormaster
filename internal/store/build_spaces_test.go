@@ -88,6 +88,33 @@ func testBuildSpaces(t *testing.T, s *Store) {
 			t.Fatalf("missing workspace for %s on Today", id)
 		}
 	}
+	// Only one worker may win when two clients attach the first thread
+	// concurrently. A rejected attachment must leave its chat ungrouped.
+	var threads [2]string
+	for i := range threads {
+		item, _, err := repo.CreateWork(ctx, shared.WorkItem{
+			ProjectID: project, WorkspaceID: fmt.Sprintf("ws_%d", i), ControllerID: actor, Kind: "software",
+		}, fmt.Sprintf("race-%d", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		threads[i] = item.ID
+	}
+	for i, work := range threads {
+		wg.Go(func() {
+			_, claims[i] = save("race", "Orders", work)
+		})
+	}
+	wg.Wait()
+	if !((claims[0] == nil && errors.Is(claims[1], ErrBuildSpaceWorker)) ||
+		(claims[1] == nil && errors.Is(claims[0], ErrBuildSpaceWorker))) {
+		t.Fatal("expected a single workspace worker", claims)
+	}
+	for i, id := range threads {
+		if grouped, err := s.InBuildSpace(ctx, project, actor, id); err != nil || grouped != (claims[i] == nil) {
+			t.Fatal("incorrect membership after concurrent attach", id, grouped, err)
+		}
+	}
 	if err := s.DeleteStopped(ctx, nil, project); err != nil {
 		t.Fatal(err)
 	}

@@ -218,23 +218,27 @@ export function ExportProject({ project }: { project: Project }) {
     onSuccess: downloadPlan,
   });
   return (
-    <section aria-label="Export project" className="settings-panel">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
-          Download the project name and visible, unarchived tasks as JSON.
-          Files, repositories, credentials and run history stay here. Check task
-          descriptions before sharing.
-        </p>
+    <>
+      <div className="project-action-row">
+        <div className="max-w-prose space-y-1">
+          <p className="font-medium">
+            Download the project name and visible, unarchived tasks as JSON.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Files, repositories, credentials and run history stay here. Check
+            task descriptions before sharing.
+          </p>
+        </div>
         <Button
           variant="outline"
           disabled={save.isPending}
           onClick={() => save.mutate()}
         >
-          <Download aria-hidden />
+          <Download aria-hidden data-icon="inline-start" />
           {save.isPending ? "Exporting…" : "Export project"}
         </Button>
       </div>
       {save.isError && <ErrorNotice error={save.error} />}
-    </section>
+    </>
   );
 }

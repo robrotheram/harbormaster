@@ -23,6 +23,8 @@ export function ReportPreview({
   source,
   preparing = false,
   resolveLink,
+  transform,
+  afterContent,
   toolbarStart,
   renderToolbar,
   renderBlock,
@@ -35,6 +37,8 @@ export function ReportPreview({
   source: { path: string; worker: string };
   preparing?: boolean;
   resolveLink?: (href: string) => string;
+  transform?: React.ComponentProps<typeof ReportContent>["transform"];
+  afterContent?: React.ReactNode;
   toolbarStart?: React.ReactNode;
   renderToolbar?: (exportMenu: React.ReactNode) => React.ReactNode;
   renderBlock?: RenderBlock;
@@ -51,6 +55,30 @@ export function ReportPreview({
   useEffect(() => {
     article.current?.focus({ preventScroll: true });
   }, [source.path]);
+
+  useEffect(() => {
+    if (!transform || !article.current) return;
+    const section = article.current;
+    function jump() {
+      if (!location.hash.startsWith("#wiki-") || section.closest("[hidden]"))
+        return;
+      let id;
+      try {
+        id = decodeURIComponent(location.hash.slice(1));
+      } catch {
+        return;
+      }
+      section
+        .querySelector("#" + CSS.escape(id))
+        ?.scrollIntoView({ block: "start" });
+    }
+    const frame = requestAnimationFrame(jump);
+    window.addEventListener("hashchange", jump);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", jump);
+    };
+  }, [source.path, transform]);
 
   async function exportPDF() {
     if (!article.current || exporting) return;
@@ -174,11 +202,19 @@ export function ReportPreview({
               preparing={preparing}
               renderBlock={renderBlock}
               resolveLink={resolveLink}
-              image={(src, alt) => (
-                <ReportImage project={project} src={src} alt={alt} />
+              transform={transform}
+              image={(src, alt, width, height) => (
+                <ReportImage
+                  project={project}
+                  src={src}
+                  alt={alt}
+                  width={width}
+                  height={height}
+                />
               )}
             />
           </article>
+          {afterContent}
         </div>
       </div>
     </div>

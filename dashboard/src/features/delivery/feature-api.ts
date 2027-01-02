@@ -1,3 +1,4 @@
+import type { Project } from "@/shared/types";
 import { useQuery } from "@tanstack/react-query";
 import { request, requireProject } from "@/shared/http";
 
@@ -19,7 +20,7 @@ export type EvidencePath = {
   repository: string;
   path: string;
 };
-export type ReviewPolicy = "" | "ci" | "provider";
+export type ReviewPolicy = NonNullable<Project["review_policy"]>;
 export type CandidateBuild = {
   app_url: string;
   expires_at: string;

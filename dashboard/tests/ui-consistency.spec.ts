@@ -63,6 +63,16 @@ async function fixture(page: Page) {
     expect(route.request().method()).toBe("GET");
     const responses: Record<string, unknown> = {
       "/ui-api/projects": { items: [project] },
+      "/ui-api/projects/audit/members": {
+        can_manage: true,
+        items: [
+          {
+            role: "admin",
+            email: "project.administrator@example.org",
+            status: "active",
+          },
+        ],
+      },
       "/ui-api/worker-limit": { running: 1, soft_limit: 4 },
       "/ui-api/projects/audit/worker-limit": { running: 1, soft_limit: 1 },
       "/ui-api/projects/audit/checkouts/main/files": { paths: ["README.md"] },
@@ -89,8 +99,9 @@ async function fixture(page: Page) {
 }
 
 const pages = [
-  ["today", "/app/", "Today"],
+  ["today", "/app/", "Home"],
   ["projects", "/app/projects", "Projects"],
+  ["members", "/app/projects/audit/settings?tab=members", "Project settings"],
   ["infrastructure", "/app/platform", "Platform"],
   ["services", "/app/platform?tab=services", "Platform"],
   ["network-profiles", "/app/platform?tab=network-profiles", "Platform"],
@@ -219,6 +230,29 @@ for (const [key, path, title] of pages) {
     expect(errors).toEqual([]);
   });
 }
+
+test("project settings buttons match their field heights", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/app/projects/audit/settings");
+  await expect(page.getByRole("button", { name: "Save rating" })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [role, label, action] of [
+      ["textbox", "Project name", "Save name"],
+      ["combobox", "Minimum rating", "Save rating"],
+    ] as const) {
+      const field = await page
+        .getByRole(role, { name: label, exact: true })
+        .boundingBox();
+      const button = await page
+        .getByRole("button", { name: action })
+        .boundingBox();
+      expect(button!.height, action).toBe(field!.height);
+      if (width === 1440) expect(button!.y, action).toBe(field!.y);
+    }
+  }
+});
 
 async function checkReflow(page: Page, title: string, width: number) {
   const spacing = await page.addStyleTag({

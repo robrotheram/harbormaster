@@ -75,6 +75,7 @@ export function reviewQuery(url: string, path?: string, version?: string) {
 }
 
 export type SavedEntry = {
+  file_id?: string;
   name: string;
   path: string;
   kind: "file";

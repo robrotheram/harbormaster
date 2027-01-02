@@ -5,7 +5,8 @@ import { useWikiLayout } from "./use-wiki-layout";
 import { QueryErrorNotice } from "@/shared/components";
 import { projectFileTreeOptions } from "@/features/project-files/api";
 import { WikiPage } from "./wiki-page";
-import { reportTitle } from "@rendering/report-model";
+import { properties } from "./note-properties";
+import { useNoteIndex } from "./use-note-index";
 import { useDocumentDiagrams } from "@/features/design-room/document-diagrams";
 import { diagramPath, parentFolder, planPath, wikiTree } from "./wiki-tree";
 import "./wiki.css";
@@ -14,7 +15,9 @@ export type WikiNavigation = {
   project: string;
   tree: ReturnType<typeof wikiTree>;
   layoutState: ReturnType<typeof useWikiLayout>;
+  index: ReturnType<typeof useNoteIndex>;
   focusFolder: (path: string) => void;
+  search: (query: string) => void;
 };
 
 export default function ProjectWiki({
@@ -38,7 +41,7 @@ export default function ProjectWiki({
   useEffect(() => {
     if (visible) setOpened(true);
   }, [visible]);
-  const nav = useRef<{ focusFolder: (path: string) => void }>(null);
+  const nav = useRef<Pick<WikiNavigation, "focusFolder" | "search">>(null);
   const files = useQuery({
     ...projectFileTreeOptions(project),
     enabled: visible,
@@ -52,11 +55,12 @@ export default function ProjectWiki({
         files.data ?? [],
         "",
         state.layout,
-        reportTitle(report ?? "") || "Design plan",
+        properties(report ?? "").title || "Design plan",
         diagrams,
       ),
     [files.data, state.layout, report, diagrams],
   );
+  const index = useNoteIndex(project, tree, files.data, report, visible);
   const { pages } = tree;
   const entry = pages.find((f) => f.path === page);
   const lastEntry = useRef(entry);
@@ -77,8 +81,10 @@ export default function ProjectWiki({
   const navigation: WikiNavigation = {
     project,
     tree,
+    index,
     layoutState: state,
     focusFolder: (path) => nav.current?.focusFolder(path),
+    search: (query) => nav.current?.search(query),
   };
   return (
     <section aria-label="Project documentation" className="project-wiki">
@@ -95,6 +101,7 @@ export default function ProjectWiki({
               : folder
           }
           tree={tree}
+          notes={index.notes}
           layoutState={state}
           fileError={files.isError}
         >

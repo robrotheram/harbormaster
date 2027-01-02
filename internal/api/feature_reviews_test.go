@@ -40,7 +40,7 @@ func (rt *reviewRuntime) BrowseProject(ctx context.Context, project string, in s
 }
 
 func TestLinkedReviewPolicyAndIntegration(t *testing.T) {
-	for _, mode := range []string{"local", "legacy-ci", "provider"} {
+	for _, mode := range []string{"local", "legacy-ci", "provider", "require-ci", "direct-ci"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			exerciseLinkedReview(t, mode)
@@ -60,7 +60,7 @@ func exerciseLinkedReview(t *testing.T, mode string) {
 	const mergedCommit = "cccccccccccccccccccccccccccccccccccccccc"
 	rt := &reviewRuntime{finishReviewRuntime: &finishReviewRuntime{embeddedRuntime: base, status: 200, version: version}, source: head}
 	s.Runtime = rt
-	var failed, moved, merged atomic.Bool
+	var failed, pending, moved, merged atomic.Bool
 	var providerCalls atomic.Int32
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		providerCalls.Add(1)
@@ -79,6 +79,8 @@ func exerciseLinkedReview(t *testing.T, mode string) {
 			result := "success"
 			if failed.Load() {
 				result = "failure"
+			} else if pending.Load() {
+				result = "pending"
 			}
 			fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"name":"Last bike","id":19,"head_sha":%q,"status":"completed","conclusion":%q}]}`, head, result)
 		case "/repos/team/reserve/commits/" + head + "/status":
@@ -177,6 +179,54 @@ func exerciseLinkedReview(t *testing.T, mode string) {
 		if err := s.Store.SaveProjectMetadata(ctx, p); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if mode == "require-ci" || mode == "direct-ci" {
+		policy("", "require_ci", 200)
+		if mode == "require-ci" {
+			post("ready", "", 200)
+			post("accept", "", 200)
+		}
+		decision := func(action string, code string) {
+			t.Helper()
+			response := request(t, s, "POST", root+"/checkouts/"+id+"/repository", fmt.Sprintf(`{"review":{"action":%q,"attempt":"attempt_test","version":%q}}`, action, version))
+			if code == "" {
+				checkStatus(t, response, 200)
+				return
+			}
+			checkStatus(t, response, 409)
+			if !strings.Contains(response.Body.String(), code) {
+				t.Fatal(response.Body)
+			}
+		}
+		decision("approve", "REVIEW_LINKS_UNCONFIRMED")
+		post("review_settings", settings, 200)
+		ownerSettings(403)
+		moved.Store(true)
+		decision("approve", "REVIEW_CI_MISMATCH")
+		moved.Store(false)
+		if mode == "direct-ci" {
+			rt.source = ""
+			decision("approve", "REVIEW_CI_MISMATCH")
+			rt.source = target
+			decision("approve", "REVIEW_CI_MISMATCH")
+			rt.source = head
+		}
+		pending.Store(true)
+		decision("approve", "REVIEW_CI_REQUIRED")
+		pending.Store(false)
+		decision("approve", "")
+		failed.Store(true)
+		decision("integrate", "REVIEW_CI_REQUIRED")
+		failed.Store(false)
+		if err := s.Store.SetProjectRepository(ctx, project, connection, false); err != nil {
+			t.Fatal(err)
+		}
+		decision("integrate", "REVIEW_CI_REQUIRED")
+		if err := s.Store.SetProjectRepository(ctx, project, connection, true); err != nil {
+			t.Fatal(err)
+		}
+		decision("integrate", "")
+		return
 	}
 	post("ready", "", 200)
 	post("accept", "", 200)

@@ -7,8 +7,9 @@ import { DocumentWorkspace, type PageDraft } from "./document-workspace";
 import { pageName, pathError } from "./wiki-tree";
 import { Button } from "@/components/ui/button";
 import { DeleteAction } from "@/features/design-room/delete-action";
-import { reportTitle, reportMarkdown } from "@rendering/report-model";
-import { readFilePreview } from "@/shared/file-content";
+import { properties } from "./note-properties";
+import { reportMarkdown } from "@rendering/report-model";
+import { readNote } from "./use-note-index";
 import {
   projectFileTreeOptions,
   encodeFile,
@@ -65,26 +66,15 @@ export function WikiPage({
     enabled: !!entry,
     gcTime: 0,
     staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      const { text } = await readFilePreview(
-        "/ui-api/projects/" +
-          encodeURIComponent(project) +
-          "/file-versions/" +
-          encodeURIComponent(entry!.version) +
-          "/content",
-        signal,
-      );
-      if (text === null)
-        throw Error("This file cannot be read as UTF-8 Markdown.");
-      return text;
-    },
+    queryFn: ({ signal }) => readNote(project, entry!.version, signal),
   });
   const text = draft?.text ?? content.data ?? "";
   const fileName = entry ? pageName(entry.name) : "";
   const indexedTitle = entry
     ? layoutState.layout.titles?.[entry.path]
     : undefined;
-  const title = draft?.title ?? reportTitle(text) ?? indexedTitle ?? fileName;
+  const info = properties(text);
+  const title = draft?.title ?? info.title ?? indexedTitle ?? fileName;
   const name = title.trim();
   const titleIndex = name !== fileName ? name : "";
   const detailsChanged =
@@ -107,9 +97,9 @@ export function WikiPage({
   const invalidTitle = !name || !!problem;
   const stale = !!entry && !!draft && draft.base !== entry.version;
   const markdown =
-    entry || reportTitle(text)
+    entry || info.title
       ? text
-      : reportMarkdown(name || "Untitled page", text);
+      : info.header + reportMarkdown(name || "Untitled page", info.body);
   const canSave =
     !!draft &&
     !saving &&
@@ -226,6 +216,11 @@ export function WikiPage({
   return (
     <DocumentWorkspace
       navigation={navigation}
+      identity={
+        entry?.file_id
+          ? { id: project + "/" + entry.file_id, version: entry.version }
+          : undefined
+      }
       path={path}
       title={title}
       markdown={markdown}

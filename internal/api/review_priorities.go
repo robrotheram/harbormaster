@@ -21,7 +21,7 @@ func (s *Server) setReviewPriorities(w http.ResponseWriter, r *http.Request) err
 	if !decodeRouteBody(w, r, &in) {
 		return nil
 	}
-	if in.Previous == nil || in.Rules == nil || len(in.Rules) > 32 {
+	if in.Previous == nil || in.Rules == nil || len(in.Rules) > 33 {
 		return invalidRequest
 	}
 	s.createMu.Lock()
@@ -38,15 +38,30 @@ func (s *Server) setReviewPriorities(w http.ResponseWriter, r *http.Request) err
 		repos[repo.Name] = true
 	}
 	seen := map[[2]string]bool{}
+	hasRoot := false
 	for _, rule := range in.Rules {
+		if rule.Priority < 3 || rule.Priority > 5 {
+			return invalidRequest
+		}
+		// The project minimum is independent of the 32 repository paths.
+		if rule.Repo == "" && rule.Path == "." {
+			if hasRoot {
+				return invalidRequest
+			}
+			hasRoot = true
+			continue
+		}
 		path := strings.TrimSuffix(rule.Path, "/")
 		key := [2]string{rule.Repo, path}
 		if !repos[rule.Repo] || !shared.ValidProjectFile(path) || strings.TrimSpace(path) != path ||
 			strings.ContainsAny(path, "*?[]") || strings.IndexFunc(path, unicode.IsControl) >= 0 ||
-			strings.Contains("/"+path+"/", "/work-requests/") || seen[key] || rule.Priority < 3 || rule.Priority > 5 {
+			strings.Contains("/"+path+"/", "/work-requests/") || seen[key] {
 			return invalidRequest
 		}
 		seen[key] = true
+	}
+	if len(seen) > 32 {
+		return invalidRequest
 	}
 	project.ReviewPriorities = in.Rules
 	if err := s.Store.SaveProjectMetadata(r.Context(), project); err != nil {

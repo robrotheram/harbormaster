@@ -69,13 +69,13 @@ async function setup(page: Page, enabled = true) {
   return items;
 }
 
-test("Today preserves personal order and links to the source", async ({
+test("Home preserves personal order and links to the source", async ({
   page,
 }) => {
   await setup(page);
   await page.goto("/app/");
   await expect(
-    page.getByRole("heading", { name: "Today", level: 1 }),
+    page.getByRole("heading", { name: "Home", level: 1 }),
   ).toBeVisible();
   const list = page.getByRole("list", { name: "My actions" });
   const rows = list.getByRole("listitem");
@@ -109,7 +109,7 @@ test("Today preserves personal order and links to the source", async ({
   await expect(rows.nth(1)).toContainText("Guest checkout");
 });
 
-test("Today handles a stale move and service failure", async ({ page }) => {
+test("Home handles a stale move and service failure", async ({ page }) => {
   await setup(page);
   await page.route("**/ui-api/today/order", (route) =>
     route.fulfill({ status: 409, json: { code: "TODAY_CHANGED" } }),
@@ -122,7 +122,7 @@ test("Today handles a stale move and service failure", async ({ page }) => {
   await page.route("**/ui-api/today", (route) =>
     route.fulfill({ status: 503, json: { code: "TODAY_UNAVAILABLE" } }),
   );
-  await page.getByRole("button", { name: "Refresh Today" }).click();
+  await page.getByRole("button", { name: "Refresh Home" }).click();
   await expect(page.getByText("Your actions are unavailable.")).toBeVisible();
   await expect(page.getByRole("list", { name: "My actions" })).toHaveCount(0);
   await expect(
@@ -140,16 +140,16 @@ test("the overview is home even without the optional action service", async ({
   });
   await page.goto("/app/");
   await expect(
-    page.getByRole("heading", { name: "Today", exact: true }),
+    page.getByRole("heading", { name: "Home", exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: "Open Projects" }).click();
   await expect(page).toHaveURL("/app/projects");
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Today", exact: true }).press("Enter");
+  await page.getByRole("link", { name: "Home", exact: true }).press("Enter");
   await expect(
-    page.getByRole("heading", { name: "Today", exact: true }),
+    page.getByRole("heading", { name: "Home", exact: true }),
   ).toBeFocused();
   expect(actionRequests).toBe(0);
 });
@@ -184,7 +184,7 @@ test("work refresh recovers without losing available actions", async ({
   );
   await expect(page.getByRole("list", { name: "My actions" })).toBeVisible();
   unavailable = false;
-  await page.getByRole("button", { name: "Refresh Today" }).press("Enter");
+  await page.getByRole("button", { name: "Refresh Home" }).press("Enter");
   await expect(
     page.getByRole("link", { name: /Plan checkout/ }),
   ).toHaveAttribute("href", "/app/projects/shop/team?work=work_plan");
@@ -285,7 +285,7 @@ for (const width of [360, 1440]) {
       "/app/projects/research/build?space=main",
     );
     await expect(page.getByRole("list", { name: "My actions" })).toBeVisible();
-    await checkAccessibility(page, `Today with active work at ${width}px`);
+    await checkAccessibility(page, `Home with active work at ${width}px`);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
@@ -294,7 +294,7 @@ for (const width of [360, 1440]) {
       /Validate the shipping address/,
     );
     const filter = page.getByRole("combobox", {
-      name: "Filter Today by project",
+      name: "Filter Home by project",
     });
     const projects = page.getByRole("region", { name: "My projects" });
     const actions = page.getByRole("region", { name: "Needs attention" });
@@ -318,7 +318,7 @@ for (const width of [360, 1440]) {
     await expect(
       page.getByRole("link", { name: "Start building" }),
     ).toHaveAttribute("href", "/app/projects/research/build");
-    await page.getByRole("button", { name: "Refresh Today" }).press("Enter");
+    await page.getByRole("button", { name: "Refresh Home" }).press("Enter");
     await expect(filter).toHaveValue("research");
     await filter.selectOption("");
     await expect(actions.getByRole("link")).toHaveCount(3);
@@ -466,7 +466,7 @@ test("filtered moves preserve the order of actions from other projects", async (
   await page.getByRole("button", { name: "Show less" }).click();
   await expect(rows).toHaveCount(5);
   const filter = page.getByRole("combobox", {
-    name: "Filter Today by project",
+    name: "Filter Home by project",
   });
   await filter.selectOption("shop");
   await expect(rows).toHaveCount(4);
@@ -485,7 +485,7 @@ test("filtered moves preserve the order of actions from other projects", async (
   await expect(rows).toHaveCount(6);
 });
 
-test("rename a private workspace from Today without reading any thread", async ({
+test("rename a private workspace from Home without reading any thread", async ({
   page,
 }) => {
   await setup(page, false);
@@ -674,7 +674,7 @@ async function conversations(page: Page) {
 }
 
 for (const width of [320, 1440]) {
-  test(`Today shows my private agent and Design conversations at ${width}px`, async ({
+  test(`Home shows my private agent and Design conversations at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -726,7 +726,7 @@ for (const width of [320, 1440]) {
       "href",
       "/app/projects/shop/conversations?view=conversation",
     );
-    await checkAccessibility(page, `Today conversation search at ${width}px`);
+    await checkAccessibility(page, `Home conversation search at ${width}px`);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
@@ -744,7 +744,7 @@ for (const width of [320, 1440]) {
     ).toBeFocused();
     await expect(card).not.toContainText("Support two delivery addresses");
     const filter = page.getByRole("combobox", {
-      name: "Filter Today by project",
+      name: "Filter Home by project",
     });
     await filter.selectOption("research");
     await expect(rows).toHaveCount(2);
@@ -765,7 +765,7 @@ for (const width of [320, 1440]) {
   });
 }
 
-test("new agent and design chats use the project chosen on Today", async ({
+test("new agent and design chats use the project chosen on Home", async ({
   page,
 }) => {
   const { card } = await conversations(page);
@@ -784,7 +784,7 @@ test("new agent and design chats use the project chosen on Today", async ({
   await page.keyboard.press("Escape");
   await expect(open).toBeFocused();
   await page
-    .getByRole("combobox", { name: "Filter Today by project" })
+    .getByRole("combobox", { name: "Filter Home by project" })
     .selectOption("shop");
   await open.click();
   await expect(dialog.getByRole("combobox")).toHaveCount(0);

@@ -30,6 +30,7 @@ import { ConversationsCard } from "./conversations";
 import { profileLabel, workReference } from "./work-labels";
 import { workFinished } from "@/features/work/stages";
 import { Empty, QueryErrorNotice, State } from "@/shared/components";
+import { projectInitials } from "@/features/projects/project-initials";
 import { date } from "@/shared/format";
 import { useMediaQuery } from "@/shared/use-media-query";
 import { privateContentOptions } from "@/shared/private-content";
@@ -336,13 +337,7 @@ function ProjectLinks({
               aria-hidden
               className="project-tile rounded-md bg-muted font-semibold"
             >
-              {p.name
-                .trim()
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((word) => Array.from(word)[0])
-                .join("")
-                .toUpperCase()}
+              {projectInitials(p.name)}
             </span>
             <h3
               className="min-w-0 flex-1 truncate font-medium group-hover:underline"
@@ -432,7 +427,7 @@ export function Overview({
     <section className="min-w-0 w-full">
       <div className="page-title items-center">
         <div>
-          <h1>Today</h1>
+          <h1>Home</h1>
           <p>
             {new Date().toLocaleDateString(undefined, {
               weekday: phone ? "short" : "long",
@@ -443,7 +438,7 @@ export function Overview({
         </div>
         {projects && projects.length > 1 && (
           <NativeSelect
-            aria-label="Filter Today by project"
+            aria-label="Filter Home by project"
             wrapperClassName="order-last w-full sm:order-none sm:ml-auto sm:w-48"
             className="truncate"
             size="sm"
@@ -461,7 +456,7 @@ export function Overview({
         )}
         <div className="flex flex-wrap items-center gap-2 max-[360px]:gap-0">
           <TooltipButton
-            aria-label="Refresh Today"
+            aria-label="Refresh Home"
             variant="ghost"
             size="icon-lg"
             disabled={work.isFetching || refreshing}

@@ -142,6 +142,46 @@ async function openDirectory(
   };
 }
 
+test("returning from a workspace keeps a single copy of each thread", async ({
+  page,
+}) => {
+  const item = thread("orders", { kind: "data-science", file_space: "worker" });
+  const { threads } = await openDirectory(
+    page,
+    [item, thread("invoices", { state: "running" })],
+    [{ id: "space_orders", name: "Orders", work_ids: [item.id, "invoices"] }],
+  );
+  const main = page.getByRole("main");
+  const agents = main.getByRole("region", { name: "Workspace agents" });
+  const title = main.getByRole("link", { name: /^Inspect orders #1/ });
+  for (let visit = 0; visit < 2; visit++) {
+    await threads.getByRole("link", { name: "Orders", exact: true }).click();
+    await expect(agents).toContainText("Inspect orders");
+    await expect(threads).toHaveCount(0);
+    await main.getByRole("link", { name: "All workspaces" }).click();
+    await expect(threads).toContainText("Inspect orders");
+    await expect(agents).toHaveCount(0);
+    await expect(title).toHaveCount(1);
+    await expect(
+      main.getByRole("link", { name: /^Inspect invoices #2/ }),
+    ).toHaveCount(1);
+    await expect(
+      main.getByRole("link", { name: /^Review Inspect orders/ }),
+    ).toHaveCount(1);
+  }
+  const chat = main.getByRole("link", {
+    name: "Chat with Inspect orders · #1",
+  });
+  await chat.focus();
+  await page.keyboard.press("Tab");
+  const files = main.getByRole("link", {
+    name: "Files for Inspect orders · #1",
+  });
+  await expect(files).toBeFocused();
+  await files.press("Enter");
+  await expect(page).toHaveURL(/work=orders.*view=files/);
+});
+
 test("an archived Project Agent thread opens directly without a workspace or restore", async ({
   page,
 }) => {
@@ -152,7 +192,7 @@ test("an archived Project Agent thread opens directly without a workspace or res
   await expect(title).toContainText("Archived");
   await expect(threads).toContainText(/awaiting review/i);
   await expect(
-    threads.getByRole("button", { name: "Archived (1)", pressed: true }),
+    threads.getByRole("button", { name: "All", pressed: true }),
   ).toBeVisible();
   await expect(
     threads.getByRole("link", { name: /^Review Build/ }),
@@ -163,6 +203,11 @@ test("an archived Project Agent thread opens directly without a workspace or res
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(320);
+  if (process.env.BUILD_SCREENSHOTS)
+    await page.screenshot({
+      path: test.info().outputPath("directory-phone.png"),
+      fullPage: true,
+    });
   await search.fill(" #1 ");
   await expect(title).toBeVisible();
   await title.press("Enter");
@@ -173,7 +218,7 @@ test("an archived Project Agent thread opens directly without a workspace or res
   expect(writes).toEqual([]);
 });
 
-test("archived standalone and grouped threads stay accessible in the project sidebar", async ({
+test("the workspace list and sidebar both show archived chats alongside active threads", async ({
   page,
 }, info) => {
   const draft = thread("untitled", {
@@ -182,11 +227,58 @@ test("archived standalone and grouped threads stay accessible in the project sid
     latest_attempt_id: "",
     specification_path: "",
   });
-  const { writes } = await openDirectory(
+  const running = thread("checkout", { state: "running" });
+  const review = thread("orders", {
+    kind: "data-science",
+    file_space: "worker",
+  });
+  const { threads, writes } = await openDirectory(
     page,
-    [landing, draft],
-    [{ id: "space_new", name: "New workspace", work_ids: [draft.id] }],
+    [landing, draft, running, review],
+    [
+      {
+        id: "space_new",
+        name: "New workspace",
+        work_ids: [draft.id, running.id, review.id],
+      },
+    ],
   );
+  const workspace = threads
+    .locator(".build-space-group")
+    .filter({ hasText: "New workspace" });
+  const standalone = threads
+    .locator(".build-space-group")
+    .filter({ hasText: "Standalone chats" });
+  const draftLink = workspace.getByRole("link", {
+    name: /^Untitled conversation #2 .*Archived/,
+  });
+  const archivedLink = standalone.getByRole("link", {
+    name: /^Build a landing page #1 .*Archived/,
+  });
+  await expect(draftLink).toHaveAttribute(
+    "href",
+    /work=untitled.*view=conversation/,
+  );
+  await expect(archivedLink).toHaveAttribute(
+    "href",
+    /work=work_landing.*view=workspace/,
+  );
+  await expect(workspace.locator(".build-agent-title")).toContainText([
+    "Inspect checkout",
+    "Inspect orders",
+    "Untitled conversation",
+  ]);
+  const filters = threads.getByRole("group", { name: "Filter threads" });
+  await filters.getByRole("button", { name: "Active" }).press("Enter");
+  await expect(draftLink).toHaveCount(0);
+  await expect(archivedLink).toHaveCount(0);
+  await expect(workspace).toContainText("Inspect checkout");
+  await filters.getByRole("button", { name: "Archived (2)" }).press("Space");
+  await expect(draftLink).toBeVisible();
+  await expect(archivedLink).toBeVisible();
+  await expect(workspace).not.toContainText("Inspect checkout");
+  await filters.getByRole("button", { name: "All" }).click();
+  await expect(workspace).toContainText("Inspect checkout");
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   const nav = page.getByRole("navigation", { name: "Project navigation" });
   const shortcut = nav.getByRole("link", {
@@ -208,9 +300,24 @@ test("archived standalone and grouped threads stay accessible in the project sid
   await expect(grouped).toBeHidden();
   await toggle.press("Enter");
   await expect(grouped).toBeVisible();
+  await expect(nav.locator(".space-tree-children a")).toHaveText([
+    "Inspect checkout",
+    "Inspect orders",
+    "Untitled conversation",
+  ]);
+  await expect(nav.getByRole("link", { name: /Add agent/ })).toHaveCount(0);
   await expect(shortcut).toHaveCount(1);
   if (process.env.BUILD_SCREENSHOTS)
     await page.screenshot({ path: info.outputPath("archived.png") });
+  await workspace
+    .getByRole("link", { name: "New workspace", exact: true })
+    .click();
+  const agents = page.getByRole("region", { name: "Workspace agents" });
+  await expect(agents).toContainText("Untitled conversation");
+  await expect(agents).toContainText("Inspect checkout");
+  await expect(
+    page.getByRole("button", { name: "Add agent", exact: true }),
+  ).toBeVisible();
   await nav.getByRole("link", { name: "Conversations", exact: true }).click();
   await expect(page).toHaveURL(/shop\/conversations/);
   await expect(shortcut).toBeVisible();
@@ -253,18 +360,25 @@ test("threads and workspaces share search across pages and archive, respecting h
   await expect(orders).not.toContainText("Refunds");
   await expect(threads).not.toContainText(request);
   await expect(
-    threads.getByRole("button", { name: "Show more (8 of 10)" }),
+    threads.getByRole("button", { name: "Show more (8 of 11)" }),
   ).toBeVisible();
   expect(reads).not.toContain("invoice");
   const archived = threads.getByRole("button", { name: "Archived (1)" });
   await archived.press("Enter");
   await expect(threads).toContainText(request);
   await expect(orders).toHaveCount(0);
-  await archived.click();
+  await threads.getByRole("button", { name: "All", exact: true }).click();
   await expect(orders).toBeVisible();
   await search.fill("LANDING page");
   await expect(threads).toContainText(request);
   await expect(threads.getByText("Archived", { exact: true })).toBeVisible();
+  await threads.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(threads.getByRole("status")).toHaveText(
+    "No matching workspaces or threads.",
+  );
+  await archived.click();
+  await expect(threads).toContainText(request);
+  await threads.getByRole("button", { name: "All", exact: true }).click();
   await search.fill("work_landing");
   await expect(threads).toContainText(request);
   await search.fill("inspect invoice");
@@ -906,6 +1020,74 @@ test("local review does not bypass a human feature test already in progress", as
   await expect(finish.getByRole("link", { name: /Open terminal/ })).toHaveCount(
     0,
   );
+  expect(writes).toEqual([]);
+});
+
+test("Finish review waits for linked builds when the project requires CI", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { desk, feature, writes, scope, version } =
+    await reviewWithComments(page);
+  const source = { name: "landing", commit: "a".repeat(40) };
+  const target = { name: "main", commit: "b".repeat(40) };
+  await page.route(scope + "repository", (r) =>
+    r.fulfill({
+      json: {
+        review: {
+          version,
+          commits_ahead: 1,
+          files: [{ path: "app.js", status: "M", repo: "web" }],
+          repositories: [
+            {
+              name: "web",
+              pending: true,
+              head: source.commit,
+              branch: target.name,
+              target: target.commit,
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const link = { connection_id: "code", number: 73 };
+  feature.reviews = { web: link };
+  feature.review_links_confirmed = true;
+  let ci = "pending";
+  await page.route("**/ui-api/projects/shop/features", (r) =>
+    r.fulfill({ json: { review_policy: "require_ci", items: [feature] } }),
+  );
+  await page.route(
+    "**/ui-api/projects/shop/features/feature_landing/reviews",
+    (r) =>
+      r.fulfill({
+        json: {
+          revision: feature.revision,
+          items: [
+            {
+              name: "web",
+              link,
+              match: "no_candidate",
+              review: { ci, state: "open", source, target },
+            },
+          ],
+        },
+      }),
+  );
+  await page.reload();
+  await desk.getByRole("button", { name: "Finish review" }).click();
+  const finish = page.getByRole("dialog", { name: "Finish review" });
+  const approve = finish.getByRole("button", { name: "Approve", exact: true });
+  await expect(finish).toContainText("Waiting for linked CI builds to pass");
+  await expect(approve).toBeDisabled();
+  ci = "failed";
+  await page.clock.fastForward(16000);
+  await expect(finish).toContainText("A CI build failed");
+  await expect(approve).toBeDisabled();
+  ci = "passed";
+  await page.clock.fastForward(16000);
+  await expect(approve).toBeEnabled();
   expect(writes).toEqual([]);
 });
 

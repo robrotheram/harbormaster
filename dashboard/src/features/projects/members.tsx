@@ -43,7 +43,7 @@ function InvitationActions({
   const link = new URL(path, window.location.origin).href;
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <TooltipButton
           aria-label="Copy project link"
           size="icon"
@@ -114,24 +114,36 @@ export function ProjectMembers({ project }: { project: string }) {
   });
   const members =
     roster.data?.items.filter((m) => m.status !== "revoked") ?? [];
+  const active = members.filter((m) => m.status === "active").length;
+  const invited = members.filter((m) => m.status === "invited").length;
   const canManage = roster.data?.can_manage && !roster.isError;
   return (
-    <section className="settings-panel" aria-labelledby="members-title">
+    <section
+      className="settings-panel @container"
+      aria-labelledby="members-title"
+    >
       <div className="section-heading">
-        <h2 id="members-title" className="settings-panel-title">
+        <h2 id="members-title" className="sr-only">
           Project members
         </h2>
+        {roster.isSuccess && (
+          <span className="text-sm text-muted-foreground">
+            {active} active · {invited} invited
+          </span>
+        )}
         {canManage && (
           <InvitationActions project={project} key={project}>
             <Button
               variant="outline"
               size="sm"
+              className="h-auto min-h-7 max-w-full whitespace-normal"
               onClick={() => {
                 save.reset();
                 setInviting(true);
               }}
             >
-              <UserPlus /> Invite member
+              <UserPlus aria-hidden className="@max-[9rem]:hidden" /> Invite
+              member
             </Button>
           </InvitationActions>
         )}
@@ -147,7 +159,7 @@ export function ProjectMembers({ project }: { project: string }) {
                 {m.email[0]?.toUpperCase()}
               </span>
               <div className="min-w-0">
-                <div className="truncate text-sm font-medium" title={m.email}>
+                <div className="text-sm font-medium wrap-anywhere">
                   {m.email}
                 </div>
                 <div className="text-xs text-muted-foreground">

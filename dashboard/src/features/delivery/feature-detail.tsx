@@ -14,7 +14,7 @@ import {
   Plus,
   Pencil,
   Play,
-  FolderGit2,
+  Link2,
 } from "lucide-react";
 import {
   Sheet,
@@ -185,22 +185,20 @@ export function LinkFeature(props: WorkProps & { controller?: string }) {
 
 type WorkspaceProps = { project: Project; workIds: string[] };
 
-export function PromoteWorkspace({ project, workIds }: WorkspaceProps) {
+export function WorkspaceFeatureLink({ project, workIds }: WorkspaceProps) {
   // Freeze the set of tasks offered for publishing while the sheet is open.
   // New agents can still start in another tab without silently joining it.
   const [selection, setSelection] = useState<string[]>();
   return (
     <>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        aria-label="Create feature from workspace"
-        disabled={!workIds.length}
+      <TooltipButton
+        size="icon"
+        variant="ghost"
+        aria-label="Link to feature"
         onClick={() => setSelection([...new Set(workIds)])}
       >
-        <FolderGit2 /> Create feature
-      </Button>
+        <Link2 aria-hidden />
+      </TooltipButton>
       {selection && (
         <PromotionSheet
           project={project}
@@ -231,15 +229,44 @@ function PromotionSheet({
   const roster = useQuery(memberOptions(project.id));
   const navigate = useNavigate();
   const { markDirty, discard } = useBriefGuard();
-  const change = useChangeFeature(project.id, undefined, (feature) => {
-    markDirty(false);
-    close();
-    void navigate({
-      to: "/projects/$projectId/$section",
-      params: { projectId: project.id, section: "team" },
-      search: { feature: feature.id },
-    });
-  });
+  const [create, setCreate] = useState(false);
+  const [work, setWork] = useState("");
+  const [featureId, setFeatureId] = useState("");
+  const choices =
+    features.data?.items.filter(
+      (f) =>
+        canAddWork(f) &&
+        (roster.data?.can_manage || roster.data?.user_id === f.owner),
+    ) ?? [];
+  const selected = choices.find((f) => f.id === featureId);
+  const tasks = promotionTasks(
+    project,
+    workIds,
+    board.data?.items ?? [],
+    features.data?.items ?? [],
+    roster.data?.user_id || "",
+  );
+  const eligible = tasks.filter((t) => !t.unavailable);
+  const task =
+    eligible.find((t) => t.id === work) ??
+    (!work && eligible.length === 1 ? eligible[0] : undefined);
+  const change = useChangeFeature(
+    project.id,
+    create ? undefined : selected,
+    (feature) => {
+      if (!create) {
+        close();
+        return;
+      }
+      markDirty(false);
+      close();
+      void navigate({
+        to: "/projects/$projectId/$section",
+        params: { projectId: project.id, section: "team" },
+        search: { feature: feature.id },
+      });
+    },
+  );
   function cancel() {
     if (!change.isPending && discard()) close();
   }
@@ -253,33 +280,100 @@ function PromotionSheet({
     >
       <SheetContent className="feature-detail w-full sm:max-w-2xl">
         <SheetHeader>
-          <SheetTitle>Create feature from workspace</SheetTitle>
+          <SheetTitle>
+            {create ? "Create feature" : "Link to feature"}
+          </SheetTitle>
           <SheetDescription>
-            Your team will see the brief and selected tasks. Your workspace name
-            and conversations stay private.
+            Your team can see linked tasks. Your workspace name and chats stay
+            private.
           </SheetDescription>
         </SheetHeader>
         <div className="feature-scroll">
           {error && <ErrorNotice error={error} />}
           {board.data && features.data && roster.data ? (
-            <FeatureEditor
-              project={project}
-              roster={roster.data}
-              privateThreadLabels={titles}
-              workspace={promotionTasks(
-                project,
-                workIds,
-                board.data.items,
-                features.data.items,
-                roster.data.user_id || "",
-              )}
-              busy={change.isPending}
-              onDirtyChange={markDirty}
-              onCancel={cancel}
-              onSave={(brief, _revision, work_ids) =>
-                change.mutate({ action: "create", brief, work_ids })
-              }
-            />
+            !create ? (
+              <div className="feature-section">
+                {!eligible.length ? (
+                  <p>No unlinked software tasks are available.</p>
+                ) : (
+                  <>
+                    {choices.length > 0 ? (
+                      <>
+                        <label className="grid gap-2">
+                          Feature
+                          <NativeSelect
+                            value={featureId}
+                            disabled={change.isPending}
+                            onChange={(e) => setFeatureId(e.target.value)}
+                          >
+                            <option value="">Choose a feature</option>
+                            {choices.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.title}
+                              </option>
+                            ))}
+                          </NativeSelect>
+                        </label>
+                        <label className="grid gap-2">
+                          Workspace task
+                          <NativeSelect
+                            value={task?.id || ""}
+                            disabled={change.isPending}
+                            onChange={(e) => setWork(e.target.value)}
+                          >
+                            {eligible.length !== 1 && (
+                              <option value="">Choose a task</option>
+                            )}
+                            {eligible.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.reference} · {t.title || titles.get(t.id)}
+                              </option>
+                            ))}
+                          </NativeSelect>
+                        </label>
+                        <Button
+                          className="justify-self-start"
+                          disabled={!selected || !task || change.isPending}
+                          onClick={() =>
+                            task &&
+                            selected &&
+                            change.mutate({ action: "link", work: task.id })
+                          }
+                        >
+                          Link task
+                        </Button>
+                      </>
+                    ) : (
+                      <p>You have no open features to link.</p>
+                    )}
+                    <Button
+                      variant="link"
+                      className="justify-self-start px-0"
+                      disabled={change.isPending}
+                      onClick={() => {
+                        change.reset();
+                        setCreate(true);
+                      }}
+                    >
+                      Create a feature from tasks
+                    </Button>
+                  </>
+                )}
+              </div>
+            ) : (
+              <FeatureEditor
+                project={project}
+                roster={roster.data}
+                privateThreadLabels={titles}
+                workspace={tasks}
+                busy={change.isPending}
+                onDirtyChange={markDirty}
+                onCancel={cancel}
+                onSave={(brief, _revision, work_ids) =>
+                  change.mutate({ action: "create", brief, work_ids })
+                }
+              />
+            )
           ) : (
             !error && <p role="status">Loading workspace tasks…</p>
           )}

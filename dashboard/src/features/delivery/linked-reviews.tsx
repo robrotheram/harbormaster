@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, RefreshCw, TriangleAlert } from "lucide-react";
 import { ErrorNotice, State } from "@/shared/components";
 import { date, label } from "@/shared/format";
@@ -216,26 +216,32 @@ function LinkedReview({
   );
 }
 
-export function useLinkedReviews(feature: Feature) {
-  const { project_id, id, revision, reviews } = feature;
+export function useLinkedReviews(feature?: Feature, poll = false) {
+  const { project_id, id, revision, reviews } = feature ?? {};
   const linked = Object.keys(reviews || {}).length > 0;
   const query = useQuery({
     ...privateContentOptions,
     queryKey: ["project", project_id, "reviews", id, revision],
-    queryFn: ({ signal }) =>
-      request<Response>(
-        featureURL(project_id) + "/" + encodeURIComponent(id) + "/reviews",
-        undefined,
-        signal,
-        20_000,
-      ),
+    queryFn: feature
+      ? ({ signal }) =>
+          request<Response>(
+            featureURL(feature.project_id) +
+              "/" +
+              encodeURIComponent(feature.id) +
+              "/reviews",
+            undefined,
+            signal,
+            20_000,
+          )
+      : skipToken,
     enabled: linked,
+    refetchInterval: poll && linked ? 15_000 : false,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
   const items =
-    query.data?.revision === revision && !query.isError
+    query.data && query.data.revision === revision && !query.isError
       ? query.data.items
       : undefined;
   return { linked, query, items };

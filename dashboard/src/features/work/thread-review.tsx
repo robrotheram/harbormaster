@@ -28,6 +28,7 @@ import {
 import { usePersonalWork } from "./personal-work";
 import { sessionIdentity, useUserSession } from "../auth/session";
 import { workKeys } from "./api";
+import { useCIHold } from "./ticket-ci";
 import { boardKey } from "@/features/delivery/board-api";
 import { FileCode, type LineReference } from "../file-viewer/file-code";
 
@@ -719,6 +720,11 @@ export function ThreadReview({
   const testProblem = provider
     ? "This project uses GitHub or GitLab for approval and merging. Open the feature for linked requests."
     : featureReviewHold(linked, work, attempt, version);
+  const [finish, setFinish] = useState(false);
+  const ciProblem = useCIHold(
+    finish && !testProblem ? linked : undefined,
+    data,
+  );
   // Viewed files are personal navigation state. Review decisions always
   // apply to the full attempt and version, including in Suggested mode.
   const blocked =
@@ -729,6 +735,7 @@ export function ThreadReview({
     !discussion.query.isSuccess ||
     discussion.post.isPending ||
     !!testProblem ||
+    !!ciProblem ||
     features.isPending ||
     features.isError;
   const approval =
@@ -756,7 +763,6 @@ export function ThreadReview({
     tree && !!data && !status.isError && (canApprove || canIntegrate);
   const { split, wrap } = useFileSettings();
   const [sidebar, setSidebar] = useState(true);
-  const [finish, setFinish] = useState(false);
   const [active, setActive] = useState("");
   const feed = useRef<HTMLElement>(null);
   const [folds, setFolds] = useState<Record<string, boolean>>({});
@@ -1730,9 +1736,9 @@ export function ThreadReview({
               </div>
             )}
             {features.error && <ErrorNotice error={features.error} />}
-            {testProblem && (
+            {(testProblem || ciProblem) && (
               <div role="status">
-                {testProblem}
+                {testProblem || ciProblem}
                 {linked && (
                   <Link
                     className="block w-fit font-medium underline underline-offset-4"

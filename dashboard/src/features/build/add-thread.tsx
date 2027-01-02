@@ -11,7 +11,11 @@ import { outputsOnlyFor } from "@/features/work/thread-context";
 import { useThreadBoard, useThreadTitles } from "@/features/work/thread-titles";
 import { attachWork, buildSpacesKey, type BuildSpace } from "./api";
 import { workspaceName } from "./build-launch";
-import { canJoinBuildSpace } from "./use-build-spaces";
+import {
+  canJoinBuildSpace,
+  spaceWorker,
+  threadWorker,
+} from "./use-build-spaces";
 
 type Props = {
   project: string;
@@ -23,12 +27,19 @@ type Props = {
 export function AddThread(props: Props) {
   const [open, setOpen] = useState(false);
   const grouped = new Set(props.spaces.flatMap((s) => s.work_ids));
+  const work = new Map(props.items.map((item) => [item.id, item]));
+  const targets = new Map(
+    props.spaces.map((s) => [s.id, spaceWorker(s, work)]),
+  );
+  const matches = (space: BuildSpace, item: WorkItem) =>
+    !space.work_ids.length || targets.get(space.id) === threadWorker(item);
   const items = props.items.filter(
     (t) =>
       canJoinBuildSpace(t) &&
       !t.archived &&
       t.file_space !== "worker" &&
-      !grouped.has(t.id),
+      !grouped.has(t.id) &&
+      (!props.space || matches(props.space, t)),
   );
   if (!items.length && !open) return null;
   return (
@@ -38,7 +49,12 @@ export function AddThread(props: Props) {
         Add existing chat
       </Button>
       {open && (
-        <ThreadPicker {...props} items={items} close={() => setOpen(false)} />
+        <ThreadPicker
+          {...props}
+          matches={matches}
+          items={items}
+          close={() => setOpen(false)}
+        />
       )}
     </>
   );
@@ -50,7 +66,11 @@ function ThreadPicker({
   spaces,
   items,
   close,
-}: Props & { close: () => void }) {
+  matches,
+}: Props & {
+  matches: (space: BuildSpace, item: WorkItem) => boolean;
+  close: () => void;
+}) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { cards } = useThreadBoard(project);
@@ -81,9 +101,10 @@ function ThreadPicker({
     onError: () =>
       client.invalidateQueries({ queryKey: buildSpacesKey(project) }),
   });
+  const selected = available.find((t) => t.id === work);
+  const choices = spaces.filter((s) => !selected || matches(s, selected));
   const valid =
-    available.some((t) => t.id === work) &&
-    (!destination || spaces.some((s) => s.id === destination));
+    !!selected && (!destination || choices.some((s) => s.id === destination));
   return (
     <Modal
       title="Add existing chat"
@@ -104,7 +125,10 @@ function ThreadPicker({
           <NativeSelect
             value={work}
             disabled={add.isPending}
-            onChange={(e) => setWork(e.target.value)}
+            onChange={(e) => {
+              setWork(e.target.value);
+              if (!space) setDestination("");
+            }}
           >
             <option value="">Choose a chat</option>
             {available.map((t) => (
@@ -124,7 +148,7 @@ function ThreadPicker({
               onChange={(e) => setDestination(e.target.value)}
             >
               <option value="">New workspace</option>
-              {spaces.map((s) => (
+              {choices.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>

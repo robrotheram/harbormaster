@@ -230,7 +230,7 @@ func (s *Server) featureSource(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// CI is advisory, including for projects saved with the former "ci" policy.
+// Only an explicit require_ci policy gates local decisions on linked checks.
 // A requested feature test still binds all linked tasks to the tested trees.
 // The worker checks the exact task revision and targets on both paths.
 func (s *Server) checkFeatureReview(w http.ResponseWriter, r *http.Request, item shared.WorkItem, req shared.WorktreeReviewRequest) bool {
@@ -252,20 +252,29 @@ func (s *Server) checkFeatureReview(w http.ResponseWriter, r *http.Request, item
 		storageFailure.write(w, err)
 		return false
 	}
+	requireCI := meta.ReviewPolicy == "require_ci" && len(f.Reviews) > 0
+	var current store.FeatureSnapshot
 	if f.AllowsDirectReview() {
-		return true
-	}
-	if f.Stage != "accepted" || f.Snapshot == nil {
-		shared.Error(w, 409, "FEATURE_TEST_REQUIRED")
-		return false
-	}
-	if f.Reviewer != "" {
-		if _, err := s.Store.MemberRole(ctx, item.ProjectID, f.Reviewer); err != nil {
-			shared.Error(w, 409, "FEATURE_REVIEWER_REQUIRED")
+		if !requireCI {
+			return true
+		}
+		// Direct review covers only this task. Unfinished siblings do not
+		// need a combined feature test to verify this task's published head.
+		f.WorkIDs = []string{item.ID}
+		current, err = s.featureSnapshot(ctx, f, shared.FeatureCandidateQuery{})
+	} else {
+		if f.Stage != "accepted" || f.Snapshot == nil {
+			shared.Error(w, 409, "FEATURE_TEST_REQUIRED")
 			return false
 		}
+		if f.Reviewer != "" {
+			if _, err := s.Store.MemberRole(ctx, item.ProjectID, f.Reviewer); err != nil {
+				shared.Error(w, 409, "FEATURE_REVIEWER_REQUIRED")
+				return false
+			}
+		}
+		current, err = s.currentSnapshot(ctx, f, false)
 	}
-	current, err := s.currentSnapshot(ctx, f, false)
 	if err != nil {
 		s.featureChecks.invalidate(item.ProjectID)
 		requestFailure.write(w, err)
@@ -275,6 +284,12 @@ func (s *Server) checkFeatureReview(w http.ResponseWriter, r *http.Request, item
 		s.featureChecks.invalidate(item.ProjectID)
 		shared.Error(w, 409, "FEATURE_CANDIDATE_STALE")
 		return false
+	}
+	if requireCI {
+		if err := s.checkLinkedCI(ctx, f, current.Repositories); err != nil {
+			requestFailure.write(w, err)
+			return false
+		}
 	}
 	return true
 }

@@ -6,9 +6,13 @@ Open your project and select **Overview**. Select **Start building** to [give an
 
 ![The sample project overview with the Create task button and task rows.](../../static/screenshots/overview.png)
 
+## Link a workspace task to a feature
+
+You can use a workspace without a feature or ticket. To link an open software task, open **Workspaces**, select the workspace and choose **Link to feature** beside its name. Choose a feature and task, then select **Link task**. Other threads stay independent.
+
 ## Create a feature from a workspace
 
-1. Open **Workspaces** and select the workspace. Choose **Create feature**.
+1. Open **Link to feature** and select **Create a feature from tasks**.
 2. Select up to 16 open software tasks you control. A task can belong to one feature. The list explains unavailable tasks, including empty private drafts and tasks with worker-local files. Archived threads start unchecked.
 3. Check the outcome, example, and service scope. The draft uses shared task titles, task numbers, and available repository information. Replace the suggested check with a concrete result the tester can verify.
 4. Review the brief for private details. Select **Create feature** to share the brief and link all selected tasks together. The feature opens in **Overview**. Running agents keep their instructions. The team can see the linked outputs while your chats and workspace name stay private.
@@ -32,20 +36,19 @@ To assign work for later, select **Add task** and choose the controller. Open th
 
 ### Choose where to review and merge
 
-A project administrator opens **Project settings → General**, selects a **Project review policy**, and selects **Save policy**. The choice applies to every project worktree, including tasks without a feature.
+Under **Project settings → General → Review policy**, a project administrator can change how the team approves and merges work. Select **Save policy** to apply the change.
 
-| Policy | Who approves and merges |
-| --- | --- |
-| **Local review** (default) | The task reviewer approves in Harbormaster. The controller merges into the selected local branches. |
-| **GitHub or GitLab review** | Your team uses the provider's review rules, required checks, and merge controls. Harbormaster disables local approval and integration. Link tasks to a feature to record the outcome. |
+- Leave both boxes clear for local review. The task reviewer approves in Harbormaster and the controller merges into the selected local branches. CI results are informational by default.
+- Select **Wait for CI builds to pass** to require passing checks before local approval and integration. This applies to changed repositories with linked pull or merge requests. Tasks without links can proceed as usual.
+- Select **Review and merge on GitHub or GitLab** to disable local approval and integration for every task. The provider controls required checks and merging. Link tasks to a feature to record the outcome.
 
-Both options show linked CI status for information. Projects that previously used **Local review with CI** now use **Local review**. Harbormaster does not import branch protection settings or enforce the repository's required checks.
+For required CI, publish the changes and keep the linked request open. The source commit, target branch and target commit must match the revision under review. Pending, failed or unavailable checks pause approval and integration. Harbormaster checks again before each decision. It does not import branch protection settings.
 
 Before starting work, open the feature and select **CI & targets** as a project administrator. For each repository, enter an existing local branch such as `release/2.4`. Leave the field blank to follow the shared checkout. New task branches start from the selected target. To change a target, wait for active runs to finish and make the change before integration starts. Existing task branches keep their history. Inspect any inherited commits and review the new target.
 
-To connect an existing pull request or merge request, ask an operator to grant the project access to the [repository connection](repository-connections.md). The feature owner can select **Link review**, choose the connection and enter the request number. A project administrator must confirm the links before you can record provider merges.
+To connect an existing pull request or merge request, ask an operator to grant the project access to the [repository connection](repository-connections.md). The feature owner can select **Link review**, choose the connection and enter the request number. A project administrator must confirm the links in **CI & targets** for required CI or provider merges. When CI is required, only an administrator can change confirmed links.
 
-[Publish the task branch](reviews.md#publish-a-task-branch) and open or retarget the request in your usual Git workflow. Use **Refresh linked reviews** to check the source commit, target and CI results. You can commit, push and continue local review while checks are pending, missing or failing. The remote decides whether to accept a push or allow a merge.
+[Publish the task branch](reviews.md#publish-a-task-branch) and open or retarget the request in your usual Git workflow. Use **Refresh linked reviews** to check the source commit, target and CI results. You can commit, push and inspect the diff while checks are pending, missing or failing. The remote decides whether to accept a push or allow a merge.
 
 ### Try the combined result
 
@@ -70,7 +73,7 @@ The tester selects **Record test result**, describes the actual result and choos
 Follow the project's review policy after [inspecting the changes](reviews.md#decide-the-revision).
 
 - **Local review**. The reviewer approves each revision. The controller integrates it into the displayed local branch. Review each remaining task against its current target. If a feature test was required, a sibling task's merge can preserve the result when the combined trees and remaining inputs still match. Once every linked task has an integration record for its latest attempt, the owner can select **Confirm integration**, including for features that skipped testing.
-- **GitHub or GitLab review**. [Test the combined result](#try-the-combined-result) so Harbormaster has an accepted candidate to compare with the merged code. Complete the reviews and merges on the provider. Fetch the merge commits into the project repositories without moving the local target branches. Select **Record provider merges**, describe the rollout and rollback plan, and select **Verify provider merges**. Harbormaster compares each merged Git tree with the accepted candidate before it closes the linked tasks together. If a tree differs, inspect the changes and retest. Local branches stay unchanged. Update them before starting follow-up work.
+- **Review and merge on GitHub or GitLab**. [Test the combined result](#try-the-combined-result) so Harbormaster has an accepted candidate to compare with the merged code. Complete the reviews and merges on the provider. Fetch the merge commits into the project repositories without moving the local target branches. Select **Record provider merges**, describe the rollout and rollback plan, and select **Verify provider merges**. Harbormaster compares each merged Git tree with the accepted candidate before it closes the linked tasks together. If a tree differs, inspect the changes and retest. Local branches stay unchanged. Update them before starting follow-up work.
 
 Use **Record release** for the actual deployment reference and service versions. Check the real result and select **Verify release** with the observations. These steps record what happened. They do not deploy services or collect production metrics.
 

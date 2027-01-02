@@ -74,11 +74,12 @@ func TestDesktopManagementGrant(t *testing.T) {
 			w = httptest.NewRecorder()
 			d.poll(w, browserRequest("POST", f.Origin+desktopPath+"/token", f.Origin, input, nil))
 			var result struct {
-				Access     string `json:"access_token"`
-				Refresh    string `json:"refresh_token"`
-				Management bool
+				Access        string `json:"access_token"`
+				Refresh       string `json:"refresh_token"`
+				Management    bool
+				ReviewOutputs bool `json:"review_outputs"`
 			}
-			if json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Management != managed || result.Access == "" || result.Refresh == "" {
+			if json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Management != managed || result.ReviewOutputs != managed || result.Access == "" || result.Refresh == "" {
 				t.Fatal("changed access on exchange or renewal")
 			}
 			token = result.Access
@@ -121,30 +122,46 @@ func TestDesktopManagementGrant(t *testing.T) {
 
 func TestDesktopManagementBounds(t *testing.T) {
 	const origin = "https://dashboard.example.test"
+	const checkout = "/ui-api/projects/prj_one/checkouts/work_1/repository"
 	const analysis = "/ui-api/projects/prj_one/analysis/"
 	const project = "?project_id=prj_one"
 	const worker = "/ui-api/workspaces/ws_one/"
 	for path, body := range map[string]string{
-		worker + "start-readiness?project_id=other":               "",
-		worker + "desktop-pair":                                   `{"idempotency_key":"one"}`,
-		worker + "stop":                                           `{"idempotency_key":"one","force":true}`,
-		worker + "delete":                                         `{"confirm_id":"ws_two"}`,
-		worker + "settings":                                       `{"idle_timeout_minutes":10,"admin":true}`,
-		worker + "update":                                         `{"idempotency_key":"update"}{}`,
-		worker + "update-preference":                              `{}`,
-		"/ui-api/workspaces":                                      `{"project_id":"one","idempotency_key":"one","project_agent":true}`,
-		"/ui-api/connection-profiles":                             `{}`,
-		"/ui-api/projects/one/build-spaces?other=1":               "",
-		"/ui-api/projects/one/build-spaces":                       `{"id":"space","work":"work_1","user_id":"someone"}`,
-		analysis + "sources" + project:                            `{"connection":{}}`,
-		analysis + "sources/delete" + project:                     `{"id":"source_1"}`,
-		analysis + "import" + project:                             `{"source":"one","target":{"password":"secret"}}`,
-		analysis + "datasets?project_id=other":                    "",
-		analysis + "datasets" + project + "&project_id=prj_one":   "",
-		analysis + "datasets/dataset%5F1/schema" + project:        "",
-		analysis + "datasets/dataset_1/delete" + project:          `null`,
-		analysis + "datasets/dataset_1/preview" + project:         `{"sql":"select *"}`,
-		analysis + "datasets/upload" + project + "&name=test.csv": `{}`,
+		"/ui-api/work-items/work_1/attempts/a/changes?project_id=p&after=x":       "",
+		"/ui-api/work-items/work_1/artifacts/a/content?project_id=p&project_id=q": "",
+		"/ui-api/work-items/work_1/artifacts/a/content":                           "",
+		"/ui-api/work-items/work_1/files":                                         "",
+		"/ui-api/work-items/work_1/files?project_id=p&path=test":                  "",
+		"/ui-api/work-items/work_1/files?project_id=p":                            `{"path":"../secret"}`,
+		"/ui-api/work-items/work_1/files?project_id=q":                            `{"path":"work-requests/private.md"}`,
+		"/ui-api/work-items/work_1/files?project_id=r":                            `{"path":"a","content":"unexpected"}`,
+		worker + "analysis/artifacts/test/delete" + project:                       `{}`,
+		worker + "analysis/artifacts/test/data" + project:                         `{"limit":51}`,
+		worker + "analysis/artifacts/test/data?project_id=p":                      `{"sql":"select 1"}`,
+		worker + "analysis/artifacts/test/data?project_id=q":                      `null`,
+		worker + "analysis/artifacts/test":                                        "",
+		checkout:                                                                  `{"review":{"action":"approve"}}`,
+		checkout + "?project_id=p":                                                `{"review":{"action":"approval-preview"}}`,
+		worker + "start-readiness?project_id=other":                               "",
+		worker + "desktop-pair":                                                   `{"idempotency_key":"one"}`,
+		worker + "stop":                                                           `{"idempotency_key":"one","force":true}`,
+		worker + "delete":                                                         `{"confirm_id":"ws_two"}`,
+		worker + "settings":                                                       `{"idle_timeout_minutes":10,"admin":true}`,
+		worker + "update":                                                         `{"idempotency_key":"update"}{}`,
+		worker + "update-preference":                                              `{}`,
+		"/ui-api/workspaces":                                                      `{"project_id":"one","idempotency_key":"one","project_agent":true}`,
+		"/ui-api/connection-profiles":                                             `{}`,
+		"/ui-api/projects/one/build-spaces?other=1":                               "",
+		"/ui-api/projects/one/build-spaces":                                       `{"id":"space","work":"work_1","user_id":"someone"}`,
+		analysis + "sources" + project:                                            `{"connection":{}}`,
+		analysis + "sources/delete" + project:                                     `{"id":"source_1"}`,
+		analysis + "import" + project:                                             `{"source":"one","target":{"password":"secret"}}`,
+		analysis + "datasets?project_id=other":                                    "",
+		analysis + "datasets" + project + "&project_id=prj_one":                   "",
+		analysis + "datasets/dataset%5F1/schema" + project:                        "",
+		analysis + "datasets/dataset_1/delete" + project:                          `null`,
+		analysis + "datasets/dataset_1/preview" + project:                         `{"sql":"select *"}`,
+		analysis + "datasets/upload" + project + "&name=test.csv":                 `{}`,
 	} {
 		method := "GET"
 		if body != "" {
@@ -153,6 +170,18 @@ func TestDesktopManagementBounds(t *testing.T) {
 		r := browserRequest(method, origin+path, origin, body, nil)
 		if desktopManagement(r, origin) {
 			t.Errorf("allowed %s %s", method, path)
+		}
+	}
+	for _, body := range []string{
+		`{"review":{"action":"approval-preview","file_side":"before"}}`,
+		`{"review":{"action":"approval-preview","targets":{}}}`,
+		`{"review":{"action":"approval-preview","path":"file"}}`,
+		`{"review":{"action":"approval-preview","path":"../other","version":"` + strings.Repeat("a", 64) + `"}}`,
+		`{"review":{"action":"approval-preview"},"remote":"external"}`,
+		`{"review":{"action":"integrate"}}`,
+	} {
+		if desktopManagement(browserRequest("POST", origin+checkout, origin, body, nil), origin) {
+			t.Errorf("allowed %s", body)
 		}
 	}
 	for _, tc := range []struct {

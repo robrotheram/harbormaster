@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { checkRegion } from "./accessibility";
 const timestamp = "2026-11-11T14:32:00Z";
 const projects = [
   { id: "atlas", name: "Atlas platform", created_at: timestamp },
@@ -614,7 +615,7 @@ test("project navigation identifies Conversations while reading a thread", async
   expect(errors).toEqual([]);
 });
 
-test("project-first sidebar stays fixed on global pages and remembers the project", async ({
+test("sidebar has one way home and remembers the selected project", async ({
   page,
 }) => {
   const errors = await fixture(page);
@@ -666,6 +667,17 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
     .click();
   await agentsLink.hover();
   await expect(tooltip).toHaveCount(0);
+  await checkRegion(page, ".project-switcher");
+  await switcher.press("Enter");
+  const menu = page.getByRole("menu", { name: "Switch project" });
+  await expect(menu).toBeVisible();
+  await checkRegion(page, '[role="menu"]');
+  await page.keyboard.press("a");
+  await expect(
+    menu.getByRole("menuitem", { name: "Atlas platform" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeFocused();
   for (const collapsed of [false, true]) {
     if (collapsed) {
       await page
@@ -674,22 +686,36 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
       await expect(sidebar).toHaveCSS("width", "64px");
     }
     await expect(sidebar).toHaveCSS("width", collapsed ? "64px" : "228px");
+    const home = sidebar.getByRole("link", { name: /^(Harbormaster )?home$/i });
+    await expect(home).toHaveCount(1);
+    await expect(home).toHaveAccessibleName(
+      collapsed ? "Home" : "Harbormaster home",
+    );
+    await home.press("Tab");
+    if (!collapsed) {
+      await expect(
+        sidebar.getByRole("button", { name: "Collapse sidebar" }),
+      ).toBeFocused();
+      await page.keyboard.press("Tab");
+    }
+    await expect(switcher).toBeFocused();
     const before = await measure();
-    for (const label of ["Today", "Projects", "Connections", "Platform"]) {
-      const link = sidebar
-        .getByRole("navigation", { name: "Harbormaster navigation" })
-        .getByRole("link", { name: label, exact: true });
+    for (const label of ["Home", "Projects", "Connections", "Platform"]) {
+      const link =
+        label === "Home"
+          ? home
+          : sidebar.getByRole("link", { name: label, exact: true });
       await link.click();
       await expect(
         page.getByRole("heading", { name: label, exact: true, level: 1 }),
       ).toBeVisible();
-      await expect(link).toHaveClass(/is-active/);
+      await expect(link).toHaveAttribute("aria-current", "page");
       await expect(switcher).toBeVisible();
       expect(await measure()).toEqual(before);
       await expect(
         sidebar.locator('.project-section-list [aria-current="page"]'),
       ).toHaveCount(0);
-      await expect(sidebar.locator("nav .is-active")).toHaveCount(1);
+      await expect(sidebar.locator('a[aria-current="page"]')).toHaveCount(1);
       await expect(
         sidebar.getByRole("link", { name: "Conversations", exact: true }),
       ).toHaveAttribute("href", /projects\/sdk\/conversations$/);
@@ -709,6 +735,13 @@ test("project-first sidebar stays fixed on global pages and remembers the projec
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation" }).click();
   const drawer = page.getByRole("dialog", { name: "Harbormaster navigation" });
+  await expect(
+    drawer.getByRole("link", { name: "Home", exact: true }),
+  ).toHaveCount(0);
+  await drawer.getByRole("link", { name: "Harbormaster home" }).press("Tab");
+  await expect(
+    drawer.getByRole("button", { name: "Switch project: Developer SDK" }),
+  ).toBeFocused();
   await drawer
     .getByRole("navigation", { name: "Harbormaster navigation" })
     .getByRole("link", { name: "Platform", exact: true })
@@ -771,7 +804,6 @@ test("global links, platform tabs and header health are available on desktop and
     name: "Harbormaster navigation",
   });
   await expect(globalNav.getByRole("link")).toHaveText([
-    "Today",
     "Projects",
     "Connections",
     "Platform",

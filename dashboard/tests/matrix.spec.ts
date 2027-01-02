@@ -22,7 +22,7 @@ async function setup(page: Page, admin = false, enabled = true) {
   });
 }
 
-test("Today has no Matrix controls and disabled deployments hide the tab", async ({
+test("Home has no Matrix controls and disabled deployments hide the tab", async ({
   page,
 }) => {
   await setup(page, true);

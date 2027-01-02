@@ -64,7 +64,7 @@ const projectRoute = createRoute({
       | "suggestions"
       | "conversation";
     worker?: string;
-    tab?: "general" | "audit";
+    tab?: "general" | "members" | "audit";
   } => ({
     space:
       typeof search.space === "string" &&
@@ -90,7 +90,10 @@ const projectRoute = createRoute({
         : search.view === "saved" || search.view === "visualizations"
           ? "workspace"
           : undefined,
-    tab: search.tab === "audit" ? search.tab : undefined,
+    tab:
+      search.tab === "members" || search.tab === "audit"
+        ? search.tab
+        : undefined,
     attempt: typeof search.attempt === "string" ? search.attempt : undefined,
     dataset:
       search.view === "datasets" && typeof search.dataset === "string"

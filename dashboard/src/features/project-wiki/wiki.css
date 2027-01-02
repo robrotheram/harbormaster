@@ -724,3 +724,77 @@
 .project-wiki .document-diagram [data-slot="button"] {
   color: var(--foreground);
 }
+.project-wiki .analysis-report-document .wiki-callout {
+  --tone: var(--wiki-accent);
+  border-inline-start: 3px solid var(--tone);
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
+  padding: 0.75rem 1rem;
+}
+.project-wiki
+  .analysis-report-document
+  .wiki-callout:is(
+    .wiki-callout-warning,
+    .wiki-callout-caution,
+    .wiki-callout-attention
+  ) {
+  --tone: #b97b12;
+}
+.project-wiki
+  .analysis-report-document
+  .wiki-callout:is(
+    .wiki-callout-tip,
+    .wiki-callout-success,
+    .wiki-callout-example
+  ) {
+  --tone: #178778;
+}
+.project-wiki
+  .analysis-report-document
+  .wiki-callout:is(
+    .wiki-callout-danger,
+    .wiki-callout-error,
+    .wiki-callout-failure
+  ) {
+  --tone: var(--destructive);
+}
+.project-wiki .wiki-callout > p:first-child > strong:first-child {
+  display: block;
+  color: color-mix(in srgb, var(--tone) 65%, var(--foreground));
+}
+.project-wiki .analysis-report-document .wiki-callout > :first-child {
+  margin-top: 0;
+}
+.project-wiki .analysis-report-document .wiki-callout > :last-child {
+  margin-bottom: 0;
+}
+.project-wiki .analysis-report-document .wiki-embed {
+  border-color: var(--wiki-accent);
+}
+.wiki-related {
+  max-width: 52rem;
+  margin: auto;
+  padding: 0 clamp(20px, 5vw, 48px) 2rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.wiki-related > * {
+  margin-top: 0.5rem;
+}
+.wiki-related details {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+.wiki-related summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.wiki-related a {
+  display: inline-block;
+  padding-block: 0.25rem;
+  color: var(--wiki-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

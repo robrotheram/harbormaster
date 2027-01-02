@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, Eye, Pencil, Save, X } from "lucide-react";
 import { TooltipButton } from "@/shared/tooltip-button";
@@ -8,11 +8,9 @@ import {
   DocumentToolbar,
   MarkdownEditor,
 } from "@/features/analysis/markdown-editor";
-import {
-  reportMarkdown,
-  reportTitle,
-  renameReport,
-} from "@rendering/report-model";
+import { reportMarkdown, reportTitle } from "@rendering/report-model";
+import { properties, renameNote, splitNote } from "./note-properties";
+import { wikiReader, LinkedPages } from "./wiki-reader";
 import { useReportParts } from "@/features/analysis/use-report-parts";
 import { DesignReport } from "@/features/design-room/design-report";
 import { InsertDiagram } from "@/features/design-room/document-diagrams";
@@ -61,6 +59,7 @@ export type PageDraft = { text: string; title?: string; preview: boolean };
 
 export function DocumentWorkspace({
   navigation,
+  identity,
   path,
   title,
   markdown,
@@ -85,6 +84,7 @@ export function DocumentWorkspace({
   empty,
 }: {
   navigation: WikiNavigation;
+  identity?: { id: string; version: string | number };
   path: string;
   title: string;
   markdown: string;
@@ -113,10 +113,15 @@ export function DocumentWorkspace({
   const { tree, layoutState, focusFolder } = navigation;
   const plan = path === planPath;
   const writing = !!draft && !draft.preview;
+  const { body, header } = splitNote(markdown);
   const { parts: visuals, preparing } = useReportParts(
     navigation.project,
-    writing ? "" : markdown,
+    writing ? "" : body,
     "",
+  );
+  const transform = useMemo(
+    () => wikiReader(navigation.index, navigation.project, path),
+    [navigation.index, navigation.project, path],
   );
   const folder = tree.locations.get(path) ?? parentFolder(path);
   const parts = creating ? [] : folder.split("/").slice(1);
@@ -256,8 +261,8 @@ export function DocumentWorkspace({
                 onChange={(e) => {
                   const value = e.target.value;
                   const text =
-                    value.trim() && (!creating || reportTitle(draft.text))
-                      ? renameReport(draft.text, value.trim())
+                    value.trim() && (!creating || properties(draft.text).title)
+                      ? renameNote(draft.text, value.trim())
                       : draft.text;
                   update({ title: value, text });
                 }}
@@ -328,7 +333,7 @@ export function DocumentWorkspace({
                 disabled={locked}
                 value={draft.text}
                 onChange={(text) =>
-                  update({ text, title: reportTitle(text) ?? title })
+                  update({ text, title: properties(text).title ?? title })
                 }
               />
             ) : !draft && empty ? (
@@ -342,11 +347,24 @@ export function DocumentWorkspace({
                 source={{ path: source ?? path, worker: "" }}
                 report={{
                   title: displayTitle,
-                  markdown: reportTitle(markdown)
-                    ? markdown
-                    : reportMarkdown(displayTitle, markdown),
+                  markdown: reportTitle(body)
+                    ? body
+                    : reportMarkdown(displayTitle, body),
                   parts: visuals,
                 }}
+                frontmatter={header}
+                identity={identity}
+                transform={transform}
+                afterContent={
+                  !draft && (
+                    <LinkedPages
+                      path={path}
+                      index={navigation.index}
+                      search={navigation.search}
+                      project={navigation.project}
+                    />
+                  )
+                }
                 preparing={preparing}
                 renderToolbar={renderToolbar}
                 resolveLink={(href) => wikiLink(href, path, creating)}

@@ -10,8 +10,8 @@ import (
 	"agent-workbench/internal/shared"
 )
 
-// A build space is a private grouping of independent work threads. It
-// survives worker replacement and does not own a checkout or a shared task.
+// A build space groups private threads on one worker. Each thread still
+// owns its checkout and review history.
 type BuildSpace struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
@@ -19,6 +19,15 @@ type BuildSpace struct {
 }
 
 var ErrBuildSpaceConflict = errors.New("thread already belongs to another build space")
+
+var ErrBuildSpaceWorker = errors.New("thread uses a different workspace worker")
+
+func (s *Store) InBuildSpace(ctx context.Context, project, user, work string) (bool, error) {
+	var found bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM build_space_work
+		WHERE project_id=$1 AND user_id=$2 AND work_id=$3)`, project, user, work).Scan(&found)
+	return found, err
+}
 
 func migrateBuildSpaces(ctx context.Context, tx *sql.Tx) error {
 	for _, q := range []string{
@@ -102,26 +111,50 @@ func (s *Store) SaveBuildSpace(ctx context.Context, project, user, id, name, wor
 		_, err = tx.ExecContext(ctx, `INSERT INTO build_spaces(project_id,user_id,id,name)
 			SELECT id,$2,$3,$4 FROM projects WHERE id=$1
 			AND NOT EXISTS (SELECT 1 FROM deleted_resources WHERE kind='project' AND id=$1)
-			ON CONFLICT DO NOTHING`, project, user, id, name)
+			ON CONFLICT(project_id,user_id,id) DO UPDATE SET name=build_spaces.name`, project, user, id, name)
+	} else {
+		// Serialize concurrent first attachments, including to a space emptied
+		// by a transfer. The upsert above takes the same row lock.
+		_, err = tx.ExecContext(ctx, `UPDATE build_spaces SET name=name WHERE project_id=$1 AND user_id=$2 AND id=$3`, project, user, id)
 	}
 	if err != nil {
 		return BuildSpace{}, err
 	}
 	attached := id
+	var inserted bool
 	if work != "" {
 		err = tx.QueryRowContext(ctx, `INSERT INTO build_space_work(project_id,user_id,space_id,work_id)
 			SELECT s.project_id,s.user_id,s.id,w.id FROM build_spaces s
 			JOIN work_items w ON w.project_id=s.project_id AND w.id=$4
 			WHERE s.project_id=$1 AND s.user_id=$2 AND s.id=$3
-			ON CONFLICT(project_id,user_id,work_id) DO UPDATE SET space_id=build_space_work.space_id
-			RETURNING space_id`, project, user, id, work).Scan(&attached)
+			ON CONFLICT DO NOTHING RETURNING space_id`, project, user, id, work).Scan(&attached)
+		inserted = err == nil
+		if errors.Is(err, sql.ErrNoRows) {
+			err = tx.QueryRowContext(ctx, `SELECT space_id FROM build_space_work WHERE project_id=$1 AND user_id=$2 AND work_id=$3`, project, user, work).Scan(&attached)
+			if errors.Is(err, sql.ErrNoRows) {
+				return BuildSpace{}, ErrNotFound
+			}
+		}
 		if err != nil {
 			return BuildSpace{}, err
 		}
 	}
 	// If this was a competing claim, check access against the actual space
 	// before reporting a conflict. An old link may have outlived a handoff.
-	spaces, err := readBuildSpaces(ctx, tx, project, user, attached, owns)
+	var anchor, incoming shared.WorkItem
+	spaces, err := readBuildSpaces(ctx, tx, project, user, attached, func(item shared.WorkItem) bool {
+		if !owns(item) {
+			return false
+		}
+		// Older spaces can span workers. Keep their threads intact and use
+		// the oldest remaining thread (then work ID) for new agents.
+		if item.ID == work {
+			incoming = item
+		} else if anchor.ID == "" || item.CreatedAt.Before(anchor.CreatedAt) {
+			anchor = item
+		}
+		return true
+	})
 	if err != nil {
 		return BuildSpace{}, err
 	}
@@ -132,6 +165,22 @@ func (s *Store) SaveBuildSpace(ctx context.Context, project, user, id, name, wor
 	}
 	if attached != id {
 		return BuildSpace{}, ErrBuildSpaceConflict
+	}
+	if inserted && anchor.ID != "" && anchor.WorkspaceID != incoming.WorkspaceID {
+		// Replaced workers and transferred chats resume on the current
+		// controller's Project Agent, even before the next message.
+		for _, item := range []shared.WorkItem{anchor, incoming} {
+			if item.AutomaticWorker || (item.ChatOwnerID != "" && item.ChatOwnerID != user) {
+				continue
+			}
+			var deleted bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deleted_resources WHERE kind='workspace' AND id=$1)`, item.WorkspaceID).Scan(&deleted); err != nil {
+				return BuildSpace{}, err
+			}
+			if !deleted {
+				return BuildSpace{}, ErrBuildSpaceWorker
+			}
+		}
 	}
 	return spaces[0], tx.Commit()
 }

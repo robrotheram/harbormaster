@@ -64,9 +64,23 @@ test("project administrators invite and revoke with exact revision payloads", as
       },
     });
   });
-  await page.goto("/app/projects/A/settings?work=private&attempt=one#private");
+  await page.goto("/app/projects/A/settings");
+  const roster = page.getByRole("region", { name: "Project members" });
+  await expect(page.getByRole("tabpanel", { name: "General" })).toBeVisible();
+  await expect(roster).toHaveCount(0);
+  await page.getByRole("tab", { name: "Members" }).press("Enter");
+  await expect(page).toHaveURL(/settings\?tab=members$/);
+  await expect(roster).toContainText("alice@example.com");
+  await expect(page.getByLabel("Project name", { exact: true })).toHaveCount(0);
+  await page.goto(
+    "/app/projects/A/settings?tab=members&work=private&attempt=one#private",
+  );
+  await expect(page.getByRole("tab", { name: "Members" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   const copy = page.getByRole("button", { name: "Copy project link" });
-  await copy.click();
+  await copy.press("Enter");
   await expect(page.getByText(/Link copied/)).toBeVisible();
   const projectLink = new URL("/app/projects/A/team", page.url()).href;
   expect(await page.evaluate(() => sessionStorage.getItem("copied-link"))).toBe(

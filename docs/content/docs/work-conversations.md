@@ -29,7 +29,7 @@ command and the number of passing tests. First, write a Python function
 that adds two numbers and run four tests using the standard library.
 ```
 
-Expand a tool action to see the command or result. You can leave the thread while the agent runs. To return, open **Workspaces** and use **Find a workspace or thread**. In **Threads**, select **Chat** beside your task. Select **Stop task** to request cancellation.
+Expand a tool action to see the command or result. You can leave the thread while the agent runs. To return, open **Workspaces** and use **Find a workspace or thread**. Select **Chat** beside your task. Select **Stop task** to request cancellation.
 
 Your messages and the agent's reply are private, with [audit access for project administrators](workspace-history.md). Teammates can review the task's shared outputs, including the report you keep with the revision. Put any instructions they need in the task description or a review comment.
 

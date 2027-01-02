@@ -170,7 +170,7 @@ func (s *Server) saveProjectFile(w http.ResponseWriter, r *http.Request) {
 		fileFailure.write(w, err)
 		return
 	}
-	if err = s.Store.SaveProjectFile(ctx, project, actor, in.Key, requestFingerprint, in.Base, in.Worker, in.Source, f); err != nil {
+	if err = s.Store.SaveProjectFile(ctx, project, actor, in.Key, requestFingerprint, in.Base, in.Worker, in.Source, &f); err != nil {
 		// A commit error may be ambiguous. Only delete objects for known rejections.
 		if errors.Is(err, store.ErrProjectFileConflict) || errors.Is(err, store.ErrProjectFileQuota) || errors.Is(err, store.ErrNotFound) {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)

@@ -20,12 +20,18 @@ const messages: Record<string, string> = {
     "This source is no longer available. Refresh Datasets.",
   DATA_SOURCE_UNAVAILABLE:
     "Could not read the source. Check the connection, read permissions and import settings.",
+  BUILD_SPACE_WORKER_CONFLICT:
+    "This workspace uses a different worker. Choose a chat on the same worker or start a new workspace.",
   BUILD_SPACE_CONFLICT:
     "This thread already belongs to a workspace. Refresh Workspaces to find it.",
   PRIVATE_INSTRUCTIONS_REQUIRED:
     "This task has changed hands. Send a new message to continue with your own instructions.",
   FEATURE_DESIGN_CHANGED:
     "The published plan changed. Compare and adopt the current design or remove the selection before saving.",
+  REVIEW_CI_REQUIRED:
+    "Linked CI builds must pass. Check the results in the ticket and try again.",
+  REVIEW_CI_MISMATCH:
+    "Publish the current changes and check that the linked request matches the source and target branches.",
   REVIEW_LINKS_UNCONFIRMED:
     "A project administrator must confirm the linked repositories and requests in CI & targets.",
   FEATURE_TARGET_LOCKED:
