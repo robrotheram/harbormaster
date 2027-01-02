@@ -17,8 +17,10 @@ except ImportError:
     print('{"error":"ANALYSIS_ENGINE_UNAVAILABLE"}', flush=True)
     os._exit(0)
 
-# Release the default connection's thread pool before opening the confined one.
-duckdb.close()
+# DuckDB 1 starts a default thread pool on import. In DuckDB 2 the
+# default connection is lazy, and closing it would first create that pool.
+if duckdb.__version__.startswith("1."):
+    duckdb.close()
 
 MAX_COLUMNS = 512
 RESPONSE_BUDGET = 900 << 10
@@ -228,6 +230,10 @@ def run(request):
         "enable_external_file_cache": False,
         "preserve_insertion_order": True,
     }
+    # DuckDB 2 has a separate I/O pool. Its default thread stacks can
+    # exhaust the address-space cap before the first Parquet read.
+    if not duckdb.__version__.startswith("1."):
+        config["async_threads"] = 1
     with duckdb.connect(config=config) as db:
         db.execute("SET enable_progress_bar = false")
         db.execute("SET allowed_paths = ?", [[SOURCE]])
