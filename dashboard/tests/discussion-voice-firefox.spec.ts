@@ -40,7 +40,13 @@ test("local voice plays real speech and transcribes it in Firefox without system
     return route.fulfill({ json: { items: [] } });
   });
   await page.addInitScript(() => {
-    Object.defineProperty(window, "speechSynthesis", { value: undefined });
+    // Exercise local dictation even when Firefox exposes native recognition.
+    for (const name of [
+      "speechSynthesis",
+      "SpeechRecognition",
+      "webkitSpeechRecognition",
+    ])
+      Object.defineProperty(window, name, { value: undefined });
     // Route the rendered test phrase back through a MediaStream as microphone input.
     let phrase: AudioBuffer;
     let rendered = 0;
