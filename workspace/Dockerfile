@@ -48,19 +48,19 @@ RUN --mount=type=bind,source=workspace/build-xwayland.sh,target=/tmp/build-xwayl
 
 # DuckDB publishes manylinux wheels. Copy a private glibc Python tree with
 # its runtime libraries, keeping Alpine's musl tools independent.
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS analysis-build
+FROM python:3.15-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS analysis-build
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-compile --only-binary=:all: duckdb==1.5.4 boto3==1.40.76 netCDF4==1.7.3 && \
+    pip install --no-compile --only-binary=:all: duckdb==2.0.1 boto3==1.40.76 netCDF4==1.7.3 && \
     mkdir -p /out/etc /out/usr/local/lib /out/usr/local/bin && \
-    cp -a /usr/local/lib/python3.13 /usr/local/lib/libpython*.so* /out/usr/local/lib/ && \
+    cp -a /usr/local/lib/python3.15 /usr/local/lib/libpython*.so* /out/usr/local/lib/ && \
     cp -a /usr/local/bin/python* /usr/local/bin/pip* /out/usr/local/bin/ && \
-    rm -rf /out/usr/local/lib/python3.13/idlelib && \
+    rm -rf /out/usr/local/lib/python3.15/idlelib && \
     cp -L --parents -t /out /usr/lib/*-linux-gnu/libatomic.so.1 && \
     cp -a --parents -t /out /usr/share/doc/libc6/copyright /usr/share/doc/libatomic1/copyright && \
     find /out/usr/local/lib -name __pycache__ -type d -prune -exec rm -rf '{}' + && \
-    ldd /usr/local/bin/python3.13 /usr/local/lib/python3.13/lib-dynload/*.so /usr/local/lib/python3.13/site-packages/_duckdb*.so | \
+    ldd /usr/local/bin/python3.15 /usr/local/lib/python3.15/lib-dynload/*.so /usr/local/lib/python3.15/site-packages/_duckdb*.so | \
       awk '/=> \/(lib|usr\/lib)/ {print $3} /^( |\t)*\/lib.*ld-linux/ {print $1}' | sort -u | xargs cp -L --parents -t /out && \
     echo /usr/local/lib > /out/ld.conf && ldconfig -r /out -f /ld.conf && rm /out/ld.conf
 
@@ -81,7 +81,7 @@ RUN apk add --no-cache bash ca-certificates git ripgrep libstdc++ nodejs mise \
     for tool in desktop preview analysis; do ln -s workbench-tools "/usr/local/bin/workbench-$tool"; done
 COPY --from=xwayland-build /src/build/hw/xwayland/Xwayland /usr/bin/Xwayland
 COPY --from=analysis-build /out/ /
-COPY workspace/workbench_s3.py /usr/local/lib/python3.13/site-packages/
+COPY workspace/workbench_s3.py /usr/local/lib/python3.15/site-packages/
 COPY --from=task-tools /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=task-tools /opt/workspace-tools/ /opt/workspace-tools/
 COPY --from=task-tools /opt/wland/ /opt/wland/
